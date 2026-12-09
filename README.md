@@ -251,3 +251,28 @@ python -m unittest discover -s tests -v
 Phase 8で完成したのはTransformer Blockのforward計算です。Attentionの射影行列とFeed Forwardの重みは初期化されていますが、**Block全体を通した誤差逆伝播・学習処理はまだありません**。Layer Normalizationのgamma/betaも現在は初期値のままです。また、既存のEmbeddingLanguageModelへの接続、次トークン予測学習、複数Blockの積層は未実装です。
 
 次は、位置エンコーディングとEmbeddingを接続し、Transformer Blockを使った次トークン予測モデルへ進むための学習経路を作ります。
+
+## Phase 9 — Transformer次文字予測モデルの統合
+
+`TransformerLanguageModel` を追加し、文字単位の次文字予測までの処理を接続しました。
+
+### 処理経路
+1. CharacterTokenizerで文字をID化
+2. 学習可能な文字Embeddingを取得
+3. Sin/Cos Positional Encodingを加算
+4. Causal Transformer Blockへ入力
+5. 最終位置の特徴からSoftmaxで次文字確率を計算
+6. 正解文字との交差エントロピーを計算し、出力分類ヘッドをSGDで更新
+7. 自己回帰的に次文字を生成
+
+### 実行方法
+
+```powershell
+python -m unittest discover -s tests -v
+python examples/train_transformer_model.py
+```
+
+### 重要な学習上の制限
+Phase 9では、Transformer Blockを使った次文字予測と生成を統合しました。ただし、**現時点で勾配更新されるのは最終Softmax出力ヘッドの重みとバイアスだけ**です。Embedding、AttentionのQ/K/V射影、Feed Forward層、Layer Normalizationは初期化後固定で、Block全体への誤差逆伝播は未実装です。
+
+そのため、これはTransformer表現を利用した小型の次文字予測実験であり、Transformer全体をend-to-endで学習する完成モデルではありません。サンプルコーパスへの過学習を避ける検証、train/validation/test分割を使った評価、大規模学習、GPU最適化も今後の課題です。
