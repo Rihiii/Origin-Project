@@ -5,9 +5,9 @@ import json
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from .tokenizer import TokenizerProtocol
+from .tokenizer import EOS_TOKEN, TokenizerProtocol
 
-END_TURN_TEXT = "\n### 会話終了###\n"
+END_TURN_TEXT = EOS_TOKEN
 ROLE_PREFIX = {"system": "### システム:\n", "user": "### ユーザー:\n", "assistant": "### ORIGIN:\n"}
 _ALLOWED_ROLES = ("system", "user", "assistant")
 
@@ -69,14 +69,20 @@ def create_dialogue_samples(
 ) -> list[tuple[list[int], int]]:
     """Create next-token samples for assistant messages only, including a learned end marker.
 
-    The end marker is encoded by the supplied tokenizer as ordinary text, not as a
-    dedicated vocabulary ID. Build the tokenizer from the complete dialogue corpus
-    before constructing the model so every training target is representable.
+    A dedicated EOS token is appended to the tokenizer vocabulary when needed.
+    Construct or resize the model after this function has registered EOS.
     """
     if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
         raise ValueError("context_size must be a positive integer")
     if not isinstance(end_turn_text, str) or not end_turn_text:
         raise ValueError("end_turn_text must be a non-empty string")
+    add_special_tokens = getattr(tokenizer, "add_special_tokens", None)
+    if not callable(add_special_tokens):
+        raise TypeError("tokenizer must support add_special_tokens()")
+    add_special_tokens([EOS_TOKEN])
+    eos_id = getattr(tokenizer, "eos_token_id", None)
+    if eos_id is None:
+        raise ValueError("tokenizer did not register the EOS token")
     samples = []
     for dialogue in validate_dialogues(dialogues):
         history = []
@@ -86,7 +92,7 @@ def create_dialogue_samples(
             history.extend(role_ids)
             content_ids = tokenizer.encode(message["content"] + ("\n" if message["role"] != "assistant" else ""))
             if message["role"] == "assistant":
-                content_ids += tokenizer.encode(end_turn_text)
+                content_ids.append(eos_id)
                 for target in content_ids:
                     context = history[-context_size:]
                     if len(context) < context_size:
