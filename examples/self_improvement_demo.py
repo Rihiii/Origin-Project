@@ -5,7 +5,11 @@ from src.origin.self_improvement import run_self_improvement_campaign
 corpus = "ORIGIN learns patterns. ORIGIN predicts the next token. " * 12
 tokenizer = CharacterTokenizer([corpus])
 ids = tokenizer.encode(corpus)
-samples = list(dict.fromkeys(\n    (tuple(ids[index - 5:index]), ids[index]) for index in range(5, len(ids))\n))
+raw_samples = [
+    (tuple(ids[index - 5:index]), ids[index])
+    for index in range(5, len(ids))
+]
+samples = list(dict.fromkeys(raw_samples))
 split = int(len(samples) * 0.8)
 train_samples, validation_samples = samples[:split], samples[split:]
 
