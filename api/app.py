@@ -35,24 +35,21 @@ class APIKeyStore:
         self.path = str(path)
         self._lock = threading.Lock()
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with closing(self._connect()) as db, self._connect_transaction(db):
-            db.execute(
-                """CREATE TABLE IF NOT EXISTS api_keys (
-                    key_hash TEXT PRIMARY KEY,
-                    key_prefix TEXT NOT NULL,
-                    name TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    revoked_at TEXT
-                )"""
-            )
+        with closing(self._connect()) as db:
+            with db:
+                db.execute(
+                    """CREATE TABLE IF NOT EXISTS api_keys (
+                        key_hash TEXT PRIMARY KEY,
+                        key_prefix TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        revoked_at TEXT
+                    )"""
+                )
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
-        return db
-
-    @staticmethod
-    def _connect_transaction(db):
         return db
 
     @staticmethod
@@ -62,11 +59,12 @@ class APIKeyStore:
     def create(self, name: str) -> dict:
         raw_key = "org_live_" + secrets.token_urlsafe(32)
         prefix = raw_key[:16]
-        with self._lock, closing(self._connect()) as db, self._connect_transaction(db):
-            db.execute(
-                "INSERT INTO api_keys (key_hash, key_prefix, name, created_at) VALUES (?, ?, ?, ?)",
-                (self._hash(raw_key), prefix, name, _utc_now()),
-            )
+        with self._lock, closing(self._connect()) as db:
+            with db:
+                db.execute(
+                    "INSERT INTO api_keys (key_hash, key_prefix, name, created_at) VALUES (?, ?, ?, ?)",
+                    (self._hash(raw_key), prefix, name, _utc_now()),
+                )
         # The raw key is returned once and is never stored.
         return {"api_key": raw_key, "key_prefix": prefix, "name": name}
 
