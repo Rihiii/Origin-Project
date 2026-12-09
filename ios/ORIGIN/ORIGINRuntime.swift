@@ -295,19 +295,21 @@ final class ORIGINRuntime {
             context = Array(repeating: 0, count: contextSize - context.count) + context
         }
         var generated: [Int] = []
+        var decodedOutput = ""
         for _ in 0..<max(0, maxNewTokens) {
             let next = try predictNext(context)
             if next == tokenizer.eosID { break }
             generated.append(next)
             context.removeFirst()
             context.append(next)
-            let text = tokenizer.decode(generated)
-            if text.hasSuffix("\n### ユーザー:") {
-                generated.removeLast(tokenizer.encode("\n### ユーザー:").count)
+            decodedOutput = tokenizer.decode(generated)
+            let stopMarker = "\n### ユーザー:"
+            if decodedOutput.hasSuffix(stopMarker) {
+                decodedOutput = String(decodedOutput.dropLast(stopMarker.count))
                 break
             }
         }
-        let answer = tokenizer.decode(generated).trimmingCharacters(in: .whitespacesAndNewlines)
+        let answer = decodedOutput.trimmingCharacters(in: .whitespacesAndNewlines)
         return answer.isEmpty ? "（回答を生成できませんでした）" : answer
     }
 
