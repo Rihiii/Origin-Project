@@ -50,7 +50,7 @@ jobs:
           import json
           from pathlib import Path
           Path("/tmp/origin-code-solutions.json").write_text(
-              json.dumps({"sum-two": "def add(a, b):\\n    return a + b\\n"}),
+              json.dumps({"sum-two": "def add(a, b):\n    return a + b\n"}),
               encoding="utf-8",
           )
           PY
@@ -67,15 +67,15 @@ jobs:
                   "id": f"smoke-{index}",
                   "language": "python",
                   "prompt": f"Implement unique operation {index}.",
-                  "starter_code": "def solve():\\n    pass\\n",
-                  "tests": "class CandidateTests(unittest.TestCase):\\n    def test_value(self):\\n        self.assertEqual(candidate.solve(), 1)\\n",
+                  "starter_code": "def solve():\n    pass\n",
+                  "tests": "class CandidateTests(unittest.TestCase):\n    def test_value(self):\n        self.assertEqual(candidate.solve(), 1)\n",
                   "category": "fundamentals",
                   "difficulty": "easy",
                   "task_type": "implementation",
                   "provenance": {"source": "ci_smoke", "license": "project_internal", "authoring_method": "automated_fixture", "review_status": "reviewed"}
               })
           Path("/tmp/origin-architect-tasks.jsonl").write_text(
-              "".join(json.dumps(item) + "\\n" for item in records), encoding="utf-8"
+              "".join(json.dumps(item) + "\n" for item in records), encoding="utf-8"
           )
           PY
           python -m examples.prepare_origin_code_tasks prepare --input /tmp/origin-architect-tasks.jsonl --output-dir /tmp/origin-architect-splits
