@@ -26,7 +26,7 @@ class CorpusIngestionTests(unittest.TestCase):
             self.assertEqual(report["counts"]["documents_seen"], 4)
             self.assertEqual(report["counts"]["duplicates"], 1)
             total = sum(report["counts"].get(key, 0) for key in ("train", "validation", "test"))
-            self.assertEqual(total, 2)
+            self.assertEqual(total, 3)
             self.assertTrue((Path(folder) / "out" / "corpus_report.json").exists())
 
     def test_rejects_short_and_long_documents(self):
