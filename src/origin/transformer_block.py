@@ -47,7 +47,7 @@ class TransformerBlock:
     """Pre-normではなく、Attention後・FFN後に正規化する基本Block。
 
     入出力形状は [sequence_length, model_dimension]。
-    forwardは推論計算用です。ブロック全体の逆伝播・学習は次段階で実装します。
+    forwardは推論計算、train_lastは最終位置の損失を逆伝播する教育用学習処理です。
     """
 
     def __init__(
