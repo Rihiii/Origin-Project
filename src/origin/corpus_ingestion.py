@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import ExitStack
 import json
 import random
 import re
@@ -100,7 +101,11 @@ def ingest_corpus(
     rng = random.Random(seed)
 
     try:
-        with {name: path.open("w", encoding="utf-8", newline="\n") for name, path in temporary_paths.items()} as handles:
+        with ExitStack() as stack:
+            handles = {
+                name: stack.enter_context(path.open("w", encoding="utf-8", newline="\n"))
+                for name, path in temporary_paths.items()
+            }
             for source in files:
                 counters["files"] += 1
                 try:
