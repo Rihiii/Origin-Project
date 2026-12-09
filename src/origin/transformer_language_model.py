@@ -259,21 +259,6 @@ class TransformerLanguageModel:
                 return [zero_tree(item) for item in value]
             return 0.0
 
-        def add_tree(total, gradient):
-            if isinstance(total, list):
-                for index in range(len(total)):
-                    add_tree(total[index], gradient[index])
-            else:
-                return total + gradient
-
-        def accumulate_in_place(total, gradient):
-            if isinstance(total, list):
-                for index in range(len(total)):
-                    accumulate_in_place(total[index], gradient[index])
-            else:
-                # Scalar values are accumulated by the containing list.
-                return
-
         def add_values(total, gradient):
             if isinstance(total, list):
                 for index in range(len(total)):
