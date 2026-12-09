@@ -877,3 +877,46 @@ for item in results:
 
 ### 制限
 今回の検索は単語・文字ペアの一致に基づく軽量な字句検索であり、意味検索やベクトル検索ではありません。モデルが会話から自動で重要事項を判断して保存する機能、検索結果をTransformerへ自動注入する機能、複数ユーザー間のアクセス制御はまだありません。保存する情報は呼び出し側が明示的に選び、ローカルファイルを適切に管理してください。
+
+## Phase 34 — 記憶を使った文章生成
+
+Phase 33の永続メモリをTransformerの文章生成へ接続しました。`src/origin/memory_generation.py` に次の機能を追加しています。
+
+- `generate_memory_augmented_response`: 質問に関連する記憶を検索し、質問と一緒にモデルの入力コンテキストへ詰めて回答文を生成
+- `compare_memory_augmented_generation`: 同じ質問を「記憶あり」と「記憶なし」で生成し、結果を並べて確認
+- 任意でPhase 28の文字n-gram参照比較も実行
+- コンテキスト長を超えないよう、質問末尾を優先して保持し、残りの枠に検索記憶を入れる
+- 使用した記憶、記憶・質問それぞれのトークン数、切り詰めの有無を結果に含める
+
+### 使い方
+
+```python
+from src.origin import (
+    MemoryStore, BPETokenizer, TransformerLanguageModel,
+    generate_memory_augmented_response,
+)
+
+memory = MemoryStore("origin_memory.json")
+memory.add("ORIGINはWindowsで開発する", category="project", importance=5)
+
+tokenizer = BPETokenizer(["ORIGINはWindowsで開発する。"], vocab_size=100)
+model = TransformerLanguageModel(tokenizer.vocabulary_size, context_size=16)
+
+result = generate_memory_augmented_response(
+    model, tokenizer, memory, "ORIGINの開発環境は？",
+    memory_limit=3, max_new_tokens=40, seed=7,
+)
+print(result["answer"])
+print(result["retrieved_memories"])
+```
+
+### Windowsでの確認
+
+```powershell
+python -m unittest discover -s tests -v
+python -m examples.memory_generation_demo
+```
+
+### 重要な制限
+
+これは検索した記憶を入力トークンへ追加する retrieval-augmented generation の最初の実装です。現在のORIGINは小型の次トークン予測モデルであり、指示追従用に十分学習されていません。そのため、記憶が回答に正しく反映される保証や、意味理解・事実性の保証はありません。コンテキストが短い場合は記憶も質問も一部しか渡せません。比較機能のn-gram指標も文字列の表面的な一致を測るだけです。今後は、十分な学習データ・長いコンテキスト・指示形式の学習・回答品質評価を整える必要があります。
