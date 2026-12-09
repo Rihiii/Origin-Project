@@ -1386,3 +1386,26 @@ The preparation step writes `train.jsonl`, `validation.jsonl`, `test.jsonl`, and
 ## ORIGINの実データ学習パイプライン
 
 準備済みJSONLコーパスを再分割せずに学習へ渡し、validation lossで最良チェックポイントを選び、最後にtest splitを一度だけ評価する手順を追加しました。Windowsでのコマンドと評価上の注意は [docs/ORIGIN_TRAINING_PIPELINE.md](docs/ORIGIN_TRAINING_PIPELINE.md) を参照してください。
+
+
+## Phase 44 — 保存済み会話分割とassistant-only SFTの実運用化
+
+会話データの分割と学習を、別々の再現可能な工程として実行できるようにしました。
+
+- prepare_origin_dialogues が会話単位でTrain / Validation / Testへ分割し、3つのJSONLファイルとして保存
+- 分割ファイルの欠落・空データ・不正な会話・完全一致のsplit間重複を監査
+- train_origin_sft が保存済みsplitを再分割せずに読み込み、TrainだけでByteBPE Tokenizerを構築
+- User/Systemメッセージを文脈に残し、Assistant回答トークンとEOSだけを学習ターゲットにする既存SFT経路へ接続
+- Validation品質ゲートで更新候補を採否判定し、Testは学習後の最終評価だけに使用
+- 学習設定、分割監査、Context coverage、Assistant target数、Test loss/accuracyをJSONレポートへ保存
+- 品質ゲートが更新を拒否した場合も、元のBaseline checkpointを残し、レポートに明記
+
+### Windowsでの実行
+
+    python -m examples.prepare_origin_dialogues data/my_dialogues.jsonl --output-dir data/dialogues/processed --seed 42
+    python -m examples.train_origin_sft --split-dir data/dialogues/processed --checkpoint checkpoints/origin-sft.json --report reports/dialogue_sft_run.json
+    python -m unittest discover -s tests -v
+
+入力形式・実行オプション・評価上の注意は [docs/ORIGIN_DIALOGUE_SFT.md](docs/ORIGIN_DIALOGUE_SFT.md) を参照してください。
+
+**重要:** この実装は会話学習の経路を整えたものであり、日本語能力の向上を証明するものではありません。実データでの学習、生成回答の人手評価、独立した未使用データでの比較が必要です。
