@@ -205,13 +205,20 @@ class ConversationSession:
         generated_ids: list[int] = []
         generated_text = ""
         stopped_by = None
+        byte_pieces = getattr(self.tokenizer, "generation_byte_pieces", None)
         for index in range(max_new_tokens):
+            utf8_prefix = (
+                b"".join(byte_pieces[token_id] for token_id in generated_ids)
+                if byte_pieces is not None else b""
+            )
             token = self.model.generate(
                 context, length=1, temperature=temperature,
                 seed=None if seed is None else seed + index,
                 top_k=top_k,
                 repetition_penalty=repetition_penalty,
                 repetition_window=repetition_window,
+                utf8_token_bytes=byte_pieces,
+                utf8_prefix=utf8_prefix,
             )[0]
             eos_token_id = getattr(self.tokenizer, "eos_token_id", None)
             if eos_token_id is not None and token == eos_token_id:
