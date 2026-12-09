@@ -1,8 +1,8 @@
-"""Run a small ORIGIN self-diagnosis and targeted learning cycle."""
+"""Run a bounded ORIGIN self-diagnosis and targeted-learning campaign."""
 from src.origin import CharacterTokenizer, TransformerLanguageModel
-from src.origin.self_improvement import run_self_improvement_cycle
+from src.origin.self_improvement import run_self_improvement_campaign
 
-corpus = "ORIGIN learns patterns. ORIGIN predicts the next token. " * 8
+corpus = "ORIGIN learns patterns. ORIGIN predicts the next token. " * 12
 tokenizer = CharacterTokenizer([corpus])
 ids = tokenizer.encode(corpus)
 samples = [(ids[index - 5:index], ids[index]) for index in range(5, len(ids))]
@@ -13,19 +13,21 @@ model = TransformerLanguageModel(
     tokenizer.vocabulary_size, context_size=5,
     model_dimension=8, num_heads=2, seed=41,
 )
-result = run_self_improvement_cycle(
+result = run_self_improvement_campaign(
     model,
     train_samples,
     validation_samples,
     tokenizer=tokenizer,
-    epochs=1,
+    max_cycles=3,
+    epochs_per_cycle=1,
     batch_size=4,
     max_repeats=2,
     max_extra_samples=200,
     audit_log_path="origin_self_improvement_runs.jsonl",
 )
-print("Weak tokens:", result["diagnosis"]["weak_tokens"][:5])
-print("Training samples:", result["original_training_samples"],
-      "->", result["targeted_training_samples"])
-print("Accepted:", result["improvement_accepted"])
+print("Campaign:", result["format"])
+print("Cycles:", result["cycles_completed"], "/", result["cycles_requested"])
+print("Stop reason:", result["stop_reason"])
+print("Initial validation:", result["initial_validation"])
 print("Final validation:", result["final_validation"])
+print("Validation loss change:", result["validation_loss_change"])
