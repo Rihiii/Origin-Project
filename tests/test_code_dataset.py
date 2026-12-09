@@ -1,0 +1,87 @@
+"""Tests for Origin Architect code dataset preparation and leakage audits."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from src.origin.code_dataset import audit_code_task_splits, prepare_code_task_splits
+
+
+class CodeDatasetPreparationTests(unittest.TestCase):
+    def _task(self, task_id, prompt):
+        return {
+            "id": task_id,
+            "language": "python",
+            "prompt": prompt,
+            "starter_code": "def solve():\n    pass\n",
+            "tests": (
+                "class CandidateTests(unittest.TestCase):\n"
+                "    def test_result(self):\n"
+                "        self.assertEqual(candidate.solve(), 1)\n"
+            ),
+            "category": "fundamentals",
+            "difficulty": "easy",
+            "task_type": "implementation",
+            "provenance": {
+                "source": "originally_authored",
+                "license": "project_internal",
+                "authoring_method": "human",
+                "review_status": "reviewed",
+            },
+        }
+
+    def test_prepare_creates_deterministic_leakage_free_splits(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.jsonl"
+            tasks = [self._task(f"task-{index}", f"Implement operation {index}.") for index in range(10)]
+            source.write_text("".join(json.dumps(task) + "\n" for task in tasks), encoding="utf-8")
+            output = root / "splits"
+            report = prepare_code_task_splits(source, output, seed=7)
+            self.assertFalse(report["errors"])
+            self.assertTrue(report["ready_for_training_review"])
+            self.assertEqual(sum(item["tasks"] for item in report["splits"].values()), 10)
+            first = {name: (output / f"{name}.jsonl").read_text(encoding="utf-8") for name in ("train", "validation", "test")}
+            prepare_code_task_splits(source, output, seed=7)
+            second = {name: (output / f"{name}.jsonl").read_text(encoding="utf-8") for name in first}
+            self.assertEqual(first, second)
+
+    def test_duplicate_content_with_different_ids_is_removed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.jsonl"
+            tasks = [
+                self._task("same-a", "Implement identical operation."),
+                self._task("same-b", "Implement identical operation."),
+                self._task("other-a", "Implement operation A."),
+                self._task("other-b", "Implement operation B."),
+            ]
+            source.write_text("".join(json.dumps(task) + "\n" for task in tasks), encoding="utf-8")
+            report = prepare_code_task_splits(source, root / "splits")
+            self.assertEqual(report["source_tasks"], 4)
+            self.assertEqual(report["duplicates_removed"], 1)
+            self.assertEqual(sum(item["tasks"] for item in report["splits"].values()), 3)
+
+    def test_audit_warns_when_provenance_is_unreviewed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.jsonl"
+            tasks = [self._task(f"task-{index}", f"Implement operation {index}.") for index in range(3)]
+            tasks[0]["provenance"]["review_status"] = "unreviewed"
+            source.write_text("".join(json.dumps(task) + "\n" for task in tasks), encoding="utf-8")
+            report = prepare_code_task_splits(source, root / "splits")
+            self.assertFalse(report["ready_for_training_review"])
+            self.assertTrue(any("contains_unreviewed_tasks" in warning for warning in report["warnings"]))
+
+    def test_audit_detects_cross_split_leakage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            task = self._task("repeated", "Implement repeated operation.")
+            for split in ("train", "validation", "test"):
+                (root / f"{split}.jsonl").write_text(json.dumps(task) + "\n", encoding="utf-8")
+            report = audit_code_task_splits(root)
+            self.assertTrue(any(item.startswith("cross_split_exact_duplicates") for item in report["errors"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
