@@ -1,9 +1,11 @@
 """Security and contract tests for the ORIGIN HTTP API."""
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -20,7 +22,9 @@ class ORIGINAPITests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.database = Path(self.temp_dir.name) / "keys.sqlite3"
         self.store = APIKeyStore(self.database)
-        self.key = self.store.create("test client")["api_key"]
+        created = self.store.create("test client")
+        self.key = created["api_key"]
+        self.prefix = created["key_prefix"]
         self.client = TestClient(create_app(engine=FakeEngine(), key_store=self.store))
 
     def tearDown(self):
@@ -39,7 +43,7 @@ class ORIGINAPITests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 401)
 
-    def test_openai_compatible_chat_response(self):
+    def test_openai_compatible_chat_response_and_usage(self):
         response = self.client.post(
             "/v1/chat/completions",
             headers={"Authorization": f"Bearer {self.key}"},
@@ -49,10 +53,20 @@ class ORIGINAPITests(unittest.TestCase):
         body = response.json()
         self.assertEqual(body["object"], "chat.completion")
         self.assertEqual(body["choices"][0]["message"]["content"], "ORIGIN received: こんにちは")
+        usage = self.client.get("/v1/usage", headers={"Authorization": f"Bearer {self.key}"})
+        self.assertEqual(usage.status_code, 200)
+        self.assertEqual(usage.json()["request_count"], 1)
 
-    def test_revoked_or_unknown_key_is_rejected(self):
+    def test_unknown_key_is_rejected(self):
         response = self.client.get(
             "/v1/models", headers={"Authorization": "Bearer org_live_invalid"}
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_revoked_key_is_rejected(self):
+        self.assertTrue(self.store.revoke(self.prefix))
+        response = self.client.get(
+            "/v1/models", headers={"Authorization": f"Bearer {self.key}"}
         )
         self.assertEqual(response.status_code, 401)
 
@@ -64,19 +78,39 @@ class ORIGINAPITests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 404)
 
-    def test_admin_key_creation_is_disabled_without_secret(self):
-        import os
-        previous = os.environ.pop("ORIGIN_ADMIN_KEY", None)
-        try:
+    def test_admin_key_creation_requires_configured_secret(self):
+        with patch.dict(os.environ, {}, clear=True):
             response = self.client.post(
                 "/admin/v1/api-keys",
                 json={"name": "new client"},
                 headers={"X-ORIGIN-Admin-Key": "anything"},
             )
-            self.assertEqual(response.status_code, 503)
-        finally:
-            if previous is not None:
-                os.environ["ORIGIN_ADMIN_KEY"] = previous
+        self.assertEqual(response.status_code, 503)
+
+    def test_admin_can_create_list_and_revoke_keys(self):
+        with patch.dict(os.environ, {"ORIGIN_ADMIN_KEY": "test-admin-secret"}):
+            headers = {"X-ORIGIN-Admin-Key": "test-admin-secret"}
+            created = self.client.post(
+                "/admin/v1/api-keys", json={"name": "iOS app"}, headers=headers
+            )
+            self.assertEqual(created.status_code, 201)
+            new_key = created.json()
+            self.assertTrue(new_key["api_key"].startswith("org_live_"))
+
+            listed = self.client.get("/admin/v1/api-keys", headers=headers)
+            self.assertEqual(listed.status_code, 200)
+            self.assertTrue(any(item["key_prefix"] == new_key["key_prefix"] for item in listed.json()["data"]))
+
+            revoked = self.client.post(
+                "/admin/v1/api-keys/revoke",
+                json={"key_prefix": new_key["key_prefix"]},
+                headers=headers,
+            )
+            self.assertEqual(revoked.status_code, 200)
+            denied = self.client.get(
+                "/v1/models", headers={"Authorization": f"Bearer {new_key['api_key']}"}
+            )
+            self.assertEqual(denied.status_code, 401)
 
 
 if __name__ == "__main__":
