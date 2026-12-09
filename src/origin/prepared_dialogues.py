@@ -122,6 +122,8 @@ def prepare_dialogue_splits(
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
     temporary_files = []
+    source_dialogues = 0
+    duplicates_removed = 0
     with tempfile.TemporaryDirectory(prefix="origin-dialogue-split-") as temporary:
         connection = sqlite3.connect(Path(temporary) / "source.sqlite3")
         try:
@@ -132,18 +134,22 @@ def prepare_dialogue_splits(
                 "CREATE TABLE groups (fingerprint TEXT PRIMARY KEY, order_key TEXT NOT NULL)"
             )
             for record in iter_dialogue_dataset(input_path):
+                source_dialogues += 1
                 fingerprint = _fingerprint(record)
                 order_key = hashlib.sha256(
                     f"{seed}:{fingerprint}".encode("utf-8")
                 ).hexdigest()
+                inserted = connection.execute(
+                    "INSERT OR IGNORE INTO groups(fingerprint, order_key) VALUES (?, ?)",
+                    (fingerprint, order_key),
+                ).rowcount
+                if not inserted:
+                    duplicates_removed += 1
+                    continue
                 payload = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
                 connection.execute(
                     "INSERT INTO dialogues(fingerprint, payload) VALUES (?, ?)",
                     (fingerprint, payload),
-                )
-                connection.execute(
-                    "INSERT OR IGNORE INTO groups(fingerprint, order_key) VALUES (?, ?)",
-                    (fingerprint, order_key),
                 )
             connection.commit()
             group_count = connection.execute("SELECT COUNT(*) FROM groups").fetchone()[0]
@@ -208,6 +214,8 @@ def prepare_dialogue_splits(
         "test": 1.0 - train_ratio - validation_ratio,
     }
     audit["split_strategy"] = "disk_backed_seeded_hash_of_exact_dialogue_fingerprint"
+    audit["source_dialogues"] = source_dialogues
+    audit["duplicates_removed"] = duplicates_removed
     return audit
 
 
