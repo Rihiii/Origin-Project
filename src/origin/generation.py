@@ -14,6 +14,7 @@ def generate_text(
     temperature: float = 0.8,
     top_k: int | None = None,
     seed: int | None = None,
+    stop_on_eos: bool = True,
 ) -> str:
     """文字列promptの続き最大max_new_tokens個を生成し、promptと結合して返す。
 
@@ -33,9 +34,14 @@ def generate_text(
     if not prompt_ids:
         raise ValueError("prompt must encode to at least one token")
     context = ([0] * max(0, model.context_size - len(prompt_ids)) + prompt_ids)[-model.context_size:]
+    if not isinstance(stop_on_eos, bool):
+        raise ValueError("stop_on_eos must be a boolean")
     generated = model.generate(
         context, length=max_new_tokens, temperature=temperature, seed=seed, top_k=top_k
     )
+    eos_id = getattr(tokenizer, "eos_token_id", None) if stop_on_eos else None
+    if eos_id is not None and eos_id in generated:
+        generated = generated[:generated.index(eos_id)]
     return prompt + tokenizer.decode(generated)
 
 
