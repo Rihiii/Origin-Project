@@ -16,7 +16,7 @@ class MultiFileWorkspaceTests(unittest.TestCase):
         }) if False else validate_workspace_files({
             "pkg/math_utils.py": "def add(a, b): return a + b\n",
         })
-        self.assertEqual(list(files), ["pkg/math_utils.py"])
+        self.assertEqual(list(files), ["pkg/__init__.py", "pkg/math_utils.py"])
 
     def test_rejects_path_traversal(self):
         for path in ("../escape.py", "/absolute.py", "pkg/../../escape.py", "pkg\\escape.py"):
