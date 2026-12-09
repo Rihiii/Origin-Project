@@ -413,6 +413,21 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
             "data": [{"id": "origin", "object": "model", "owned_by": "origin"}],
         }
 
+    @app.get("/v1/model-profiles")
+    def list_model_profiles_endpoint(_: str = Depends(require_api_key)):
+        """List specialist plans without implying their checkpoints are trained."""
+        profiles = list_model_profiles()
+        return {
+            "object": "list",
+            "data": profiles,
+            "available_model_ids": ["origin"],
+            "note": (
+                "Profiles describe specialization targets. Only model ID origin is "
+                "currently exposed for inference; specialist profiles are not "
+                "independently trained or selectable checkpoints yet."
+            ),
+        }
+
     @app.get("/v1/usage")
     def get_usage(api_key: str = Depends(require_api_key)):
         return {"object": "usage", **store.usage(api_key)}
