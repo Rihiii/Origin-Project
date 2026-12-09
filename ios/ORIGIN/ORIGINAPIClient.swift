@@ -29,7 +29,7 @@ private struct ORIGINChatRequest: Encodable {
     let messages: [ORIGINAPIMessage]
     let max_tokens: Int
     let temperature: Double
-    let stream: Bool = false
+    let stream: Bool
 }
 
 private struct ORIGINChatResponse: Decodable {
@@ -137,7 +137,12 @@ struct ORIGINAPIClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(
-            ORIGINChatRequest(messages: messages, max_tokens: maxTokens, temperature: temperature)
+            ORIGINChatRequest(
+                messages: messages,
+                max_tokens: maxTokens,
+                temperature: temperature,
+                stream: false
+            )
         )
 
         let (data, response) = try await URLSession.shared.data(for: request)
