@@ -1,6 +1,7 @@
 """Security and contract tests for the ORIGIN HTTP API."""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import unittest
@@ -61,6 +62,34 @@ class ORIGINAPITests(unittest.TestCase):
         usage = self.client.get("/v1/usage", headers={"Authorization": f"Bearer {self.key}"})
         self.assertEqual(usage.status_code, 200)
         self.assertEqual(usage.json()["request_count"], 1)
+
+    def test_streaming_chat_returns_openai_compatible_sse_deltas(self):
+        response = self.client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {self.key}"},
+            json={
+                "model": "origin",
+                "stream": True,
+                "messages": [{"role": "user", "content": "こんにちは"}],
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/event-stream", response.headers["content-type"])
+        self.assertIn("data: [DONE]", response.text)
+        payloads = [
+            json.loads(line[6:])
+            for line in response.text.splitlines()
+            if line.startswith("data: ") and line != "data: [DONE]"
+        ]
+        content = "".join(
+            item["choices"][0]["delta"].get("content", "")
+            for item in payloads
+        )
+        self.assertEqual(content, "ORIGIN received: こんにちは")
+        self.assertTrue(any(
+            item["choices"][0].get("finish_reason") == "stop"
+            for item in payloads
+        ))
 
     def test_per_key_rate_limit_returns_429(self):
         with patch.dict(os.environ, {"ORIGIN_RATE_LIMIT_PER_MINUTE": "1"}):

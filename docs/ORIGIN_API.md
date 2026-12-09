@@ -55,7 +55,7 @@ The API key is stored in iOS Keychain. The base URL is stored in app preferences
 - `GET /admin/v1/api-keys`: admin-only key listing (prefixes only).
 - `POST /admin/v1/api-keys/revoke`: admin-only key revocation.
 
-Chat requests currently use non-streaming JSON responses. The API enforces request-size bounds, per-key rate limits, bearer-key authentication, model-name validation, and a maximum generation length of 128 tokens. The first iOS integration uses this stable request/response contract; token streaming and server-side conversation persistence are follow-up work.
+Chat requests support both the default JSON response and OpenAI-compatible Server-Sent Events (SSE). Set `"stream": true` on `POST /v1/chat/completions` to receive `data:` events followed by `data: [DONE]`. The Swift client exposes `sendStreaming(..., onDelta:)` for incremental UI updates. The current engine still completes inference before splitting the answer into SSE chunks; true token-by-token model generation is a later inference-engine improvement. The API enforces request-size bounds, per-key rate limits, bearer-key authentication, model-name validation, and a maximum generation length of 128 tokens.
 
 ## 5. Deployment and operational notes
 

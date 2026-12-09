@@ -29,6 +29,7 @@ private struct ORIGINChatRequest: Encodable {
     let messages: [ORIGINAPIMessage]
     let max_tokens: Int
     let temperature: Double
+    let stream: Bool = false
 }
 
 private struct ORIGINChatResponse: Decodable {
@@ -38,6 +39,16 @@ private struct ORIGINChatResponse: Decodable {
             let content: String
         }
         let message: Message
+    }
+    let choices: [Choice]
+}
+
+private struct ORIGINStreamChunk: Decodable {
+    struct Choice: Decodable {
+        struct Delta: Decodable {
+            let content: String?
+        }
+        let delta: Delta
     }
     let choices: [Choice]
 }
@@ -142,6 +153,84 @@ struct ORIGINAPIClient {
               let answer = decoded.choices.first?.message.content else {
             throw ORIGINAPIError.invalidResponse
         }
+        return answer
+    }
+
+    @MainActor
+    func sendStreaming(
+        baseURL: String,
+        apiKey: String,
+        messages: [ORIGINAPIMessage],
+        maxTokens: Int = 128,
+        temperature: Double = 0.7,
+        onDelta: (String) -> Void
+    ) async throws -> String {
+        let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: trimmedURL),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host, !host.isEmpty else {
+            throw ORIGINAPIError.invalidBaseURL
+        }
+        let isLocalDevelopmentHost = ["localhost", "127.0.0.1"].contains(host)
+        guard scheme == "https" || (scheme == "http" && isLocalDevelopmentHost) else {
+            throw ORIGINAPIError.insecureTransport
+        }
+        guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ORIGINAPIError.missingAPIKey
+        }
+
+        components.path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        components.path = (components.path.isEmpty ? "" : "/" + components.path) + "/v1/chat/completions"
+        guard let endpoint = components.url else { throw ORIGINAPIError.invalidBaseURL }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 180
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(
+            ORIGINChatRequest(
+                messages: messages,
+                max_tokens: maxTokens,
+                temperature: temperature,
+                stream: true
+            )
+        )
+
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw ORIGINAPIError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            var errorData = Data()
+            for try await byte in bytes { errorData.append(byte) }
+            let body = try? JSONDecoder().decode(ORIGINAPIErrorBody.self, from: errorData)
+            let fallback = String(data: errorData, encoding: .utf8) ?? "Unknown server error"
+            throw ORIGINAPIError.server(status: http.statusCode, message: body?.detail ?? fallback)
+        }
+
+        var answer = ""
+        var receivedDone = false
+        for try await line in bytes.lines {
+            guard line.hasPrefix("data: ") else { continue }
+            let payload = String(line.dropFirst(6))
+            if payload == "[DONE]" {
+                receivedDone = true
+                break
+            }
+            guard let data = payload.data(using: .utf8),
+                  let chunk = try? JSONDecoder().decode(ORIGINStreamChunk.self, from: data) else {
+                throw ORIGINAPIError.invalidResponse
+            }
+            for choice in chunk.choices {
+                if let content = choice.delta.content, !content.isEmpty {
+                    answer += content
+                    onDelta(content)
+                }
+            }
+        }
+        guard receivedDone else { throw ORIGINAPIError.invalidResponse }
         return answer
     }
 }

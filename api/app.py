@@ -5,6 +5,7 @@ Only ORIGIN checkpoints are loaded; no third-party model provider is called.
 from __future__ import annotations
 
 import hashlib
+import json
 import hmac
 import os
 import secrets
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.origin.conversation import ConversationSession
@@ -212,7 +213,7 @@ def _fit_torch_dialogue_prompt(tokenizer, context_size: int, messages: list[dict
 
     if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
         raise ValueError("context_size must be a positive integer")
-    system_text = "\\n\\n".join(
+    system_text = "\n\n".join(
         item["content"] for item in messages if item["role"] == "system"
     )
     history = [
@@ -288,6 +289,7 @@ class ChatCompletionRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=64)
     max_tokens: int = Field(default=96, ge=1, le=128)
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    stream: bool = False
 
 
 class CreateKeyRequest(BaseModel):
@@ -412,10 +414,49 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         store.record_request(api_key)
+        completion_id = "chatcmpl-" + uuid.uuid4().hex
+        created_at = int(time.time())
+        if request.stream:
+            def event_stream():
+                base = {
+                    "id": completion_id,
+                    "object": "chat.completion.chunk",
+                    "created": created_at,
+                    "model": "origin",
+                }
+                role_event = {
+                    **base,
+                    "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}],
+                }
+                yield "data: " + json.dumps(role_event, ensure_ascii=False) + "\n\n"
+                # Inference currently completes before transport streaming. The response is
+                # then emitted as small SSE deltas so clients can render incrementally.
+                for offset in range(0, len(answer), 12):
+                    chunk = {
+                        **base,
+                        "choices": [{
+                            "index": 0,
+                            "delta": {"content": answer[offset:offset + 12]},
+                            "finish_reason": None,
+                        }],
+                    }
+                    yield "data: " + json.dumps(chunk, ensure_ascii=False) + "\n\n"
+                finish_event = {
+                    **base,
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                }
+                yield "data: " + json.dumps(finish_event, ensure_ascii=False) + "\n\n"
+                yield "data: [DONE]\n\n"
+
+            return StreamingResponse(
+                event_stream(),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
         return {
-            "id": "chatcmpl-" + uuid.uuid4().hex,
+            "id": completion_id,
             "object": "chat.completion",
-            "created": int(time.time()),
+            "created": created_at,
             "model": "origin",
             "choices": [{
                 "index": 0,
