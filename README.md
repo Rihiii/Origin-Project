@@ -298,3 +298,35 @@ python examples/train_transformer_model.py
 
 ### 制限・次の課題
 現在は単一Transformer Block、固定長文字コンテキスト、最終位置の次文字損失を対象とします。複数Blockの積層、バッチ学習、Dropout、学習率スケジューラ、チェックポイント保存、GPU最適化は未実装です。大規模言語モデルの品質や意味理解を実現した段階ではありません。学習データに対する損失低下だけでなく、未使用データでの汎化評価が必要です。
+
+
+
+## Phase 11 — 学習結果の保存と未使用データ評価
+
+Phase 10のTransformerモデルに、JSON形式のチェックポイント保存・復元を追加しました。
+
+### 追加機能
+- `save_checkpoint(path, tokenizer)`: モデル設定、語彙、Embedding、Attention、LayerNorm、FFN、出力層、乱数状態をJSONで保存
+- `TransformerLanguageModel.load_checkpoint(path)`: モデルと対応Tokenizerを復元
+- Python標準ライブラリのJSONを使用し、pickleや外部依存は不使用
+- 復元後の予測確率が保存前と一致することをテスト
+
+### データ評価
+学習例をtrain / validation / testに分割し、Tokenizerはtrain部分だけから作成します。validation/testは学習中に重み更新へ使用せず、未知文字はUNK IDとして扱います。test lossは学習完了後の最終評価にだけ使います。
+
+### 実行方法（Windows）
+```powershell
+python -m unittest discover -s tests -v
+python -m examples.train_transformer_model
+```
+
+### チェックポイント利用例
+```python
+model.save_checkpoint("checkpoints/origin.json", tokenizer)
+restored_model, restored_tokenizer = TransformerLanguageModel.load_checkpoint(
+    "checkpoints/origin.json"
+)
+```
+
+### 制限
+現段階は単一Block・文字単位・固定長コンテキストの小型モデルです。チェックポイントはモデルとTokenizerを保存しますが、学習データそのものは保存しません。validation/testの損失は汎化性能の簡易指標であり、文章理解や会話能力の証明ではありません。
