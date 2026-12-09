@@ -39,11 +39,13 @@ def generate_text(
     if not isinstance(stop_on_eos, bool):
         raise ValueError("stop_on_eos must be a boolean")
     eos_id = getattr(tokenizer, "eos_token_id", None) if stop_on_eos else None
+    byte_pieces = getattr(tokenizer, "generation_byte_pieces", None)
     generated = model.generate(
         context, length=max_new_tokens, temperature=temperature, seed=seed,
         top_k=top_k, eos_token_id=eos_id,
         repetition_penalty=repetition_penalty,
         repetition_window=repetition_window,
+        utf8_token_bytes=byte_pieces,
     )
     if eos_id is not None and eos_id in generated:
         generated = generated[:generated.index(eos_id)]
