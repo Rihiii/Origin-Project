@@ -74,8 +74,8 @@ def create_dialogue_samples(
     """
     if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
         raise ValueError("context_size must be a positive integer")
-    if not isinstance(end_turn_text, str) or not end_turn_text:
-        raise ValueError("end_turn_text must be a non-empty string")
+    if end_turn_text != EOS_TOKEN:
+        raise ValueError("end_turn_text is fixed to the dedicated EOS token")
     add_special_tokens = getattr(tokenizer, "add_special_tokens", None)
     if not callable(add_special_tokens):
         raise TypeError("tokenizer must support add_special_tokens()")
