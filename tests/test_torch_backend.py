@@ -49,6 +49,28 @@ class TorchBackendTests(unittest.TestCase):
             from src.origin.torch_backend import generate_torch_text
             generated = generate_torch_text(model, tokenizer, "### ユーザー:\nこんにちは\n### ORIGIN:\n", max_new_tokens=4, temperature=0)
             self.assertTrue(generated.startswith("### ユーザー:\nこんにちは\n### ORIGIN:\n"))
+            resumed = train_torch_sft(
+                self.samples, self.samples, self.samples, self.tokenizer, checkpoint,
+                context_size=8, model_dimension=8, num_heads=2, num_layers=1,
+                epochs=1, batch_size=4, learning_rate=0.001, device="cpu",
+                resume_from=checkpoint,
+            )
+            self.assertEqual(resumed["resume_from"], str(checkpoint))
+
+    def test_quality_gate_keeps_baseline_when_no_improvement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "baseline.pt"
+            result = train_torch_sft(
+                self.samples, self.samples, self.samples, self.tokenizer, checkpoint,
+                context_size=8, model_dimension=8, num_heads=2, num_layers=1,
+                epochs=1, batch_size=4, learning_rate=1e-30, weight_decay=0.0,
+                device="cpu", quality_gate=True,
+            )
+            self.assertFalse(result["accepted"])
+            self.assertAlmostEqual(
+                result["baseline_validation"]["loss"],
+                result["final_validation"]["loss"], places=7,
+            )
 
     def test_rejects_wrong_sample_context_shape(self):
         with tempfile.TemporaryDirectory() as directory:
