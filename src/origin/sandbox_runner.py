@@ -61,11 +61,8 @@ def evaluate_python_solution_sandboxed(
 
     payload = json.dumps({"code": code, "tests": tests}, ensure_ascii=False)
     runner = (
-        "import json, sys, types, unittest, signal\n"
+        "import json, sys, types, unittest\n"
         "data = json.loads(" + repr(payload) + ")\n"
-        "def _origin_timeout(_signum, _frame): raise TimeoutError('execution time limit exceeded')\n"
-        "signal.signal(signal.SIGALRM, _origin_timeout)\n"
-        "signal.setitimer(signal.ITIMER_REAL, " + repr(float(timeout_seconds)) + ")\n"
         "candidate = types.ModuleType('candidate')\n"
         "exec(compile(data['code'], '<origin-candidate>', 'exec'), candidate.__dict__)\n"
         "sys.modules['candidate'] = candidate\n"
@@ -90,22 +87,23 @@ def evaluate_python_solution_sandboxed(
             "--ulimit=nofile=64:64", "--ulimit=fsize=1048576:1048576",
             "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=16m",
             "--env=PYTHONDONTWRITEBYTECODE=1",
-            "-i", SANDBOX_IMAGE, "python", "-I", "-B", "-",
+            "-i", SANDBOX_IMAGE, "timeout", "-s", "KILL", str(timeout_seconds), "python", "-I", "-B", "-",
         ]
         try:
             with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
                 completed = subprocess.run(
                     command, input=runner, text=True,
                     stdout=stdout, stderr=stderr,
-                    # The in-container SIGALRM limits candidate execution.
+                    # The container-side timeout command limits candidate execution.
                     # This outer deadline allows Docker to pull a missing image.
                     timeout=float(timeout_seconds) + 60.0,
                     check=False,
                 )
             passed = completed.returncode == 0
+            status = "passed" if passed else ("resource_limit_or_timeout" if completed.returncode in {124, 137, 143} else "failed")
             return {
                 "passed": passed,
-                "status": "passed" if passed else "failed",
+                "status": status,
                 "return_code": completed.returncode,
                 "duration_seconds": round(time.perf_counter() - started, 6),
                 "stdout": _tail(stdout_path),
