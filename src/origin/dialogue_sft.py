@@ -1,17 +1,19 @@
 """Train ORIGIN on persisted dialogue splits with assistant-only targets."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from pathlib import Path
 
 from .byte_bpe_tokenizer import ByteBPETokenizer
 from .context_analysis import analyze_dialogue_context_coverage
-from .dialogue_data import ROLE_PREFIX
+from .dialogue_data import EOS_TOKEN, ROLE_PREFIX
 from .dialogue_pipeline import train_dialogues
 from .dialogue_workflow import _build_training_texts
 from .prepared_dialogues import load_prepared_dialogue_splits
 from .transformer_language_model import TransformerLanguageModel
+from .experiment_registry import record_training_run
 
 
 def train_prepared_dialogues(
@@ -29,6 +31,8 @@ def train_prepared_dialogues(
     batch_size: int = 8,
     learning_rate: float = 0.001,
     quality_gate: bool = True,
+    resume_from: str | Path | None = None,
+    audit_log_path: str | Path | None = "reports/training_audit.jsonl",
 ) -> dict:
     """Train using saved splits without reshuffling; fit ByteBPE on train only."""
     if vocab_size < 257:
@@ -49,20 +53,38 @@ def train_prepared_dialogues(
         vocab_size=vocab_size,
         min_frequency=2,
     )
-    model = TransformerLanguageModel(
-        tokenizer.vocabulary_size,
-        context_size=context_size,
-        model_dimension=model_dimension,
-        num_heads=num_heads,
-        num_layers=num_layers,
-        learning_rate=learning_rate,
-        seed=seed,
-    )
+    # Register EOS before model construction so the initial embedding/output tables
+    # already have the final vocabulary shape (no first-step optimizer reset).
+    tokenizer.add_special_tokens([EOS_TOKEN])
+    if resume_from is not None:
+        model, saved_tokenizer = TransformerLanguageModel.load_checkpoint(resume_from)
+        if saved_tokenizer.to_dict() != tokenizer.to_dict():
+            raise ValueError(
+                "resume checkpoint tokenizer does not match the current training split; "
+                "use the original train split and tokenizer settings"
+            )
+        if (model.context_size != context_size or model.model_dimension != model_dimension
+                or model.num_layers != num_layers
+                or model.block.attention.num_heads != num_heads):
+            raise ValueError("resume checkpoint model dimensions do not match requested configuration")
+        model.learning_rate = learning_rate
+    else:
+        model = TransformerLanguageModel(
+            tokenizer.vocabulary_size,
+            context_size=context_size,
+            model_dimension=model_dimension,
+            num_heads=num_heads,
+            num_layers=num_layers,
+            learning_rate=learning_rate,
+            seed=seed,
+        )
 
     checkpoint = Path(checkpoint_path)
     checkpoint.parent.mkdir(parents=True, exist_ok=True)
-    # Keep a usable baseline artifact if the validation quality gate rejects the update.
-    model.save_checkpoint(checkpoint, tokenizer)
+    # Preserve the starting checkpoint on rejection. For a fresh run, write a baseline
+    # first; for resume, the source checkpoint itself remains untouched.
+    if resume_from is None:
+        model.save_checkpoint(checkpoint, tokenizer)
     training = train_dialogues(
         model,
         tokenizer,
@@ -79,6 +101,10 @@ def train_prepared_dialogues(
         tokenizer, splits["train"], context_size
     )
     accepted = bool(training["accepted"])
+    split_hashes = {
+        name: hashlib.sha256((Path(split_dir) / f"{name}.jsonl").read_bytes()).hexdigest()
+        for name in ("train", "validation", "test")
+    }
     report = {
         "format": "origin-dialogue-sft-report",
         "version": 1,
@@ -86,6 +112,7 @@ def train_prepared_dialogues(
         "split_dir": str(split_dir),
         "split_audit": audit,
         "split_counts": {name: len(records) for name, records in splits.items()},
+        "split_sha256": split_hashes,
         "tokenizer_fit_split": "train",
         "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
         "assistant_targets_only": True,
@@ -99,10 +126,12 @@ def train_prepared_dialogues(
             "learning_rate": learning_rate,
             "seed": seed,
             "quality_gate": quality_gate,
+            "resume_from": str(resume_from) if resume_from is not None else None,
         },
         "context_coverage": context_analysis,
         "training": training,
         "checkpoint": str(checkpoint),
+        "resume_from": str(resume_from) if resume_from is not None else None,
         "checkpoint_kind": "candidate" if accepted else "baseline_after_rejected_update",
         "limitations": [
             "Validation and test conversations are not used to fit the tokenizer.",
@@ -115,4 +144,21 @@ def train_prepared_dialogues(
     report_file = Path(report_path)
     report_file.parent.mkdir(parents=True, exist_ok=True)
     report_file.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if audit_log_path is not None:
+        audit_result = {
+            **training.get("training", {}),
+            "accepted": accepted,
+            "checkpoint_saved": training.get("training", {}).get("checkpoint_saved", False),
+        }
+        report["audit_record"] = record_training_run(
+            audit_log_path,
+            audit_result,
+            metadata={
+                "split_sha256": split_hashes,
+                "model_config": report["model_config"],
+                "checkpoint": str(checkpoint),
+                "resume_from": str(resume_from) if resume_from is not None else None,
+            },
+            documents=training_texts,
+        )
     return report
