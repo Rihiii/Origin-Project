@@ -33,7 +33,7 @@ jobs:
       - name: Check ORIGIN evaluation CLI syntax
         run: python -m py_compile examples/evaluate_origin.py src/origin/evaluation.py
       - name: Check ORIGIN programming evaluation syntax
-        run: python -m py_compile examples/evaluate_origin_code.py src/origin/code_tasks.py tests/test_code_tasks.py
+        run: python -m py_compile examples/evaluate_origin_code.py examples/prepare_origin_code_tasks.py src/origin/code_tasks.py src/origin/code_dataset.py tests/test_code_tasks.py tests/test_code_dataset.py
       - name: Check ORIGIN model family syntax
         run: python -m py_compile src/origin/model_family.py tests/test_model_family.py
       - name: Check ORIGIN dialogue audit CLI syntax
@@ -56,6 +56,30 @@ jobs:
           PY
           python -m examples.evaluate_origin_code --tasks data/code_tasks/smoke.jsonl --solutions /tmp/origin-code-solutions.json --output /tmp/origin-code-report.json
           python -c "import json; report=json.load(open('/tmp/origin-code-report.json', encoding='utf-8')); assert report['summary']['passed'] == 1 and report['summary']['pass_rate'] == 1.0"
+      - name: Smoke-test Architect dataset preparation CLI
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          records = []
+          for index in range(10):
+              records.append({
+                  "id": f"smoke-{index}",
+                  "language": "python",
+                  "prompt": f"Implement unique operation {index}.",
+                  "starter_code": "def solve():\\n    pass\\n",
+                  "tests": "class CandidateTests(unittest.TestCase):\\n    def test_value(self):\\n        self.assertEqual(candidate.solve(), 1)\\n",
+                  "category": "fundamentals",
+                  "difficulty": "easy",
+                  "task_type": "implementation",
+                  "provenance": {"source": "ci_smoke", "license": "project_internal", "authoring_method": "automated_fixture", "review_status": "reviewed"}
+              })
+          Path("/tmp/origin-architect-tasks.jsonl").write_text(
+              "".join(json.dumps(item) + "\\n" for item in records), encoding="utf-8"
+          )
+          PY
+          python -m examples.prepare_origin_code_tasks prepare --input /tmp/origin-architect-tasks.jsonl --output-dir /tmp/origin-architect-splits
+          python -m examples.prepare_origin_code_tasks audit --split-dir /tmp/origin-architect-splits
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Run transformer training example
