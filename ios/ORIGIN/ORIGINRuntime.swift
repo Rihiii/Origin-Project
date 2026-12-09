@@ -323,7 +323,7 @@ final class ORIGINRuntime {
             return (0..<modelDimension).map { embeddings[token][$0] + positions[position][$0] }
         }
         for block in blocks {
-            sequence = forwardBlock(sequence, block: block, numHeads: blocks.count >= 0 ? block.attention_query.count : 1)
+            sequence = forwardBlock(sequence, block: block, numHeads: block.attention_query.count)
         }
         guard let features = sequence.last else {
             throw ORIGINRuntimeError.invalidCheckpoint("空のモデル出力です")
@@ -391,12 +391,12 @@ final class ORIGINRuntime {
             }
         }
         let attentionOutput = linear(concatenated, block.attention_output)
-        let residual1 = zip(input, attentionOutput).map { zip($0, $1).map(+) }
+        let residual1 = zip(input, attentionOutput).map { left, right in zip(left, right).map { $0 + $1 } }
         let normalized1 = layerNorm(residual1, gamma: block.attention_gamma, beta: block.attention_beta)
         let hiddenPre = linear(normalized1, block.feed_forward_in, bias: block.feed_forward_in_bias)
         let hidden = hiddenPre.map { $0.map { max(0, $0) } }
         let ffnOutput = linear(hidden, block.feed_forward_out, bias: block.feed_forward_out_bias)
-        let residual2 = zip(normalized1, ffnOutput).map { zip($0, $1).map(+) }
+        let residual2 = zip(normalized1, ffnOutput).map { left, right in zip(left, right).map { $0 + $1 } }
         return layerNorm(residual2, gamma: block.ffn_gamma, beta: block.ffn_beta)
     }
 }
