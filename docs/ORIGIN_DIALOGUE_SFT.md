@@ -25,9 +25,9 @@ At least three unique conversations are required. Very small datasets produce un
 
 The tokenizer is fitted only on the training conversations. User/system tokens remain in the model context, but loss targets are created only for assistant answer tokens and the end-of-turn marker. Validation is used by the quality gate; test is evaluated after training and is not used for updates or checkpoint selection.
 
-The quality gate saves the updated candidate only when validation loss improves. If it rejects the update, the checkpoint path still contains the original baseline model, and the report marks checkpoint_kind accordingly. Use --no-quality-gate only when you intentionally want to keep the trained candidate regardless of validation loss.
+The quality gate saves the updated candidate only when validation loss improves. If it rejects the update, the output checkpoint remains the starting baseline. Use --no-quality-gate only when you intentionally want to keep the trained candidate regardless of validation loss. Every run also writes a JSONL provenance record by default to reports/training_audit.jsonl; it stores SHA-256 fingerprints of training documents and split files, not raw conversation text.
 
-## 4. Inspect the report
+## 4. Continue training from a checkpoint\n\nAfter a successful run, continue training without random reinitialization:\n\n    python -m examples.train_origin_sft --split-dir data/dialogues/processed --checkpoint checkpoints/origin-sft-v2.json --resume-from checkpoints/origin-sft.json --report reports/dialogue_sft_resume.json --epochs 2\n\nThe resume path must have the exact same tokenizer (including merge rules) and model dimensions. The checkpoint restores model weights, Adam optimizer moments, and model RNG state. The tokenizer is rebuilt from the current Train split and compared to the saved tokenizer; mismatches stop before training. The output checkpoint starts as a copy of the resumed baseline, so a rejected quality-gate update does not destroy it. To disable the audit log, pass --audit-log with an empty value.\n\n## 5. Inspect the report
 
 reports/dialogue_sft_run.json contains:
 - exact persisted split counts and audit results;
@@ -40,7 +40,7 @@ reports/dialogue_sft_run.json contains:
 
 Loss and next-token accuracy are teacher-forced token metrics. They do not establish that answers are factually correct, useful, safe, coherent, or natural Japanese. Review generated responses manually and evaluate on a separate held-out prompt set before making quality claims.
 
-## 5. Small CPU-friendly smoke run
+## 6. Benchmark generation profiles on held-out dialogues\n\nUse the Test split (or a separate held-out prompt set) to compare greedy, balanced, and creative decoding on identical prompts:\n\n    python -m examples.benchmark_origin_generation --checkpoint checkpoints/origin-sft.json --dialogues data/dialogues/processed/test.jsonl --output reports/generation_benchmark.json --max-new-tokens 96\n\nThe report contains full generated examples and lexical/repetition/speed diagnostics. These automatic metrics are only diagnostics; manually review relevance, factuality, Japanese grammar, instruction following and safety. Never select hyperparameters repeatedly against the final Test split.\n\n## 7. Small CPU-friendly smoke run
 
     python -m examples.train_origin_sft --split-dir data/dialogues/processed --checkpoint checkpoints/origin-sft-smoke.json --report reports/origin-sft-smoke.json --vocab-size 270 --context-size 16 --model-dimension 8 --heads 2 --layers 1 --epochs 1 --batch-size 2 --no-quality-gate
 
