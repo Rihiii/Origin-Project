@@ -17,14 +17,31 @@ metadata, not a trained model or a downloadable checkpoint.
 | Model ID | Display name | Focus | Current catalog status |
 |---|---|---|---|
 | `origin-architect` | Origin Architect | Programming and software engineering | First specialist |
+| `origin-oracle` | Origin Oracle | Conversation, long-form generation, and deep analysis | Second specialist |
 | `origin-scholar` | Origin Scholar | Education and knowledge explanation | Proposed |
 | `origin-reasoner` | Origin Reasoner | Logic, mathematics, and reasoning | Proposed |
 | `origin-creator` | Origin Creator | Creative writing and ideation | Proposed |
 | `origin-companion` | Origin Companion | Natural conversation | Proposed |
 | `origin-general` | Origin General | Broad general-purpose intelligence | Long-term |
 
-Only Origin Architect is selected as the first specialist at this stage. The
-other names are proposals and can be renamed before their training work begins.
+Origin Architect is the first specialist, and Origin Oracle is the second specialist in the planned development order. The remaining names are proposals and can be renamed before their training work begins.
+
+## Second release gate: Origin Oracle
+
+Origin Oracle is intended to excel at:
+
+- natural, nuanced multi-turn conversation
+- coherent long-form writing with useful structure
+- deep analysis of difficult questions and competing viewpoints
+- synthesis and summarization across long context
+- careful explanations that distinguish evidence, inference, and uncertainty
+
+Oracle's evaluation must go beyond answer fluency. It should measure long-context
+retention, factual consistency across long outputs, reasoning depth, source
+faithfulness, and conversational continuity. It should not be treated as a
+replacement for Origin Reasoner: Oracle emphasizes broad analytical discussion
+and communication, while Reasoner will focus more narrowly on formal logic,
+mathematics, and verifiable multi-step problem solving.
 
 ## How a specialist becomes available
 
