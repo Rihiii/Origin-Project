@@ -8,7 +8,7 @@ from pathlib import Path
 from .tokenizer import TokenizerProtocol
 
 END_TURN_TEXT = "\n### 会話終了###\n"
-ROLE_PREFIX = {"system": "### システム:\\n", "user": "### ユーザー:\\n", "assistant": "### ORIGIN:\\n"}
+ROLE_PREFIX = {"system": "### システム:\n", "user": "### ユーザー:\n", "assistant": "### ORIGIN:\n"}
 _ALLOWED_ROLES = ("system", "user", "assistant")
 
 
@@ -54,7 +54,7 @@ def format_dialogue_prompt(messages: Iterable[Mapping], *, include_final_assista
         role = message["role"]
         if role not in ROLE_PREFIX:
             raise ValueError(f"unsupported role: {role}")
-        records.append(ROLE_PREFIX[role] + message["content"].strip() + "\\n")
+        records.append(ROLE_PREFIX[role] + message["content"].strip() + "\n")
     if include_final_assistant_prefix:
         records.append(ROLE_PREFIX["assistant"])
     return "".join(records)
@@ -106,9 +106,9 @@ def save_dialogue_dataset(path: str | Path, dialogues: Iterable[Mapping]) -> int
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".tmp")
-    with temporary.open("w", encoding="utf-8", newline="\\n") as handle:
+    with temporary.open("w", encoding="utf-8", newline="\n") as handle:
         for record in records:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\\n")
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
     temporary.replace(destination)
     return len(records)
 
