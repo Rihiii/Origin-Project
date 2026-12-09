@@ -40,6 +40,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         report = export_architect_dialogue_splits(args.split_dir, args.output_dir)
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.command == "export-sft":
+        return 0 if report["training_safety"]["approved"] else 1
     return 0 if not report["errors"] else 1
 
 
