@@ -8,7 +8,7 @@ from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
 from src.origin.dialogue_data import EOS_TOKEN, create_dialogue_samples
 from src.origin.torch_backend import (train_torch_sft, load_torch_checkpoint,
     generate_torch_text, iter_generate_torch_text, benchmark_torch_kv_cache,
-    _make_samples_mmap_dataset)
+    _make_samples_mmap_dataset, _make_buffered_shuffle_sampler)
 
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "optional PyTorch dependency is not installed")
@@ -59,6 +59,17 @@ class TorchBackendTests(unittest.TestCase):
         )
         self.assertEqual(len(streamed), 3)
         self.assertEqual(streamed[1][0].tolist(), [6, 7, 8, 9])
+
+    def test_buffered_shuffle_sampler_is_complete_and_reproducible(self):
+        import torch
+        dataset = list(range(1000))
+        first = list(_make_buffered_shuffle_sampler(dataset, torch, buffer_size=37, seed=123))
+        second = list(_make_buffered_shuffle_sampler(dataset, torch, buffer_size=37, seed=123))
+        self.assertEqual(first, second)
+        self.assertEqual(sorted(first), dataset)
+        self.assertNotEqual(first, dataset)
+        with self.assertRaises(ValueError):
+            _make_buffered_shuffle_sampler(dataset, torch, buffer_size=0)
 
     def test_cpu_training_saves_loadable_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
