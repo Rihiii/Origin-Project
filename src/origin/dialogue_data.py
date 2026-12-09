@@ -1,0 +1,127 @@
+"""Validated multi-turn dialogue datasets and assistant-only next-token samples."""
+from __future__ import annotations
+
+import json
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+
+from .tokenizer import TokenizerProtocol
+
+END_TURN_TEXT = "\n### 会話終了###\n"
+ROLE_PREFIX = {"system": "### システム:\\n", "user": "### ユーザー:\\n", "assistant": "### ORIGIN:\\n"}
+_ALLOWED_ROLES = ("system", "user", "assistant")
+
+
+def validate_dialogues(dialogues: Iterable[Mapping]) -> list[dict]:
+    """Validate conversations: optional system, then alternating user/assistant, ending assistant."""
+    normalized = []
+    for dialogue_index, dialogue in enumerate(dialogues):
+        if not isinstance(dialogue, Mapping):
+            raise TypeError(f"dialogue {dialogue_index} must be a mapping")
+        messages = dialogue.get("messages")
+        if not isinstance(messages, list) or not messages:
+            raise ValueError(f"dialogue {dialogue_index} messages must be a non-empty list")
+        clean = []
+        for message_index, message in enumerate(messages):
+            if not isinstance(message, Mapping):
+                raise TypeError(f"message {message_index} must be a mapping")
+            role, content = message.get("role"), message.get("content")
+            if role not in _ALLOWED_ROLES:
+                raise ValueError(f"unsupported role at dialogue {dialogue_index}, message {message_index}")
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError(f"message content at dialogue {dialogue_index}, message {message_index} must be non-empty")
+            clean.append({"role": role, "content": content.strip()})
+        start = 1 if clean[0]["role"] == "system" else 0
+        if start and len(clean) == 1:
+            raise ValueError("system message must be followed by a user message")
+        expected = "user"
+        for message in clean[start:]:
+            if message["role"] != expected:
+                raise ValueError("dialogue messages must alternate user and assistant roles")
+            expected = "assistant" if expected == "user" else "user"
+        if expected != "user":
+            raise ValueError("each dialogue must end with an assistant message")
+        normalized.append({"messages": clean})
+    if not normalized:
+        raise ValueError("dialogue dataset must not be empty")
+    return normalized
+
+
+def format_dialogue_prompt(messages: Iterable[Mapping], *, include_final_assistant_prefix: bool = False) -> str:
+    """Render validated messages into a role-labelled causal-LM prompt."""
+    records = []
+    for message in messages:
+        role = message["role"]
+        if role not in ROLE_PREFIX:
+            raise ValueError(f"unsupported role: {role}")
+        records.append(ROLE_PREFIX[role] + message["content"].strip() + "\\n")
+    if include_final_assistant_prefix:
+        records.append(ROLE_PREFIX["assistant"])
+    return "".join(records)
+
+
+def create_dialogue_samples(
+    tokenizer: TokenizerProtocol,
+    dialogues: Iterable[Mapping],
+    context_size: int,
+    *,
+    end_turn_text: str = END_TURN_TEXT,
+) -> list[tuple[list[int], int]]:
+    """Create next-token samples for assistant messages only, including a learned end marker.
+
+    The end marker is encoded by the supplied tokenizer as ordinary text, not as a
+    dedicated vocabulary ID. Build the tokenizer from the complete dialogue corpus
+    before constructing the model so every training target is representable.
+    """
+    if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
+        raise ValueError("context_size must be a positive integer")
+    if not isinstance(end_turn_text, str) or not end_turn_text:
+        raise ValueError("end_turn_text must be a non-empty string")
+    samples = []
+    for dialogue in validate_dialogues(dialogues):
+        history = []
+        for message in dialogue["messages"]:
+            role_prefix = ROLE_PREFIX[message["role"]]
+            role_ids = tokenizer.encode(role_prefix)
+            history.extend(role_ids)
+            content_ids = tokenizer.encode(message["content"] + ("\n" if message["role"] != "assistant" else ""))
+            if message["role"] == "assistant":
+                content_ids += tokenizer.encode(end_turn_text)
+                for target in content_ids:
+                    context = history[-context_size:]
+                    if len(context) < context_size:
+                        context = [0] * (context_size - len(context)) + context
+                    samples.append((context, target))
+                    history.append(target)
+            else:
+                history.extend(content_ids)
+    if not samples:
+        raise ValueError("dialogues contain no assistant targets")
+    return samples
+
+
+def save_dialogue_dataset(path: str | Path, dialogues: Iterable[Mapping]) -> int:
+    """Save validated conversations as UTF-8 JSONL."""
+    records = validate_dialogues(dialogues)
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".tmp")
+    with temporary.open("w", encoding="utf-8", newline="\\n") as handle:
+        for record in records:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\\n")
+    temporary.replace(destination)
+    return len(records)
+
+
+def load_dialogue_dataset(path: str | Path) -> list[dict]:
+    """Load and validate a UTF-8 JSONL dialogue dataset."""
+    records = []
+    with Path(path).open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError as error:
+                raise ValueError(f"invalid JSON on line {line_number}") from error
+    return validate_dialogues(records)
