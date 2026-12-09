@@ -101,6 +101,27 @@ class ConversationSessionTests(unittest.TestCase):
             result["answer"],
         )
 
+    def test_byte_bpe_reply_emits_incremental_utf8_callbacks(self):
+        from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
+
+        tokenizer = ByteBPETokenizer(
+            ["会話の流れを踏まえて返答してください。こんにちは。ORIGINです。"],
+            vocab_size=275,
+        )
+        model = TransformerLanguageModel(
+            tokenizer.vocabulary_size, context_size=96,
+            model_dimension=4, num_heads=2, seed=407,
+        )
+        session = ConversationSession(model, tokenizer)
+        chunks = []
+        result = session.reply(
+            "こんにちは", max_new_tokens=24, temperature=0.8,
+            seed=408, stop_sequences=(), on_token=chunks.append,
+        )
+        self.assertTrue(chunks)
+        self.assertEqual("".join(chunks).strip(), result["answer"])
+        self.assertNotIn(chr(0xFFFD), "".join(chunks))
+
     def test_clear_persists_empty_history(self):
         session = ConversationSession(self.model, self.tokenizer, self.history_path)
         session.turns = [{"role": "user", "content": "質問", "created_at": "t"}]
