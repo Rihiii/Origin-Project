@@ -1,0 +1,3 @@
+# Optional accelerator backend; install separately from the standard-library core.
+# Choose a PyTorch wheel matching your operating system, Python version and CUDA setup.
+torch>=2.3
