@@ -245,3 +245,24 @@ The command will intentionally refuse to train until those tasks are reviewed
 and their provenance is confirmed. The initial dataset is also far too small
 to establish general programming ability; expand it substantially before
 interpreting benchmark results as meaningful.
+
+
+To continue a previous run, provide `--resume-from` with a compatible
+ORIGIN PyTorch SFT checkpoint. The pipeline deterministically recreates the
+train-only tokenizer and refuses to resume if the vocabulary, model dimensions,
+or architecture differ:
+
+```powershell
+python -m examples.train_origin_architect \
+  --tasks data/architect_tasks/source.jsonl \
+  --work-dir data/architect_training \
+  --checkpoint checkpoints/origin-architect-next.pt \
+  --resume-from checkpoints/origin-architect.pt \
+  --device auto \
+  --epochs 2
+```
+
+Keep the source task file, split seed, tokenizer vocabulary size, context size,
+model dimensions, and architecture unchanged when resuming. The full
+configuration and source/checkpoint fingerprints are written to the pipeline
+report.
