@@ -96,6 +96,42 @@ class TransformerLanguageModelTests(unittest.TestCase):
         for left, right in zip(expected, actual):
             self.assertAlmostEqual(left, right, places=12)
 
+    def test_repetition_penalty_can_suppress_recently_generated_token(self):
+        tokenizer = CharacterTokenizer(["AB"])
+        model = TransformerLanguageModel(
+            tokenizer.vocabulary_size, context_size=2, model_dimension=4,
+            num_heads=2, seed=151,
+        )
+        token_a = tokenizer.encode("A")[0]
+        token_b = tokenizer.encode("B")[0]
+        probabilities = [0.0] * tokenizer.vocabulary_size
+        probabilities[token_a] = 0.45
+        probabilities[token_b] = 0.55
+        model.predict_proba = lambda context: probabilities
+        without_penalty = model.generate(
+            [token_a, token_b], length=1, temperature=0, seed=1,
+        )
+        with_penalty = model.generate(
+            [token_a, token_b], length=1, temperature=0, seed=1,
+            repetition_penalty=2.0, repetition_window=2,
+        )
+        self.assertEqual(without_penalty, [token_b])
+        self.assertEqual(with_penalty, [token_a])
+
+    def test_repetition_penalty_arguments_are_validated(self):
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, seed=157,
+        )
+        for kwargs in (
+            {"repetition_penalty": 0.9},
+            {"repetition_penalty": float("nan")},
+            {"repetition_window": -1},
+            {"repetition_window": 1.5},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                model.generate(self.samples[0][0], length=0, **kwargs)
+
     def test_checkpoint_rejects_unknown_format(self) -> None:
         import tempfile
         from pathlib import Path
