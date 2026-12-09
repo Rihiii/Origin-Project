@@ -58,6 +58,8 @@ final class ChatViewModel: ObservableObject {
     @Published var showSettings = false
     @Published var alertText: String?
     @Published var isGenerating = false
+    @Published var isTestingConnection = false
+    @Published var connectionMessage = ""
     @Published var serverURL = UserDefaults.standard.string(forKey: "origin.api.baseURL") ?? ""
     @Published var apiKey = ORIGINAPIKeychain.load() ?? ""
 
@@ -97,6 +99,25 @@ final class ChatViewModel: ObservableObject {
             }
         } catch {
             alertText = "APIキーをKeychainへ保存できませんでした: \(error.localizedDescription)"
+        }
+    }
+
+    func testAPIConnection() {
+        guard apiConfigured else {
+            connectionMessage = "サーバーURLとAPIキーを入力してください。"
+            return
+        }
+        isTestingConnection = true
+        connectionMessage = "接続を確認しています…"
+        let url = serverURL
+        let key = apiKey
+        Task {
+            do {
+                connectionMessage = try await apiClient.testConnection(baseURL: url, apiKey: key)
+            } catch {
+                connectionMessage = error.localizedDescription
+            }
+            isTestingConnection = false
         }
     }
 
@@ -315,6 +336,21 @@ struct APISettingsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
+                    Button {
+                        viewModel.testAPIConnection()
+                    } label: {
+                        HStack {
+                            Text("接続テスト")
+                            Spacer()
+                            if viewModel.isTestingConnection { ProgressView() }
+                        }
+                    }
+                    .disabled(viewModel.isTestingConnection)
+                    if !viewModel.connectionMessage.isEmpty {
+                        Text(viewModel.connectionMessage)
+                            .font(.footnote)
+                            .foregroundStyle(viewModel.connectionMessage.hasPrefix("接続成功") ? .green : .secondary)
+                    }
                     Button("接続設定を保存") { viewModel.saveAPISettings() }
                         .frame(maxWidth: .infinity, alignment: .center)
                     Button("APIキーを削除", role: .destructive) {
