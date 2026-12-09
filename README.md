@@ -224,3 +224,30 @@ python -m unittest discover -s tests -v
 これはMulti-Head Self-Attention単体の教育用実装です。`train_step` は入力系列を教師系列に近づける簡易的なMSE学習であり、次トークン予測の言語モデル学習ではありません。まだ残差接続、Layer Normalization、Feed Forward Network、Transformer Block、Attentionモデル全体の学習ループはありません。大規模データやGPU向けに最適化された実装でもありません。
 
 次は残差接続・Layer Normalization・Feed Forward Networkを組み合わせ、Transformer Blockの構成へ進みます。
+
+## Phase 8 — Transformer Blockの構築
+
+`TransformerBlock` を追加し、Transformerの基本的な構成要素を1つの処理にまとめました。
+
+### Blockの処理順
+1. Multi-Head Self-Attention
+2. 入力との残差接続
+3. Layer Normalization
+4. Position-wise Feed Forward Network（Linear → ReLU → Linear）
+5. もう一度残差接続
+6. Layer Normalization
+
+### 追加したファイル
+- `src/origin/transformer_block.py`: Block本体とLayer Normalization
+- `tests/test_transformer_block.py`: 形状、正規化、因果マスク等のテスト
+
+### 実行方法
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### 現在の制限
+Phase 8で完成したのはTransformer Blockのforward計算です。Attentionの射影行列とFeed Forwardの重みは初期化されていますが、**Block全体を通した誤差逆伝播・学習処理はまだありません**。Layer Normalizationのgamma/betaも現在は初期値のままです。また、既存のEmbeddingLanguageModelへの接続、次トークン予測学習、複数Blockの積層は未実装です。
+
+次は、位置エンコーディングとEmbeddingを接続し、Transformer Blockを使った次トークン予測モデルへ進むための学習経路を作ります。
