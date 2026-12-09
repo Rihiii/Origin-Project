@@ -57,8 +57,10 @@ final class ChatViewModel: ObservableObject {
     @Published var showImporter = false
     @Published var alertText: String?
     @Published var isImporting = false
+    private var runtime: ORIGINRuntime?
+    @Published var isGenerating = false
 
-    var runtimeReady: Bool { false }
+    var runtimeReady: Bool { runtime != nil }
 
     func importCheckpoint(_ result: Result<[URL], Error>) {
         do {
@@ -67,9 +69,18 @@ final class ChatViewModel: ObservableObject {
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
             let data = try Data(contentsOf: url)
-            checkpoint = try CheckpointSummary.read(from: data)
+            let loadedRuntime = try ORIGINRuntime(data: data)
+            runtime = loadedRuntime
+            checkpoint = CheckpointSummary(
+                version: 5,
+                vocabularySize: loadedRuntime.vocabularySize,
+                contextSize: loadedRuntime.contextSize,
+                modelDimension: loadedRuntime.modelDimension,
+                layers: loadedRuntime.layerCount,
+                tokenizerType: loadedRuntime.tokenizerType
+            )
             checkpointName = url.lastPathComponent
-            messages.append(ChatMessage(role: .system, text: "チェックポイントを確認しました。語彙数: \(checkpoint?.vocabularySize ?? 0)、Tokenizer: \(checkpoint?.tokenizerType ?? "-")。"))
+            messages.append(ChatMessage(role: .system, text: "ORIGINモデルを読み込みました。語彙数: \(loadedRuntime.vocabularySize)、Context: \(loadedRuntime.contextSize)、Layers: \(loadedRuntime.layerCount)。この端末内で推論します。"))
         } catch {
             alertText = error.localizedDescription
         }
@@ -77,13 +88,37 @@ final class ChatViewModel: ObservableObject {
 
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !isGenerating else { return }
+        guard let runtime else {
+            alertText = "先にORIGINのByte BPEチェックポイントを読み込んでください。"
+            return
+        }
+        let previousHistory: [(role: String, content: String)] = messages.compactMap { item in
+            switch item.role {
+            case .user: return ("user", item.text)
+            case .assistant: return ("assistant", item.text)
+            case .system: return nil
+            }
+        }
         messages.append(ChatMessage(role: .user, text: text))
         draft = ""
-        messages.append(ChatMessage(
-            role: .system,
-            text: "現在のiOS版はネイティブチャット画面とチェックポイント確認に対応しています。Python版Transformerの推論処理はまだiOSへ移植されていないため、この端末上での回答生成は未対応です。"
-        ))
+        isGenerating = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let answer: String
+            do {
+                answer = try runtime.reply(to: text, history: previousHistory, maxNewTokens: 96)
+            } catch {
+                DispatchQueue.main.async {
+                    self.isGenerating = false
+                    self.alertText = error.localizedDescription
+                }
+                return
+            }
+            DispatchQueue.main.async {
+                self.messages.append(ChatMessage(role: .assistant, text: answer))
+                self.isGenerating = false
+            }
+        }
     }
 }
 
@@ -185,8 +220,8 @@ struct ContentView: View {
                     .frame(width: 42, height: 42)
                     .background(Color.green, in: Circle())
             }
-            .disabled(viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .opacity(viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
+            .disabled(viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isGenerating)
+            .opacity(viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isGenerating ? 0.45 : 1)
         }
         .padding(.horizontal, 14)
         .padding(.top, 10)
