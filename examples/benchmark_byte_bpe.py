@@ -36,7 +36,7 @@ def main() -> None:
         with source.open("r", encoding="utf-8") as handle:
             for line in handle:
                 record_count += 1
-                yield line.rstrip("\\r\\n")
+                yield line.rstrip("\r\n")
 
     started = perf_counter()
     tokenizer = ByteBPETokenizer.from_stream(
@@ -63,7 +63,7 @@ def main() -> None:
     else:
         destination = Path(args.report)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(rendered + "\\n", encoding="utf-8")
+        destination.write_text(rendered + "\n", encoding="utf-8")
         print(rendered)
 
 
