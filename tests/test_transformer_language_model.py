@@ -127,7 +127,7 @@ class TransformerLanguageModelTests(unittest.TestCase):
         # is incomplete. The decoder must choose E3 -> 81 -> 82 instead.
         probabilities = [0.0, 0.8, 0.9, 0.7, 0.6, 0.75]
         model.predict_proba = lambda context: probabilities
-        pieces = (None, b"\\xe3", b"\\x81", b"\\x82", b"A", None)
+        pieces = (None, b"\xe3", b"\x81", b"\x82", b"A", None)
         generated = model.generate(
             [1, 1], length=3, temperature=0, eos_token_id=5,
             utf8_token_bytes=pieces,
@@ -141,14 +141,14 @@ class TransformerLanguageModelTests(unittest.TestCase):
             num_heads=2, seed=167,
         )
         model.predict_proba = lambda context: [0.0, 0.9, 0.8]
-        pieces = (None, b"\\x81", b"A")
+        pieces = (None, b"\x81", b"A")
         with self.assertRaises(ValueError):
             model.generate([1, 1], length=1, utf8_token_bytes=pieces,
-                           utf8_prefix=b"\\xff")
+                           utf8_prefix=b"\xff")
         # A continuation byte cannot stand alone as the final output.
         generated = model.generate(
             [1, 1], length=1, temperature=0,
-            utf8_token_bytes=pieces, utf8_prefix=b"\\xe3",
+            utf8_token_bytes=pieces, utf8_prefix=b"\xe3",
         )
         self.assertEqual(generated, [])
 
