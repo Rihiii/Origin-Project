@@ -102,6 +102,52 @@ class TorchBackendTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 train_torch_sft(**kwargs, precision="fp16")
 
+    def test_gradient_accumulation_matches_full_batch_with_partial_tail(self):
+        import torch
+
+        samples = [
+            ([1, 2, 3, 4, 5, 6, 7, 8], 9),
+            ([2, 3, 4, 5, 6, 7, 8, 9], 10),
+            ([3, 4, 5, 6, 7, 8, 9, 10], 11),
+            ([4, 5, 6, 7, 8, 9, 10, 11], 12),
+            ([5, 6, 7, 8, 9, 10, 11, 12], 13),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            accumulated_path = Path(directory) / "accumulated.pt"
+            full_batch_path = Path(directory) / "full-batch.pt"
+            common = dict(
+                train_samples=samples,
+                validation_samples=samples,
+                test_samples=samples,
+                tokenizer=self.tokenizer,
+                context_size=8,
+                model_dimension=8,
+                num_heads=2,
+                num_layers=1,
+                epochs=1,
+                learning_rate=0.001,
+                weight_decay=0.0,
+                gradient_clip=100.0,
+                seed=123,
+                device="cpu",
+                quality_gate=False,
+            )
+            train_torch_sft(
+                **common, checkpoint_path=accumulated_path,
+                batch_size=2, gradient_accumulation_steps=2,
+            )
+            train_torch_sft(
+                **common, checkpoint_path=full_batch_path,
+                batch_size=4, gradient_accumulation_steps=1,
+            )
+            accumulated = torch.load(accumulated_path, map_location="cpu", weights_only=False)
+            full_batch = torch.load(full_batch_path, map_location="cpu", weights_only=False)
+            for name, expected in full_batch["model_state"].items():
+                self.assertTrue(
+                    torch.allclose(accumulated["model_state"][name], expected, atol=1e-6, rtol=1e-5),
+                    msg=f"gradient accumulation mismatch in {name}",
+                )
+
     def test_rejects_wrong_sample_context_shape(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(ValueError):
