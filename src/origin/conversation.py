@@ -219,6 +219,7 @@ class ConversationSession:
                 repetition_window=repetition_window,
                 utf8_token_bytes=byte_pieces,
                 utf8_prefix=utf8_prefix,
+                utf8_final=(index == max_new_tokens - 1),
             )[0]
             eos_token_id = getattr(self.tokenizer, "eos_token_id", None)
             if eos_token_id is not None and token == eos_token_id:
