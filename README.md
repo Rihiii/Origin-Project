@@ -1025,3 +1025,50 @@ from src.origin.dialogue_data import END_TURN_TEXT
 **既存モデルを会話学習へ移行する手順:** 先にTokenizerへEOSを登録し、`model.resize_vocabulary(tokenizer.vocabulary_size)` を実行してから新しいチェックポイントを保存します。学習済みのEOS出力行はランダム初期化なので、会話データで学習する必要があります。
 
 **制限:** EOSは終了位置を制御する仕組みであり、返答内容の意味や正確さを改善するものではありません。EOSを学習していないモデルが自然に適切な位置でEOSを出すとは限りません。
+
+
+## Phase 39 — 会話単位の分割と学習パイプライン
+
+`src/origin/dialogue_pipeline.py` に、会話データを実際の学習へつなぐ処理を追加しました。
+
+- `split_dialogues`: 会話全体を単位としてTrain / Validation / Testへ分割。同じ会話の別ターンが別splitへ混ざるデータ漏洩を防止し、seedで再現可能
+- `split_dialogue_file`: JSONLを読み込んで同じ分割を実行
+- `train_dialogues`: assistant返答トークンと専用EOSだけを学習対象にして学習。Validation Lossで品質ゲートを使い、Testは最後の評価だけに使用
+- EOS登録後にTokenizerとモデルの語彙サイズを同期。既存トークン行は保持
+- 学習会話数・各splitのターゲットトークン数・Test Lossをレポート
+- `examples/dialogue_training_demo.py`: 小規模・CPUのみで動く実行例
+
+### 使用例
+
+```python
+from src.origin import CharacterTokenizer, TransformerLanguageModel
+from src.origin.dialogue_pipeline import split_dialogue_file, train_dialogues
+
+splits = split_dialogue_file("dialogues.jsonl", seed=42)
+training_text = [
+    message["content"]
+    for dialogue in splits["train"]
+    for message in dialogue["messages"]
+]
+tokenizer = CharacterTokenizer(training_text + ["### ユーザー:\\n### ORIGIN:\\n"])
+model = TransformerLanguageModel(
+    tokenizer.vocabulary_size, context_size=64,
+    model_dimension=8, num_heads=2,
+)
+result = train_dialogues(
+    model, tokenizer, splits["train"], splits["validation"], splits["test"],
+    epochs=5, batch_size=8,
+)
+print(result["test_metrics"])
+```
+
+### Windowsでの確認
+
+```powershell
+python -m unittest discover -s tests -v
+python -m examples.dialogue_training_demo
+```
+
+### 注意点・制限
+
+Tokenizerは必ずTrain会話だけから構築してください。このAPIはその前提を説明・支援しますが、TokenizerがValidation/Testの内容を事前に学習していないかまでは判定できません。データが少ない場合は各splitの件数が少なく、Test Lossも不安定です。Testは学習や採否判断に使いません。品質ゲートはValidationの次トークン損失だけで判断し、返答の意味・正確さ・自然さを保証しません。小さなデモでORIGINが実用的な会話AIになったことを意味しません。
