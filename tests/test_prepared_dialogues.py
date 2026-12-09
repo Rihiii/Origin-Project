@@ -185,5 +185,30 @@ class PreparedDialogueTests(unittest.TestCase):
                 )
 
 
+    def test_audit_rejects_duplicates_inside_one_split(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            repeated = sample_dialogues(1)[0]
+            (root / "train.jsonl").write_text(
+                "".join(json.dumps(repeated, ensure_ascii=False) + "\\n" for _ in range(2)),
+                encoding="utf-8",
+            )
+            (root / "validation.jsonl").write_text(
+                json.dumps(sample_dialogues(2)[0], ensure_ascii=False) + "\\n",
+                encoding="utf-8",
+            )
+            (root / "test.jsonl").write_text(
+                json.dumps(sample_dialogues(3)[0], ensure_ascii=False) + "\\n",
+                encoding="utf-8",
+            )
+            audit = audit_prepared_dialogues(root)
+            self.assertFalse(audit["ready_for_training_review"])
+            self.assertIn("within_split_exact_duplicates", audit["errors"])
+            self.assertEqual(
+                audit["within_split_exact_duplicates"],
+                [{"split": "train", "duplicate_dialogues": 1}],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
