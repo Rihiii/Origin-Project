@@ -532,18 +532,9 @@ class TransformerBlock:
     ) -> _TransformerForwardCache:
         """系列を一度だけforwardし、逆伝播で必要な中間値を保持する。"""
         self._validate(inputs)
-        attention_output, attention_weights = self.attention.forward(inputs, causal=causal)
-        from .multi_head_attention import _linear
-        queries = [_linear(inputs, self.attention.query_weights[h]) for h in range(self.attention.num_heads)]
-        keys = [_linear(inputs, self.attention.key_weights[h]) for h in range(self.attention.num_heads)]
-        values = [_linear(inputs, self.attention.value_weights[h]) for h in range(self.attention.num_heads)]
-        head_outputs = [
-            [[sum(attention_weights[h][i][j] * values[h][j][d]
-                  for j in range(len(inputs)))
-              for d in range(self.attention.head_dimension)]
-             for i in range(len(inputs))]
-            for h in range(self.attention.num_heads)
-        ]
+        (
+            attention_output, attention_weights, queries, keys, values, head_outputs
+        ) = self.attention._forward_with_cache(inputs, causal=causal)
         residual_attention = [
             [float(inputs[i][j]) + attention_output[i][j] for j in range(self.model_dimension)]
             for i in range(len(inputs))
