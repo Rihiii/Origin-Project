@@ -74,6 +74,26 @@ class TransformerBlockTests(unittest.TestCase):
             for left, right in zip(left_row, right_row):
                 self.assertAlmostEqual(left, right, places=10)
 
+    def test_train_sequence_clips_large_parameter_gradients(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, feed_forward_dimension=6, seed=61)
+        before = [row[:] for row in block.feed_forward_in]
+        large_gradients = [[1000.0, -1000.0, 500.0, -500.0] for _ in self.inputs]
+        block.train_sequence(
+            self.inputs, large_gradients, learning_rate=0.01,
+            max_gradient_norm=0.1,
+        )
+        for before_row, after_row in zip(before, block.feed_forward_in):
+            for old, new in zip(before_row, after_row):
+                self.assertLessEqual(abs(new - old), 0.0010000001)
+
+    def test_train_sequence_can_disable_gradient_clipping(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2)
+        with self.assertRaises(ValueError):
+            block.train_sequence(
+                self.inputs, [[0.0] * 4 for _ in self.inputs],
+                max_gradient_norm=0.0,
+            )
+
     def test_train_sequence_rejects_mismatched_gradient_shape(self) -> None:
         block = TransformerBlock(model_dimension=4, num_heads=2)
         with self.assertRaises(ValueError):
