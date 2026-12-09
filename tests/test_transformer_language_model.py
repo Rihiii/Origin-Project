@@ -109,14 +109,14 @@ class TransformerLanguageModelTests(unittest.TestCase):
         probabilities[token_b] = 0.55
         model.predict_proba = lambda context: probabilities
         without_penalty = model.generate(
-            [token_a, token_b], length=1, temperature=0, seed=1,
+            [token_a, token_b], length=2, temperature=0, seed=1,
         )
         with_penalty = model.generate(
-            [token_a, token_b], length=1, temperature=0, seed=1,
-            repetition_penalty=2.0, repetition_window=2,
+            [token_a, token_b], length=2, temperature=0, seed=1,
+            repetition_penalty=2.0, repetition_window=1,
         )
-        self.assertEqual(without_penalty, [token_b])
-        self.assertEqual(with_penalty, [token_a])
+        self.assertEqual(without_penalty, [token_b, token_b])
+        self.assertEqual(with_penalty, [token_b, token_a])
 
     def test_repetition_penalty_arguments_are_validated(self):
         model = TransformerLanguageModel(
