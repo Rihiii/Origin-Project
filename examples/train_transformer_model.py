@@ -7,10 +7,10 @@ from src.origin.tokenizer import CharacterTokenizer
 from src.origin.transformer_language_model import TransformerLanguageModel, encode_contexts
 
 
-corpus = ("ORIGINは自分で学ぶ小さなAIです。ORIGINは文字の並びを学習します。\n" * 8)
+corpus = ("ORIGINは自分で学ぶ小さなAIです。ORIGINは文字の並びを学習します。\n" * 3)
 train_text, validation_text, test_text = split_text_corpus(corpus, 0.8, 0.1)
 tokenizer = CharacterTokenizer([train_text])
-context_size = 6
+context_size = 4
 train_samples = encode_contexts(tokenizer, train_text, context_size)
 validation_samples = encode_contexts(tokenizer, validation_text, context_size)
 test_samples = encode_contexts(tokenizer, test_text, context_size)
@@ -18,7 +18,7 @@ test_samples = encode_contexts(tokenizer, test_text, context_size)
 model = TransformerLanguageModel(
     vocabulary_size=tokenizer.vocabulary_size,
     context_size=context_size,
-    model_dimension=8,
+    model_dimension=4,
     num_heads=2,
     learning_rate=0.02,
     seed=42,
@@ -30,7 +30,7 @@ print(f"Transformer Block数: {model.num_layers}")
 print(f"サンプル数 train/validation/test: {len(train_samples)}/{len(validation_samples)}/{len(test_samples)}")
 print("学習前 train:", model.evaluate(train_samples))
 print("学習前 validation:", model.evaluate(validation_samples))
-history = model.train(train_samples, epochs=30)
+history = model.train(train_samples, epochs=5)
 print("学習後 train:", model.evaluate(train_samples))
 print("学習後 validation:", model.evaluate(validation_samples))
 print(f"最終epoch loss: {history[-1]:.4f}")
