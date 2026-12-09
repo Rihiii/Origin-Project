@@ -963,3 +963,29 @@ python -m examples.instruction_tuning_demo
 
 ### 制限と注意
 これは小規模な指示形式への追加学習機能です。encoder-decoderや高度な対話システムではありません。モデルは固定長の因果Transformerで、学習データの量・多様性・品質に強く左右されます。回答の停止トークンや安全性調整、複数ターンの会話制御はまだありません。デモの小さなデータで一般的な質問応答能力が得られたとは判断できません。Tokenizerは学習データだけで構築し、評価用データは重み更新に使わず、回答トークンの損失・正解率で比較してください。
+
+## Phase 36 — 複数ターン会話
+
+`ConversationSession` を追加し、ORIGINに会話履歴を引き継ぐためのセッション管理を実装しました。
+
+- ユーザーとORIGINの発言をrole付きで保存
+- JSONファイルへの自動保存・再読み込み・会話クリア
+- 直近の指定ターンだけをプロンプトに含める履歴制限
+- 固定長コンテキストに収め、古い部分を切り詰めたか返却
+- `MemoryStore` を任意接続して関連記憶をプロンプトに追加
+- 明示的な `add_memory()` のみで記憶保存。会話を勝手に長期記憶へ保存しない
+- 指定された文字列終端を生成時に検出する簡易停止処理
+
+### 最小利用例
+
+```python
+from src.origin import ConversationSession
+
+session = ConversationSession(model, tokenizer, "chat_history.json", max_history_turns=8)
+result = session.reply("こんにちは", memory_store=memory_store, max_new_tokens=80)
+print(result["answer"])
+```
+
+### 制限
+
+この機能は会話履歴をプロンプトへ再投入する軽量な会話ラッパーです。モデル自体に会話の意味理解が新しく備わるわけではありません。長い履歴はコンテキスト上限により切り詰められます。停止文字列はTokenizerが表現でき、モデルがその文字列を生成できるよう学習されている必要があります。専用のEOSトークンや停止トークンの学習、会話データでの本格的な追加学習は今後の課題です。
