@@ -122,6 +122,7 @@ class ByteBPETokenizer:
 
                 while len(pieces) < vocab_size:
                     connection.execute("DELETE FROM pair_counts")
+                    counts = Counter()
                     for (blob,) in connection.execute("SELECT tokens FROM sequences ORDER BY id"):
                         values = array("I")
                         values.frombytes(blob)
