@@ -38,6 +38,14 @@ class ByteBPETokenizerTests(unittest.TestCase):
         sample = "学習後も未知の絵文字🧠を復元できる"
         self.assertEqual(actual.decode(actual.encode(sample)), sample)
 
+    def test_stream_fit_matches_memory_fit_with_repeated_and_empty_rows(self):
+        corpus = ["", "abababab", "日本語日本語", "abababab", "🌸🌸", ""]
+        expected = ByteBPETokenizer(corpus, vocab_size=300, min_frequency=2)
+        actual = ByteBPETokenizer.from_stream(iter(corpus), vocab_size=300, min_frequency=2)
+        self.assertEqual(actual.to_dict(), expected.to_dict())
+        text = "abab日本語🌸未知🧠"
+        self.assertEqual(actual.decode(actual.encode(text)), text)
+
     def test_disk_backed_stream_fit_rejects_empty_or_invalid_stream(self):
         with self.assertRaises(ValueError):
             ByteBPETokenizer.from_stream(iter(["", ""]), vocab_size=270)
