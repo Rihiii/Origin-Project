@@ -46,6 +46,20 @@ class ByteBPETokenizerTests(unittest.TestCase):
         text = "abab日本語🌸未知🧠"
         self.assertEqual(actual.decode(actual.encode(text)), text)
 
+    def test_incremental_stream_pair_counts_match_memory_on_varied_corpus(self):
+        import random
+
+        generator = random.Random(20261210)
+        alphabet = ["a", "b", "c", "日本", "語", "🌸", "🧠", " "]
+        corpus = []
+        for _ in range(24):
+            text = "".join(generator.choice(alphabet) for _ in range(18))
+            corpus.append(text)
+        corpus.extend(["abababababab", "abababababab", "日本語日本語日本語"])
+        expected = ByteBPETokenizer(corpus, vocab_size=340, min_frequency=2)
+        actual = ByteBPETokenizer.from_stream(iter(corpus), vocab_size=340, min_frequency=2)
+        self.assertEqual(actual.to_dict(), expected.to_dict())
+
     def test_disk_backed_stream_fit_rejects_empty_or_invalid_stream(self):
         with self.assertRaises(ValueError):
             ByteBPETokenizer.from_stream(iter(["", ""]), vocab_size=270)
