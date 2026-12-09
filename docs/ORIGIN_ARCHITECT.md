@@ -26,8 +26,7 @@ remain compatible: missing labels default to fundamentals/easy/implementation.
    future dataset release.
 5. Review prompt clarity and test adequacy; passing supplied tests is not proof
    of general correctness.
-6. The current subprocess runner has a timeout but is not a security sandbox.
-   Do not execute untrusted model output on a machine with sensitive data.
+6. The original subprocess runner has a timeout but is not a security sandbox. The Docker runner adds network isolation, a read-only root filesystem, resource limits, and dropped capabilities, but Docker and the host kernel remain trusted. Do not run hostile multi-tenant code on a shared host.
 
 ## Current implementation status
 
@@ -40,9 +39,9 @@ remain compatible: missing labels default to fundamentals/easy/implementation.
 - Per-task provenance and review-status tracking: implemented.
 - Initial eight-task original-draft benchmark source: added; requires human review before training.
 - Large, independently reviewed benchmark: not yet prepared.
-- Multi-file isolated-workspace benchmark: not yet implemented.
+- Multi-file Python workspace benchmark: implemented with path validation, ephemeral workspace materialization, cross-module imports, and Docker-backed execution; candidate code and tests still share one runtime.
 - Swift and JavaScript execution evaluators: not yet implemented.
-- Secure sandbox for generated code: not yet implemented.
+- Docker resource-limited runner for generated Python: implemented as defense in depth; it is not a formal VM or tamper-proof hidden-test boundary.
 
 ## Dataset preparation commands
 
