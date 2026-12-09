@@ -15,7 +15,7 @@ Use only data you have permission to use. Remove secrets and personal informatio
 
     python -m examples.prepare_origin_dialogues data/my_dialogues.jsonl --output-dir data/dialogues/processed --seed 42
 
-The command writes train.jsonl, validation.jsonl, and test.jsonl. Whole conversations are kept together; exact duplicate conversations are grouped before splitting. It then audits missing/empty files and exact cross-split duplicates. The split files are persisted so later training does not silently reshuffle them.
+The command writes train.jsonl, validation.jsonl, and test.jsonl. Whole conversations are kept together; exact duplicate conversations are grouped before splitting. It then audits missing/empty files, exact duplicates within each split, and exact cross-split duplicates. A split set containing repeated conversations is rejected before training. The split files are persisted so later training does not silently reshuffle them.
 
 At least three unique conversations are required. Very small datasets produce unstable validation/test estimates; more data is needed for meaningful evaluation.
 
