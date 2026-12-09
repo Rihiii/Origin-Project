@@ -1381,3 +1381,8 @@ python -m examples.audit_origin_corpus --split-dir data/processed --report repor
 The preparation step writes `train.jsonl`, `validation.jsonl`, `test.jsonl`, and a corpus report. The audit checks missing/empty splits, malformed records, invalid characters, exact duplicate documents across splits, and descriptive Japanese-script counts. A clean audit is only a technical preflight: it does not establish licensing, consent, privacy, factual accuracy, safety, Japanese fluency, or absence of paraphrase/source leakage. Human review and source records remain required.
 
 **Data separation:** fit the tokenizer and train model weights using `train.jsonl` only. Use `validation.jsonl` for model selection. Do not train on `test.jsonl`; reserve it for the final evaluation.
+
+
+## ORIGINの実データ学習パイプライン
+
+準備済みJSONLコーパスを再分割せずに学習へ渡し、validation lossで最良チェックポイントを選び、最後にtest splitを一度だけ評価する手順を追加しました。Windowsでのコマンドと評価上の注意は [docs/ORIGIN_TRAINING_PIPELINE.md](docs/ORIGIN_TRAINING_PIPELINE.md) を参照してください。
