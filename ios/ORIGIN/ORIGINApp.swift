@@ -49,18 +49,56 @@ struct CheckpointSummary {
 @MainActor
 final class ChatViewModel: ObservableObject {
     @Published var messages: [ChatMessage] = [
-        ChatMessage(role: .system, text: "ORIGIN iOS版へようこそ。チェックポイントを読み込むとモデル情報を確認できます。")
+        ChatMessage(role: .system, text: "ORIGIN APIに接続して会話を始めましょう。設定からAPIサーバーURLとAPIキーを登録してください。")
     ]
     @Published var draft = ""
     @Published var checkpoint: CheckpointSummary?
     @Published var checkpointName: String?
     @Published var showImporter = false
+    @Published var showSettings = false
     @Published var alertText: String?
-    @Published var isImporting = false
-    private var runtime: ORIGINRuntime?
     @Published var isGenerating = false
+    @Published var serverURL = UserDefaults.standard.string(forKey: "origin.api.baseURL") ?? ""
+    @Published var apiKey = ORIGINAPIKeychain.load() ?? ""
 
-    var runtimeReady: Bool { runtime != nil }
+    private let apiClient = ORIGINAPIClient()
+    private var runtime: ORIGINRuntime?
+
+    var apiConfigured: Bool {
+        !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var serverLabel: String {
+        guard let url = URL(string: serverURL), let host = url.host else {
+            return "API未設定"
+        }
+        return host
+    }
+
+    func saveAPISettings() {
+        let normalizedURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedURL.isEmpty, URL(string: normalizedURL)?.host != nil else {
+            alertText = "有効なAPIサーバーURLを入力してください。"
+            return
+        }
+        do {
+            if apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ORIGINAPIKeychain.delete()
+                apiKey = ""
+            } else {
+                try ORIGINAPIKeychain.save(apiKey.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            serverURL = normalizedURL
+            UserDefaults.standard.set(normalizedURL, forKey: "origin.api.baseURL")
+            showSettings = false
+            if !messages.contains(where: { $0.role == .system && $0.text.contains("API設定を保存") }) {
+                messages.append(ChatMessage(role: .system, text: "ORIGIN API設定を保存しました。次のメッセージからサーバー上のORIGIN本体へ接続します。"))
+            }
+        } catch {
+            alertText = "APIキーをKeychainへ保存できませんでした: \(error.localizedDescription)"
+        }
+    }
 
     func importCheckpoint(_ result: Result<[URL], Error>) {
         do {
@@ -80,7 +118,7 @@ final class ChatViewModel: ObservableObject {
                 tokenizerType: loadedRuntime.tokenizerType
             )
             checkpointName = url.lastPathComponent
-            messages.append(ChatMessage(role: .system, text: "ORIGINモデルを読み込みました。語彙数: \(loadedRuntime.vocabularySize)、Context: \(loadedRuntime.contextSize)、Layers: \(loadedRuntime.layerCount)。この端末内で推論します。"))
+            messages.append(ChatMessage(role: .system, text: "ローカルチェックポイントを検証しました。通常のチャット応答は設定済みのORIGIN APIサーバーで生成します。"))
         } catch {
             alertText = error.localizedDescription
         }
@@ -89,35 +127,40 @@ final class ChatViewModel: ObservableObject {
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isGenerating else { return }
-        guard let runtime else {
-            alertText = "先にORIGINのByte BPEチェックポイントを読み込んでください。"
+        guard apiConfigured else {
+            showSettings = true
+            alertText = "先にORIGIN APIサーバーURLとAPIキーを設定してください。"
             return
         }
-        let previousHistory: [(role: String, content: String)] = messages.compactMap { item in
+
+        var requestMessages: [ORIGINAPIMessage] = messages.compactMap { item in
             switch item.role {
-            case .user: return ("user", item.text)
-            case .assistant: return ("assistant", item.text)
+            case .user: return ORIGINAPIMessage(role: "user", content: item.text)
+            case .assistant: return ORIGINAPIMessage(role: "assistant", content: item.text)
             case .system: return nil
             }
         }
+        requestMessages.append(ORIGINAPIMessage(role: "user", content: text))
         messages.append(ChatMessage(role: .user, text: text))
         draft = ""
         isGenerating = true
-        DispatchQueue.global(qos: .userInitiated).async {
-            let answer: String
+
+        let configuredURL = serverURL
+        let configuredKey = apiKey
+        Task {
             do {
-                answer = try runtime.reply(to: text, history: previousHistory, maxNewTokens: 96)
+                let answer = try await apiClient.send(
+                    baseURL: configuredURL,
+                    apiKey: configuredKey,
+                    messages: requestMessages,
+                    maxTokens: 128,
+                    temperature: 0.7
+                )
+                messages.append(ChatMessage(role: .assistant, text: answer))
             } catch {
-                DispatchQueue.main.async {
-                    self.isGenerating = false
-                    self.alertText = error.localizedDescription
-                }
-                return
+                alertText = error.localizedDescription
             }
-            DispatchQueue.main.async {
-                self.messages.append(ChatMessage(role: .assistant, text: answer))
-                self.isGenerating = false
-            }
+            isGenerating = false
         }
     }
 }
@@ -137,6 +180,15 @@ struct ContentView: View {
                             messageBubble(message)
                                 .id(message.id)
                         }
+                        if viewModel.isGenerating {
+                            HStack(spacing: 8) {
+                                ProgressView().tint(.green)
+                                Text("ORIGINが考えています…")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .id("origin-generating")
+                        }
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 20)
@@ -150,6 +202,9 @@ struct ContentView: View {
         .background(Color(red: 0.035, green: 0.04, blue: 0.055).ignoresSafeArea())
         .fileImporter(isPresented: $viewModel.showImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) {
             viewModel.importCheckpoint($0)
+        }
+        .sheet(isPresented: $viewModel.showSettings) {
+            APISettingsView(viewModel: viewModel)
         }
         .alert("ORIGIN", isPresented: Binding(
             get: { viewModel.alertText != nil },
@@ -170,18 +225,26 @@ struct ContentView: View {
                 .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
             VStack(alignment: .leading, spacing: 3) {
                 Text("ORIGIN").font(.headline)
-                Text(viewModel.checkpointName ?? "モデル未読み込み")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 5) {
+                    Circle().fill(viewModel.apiConfigured ? Color.green : Color.orange).frame(width: 6, height: 6)
+                    Text(viewModel.serverLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             Spacer()
             Button { viewModel.showImporter = true } label: {
-                Image(systemName: "folder")
-                    .font(.title3)
-                    .foregroundStyle(.white)
-                    .frame(width: 42, height: 42)
+                Image(systemName: "doc.badge.gearshape")
+                    .font(.title3).foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(.white.opacity(0.07), in: Circle())
+            }
+            .accessibilityLabel("ローカルチェックポイントを検証")
+            Button { viewModel.showSettings = true } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.title3).foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
                     .background(.white.opacity(0.09), in: Circle())
             }
-            .accessibilityLabel("チェックポイントを読み込む")
+            .accessibilityLabel("API接続設定")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -227,5 +290,46 @@ struct ContentView: View {
         .padding(.top, 10)
         .padding(.bottom, 8)
         .background(.ultraThinMaterial)
+    }
+}
+
+struct APISettingsView: View {
+    @ObservedObject var viewModel: ChatViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("ORIGIN APIサーバー") {
+                    TextField("https://api.example.com", text: $viewModel.serverURL)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        .autocorrectionDisabled()
+                    SecureField("org_live_...", text: $viewModel.apiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                Section {
+                    Label("APIキーはiOS Keychainに保存されます。", systemImage: "lock.shield")
+                    Text("チャット本文はHTTPSでORIGINサーバーへ送信されます。APIキーをアプリのソースコードへ埋め込むことはありません。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section {
+                    Button("接続設定を保存") { viewModel.saveAPISettings() }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                    Button("APIキーを削除", role: .destructive) {
+                        viewModel.apiKey = ""
+                        ORIGINAPIKeychain.delete()
+                    }
+                }
+            }
+            .navigationTitle("API接続")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+        }
     }
 }
