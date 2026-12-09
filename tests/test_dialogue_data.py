@@ -5,7 +5,7 @@ from pathlib import Path
 
 from src.origin.dialogue_data import (
     END_TURN_TEXT, create_dialogue_samples, iter_dialogue_samples, format_dialogue_prompt,
-    load_dialogue_dataset, save_dialogue_dataset, validate_dialogues,
+    iter_dialogue_dataset, load_dialogue_dataset, save_dialogue_dataset, validate_dialogues,
 )
 from src.origin.tokenizer import CharacterTokenizer
 
@@ -67,6 +67,20 @@ class DialogueDataTests(unittest.TestCase):
             path = Path(directory) / "dialogues.jsonl"
             self.assertEqual(save_dialogue_dataset(path, self.dialogues), 1)
             self.assertEqual(load_dialogue_dataset(path), validate_dialogues(self.dialogues))
+
+    def test_jsonl_iterator_yields_validated_records_incrementally(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dialogues.jsonl"
+            records = self.dialogues + [{
+                "messages": [
+                    {"role": "user", "content": "追加の質問"},
+                    {"role": "assistant", "content": "追加の回答"},
+                ]
+            }]
+            save_dialogue_dataset(path, records)
+            iterator = iter_dialogue_dataset(path)
+            self.assertEqual(next(iterator), validate_dialogues([records[0]])[0])
+            self.assertEqual(len(list(iterator)), 1)
 
     def test_invalid_dataset_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
