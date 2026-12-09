@@ -43,6 +43,7 @@ class TorchBackendTests(unittest.TestCase):
             )
             self.assertTrue(checkpoint.is_file())
             self.assertEqual(result["backend"], "pytorch")
+            self.assertEqual(result["precision"], "fp32")
             model, tokenizer = load_torch_checkpoint(checkpoint)
             self.assertEqual(tokenizer.to_dict(), self.tokenizer.to_dict())
             self.assertEqual(model.vocabulary_size, self.tokenizer.vocabulary_size)
@@ -71,6 +72,35 @@ class TorchBackendTests(unittest.TestCase):
                 result["baseline_validation"]["loss"],
                 result["final_validation"]["loss"], places=7,
             )
+
+    def test_gradient_accumulation_runs_on_cpu(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = train_torch_sft(
+                self.samples, self.samples, self.samples, self.tokenizer,
+                Path(directory) / "accumulated.pt",
+                context_size=8, model_dimension=8, num_heads=2, num_layers=1,
+                epochs=1, batch_size=2, gradient_accumulation_steps=2,
+                precision="auto", device="cpu",
+            )
+            self.assertEqual(result["gradient_accumulation_steps"], 2)
+            self.assertEqual(result["effective_batch_size"], 4)
+            self.assertEqual(result["precision"], "fp32")
+
+    def test_rejects_invalid_precision_and_accumulation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            kwargs = dict(
+                train_samples=self.samples, validation_samples=self.samples,
+                test_samples=self.samples, tokenizer=self.tokenizer,
+                checkpoint_path=Path(directory) / "bad.pt", context_size=8,
+                model_dimension=8, num_heads=2, num_layers=1, epochs=1,
+                device="cpu",
+            )
+            with self.assertRaises(ValueError):
+                train_torch_sft(**kwargs, precision="fp8")
+            with self.assertRaises(ValueError):
+                train_torch_sft(**kwargs, gradient_accumulation_steps=0)
+            with self.assertRaises(ValueError):
+                train_torch_sft(**kwargs, precision="fp16")
 
     def test_rejects_wrong_sample_context_shape(self):
         with tempfile.TemporaryDirectory() as directory:
