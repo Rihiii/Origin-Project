@@ -30,6 +30,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="auto", help="auto, cpu, cuda, or cuda:0")
     parser.add_argument("--num-workers", type=int, default=0)
+    parser.add_argument("--shuffle-buffer-size", type=int, default=65536)
     parser.add_argument("--gradient-accumulation-steps", type=int, default=1)
     parser.add_argument("--precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto")
     parser.add_argument("--resume-from")
@@ -71,6 +72,7 @@ def main() -> None:
         learning_rate=args.learning_rate, weight_decay=args.weight_decay,
         gradient_clip=args.gradient_clip, seed=args.seed, device=args.device,
         num_workers=args.num_workers,
+        shuffle_buffer_size=args.shuffle_buffer_size,
         gradient_accumulation_steps=args.gradient_accumulation_steps,
         precision=args.precision, resume_from=args.resume_from,
         quality_gate=not args.no_quality_gate,
