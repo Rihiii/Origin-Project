@@ -1,6 +1,6 @@
 """Authenticated, OpenAI-compatible HTTP API for the from-scratch ORIGIN model.
 
-The API loads only ORIGIN checkpoints. It never calls a third-party model provider.
+Only ORIGIN checkpoints are loaded; no third-party model provider is called.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _utc_now() -> str:
 
 
 class APIKeyStore:
-    """Stores only SHA-256 hashes of API keys in a small SQLite database."""
+    """Stores API-key hashes and per-key request counters in SQLite."""
 
     def __init__(self, path: str | Path):
         self.path = str(path)
@@ -46,6 +46,14 @@ class APIKeyStore:
                         revoked_at TEXT
                     )"""
                 )
+                db.execute(
+                    """CREATE TABLE IF NOT EXISTS api_usage (
+                        key_hash TEXT PRIMARY KEY,
+                        request_count INTEGER NOT NULL DEFAULT 0,
+                        last_request_at TEXT,
+                        FOREIGN KEY(key_hash) REFERENCES api_keys(key_hash)
+                    )"""
+                )
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -59,13 +67,14 @@ class APIKeyStore:
     def create(self, name: str) -> dict:
         raw_key = "org_live_" + secrets.token_urlsafe(32)
         prefix = raw_key[:16]
+        digest = self._hash(raw_key)
         with self._lock, closing(self._connect()) as db:
             with db:
                 db.execute(
                     "INSERT INTO api_keys (key_hash, key_prefix, name, created_at) VALUES (?, ?, ?, ?)",
-                    (self._hash(raw_key), prefix, name, _utc_now()),
+                    (digest, prefix, name, _utc_now()),
                 )
-        # The raw key is returned once and is never stored.
+                db.execute("INSERT INTO api_usage (key_hash) VALUES (?)", (digest,))
         return {"api_key": raw_key, "key_prefix": prefix, "name": name}
 
     def is_valid(self, raw_key: str) -> bool:
@@ -77,6 +86,52 @@ class APIKeyStore:
             ).fetchone()
         return row is not None and hmac.compare_digest(row["key_hash"], digest)
 
+    def record_request(self, raw_key: str) -> None:
+        digest = self._hash(raw_key)
+        with self._lock, closing(self._connect()) as db:
+            with db:
+                db.execute(
+                    """INSERT INTO api_usage (key_hash, request_count, last_request_at)
+                       VALUES (?, 1, ?)
+                       ON CONFLICT(key_hash) DO UPDATE SET
+                       request_count = request_count + 1,
+                       last_request_at = excluded.last_request_at""",
+                    (digest, _utc_now()),
+                )
+
+    def usage(self, raw_key: str) -> dict:
+        digest = self._hash(raw_key)
+        with self._lock, closing(self._connect()) as db:
+            row = db.execute(
+                """SELECT k.key_prefix, k.name, k.created_at, u.request_count, u.last_request_at
+                   FROM api_keys k LEFT JOIN api_usage u ON u.key_hash = k.key_hash
+                   WHERE k.key_hash = ? AND k.revoked_at IS NULL""",
+                (digest,),
+            ).fetchone()
+        if row is None:
+            raise KeyError("API key not found")
+        return dict(row)
+
+    def list_keys(self) -> list[dict]:
+        with self._lock, closing(self._connect()) as db:
+            rows = db.execute(
+                """SELECT k.key_prefix, k.name, k.created_at, k.revoked_at,
+                          COALESCE(u.request_count, 0) AS request_count, u.last_request_at
+                   FROM api_keys k LEFT JOIN api_usage u ON u.key_hash = k.key_hash
+                   ORDER BY k.created_at DESC"""
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def revoke(self, key_prefix: str) -> bool:
+        with self._lock, closing(self._connect()) as db:
+            with db:
+                cursor = db.execute(
+                    """UPDATE api_keys SET revoked_at = ?
+                       WHERE key_prefix = ? AND revoked_at IS NULL""",
+                    (_utc_now(), key_prefix),
+                )
+        return cursor.rowcount > 0
+
 
 class ORIGINEngine:
     """Loads a locally trained ORIGIN checkpoint and serves inference."""
@@ -86,7 +141,7 @@ class ORIGINEngine:
         self._inference_lock = threading.Lock()
 
     def reply(self, messages: list[dict], *, max_tokens: int, temperature: float) -> str:
-        system_text = "\n".join(
+        system_text = "\\n".join(
             item["content"] for item in messages if item["role"] == "system"
         )
         turns = [
@@ -99,7 +154,7 @@ class ORIGINEngine:
         latest_user = turns[-1]["content"]
         if system_text:
             turns[-1]["content"] = (
-                "### システム指示:\n" + system_text + "\n\n### ユーザー:\n" + latest_user
+                "### システム指示:\\n" + system_text + "\\n\\n### ユーザー:\\n" + latest_user
             )
         session = ConversationSession(self.model, self.tokenizer, max_history_turns=8)
         session.turns = turns[:-1]
@@ -127,6 +182,10 @@ class ChatCompletionRequest(BaseModel):
 
 class CreateKeyRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80)
+
+
+class RevokeKeyRequest(BaseModel):
+    key_prefix: str = Field(min_length=8, max_length=32)
 
 
 def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
@@ -165,9 +224,19 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
             )
         return token
 
+    def require_admin_key(
+        admin_key: str | None = Header(default=None, alias="X-ORIGIN-Admin-Key"),
+    ):
+        configured = os.getenv("ORIGIN_ADMIN_KEY")
+        if not configured:
+            raise HTTPException(status_code=503, detail="Admin API is disabled until ORIGIN_ADMIN_KEY is configured.")
+        if not admin_key or not hmac.compare_digest(admin_key, configured):
+            raise HTTPException(status_code=401, detail="Invalid admin key.")
+        return True
+
     app = FastAPI(
         title="ORIGIN API",
-        version="0.1.0",
+        version="0.2.0",
         description="API for the independently developed ORIGIN language model.",
     )
     app.state.key_store = store
@@ -184,10 +253,14 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
             "data": [{"id": "origin", "object": "model", "owned_by": "origin"}],
         }
 
+    @app.get("/v1/usage")
+    def get_usage(api_key: str = Depends(require_api_key)):
+        return {"object": "usage", **store.usage(api_key)}
+
     @app.post("/v1/chat/completions")
     def chat_completions(
         request: ChatCompletionRequest,
-        _: str = Depends(require_api_key),
+        api_key: str = Depends(require_api_key),
         active_engine=Depends(get_engine),
     ):
         if request.model != "origin":
@@ -201,6 +274,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
             )
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
+        store.record_request(api_key)
         return {
             "id": "chatcmpl-" + uuid.uuid4().hex,
             "object": "chat.completion",
@@ -216,17 +290,22 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
     @app.post("/admin/v1/api-keys", status_code=201)
     def create_api_key(
         request: CreateKeyRequest,
-        admin_key: str | None = Header(default=None, alias="X-ORIGIN-Admin-Key"),
+        _: bool = Depends(require_admin_key),
     ):
-        configured_admin_key = os.getenv("ORIGIN_ADMIN_KEY")
-        if not configured_admin_key:
-            raise HTTPException(
-                status_code=503,
-                detail="API key creation is disabled until ORIGIN_ADMIN_KEY is configured.",
-            )
-        if not admin_key or not hmac.compare_digest(admin_key, configured_admin_key):
-            raise HTTPException(status_code=401, detail="Invalid admin key.")
         return store.create(request.name)
+
+    @app.get("/admin/v1/api-keys")
+    def list_api_keys(_: bool = Depends(require_admin_key)):
+        return {"object": "list", "data": store.list_keys()}
+
+    @app.post("/admin/v1/api-keys/revoke")
+    def revoke_api_key(
+        request: RevokeKeyRequest,
+        _: bool = Depends(require_admin_key),
+    ):
+        if not store.revoke(request.key_prefix):
+            raise HTTPException(status_code=404, detail="Active API key not found.")
+        return {"revoked": True, "key_prefix": request.key_prefix}
 
     return app
 
