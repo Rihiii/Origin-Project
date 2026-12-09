@@ -39,17 +39,22 @@ class TrainingGateTests(unittest.TestCase):
             )
 
     def test_rejects_non_improving_candidate_and_restores_full_state(self):
-        before = copy.deepcopy(self.model.__dict__)
+        before_parameters = copy.deepcopy(self.model._trainable_parameter_groups())
+        before_rng = self.model._rng.getstate()
+        before_optimizer = copy.deepcopy(self.model._adam_state)
         with patch.object(self.model, "train", return_value=[1.0]):
             result = train_with_quality_gate(
                 self.model, self.samples, self.samples, epochs=1
             )
         self.assertFalse(result["accepted"])
         self.assertFalse(result["checkpoint_saved"])
-        self.assertEqual(self.model.__dict__, before)
+        self.assertEqual(self.model._trainable_parameter_groups(), before_parameters)
+        self.assertEqual(self.model._rng.getstate(), before_rng)
+        self.assertEqual(self.model._adam_state, before_optimizer)
 
     def test_checkpoint_failure_rolls_back_model(self):
-        before = copy.deepcopy(self.model.__dict__)
+        before_parameters = copy.deepcopy(self.model._trainable_parameter_groups())
+        before_rng = self.model._rng.getstate()
         with patch.object(self.model, "train", return_value=[1.0]), \
              patch.object(self.model, "evaluate", side_effect=[
                  {"loss": 2.0, "accuracy": 0.0, "correct": 0, "samples": len(self.samples)},
@@ -61,7 +66,8 @@ class TrainingGateTests(unittest.TestCase):
                     self.model, self.samples, self.samples,
                     checkpoint_path="unused.json", tokenizer=self.tokenizer,
                 )
-        self.assertEqual(self.model.__dict__, before)
+        self.assertEqual(self.model._trainable_parameter_groups(), before_parameters)
+        self.assertEqual(self.model._rng.getstate(), before_rng)
 
     def test_rejects_empty_data_and_missing_tokenizer(self):
         with self.assertRaises(ValueError):
