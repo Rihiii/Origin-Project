@@ -1,0 +1,84 @@
+"""Tests for validation-loss-gated training and rollback."""
+import copy
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from src.origin.tokenizer import CharacterTokenizer
+from src.origin.training_gate import train_with_quality_gate
+from src.origin.transformer_language_model import TransformerLanguageModel
+
+
+class TrainingGateTests(unittest.TestCase):
+    def setUp(self):
+        self.text = "ABABACABABACABABAC"
+        self.tokenizer = CharacterTokenizer([self.text])
+        ids = self.tokenizer.encode(self.text)
+        self.samples = [(ids[i - 3:i], ids[i]) for i in range(3, len(ids))]
+        self.model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3,
+            model_dimension=4, num_heads=2, learning_rate=0.02, seed=71,
+        )
+
+    def test_accepts_improved_candidate_and_saves_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "accepted.json"
+            result = train_with_quality_gate(
+                self.model, self.samples, self.samples,
+                epochs=30, learning_rate=0.02, batch_size=2,
+                optimizer="adam", checkpoint_path=path, tokenizer=self.tokenizer,
+            )
+            self.assertTrue(result["accepted"])
+            self.assertTrue(result["checkpoint_saved"])
+            self.assertTrue(path.exists())
+            restored, _ = TransformerLanguageModel.load_checkpoint(path)
+            self.assertAlmostEqual(
+                restored.evaluate_loss(self.samples),
+                result["candidate_validation_loss"], places=12,
+            )
+
+    def test_rejects_non_improving_candidate_and_restores_full_state(self):
+        before = copy.deepcopy(self.model.__dict__)
+        with patch.object(self.model, "train", return_value=[1.0]):
+            result = train_with_quality_gate(
+                self.model, self.samples, self.samples, epochs=1
+            )
+        self.assertFalse(result["accepted"])
+        self.assertFalse(result["checkpoint_saved"])
+        self.assertEqual(self.model.__dict__, before)
+
+    def test_checkpoint_failure_rolls_back_model(self):
+        before = copy.deepcopy(self.model.__dict__)
+        with patch.object(self.model, "train", return_value=[1.0]), \
+             patch.object(self.model, "evaluate", side_effect=[
+                 {"loss": 2.0, "accuracy": 0.0, "correct": 0, "samples": len(self.samples)},
+                 {"loss": 1.0, "accuracy": 0.0, "correct": 0, "samples": len(self.samples)},
+             ]), \
+             patch.object(self.model, "save_checkpoint", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                train_with_quality_gate(
+                    self.model, self.samples, self.samples,
+                    checkpoint_path="unused.json", tokenizer=self.tokenizer,
+                )
+        self.assertEqual(self.model.__dict__, before)
+
+    def test_rejects_empty_data_and_missing_tokenizer(self):
+        with self.assertRaises(ValueError):
+            train_with_quality_gate(self.model, [], self.samples)
+        with self.assertRaises(ValueError):
+            train_with_quality_gate(self.model, self.samples, [])
+        with self.assertRaises(ValueError):
+            train_with_quality_gate(
+                self.model, self.samples, self.samples, checkpoint_path="x.json"
+            )
+
+    def test_rejects_invalid_improvement_threshold(self):
+        with self.assertRaises(ValueError):
+            train_with_quality_gate(
+                self.model, self.samples, self.samples, min_improvement=-0.1
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
