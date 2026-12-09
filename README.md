@@ -1409,3 +1409,28 @@ The preparation step writes `train.jsonl`, `validation.jsonl`, `test.jsonl`, and
 入力形式・実行オプション・評価上の注意は [docs/ORIGIN_DIALOGUE_SFT.md](docs/ORIGIN_DIALOGUE_SFT.md) を参照してください。
 
 **重要:** この実装は会話学習の経路を整えたものであり、日本語能力の向上を証明するものではありません。実データでの学習、生成回答の人手評価、独立した未使用データでの比較が必要です。
+
+
+## Phase 45 — 継続学習・実験追跡・生成品質ベンチマーク
+
+前回追加した会話SFT経路を、継続的に改善できる実験ワークフローへ拡張しました。
+
+- --resume-from で既存checkpointから継続学習。モデル重みだけでなくAdam状態とモデル乱数状態も復元
+- Train splitからTokenizerを再構築し、保存済みTokenizerの完全一致（語彙・merge規則・特殊トークン）を確認。不一致なら学習開始前に停止
+- EOSをモデル作成前に登録し、初回学習時の不要な語彙リサイズとAdam状態リセットを回避
+- Validation品質ゲートで候補を採否判定し、拒否時は開始時のcheckpointを維持
+- Train / Validation / TestのSHA-256と学習文書のハッシュのみをJSONL監査ログに保存。会話本文は監査ログへ複製しない
+- examples/benchmark_origin_generation.py で同じ未使用プロンプトに対してGreedy / Balanced / Creativeの生成設定を比較
+- GitHub Actionsに継続学習・ベンチマーク関連CLIの構文検査を追加
+
+### 継続学習
+
+    python -m examples.train_origin_sft --split-dir data/dialogues/processed --checkpoint checkpoints/origin-sft-v2.json --resume-from checkpoints/origin-sft.json --report reports/dialogue_sft_resume.json --epochs 2
+
+### 生成品質の比較
+
+    python -m examples.benchmark_origin_generation --checkpoint checkpoints/origin-sft-v2.json --dialogues data/dialogues/processed/test.jsonl --output reports/generation_benchmark.json
+
+詳細は [docs/ORIGIN_DIALOGUE_SFT.md](docs/ORIGIN_DIALOGUE_SFT.md) を参照してください。
+
+**注意:** 継続学習を可能にしたことと、日本語能力が向上したことは別です。実データで学習し、同じ未使用評価データと人手レビューで比較して初めて性能改善を判断できます。
