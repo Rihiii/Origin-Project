@@ -500,3 +500,52 @@ model.train(
 
 ### トレードオフと次の改善
 この正確性優先の実装は、各サンプルでモデル全体を複製するため、メモリと処理時間の負担があります。勾配をモデル状態から分離した専用Gradient Bufferへ移行すれば、コピーなしでバッチ集約できるようになります。速度改善は別途ベンチマークし、実測前に高速化を断定しません。
+
+## Phase 22 — Adamオプティマイザと学習率スケジューラ
+
+ミニバッチ学習に、SGDに加えてAdamを選択できる機能を追加しました。外部ライブラリは使わず、Python標準ライブラリで一次・二次モーメント、バイアス補正、パラメータ更新を実装しています。
+
+### 使い方
+
+```python
+model.train(
+    train_samples,
+    epochs=50,
+    batch_size=8,
+    optimizer="adam",
+    learning_rate=0.001,
+    max_gradient_norm=1.0,
+)
+```
+
+従来のSGDは `optimizer="sgd"`（既定値）で引き続き利用できます。
+
+### 学習率スケジューラ
+
+```python
+model.train(
+    train_samples,
+    epochs=50,
+    batch_size=8,
+    optimizer="adam",
+    lr_schedule="linear",
+    warmup_steps=10,
+)
+```
+
+- `constant`: 学習率を一定に保つ（既定値）
+- `linear`: 指定ステップ数でwarmupし、その後、学習実行内の残り更新ステップに向けて線形減衰
+- `warmup_steps`: linearスケジュールでのみ指定可能
+
+### チェックポイント
+
+チェックポイント形式をversion 3へ拡張し、Adamのstep数、一次モーメント、二次モーメント、Optimizer名を保存・復元します。version 1・2の既存チェックポイントも引き続き読み込めます。Adamで学習を再開すると、保存時点のモーメントを引き継いで更新を続けます。
+
+### 検証と制限
+
+- Adamで損失が低下し、モーメントが更新されることをテスト
+- checkpoint復元後に学習を続けても、復元前モデルと同じパラメータになることをテスト
+- warmup付きlinear scheduleと不正設定の検証
+- すべてPython標準ライブラリのみで実装
+
+現段階のlinear scheduleは、1回の `train()` 呼び出しで指定された総更新回数を基準にします。学習を複数回に分ける場合は、各呼び出しでスケジュールが再計算されます。Validation Lossに基づくReduce-on-PlateauやEarly Stoppingは次の改善候補です。
