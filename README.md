@@ -179,3 +179,26 @@ testデータはモデルや設定の調整に使わず、最後の比較に残�
 これはEmbeddingを学習する小型MLPです。まだAttention、Transformer、長期文脈、意味理解はありません。
 文字単位の固定長モデルなので、長い文章や未知の話題に強いとは限りません。
 次は位置情報とAttentionを小さな行列演算から実装し、短い系列の依存関係を学べるモデルへ進みます。
+
+
+## Phase 6 — 位置情報とSelf-Attentionの基礎
+
+Transformerの中核となる計算を、小さな独立部品として実装しました。
+
+### 追加した仕組み
+- `positional_encoding`: sin/cos方式でトークン位置をベクトル化
+- `scaled_dot_product_attention`: Query・Key・ValueからAttention出力と重みを計算
+- `causal=True`: 未来のトークンを参照できない因果マスク
+- すべてPython標準ライブラリのみで動作
+
+### 実行方法
+
+```powershell
+python -m unittest discover -s tests -v
+python examples/attention_demo.py
+```
+
+### 現在の到達点と制限
+今回の実装はAttention計算そのものを確認する基礎部品です。まだ学習可能なQuery/Key/Value射影、Multi-Head Attention、Transformer Block、Attentionを使った言語モデルへの統合は完了していません。デモのQuery/Key/Valueも固定値であり、モデルが学習したものではありません。
+
+次段階では、学習可能な線形射影と複数Attention headを追加し、既存のEmbeddingモデルと接続できる構造へ進めます。
