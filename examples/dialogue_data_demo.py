@@ -1,5 +1,5 @@
 """Demonstrate the Phase 37 multi-turn dialogue dataset pipeline."""
-from src.origin import CharacterTokenizer, create_dialogue_samples
+from src.origin import CharacterTokenizer, TransformerLanguageModel, create_dialogue_samples
 from src.origin.dialogue_data import END_TURN_TEXT, format_dialogue_prompt
 
 dialogues = [{
@@ -21,4 +21,8 @@ print("dialogues:", len(dialogues))
 print("vocabulary:", tokenizer.vocabulary_size)
 print("assistant-only next-token samples:", len(samples))
 print("first context length:", len(samples[0][0]))
+model = TransformerLanguageModel(tokenizer.vocabulary_size, context_size=48,
+                                  model_dimension=8, num_heads=2)
+print("dedicated EOS token ID:", tokenizer.eos_token_id)
+print("model vocabulary matches tokenizer:", model.vocabulary_size == tokenizer.vocabulary_size)
 print("end marker:", repr(END_TURN_TEXT))
