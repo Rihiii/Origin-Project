@@ -75,6 +75,29 @@ class TransformerLanguageModel:
         self._adam_state: dict | None = None
         self.training_history: list[dict] = []
 
+    def resize_vocabulary(self, new_size: int) -> None:
+        """Append randomly initialized token rows; existing token IDs stay unchanged.
+
+        Adam moments are reset because their tensor shapes no longer match. Save a
+        new checkpoint after resizing; the original checkpoint remains untouched.
+        """
+        if not isinstance(new_size, int) or isinstance(new_size, bool) or new_size < self.vocabulary_size:
+            raise ValueError("new vocabulary size must be an integer no smaller than the current size")
+        if new_size == self.vocabulary_size:
+            return
+        scale = 1.0 / math.sqrt(self.model_dimension)
+        for _ in range(new_size - self.vocabulary_size):
+            self.embeddings.append([
+                self._rng.uniform(-scale, scale) for _ in range(self.model_dimension)
+            ])
+            self.output_weights.append([
+                self._rng.uniform(-scale, scale) for _ in range(self.model_dimension)
+            ])
+            self.output_biases.append(0.0)
+        self.vocabulary_size = new_size
+        self._optimizer_name = None
+        self._adam_state = None
+
     @property
     def block(self) -> TransformerBlock:
         """後方互換用。従来の単一Block APIでは先頭Blockを返します。"""
@@ -609,7 +632,7 @@ class TransformerLanguageModel:
         first_block = self.blocks[0]
         payload = {
             "format": "origin-transformer-checkpoint",
-            "version": 4,
+            "version": 5,
             "tokenizer": tokenizer.to_dict(),
             "config": {
                 "vocabulary_size": self.vocabulary_size,
@@ -644,7 +667,7 @@ class TransformerLanguageModel:
         """version 1の単一Blockとversion 2の複数Block checkpointを復元します。"""
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
         version = payload.get("version")
-        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3, 4):
+        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3, 4, 5):
             raise ValueError("unsupported or invalid ORIGIN checkpoint format")
         config = payload["config"]
         vocabulary = payload["vocabulary"]
