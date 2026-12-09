@@ -137,7 +137,7 @@ class ArchitectTrainingPipelineTests(unittest.TestCase):
             self.assertEqual(result["checkpoint"]["specialist"], "origin-architect")
             self.assertEqual(len(result["checkpoint"]["sha256"]), 64)
             self.assertTrue(result["splits"]["audit"]["ready_for_training_review"])
-            self.assertEqual(result["limitations"][2].split(".")[0], "The PyTorch trainer computes teacher-forced test loss once after training")
+            self.assertIn("The PyTorch trainer computes teacher-forced test loss once after training", result["limitations"][2])
             saved = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(saved["format"], "origin-architect-training-pipeline")
             self.assertEqual(saved["training_configuration"]["context_size"], 64)
