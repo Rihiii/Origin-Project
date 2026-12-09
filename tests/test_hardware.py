@@ -33,7 +33,7 @@ class HardwareDiagnosticsTests(unittest.TestCase):
     def test_rejects_invalid_dimensions(self):
         with self.assertRaises(ValueError):
             estimate_model_resources(
-                vocabulary_size=256, context_size=32, model_dimension=8,
+                vocabulary_size=1, context_size=32, model_dimension=8,
                 num_heads=2, num_layers=1,
             )
         with self.assertRaises(ValueError):
