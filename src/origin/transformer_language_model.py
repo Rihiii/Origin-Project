@@ -684,6 +684,9 @@ class TransformerLanguageModel:
                 tokenizer = BPETokenizer.from_dict(tokenizer_payload)
             elif tokenizer_payload.get("type") == "character":
                 tokenizer = CharacterTokenizer.from_dict(tokenizer_payload)
+            elif tokenizer_payload.get("type") == "byte_bpe":
+                from .byte_bpe_tokenizer import ByteBPETokenizer
+                tokenizer = ByteBPETokenizer.from_dict(tokenizer_payload)
             else:
                 raise ValueError("unsupported checkpoint tokenizer type")
         else:
