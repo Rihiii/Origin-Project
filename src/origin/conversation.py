@@ -14,7 +14,7 @@ from typing import Any
 
 from .instruction_tuning import format_instruction_prompt
 from .memory import MemoryStore
-from .tokenizer import TokenizerProtocol
+from .tokenizer import EOS_TOKEN, TokenizerProtocol
 
 
 def _timestamp() -> str:
@@ -209,6 +209,10 @@ class ConversationSession:
                 seed=None if seed is None else seed + index,
                 top_k=top_k,
             )[0]
+            eos_token_id = getattr(self.tokenizer, "eos_token_id", None)
+            if eos_token_id is not None and token == eos_token_id:
+                stopped_by = EOS_TOKEN
+                break
             generated_ids.append(token)
             context = context[1:] + [token]
             generated_text = self.tokenizer.decode(generated_ids)
@@ -239,7 +243,7 @@ class ConversationSession:
             "prompt_was_truncated": history_trimmed or len(prompt_ids) > self.model.context_size,
             "stopped_by": stopped_by,
             "stop_sequence_note": (
-                "停止文字列はTokenizerが生成可能な文字として学習コーパスに含む必要があります。"
+                "専用EOS IDが登録されていればEOSで即時終了します。未登録の場合は従来の文字列停止のみです。"
             ),
         }
 
