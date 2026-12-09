@@ -74,6 +74,56 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertIn("Retry-After", second.headers)
         limited_client.close()
 
+    def test_pytorch_checkpoint_extension_selects_torch_engine(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "trained.pt"
+            checkpoint.write_bytes(b"test checkpoint placeholder")
+            with patch.dict(os.environ, {
+                "ORIGIN_CHECKPOINT_PATH": str(checkpoint),
+                "ORIGIN_BACKEND": "auto",
+                "ORIGIN_TORCH_DEVICE": "cpu",
+            }):
+                with patch("api.app.TorchORIGINEngine") as torch_engine:
+                    torch_engine.return_value.reply.return_value = "PyTorch response"
+                    client = TestClient(create_app(key_store=self.store))
+                    try:
+                        response = client.post(
+                            "/v1/chat/completions",
+                            headers={"Authorization": f"Bearer {self.key}"},
+                            json={"model": "origin", "messages": [{"role": "user", "content": "hello"}]},
+                        )
+                    finally:
+                        client.close()
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(
+                        response.json()["choices"][0]["message"]["content"],
+                        "PyTorch response",
+                    )
+                    torch_engine.assert_called_once_with(str(checkpoint), device="cpu")
+
+    def test_pytorch_backend_can_be_selected_explicitly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "model.json"
+            checkpoint.write_text("placeholder", encoding="utf-8")
+            with patch.dict(os.environ, {
+                "ORIGIN_CHECKPOINT_PATH": str(checkpoint),
+                "ORIGIN_BACKEND": "pytorch",
+                "ORIGIN_TORCH_DEVICE": "auto",
+            }):
+                with patch("api.app.TorchORIGINEngine") as torch_engine:
+                    torch_engine.return_value.reply.return_value = "explicit backend"
+                    client = TestClient(create_app(key_store=self.store))
+                    try:
+                        response = client.post(
+                            "/v1/chat/completions",
+                            headers={"Authorization": f"Bearer {self.key}"},
+                            json={"model": "origin", "messages": [{"role": "user", "content": "hello"}]},
+                        )
+                    finally:
+                        client.close()
+                    self.assertEqual(response.status_code, 200)
+                    torch_engine.assert_called_once_with(str(checkpoint), device="auto")
+
     def test_unknown_key_is_rejected(self):
         response = self.client.get(
             "/v1/models", headers={"Authorization": "Bearer org_live_invalid"}
