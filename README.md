@@ -792,3 +792,27 @@ print(result)
 ```
 
 このゲートは指定したValidation Lossに対する改善判定です。文章の事実性・安全性・意味の品質を保証するものではありません。検証データ自体の偏りや過学習にも注意してください。
+
+
+## Phase 31 — 実験台帳・チェックポイント管理
+
+`src/origin/experiment_registry.py` を追加しました。
+
+- `record_training_run` / `load_training_runs`: JSONL形式で採否・Validation Loss・実験メタデータを追記・読込
+- `fingerprint_documents`: 学習文書のSHA-256指紋を記録し、本文は履歴へ保存しない
+- `list_checkpoints`: フォルダー内のORIGINチェックポイントを一覧化
+- `compare_checkpoints`: 同じ検証サンプルと同じTokenizer語彙で複数モデルを比較
+- `restore_checkpoint`: チェックポイントを検証してから指定先へ復元コピー
+
+Phase 30の `train_with_quality_gate` に `audit_log_path`、`audit_metadata`、`training_documents` を追加しました。指定すると採用・不採用の両方を実験台帳に記録します。
+
+```python
+result = train_with_quality_gate(
+    model, train_samples, validation_samples,
+    audit_log_path="origin_runs.jsonl",
+    audit_metadata={"experiment": "baseline-v2"},
+    training_documents=source_documents,
+)
+```
+
+文書本文は保存せず、SHA-256指紋のみを記録します。チェックポイントの復元は元ファイルを上書きせず、別の保存先へコピーします。モデル比較には同じToken IDの意味を保つため、Tokenizer語彙が一致するチェックポイントだけを使用します。
