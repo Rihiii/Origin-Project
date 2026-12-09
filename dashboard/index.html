@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ORIGIN Developer Console</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#080b12;color:#eef2ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% 0%,#172b46 0,transparent 42%),#080b12;min-height:100vh}
+main{width:min(960px,calc(100% - 32px));margin:48px auto}.top{display:flex;align-items:center;gap:14px;margin-bottom:30px}
+.mark{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#65e0b2,#4a8cff);display:grid;place-items:center;color:#07111c;font-weight:900;font-size:19px}
+h1{font-size:23px;margin:0}small,.muted{color:#8e9bb1}.card{background:#111827d9;border:1px solid #263348;border-radius:18px;padding:22px;margin:16px 0;box-shadow:0 18px 60px #0003}
+h2{font-size:16px;margin:0 0 16px}label{display:block;font-size:13px;color:#aab7cc;margin:12px 0 7px}
+input{width:100%;background:#080e19;color:#f4f7ff;border:1px solid #34435a;border-radius:10px;padding:12px;font:inherit}
+button{border:0;border-radius:10px;background:#72dfbd;color:#061711;font-weight:750;padding:11px 16px;cursor:pointer}
+button.secondary{background:#26364d;color:#e6edfa}button.danger{background:#512b38;color:#ffdce4}button:disabled{opacity:.5;cursor:wait}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.status{min-height:20px;color:#a9bad2;font-size:13px;margin-top:10px}
+.key{border:1px solid #2c3b51;background:#0b1220;border-radius:12px;padding:14px;margin-top:12px;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #273448;vertical-align:middle}th{color:#91a2bc;font-weight:600}
+.pill{display:inline-block;padding:4px 8px;border-radius:99px;background:#183c36;color:#92f0d0;font-size:11px}
+@media(max-width:640px){main{margin:24px auto}.card{padding:16px;overflow-x:auto}table{min-width:580px}.top{margin-bottom:20px}}
+</style>
+</head>
+<body><main>
+<header class="top"><div class="mark">O</div><div><h1>ORIGIN Developer Console</h1><small>Private API key administration</small></div></header>
+<section class="card">
+<h2>管理者認証</h2>
+<label for="adminKey">ORIGIN Admin Key</label>
+<input id="adminKey" type="password" autocomplete="off" placeholder="管理者キーを入力">
+<div class="actions"><button id="connect">接続してキー一覧を取得</button></div>
+<div class="status" id="authStatus" role="status"></div>
+</section>
+<section class="card">
+<h2>新しいAPIキーを発行</h2>
+<label for="keyName">利用者・アプリ名</label>
+<input id="keyName" maxlength="80" placeholder="例: ORIGIN iOS App">
+<div class="actions"><button id="create" disabled>APIキーを発行</button></div>
+<div id="newKey" aria-live="polite"></div>
+<div class="status" id="createStatus" role="status"></div>
+</section>
+<section class="card">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h2>発行済みAPIキー</h2><button class="secondary" id="refresh" disabled>更新</button></div>
+<div id="keyTable" class="muted">管理者認証後に一覧を表示します。</div>
+<div class="status" id="listStatus" role="status"></div>
+</section>
+<p class="muted" style="font-size:12px;line-height:1.7">この画面は管理者専用です。管理者キーはブラウザ内のメモリだけで使用し、保存しません。APIキーの秘密値は発行時に一度だけ表示されます。公開運用前にHTTPSと管理者認証の追加保護を設定してください。</p>
+</main>
+<script>
+(() => {
+ let adminKey = "";
+ const $ = id => document.getElementById(id);
+ const headers = () => ({ "X-ORIGIN-Admin-Key": adminKey });
+ const status = (id, message) => { $(id).textContent = message; };
+ function element(tag, value, className) {
+   const node = document.createElement(tag);
+   node.textContent = value ?? "";
+   if (className) node.className = className;
+   return node;
+ }
+ async function request(path, options = {}) {
+   const response = await fetch(path, {
+     ...options,
+     headers: { ...headers(), ...(options.headers || {}) }
+   });
+   const body = await response.json().catch(() => ({}));
+   if (!response.ok) throw new Error(body.detail || "Request failed: " + response.status);
+   return body;
+ }
+ async function loadKeys() {
+   status("listStatus", "読み込み中...");
+   try {
+     const body = await request("/admin/v1/api-keys");
+     const table = document.createElement("table");
+     const head = document.createElement("thead");
+     const headerRow = document.createElement("tr");
+     ["名前","キー識別子","リクエスト数","最終利用","状態","操作"].forEach(v => headerRow.append(element("th",v)));
+     head.append(headerRow); table.append(head);
+     const tbody = document.createElement("tbody");
+     body.data.forEach(item => {
+       const tr = document.createElement("tr");
+       tr.append(element("td",item.name));
+       tr.append(element("td",item.key_prefix));
+       tr.append(element("td",String(item.request_count)));
+       tr.append(element("td",item.last_request_at || "未使用"));
+       tr.append(element("td",item.revoked_at ? "失効済み" : "有効",item.revoked_at ? "" : "pill"));
+       const action = document.createElement("td");
+       if (!item.revoked_at) {
+         const button = element("button","失効","danger");
+         button.addEventListener("click", async () => {
+           if (!confirm(item.key_prefix + " を失効しますか？")) return;
+           button.disabled = true;
+           try {
+             await request("/admin/v1/api-keys/revoke", {
+               method:"POST",headers:{"Content-Type":"application/json"},
+               body:JSON.stringify({key_prefix:item.key_prefix})
+             });
+             await loadKeys();
+           } catch (error) { status("listStatus",error.message); button.disabled = false; }
+         });
+         action.append(button);
+       } else action.textContent = "—";
+       tr.append(action); tbody.append(tr);
+     });
+     table.append(tbody);
+     $("keyTable").replaceChildren(table);
+     status("listStatus",body.data.length + " 件のキー");
+   } catch (error) { status("listStatus",error.message); }
+ }
+ $("connect").addEventListener("click", async () => {
+   adminKey = $("adminKey").value.trim();
+   if (!adminKey) { status("authStatus","管理者キーを入力してください。"); return; }
+   try {
+     await loadKeys();
+     $("create").disabled = false; $("refresh").disabled = false;
+     status("authStatus","管理者認証に成功しました。");
+   } catch (error) { adminKey=""; $("create").disabled=true; $("refresh").disabled=true; status("authStatus",error.message); }
+ });
+ $("refresh").addEventListener("click",loadKeys);
+ $("create").addEventListener("click",async () => {
+   const name=$("keyName").value.trim();
+   if(!name){status("createStatus","名前を入力してください。");return;}
+   try {
+     const result=await request("/admin/v1/api-keys",{
+       method:"POST",headers:{"Content-Type":"application/json"},
+       body:JSON.stringify({name})
+     });
+     const panel=document.createElement("div");panel.className="key";
+     panel.append(element("strong","APIキー（この画面を閉じる前に安全な場所へ保存してください）"));
+     const secret=element("p",result.api_key);panel.append(secret);
+     const copy=element("button","コピー");copy.addEventListener("click",async()=>{await navigator.clipboard.writeText(result.api_key);copy.textContent="コピーしました";});
+     panel.append(copy);$("newKey").replaceChildren(panel);
+     $("keyName").value="";status("createStatus","発行しました。秘密値は再表示できません。");
+     await loadKeys();
+   }catch(error){status("createStatus",error.message);}
+ });
+})();
+</script>
+</body></html>
