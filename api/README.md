@@ -24,6 +24,21 @@ python -m uvicorn api.app:app --host 127.0.0.1 --port 8000
 
 Use a real checkpoint path produced by the ORIGIN training workflow. The API starts without loading a model; chat requests return HTTP 503 until the configured checkpoint exists and can be loaded.
 
+## Select the PyTorch SFT backend
+
+After training a ByteBPE dialogue model with `examples.train_origin_torch_sft`, point the API at its `.pt` checkpoint:
+
+```powershell
+$env:ORIGIN_CHECKPOINT_PATH = "checkpoints/origin-torch-sft.pt"
+$env:ORIGIN_BACKEND = "auto"
+$env:ORIGIN_TORCH_DEVICE = "auto"
+python -m uvicorn api.app:app --host 127.0.0.1 --port 8000
+```
+
+With `ORIGIN_BACKEND=auto` (the default), `.pt` and `.pth` files select the PyTorch backend; other checkpoint paths use the original native ORIGIN backend. Set `ORIGIN_BACKEND=pytorch` to explicitly select PyTorch regardless of the file extension, or `ORIGIN_BACKEND=native` to force the original backend. `ORIGIN_TORCH_DEVICE` accepts `auto`, `cpu`, `cuda`, or a device such as `cuda:0`. The optional `torch` package must be installed in the same Python environment as the API.
+
+The API loads the selected model lazily on the first chat request and serializes inference through a per-model lock. The PyTorch checkpoint must be a trusted local file created by ORIGIN; loading a PyTorch checkpoint can execute deserialization code, so never point this setting at an untrusted upload. A missing PyTorch installation or invalid checkpoint returns HTTP 503 rather than silently falling back to a different model.
+
 For deployment, bind to the private/container interface expected by the host, terminate HTTPS at a trusted reverse proxy or platform ingress, keep both environment secrets private, and never expose the admin key to the iOS app.
 
 ## Admin dashboard\n\nOpen `http://127.0.0.1:8000/admin` after starting the API. Enter the `ORIGIN_ADMIN_KEY` value in the private console to list keys, issue a key, view request counts, and revoke a key. The admin secret remains in the current page session only; the raw client key is shown once. Do not expose this console over an untrusted network. Use HTTPS and add stronger administrator identity controls before any public deployment.\n\n## Train ORIGIN from your own text\n\nPlace at least three distinct UTF-8 `.txt` or `.md` documents (16 or more characters each) in `data/corpus/`. Then run:\n\n```powershell\npython -m examples.train_origin --corpus-dir data/corpus --epochs 5 --checkpoint checkpoints/origin.json\n```\n\nThe trainer builds a byte-level BPE vocabulary from training documents only, separates validation and held-out test documents, trains the native Transformer, saves a checkpoint, and reloads it to verify the checkpoint format. The small default settings are intended for CPU experimentation, not production-scale model quality. Increase model size and training data only after checking available hardware and training time.\n\n## Create an API key
