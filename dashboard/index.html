@@ -104,13 +104,14 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
      table.append(tbody);
      $("keyTable").replaceChildren(table);
      status("listStatus",body.data.length + " 件のキー");
-   } catch (error) { status("listStatus",error.message); }
+     return true;
+   } catch (error) { status("listStatus",error.message); return false; }
  }
  $("connect").addEventListener("click", async () => {
    adminKey = $("adminKey").value.trim();
    if (!adminKey) { status("authStatus","管理者キーを入力してください。"); return; }
    try {
-     await loadKeys();
+     if (!(await loadKeys())) throw new Error("APIキー一覧を取得できませんでした。管理者キーを確認してください。");
      $("create").disabled = false; $("refresh").disabled = false;
      status("authStatus","管理者認証に成功しました。");
    } catch (error) { adminKey=""; $("create").disabled=true; $("refresh").disabled=true; status("authStatus",error.message); }
