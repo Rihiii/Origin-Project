@@ -31,6 +31,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="auto", help="auto, cpu, cuda, or cuda:0")
     parser.add_argument("--num-workers", type=int, default=0)
+    parser.add_argument("--gradient-accumulation-steps", type=int, default=1)
+    parser.add_argument("--precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto")
     parser.add_argument("--resume-from")
     parser.add_argument("--no-quality-gate", action="store_true")
     args = parser.parse_args()
@@ -50,7 +52,9 @@ def main() -> None:
         epochs=args.epochs, batch_size=args.batch_size,
         learning_rate=args.learning_rate, weight_decay=args.weight_decay,
         gradient_clip=args.gradient_clip, seed=args.seed, device=args.device,
-        num_workers=args.num_workers, resume_from=args.resume_from,
+        num_workers=args.num_workers,
+        gradient_accumulation_steps=args.gradient_accumulation_steps,
+        precision=args.precision, resume_from=args.resume_from,
         quality_gate=not args.no_quality_gate,
     )
     result["split_audit"] = audit
