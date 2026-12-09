@@ -20,6 +20,7 @@ class TokenizerProtocol(Protocol):
 
 UNKNOWN_TOKEN = "<UNK>"
 UNKNOWN_TEXT = "�"
+EOS_TOKEN = "<|end_turn|>"
 
 
 class CharacterTokenizer:
@@ -38,6 +39,7 @@ class CharacterTokenizer:
             raise ValueError("at least one non-empty training text is required")
 
         self._id_to_token = [UNKNOWN_TOKEN, *sorted(characters)]
+        self._special_tokens: list[str] = []
         self._token_to_id = {
             token: token_id for token_id, token in enumerate(self._id_to_token)
         }
@@ -52,15 +54,45 @@ class CharacterTokenizer:
         """ID順に並んだ語彙を読み取り専用のタプルで返す。"""
         return tuple(self._id_to_token)
 
+    @property
+    def eos_token_id(self) -> int | None:
+        return self._token_to_id.get(EOS_TOKEN)
+
+    def add_special_tokens(self, tokens: Iterable[str]) -> int:
+        added = 0
+        for token in tokens:
+            if not isinstance(token, str) or len(token) <= 1:
+                raise ValueError("special tokens must be strings longer than one character")
+            if token in self._token_to_id:
+                if token not in self._special_tokens:
+                    raise ValueError("special token conflicts with an existing token")
+                continue
+            self._token_to_id[token] = len(self._id_to_token)
+            self._id_to_token.append(token)
+            self._special_tokens.append(token)
+            added += 1
+        return added
+
     def encode(self, text: str) -> list[int]:
-        """文字列を文字ID列へ変換する。未知の文字はID 0になる。"""
         if not isinstance(text, str):
             raise TypeError("text must be a string")
-        return [self._token_to_id.get(character, 0) for character in text]
+        if not self._special_tokens:
+            return [self._token_to_id.get(character, 0) for character in text]
+        result, index = [], 0
+        specials = sorted(self._special_tokens, key=len, reverse=True)
+        while index < len(text):
+            special = next((item for item in specials if text.startswith(item, index)), None)
+            if special is not None:
+                result.append(self._token_to_id[special])
+                index += len(special)
+            else:
+                result.append(self._token_to_id.get(text[index], 0))
+                index += 1
+        return result
 
     def to_dict(self) -> dict:
         """Tokenizer構造をJSON互換データへ変換する。"""
-        return {"type": "character", "vocabulary": list(self._id_to_token)}
+        return {"type": "character", "vocabulary": list(self._id_to_token), "special_tokens": list(self._special_tokens)}
 
     @classmethod
     def from_dict(cls, payload: dict) -> "CharacterTokenizer":
@@ -70,15 +102,23 @@ class CharacterTokenizer:
         vocabulary = payload.get("vocabulary")
         if (not isinstance(vocabulary, list) or len(vocabulary) < 2
                 or vocabulary[0] != UNKNOWN_TOKEN
-                or any(not isinstance(token, str) or len(token) != 1 for token in vocabulary[1:])):
+                or any(not isinstance(token, str) or not token for token in vocabulary[1:])):
             raise ValueError("invalid character tokenizer vocabulary")
         instance = cls.__new__(cls)
         instance._id_to_token = list(vocabulary)
         instance._token_to_id = {
             token: token_id for token_id, token in enumerate(vocabulary)
         }
-        if list(instance.vocabulary) != [UNKNOWN_TOKEN, *sorted(vocabulary[1:])]:
+        special_tokens = payload.get("special_tokens", [])
+        if (not isinstance(special_tokens, list)
+                or any(not isinstance(token, str) or len(token) <= 1 for token in special_tokens)
+                or len(set(special_tokens)) != len(special_tokens)
+                or (special_tokens and vocabulary[-len(special_tokens):] != special_tokens)):
+            raise ValueError("invalid character special tokens")
+        ordinary = vocabulary[1:len(vocabulary) - len(special_tokens)] if special_tokens else vocabulary[1:]
+        if list(instance.vocabulary) != [UNKNOWN_TOKEN, *sorted(ordinary), *special_tokens]:
             raise ValueError("character vocabulary is not canonical")
+        instance._special_tokens = list(special_tokens)
         return instance
 
     def decode(self, token_ids: Iterable[int]) -> str:
