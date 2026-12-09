@@ -118,8 +118,13 @@ def compare_checkpoints(
     if len(paths) < 2:
         raise ValueError("at least two checkpoint paths are required")
     results = []
+    reference_vocabulary = None
     for checkpoint in paths:
-        model, _tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint)
+        model, tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint)
+        if reference_vocabulary is None:
+            reference_vocabulary = list(tokenizer.vocabulary)
+        elif list(tokenizer.vocabulary) != reference_vocabulary:
+            raise ValueError("all checkpoints must use the same tokenizer vocabulary")
         metrics = model.evaluate(evaluation_data)
         results.append({
             "path": str(checkpoint),
