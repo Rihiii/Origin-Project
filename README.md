@@ -202,3 +202,25 @@ python examples/attention_demo.py
 今回の実装はAttention計算そのものを確認する基礎部品です。まだ学習可能なQuery/Key/Value射影、Multi-Head Attention、Transformer Block、Attentionを使った言語モデルへの統合は完了していません。デモのQuery/Key/Valueも固定値であり、モデルが学習したものではありません。
 
 次段階では、学習可能な線形射影と複数Attention headを追加し、既存のEmbeddingモデルと接続できる構造へ進めます。
+
+## Phase 7 — 学習可能なMulti-Head Self-Attention
+
+`MultiHeadSelfAttention` を追加しました。複数のAttention headがそれぞれQuery・Key・Valueの射影行列を持ち、異なる重み付けで系列を処理します。headの出力を連結し、出力射影で元のモデル次元へ戻します。
+
+### 今回の追加
+- 学習可能なQuery / Key / Value射影行列
+- 複数headのAttention計算と結合
+- 因果マスクへの対応
+- 平均二乗誤差を使う小規模な逆伝播 `train_step` による射影行列の更新
+- head数・次元・入力形状の検証
+
+### 実行方法
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+### 注意点
+これはMulti-Head Self-Attention単体の教育用実装です。`train_step` は入力系列を教師系列に近づける簡易的なMSE学習であり、次トークン予測の言語モデル学習ではありません。まだ残差接続、Layer Normalization、Feed Forward Network、Transformer Block、Attentionモデル全体の学習ループはありません。大規模データやGPU向けに最適化された実装でもありません。
+
+次は残差接続・Layer Normalization・Feed Forward Networkを組み合わせ、Transformer Blockの構成へ進みます。
