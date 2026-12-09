@@ -1293,3 +1293,16 @@ python -m examples.audit_origin_dialogues --input data/dialogues.jsonl --output 
 ```
 
 The report includes dialogue/message counts, average lengths, exact duplicate conversations, and unusually short or long messages. These checks are only preparation signals; they cannot verify facts, meaning, safety, consent, or copyright. Review the dataset manually and remove private information and secrets before training. The audit does not modify the source dataset.
+
+
+## Compare tokenizer efficiency on held-out Japanese text
+
+ORIGIN already uses byte-level BPE in its corpus and dialogue training workflows. This analysis tool compares character, Unicode BPE, and byte-level BPE using a training-only fit and a held-out document split:
+
+```powershell
+python -m examples.analyze_origin_tokenizer --corpus-dir data/corpus --vocab-size 512
+```
+
+The JSON report includes tokens per character, UTF-8 bytes per token, token reduction versus raw UTF-8 bytes, unknown-token rate, and exact round-trip rate. The default output is `reports/tokenizer_analysis.json`; use `--output -` to print JSON only.
+
+This is a tokenizer diagnostic, not model training or a language-quality benchmark. It does not change weights or checkpoints. A good compression score does not prove better Japanese understanding; use the held-out result alongside model loss and human review of generated answers.
