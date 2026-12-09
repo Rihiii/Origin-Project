@@ -39,7 +39,7 @@ A best-validation checkpoint is retained. The test split is evaluated only after
 
 - This first PyTorch implementation preserves the existing fixed-context next-token objective and assistant-only targets; it is not yet a full production LLM training stack.
 - It currently materializes training samples as tensors in host RAM. Very large corpora will need streaming or sharded datasets.
-- It does not yet implement mixed precision, distributed training, gradient accumulation, or a learning-rate scheduler.
+- Mixed precision supports CUDA FP16/BF16 and CPU FP32. Distributed training and a learning-rate scheduler are not implemented yet.
 - The checkpoint format is separate from the pure-Python backend.
 - Validation loss and token accuracy do not establish factuality, safety, helpfulness, or fluent Japanese. Review held-out generations manually.
 
