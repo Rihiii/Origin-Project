@@ -10,5 +10,6 @@ from .perceptron import Perceptron
 from .sequence_dataset import create_next_character_samples
 from .tokenizer import CharacterTokenizer
 from .transformer_block import TransformerBlock, layer_normalize
+from .transformer_language_model import TransformerLanguageModel, encode_contexts
 
-__all__ = ["CharacterLanguageModel", "CharacterTokenizer", "EmbeddingLanguageModel", "MultiHeadSelfAttention", "NeuralNetwork", "Perceptron", "create_next_character_samples", "positional_encoding", "scaled_dot_product_attention", "split_text_corpus", "TransformerBlock", "layer_normalize"]
+__all__ = ["CharacterLanguageModel", "CharacterTokenizer", "EmbeddingLanguageModel", "MultiHeadSelfAttention", "NeuralNetwork", "Perceptron", "create_next_character_samples", "positional_encoding", "scaled_dot_product_attention", "split_text_corpus", "TransformerBlock", "TransformerLanguageModel", "encode_contexts", "layer_normalize"]
