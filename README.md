@@ -402,3 +402,25 @@ model.train(train_samples, epochs=30)
 - 既存の単一Block APIとの互換性を維持すること
 
 注意：現段階の系列勾配計算は、因果Attentionを利用して各位置のprefixを個別に計算する正確性優先の実装です。系列長が長い場合は計算コストが高くなるため、今後キャッシュを共有する通常の逆伝播へ最適化します。
+
+
+## Phase 15 — 勾配クリッピングによる学習安定化
+
+Transformer Blockの系列全体の逆伝播にglobal L2 gradient clippingを追加しました。
+
+### 使い方
+```python
+model.train(
+    train_samples,
+    epochs=30,
+    max_gradient_norm=1.0,
+)
+```
+
+- 既定値は `1.0`。各Transformer Blockの系列勾配をBlock単位のL2ノルムで制限します。
+- `max_gradient_norm=None` でクリッピングを無効化できます。
+- 0以下の閾値はエラーにします。
+- クリッピングは各Blockのパラメータ勾配に適用します。出力ヘッドとEmbeddingの勾配は現時点では別管理です。
+- 大きな勾配を与えたときも、Blockの重み更新量が設定した上限を超えないことをテストします。
+
+この変更は学習安定性を高めるためのものです。学習速度そのものを改善する最適化は次の段階で行います。
