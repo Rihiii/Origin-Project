@@ -1,0 +1,372 @@
+"""Optional PyTorch accelerator backend for ORIGIN assistant-only SFT.
+
+The standard-library backend remains the reference implementation. Importing this
+module does not require PyTorch; calling its training functions does.
+"""
+from __future__ import annotations
+
+import json
+import math
+import random
+from pathlib import Path
+from typing import Any
+
+
+def _torch():
+    try:
+        import torch
+        from torch import nn
+        from torch.utils.data import DataLoader, TensorDataset
+    except ImportError as error:
+        raise RuntimeError(
+            "PyTorch backend is optional. Install it with: "
+            "python -m pip install -r requirements-torch.txt"
+        ) from error
+    return torch, nn, DataLoader, TensorDataset
+
+
+def _build_model_class():
+    torch, nn, _, _ = _torch()
+
+    class TorchTransformerLanguageModel(nn.Module):
+        """Decoder-only causal Transformer predicting the next token."""
+
+        def __init__(
+            self,
+            vocabulary_size: int,
+            context_size: int,
+            model_dimension: int = 128,
+            num_heads: int = 4,
+            num_layers: int = 4,
+            feed_forward_dimension: int | None = None,
+            dropout: float = 0.0,
+        ) -> None:
+            super().__init__()
+            if vocabulary_size < 2 or context_size <= 0:
+                raise ValueError("vocabulary_size and context_size must be positive")
+            if model_dimension <= 0 or num_heads <= 0 or model_dimension % num_heads:
+                raise ValueError("model_dimension must be positive and divisible by num_heads")
+            if num_layers <= 0 or not 0.0 <= dropout < 1.0:
+                raise ValueError("num_layers must be positive and dropout must be in [0, 1)")
+            hidden = feed_forward_dimension or model_dimension * 4
+            if hidden <= 0:
+                raise ValueError("feed_forward_dimension must be positive")
+            self.vocabulary_size = vocabulary_size
+            self.context_size = context_size
+            self.model_dimension = model_dimension
+            self.num_heads = num_heads
+            self.num_layers = num_layers
+            self.feed_forward_dimension = hidden
+            self.token_embedding = nn.Embedding(vocabulary_size, model_dimension)
+            self.position_embedding = nn.Embedding(context_size, model_dimension)
+            layer = nn.TransformerEncoderLayer(
+                d_model=model_dimension,
+                nhead=num_heads,
+                dim_feedforward=hidden,
+                dropout=dropout,
+                activation="gelu",
+                batch_first=True,
+                norm_first=True,
+            )
+            self.transformer = nn.TransformerEncoder(layer, num_layers=num_layers)
+            self.final_norm = nn.LayerNorm(model_dimension)
+            self.output = nn.Linear(model_dimension, vocabulary_size)
+
+        def forward(self, token_ids):
+            if token_ids.ndim != 2:
+                raise ValueError("token_ids must have shape [batch, sequence]")
+            batch, length = token_ids.shape
+            if length != self.context_size:
+                raise ValueError(f"sequence length must equal context_size={self.context_size}")
+            positions = torch.arange(length, device=token_ids.device).unsqueeze(0)
+            hidden = self.token_embedding(token_ids) + self.position_embedding(positions)
+            causal_mask = torch.triu(
+                torch.ones((length, length), dtype=torch.bool, device=token_ids.device),
+                diagonal=1,
+            )
+            hidden = self.transformer(hidden, mask=causal_mask, is_causal=True)
+            return self.output(self.final_norm(hidden[:, -1, :]))
+
+    return TorchTransformerLanguageModel
+
+
+def _make_samples_tensor(samples, context_size, vocabulary_size, torch):
+    if not samples:
+        raise ValueError("sample collection must not be empty")
+    contexts, targets = [], []
+    for context, target in samples:
+        if len(context) != context_size:
+            raise ValueError(f"each context must contain exactly {context_size} token IDs")
+        if any(not isinstance(token, int) or isinstance(token, bool)
+               or token < 0 or token >= vocabulary_size for token in context):
+            raise ValueError("context contains an invalid token ID")
+        if not isinstance(target, int) or isinstance(target, bool) or not 0 <= target < vocabulary_size:
+            raise ValueError("target contains an invalid token ID")
+        contexts.append(context)
+        targets.append(target)
+    return (
+        torch.tensor(contexts, dtype=torch.long),
+        torch.tensor(targets, dtype=torch.long),
+    )
+
+
+def _evaluate(model, loader, device, torch):
+    model.eval()
+    total_loss = 0.0
+    correct = 0
+    count = 0
+    with torch.no_grad():
+        for contexts, targets in loader:
+            contexts = contexts.to(device, non_blocking=True)
+            targets = targets.to(device, non_blocking=True)
+            logits = model(contexts)
+            loss = torch.nn.functional.cross_entropy(logits, targets, reduction="sum")
+            total_loss += float(loss.item())
+            correct += int((logits.argmax(dim=-1) == targets).sum().item())
+            count += int(targets.numel())
+    if count == 0:
+        raise ValueError("evaluation dataset must not be empty")
+    return {"loss": total_loss / count, "accuracy": correct / count, "samples": count}
+
+
+def _atomic_save(payload: dict, destination: Path, torch) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_name(destination.name + ".tmp")
+    torch.save(payload, temporary)
+    temporary.replace(destination)
+
+
+def train_torch_sft(
+    train_samples,
+    validation_samples,
+    test_samples,
+    tokenizer,
+    checkpoint_path: str | Path,
+    *,
+    context_size: int = 128,
+    model_dimension: int = 128,
+    num_heads: int = 4,
+    num_layers: int = 4,
+    feed_forward_dimension: int | None = None,
+    dropout: float = 0.0,
+    epochs: int = 3,
+    batch_size: int = 32,
+    learning_rate: float = 3e-4,
+    weight_decay: float = 0.01,
+    gradient_clip: float = 1.0,
+    seed: int = 42,
+    device: str = "auto",
+    num_workers: int = 0,
+    resume_from: str | Path | None = None,
+    quality_gate: bool = True,
+) -> dict[str, Any]:
+    """Train assistant-only next-token samples; save best validation checkpoint."""
+    torch, nn, DataLoader, TensorDataset = _torch()
+    if epochs <= 0 or batch_size <= 0 or num_workers < 0:
+        raise ValueError("epochs/batch_size must be positive and num_workers non-negative")
+    if not math.isfinite(learning_rate) or learning_rate <= 0:
+        raise ValueError("learning_rate must be a finite positive number")
+    if not math.isfinite(weight_decay) or weight_decay < 0:
+        raise ValueError("weight_decay must be finite and non-negative")
+    if not math.isfinite(gradient_clip) or gradient_clip <= 0:
+        raise ValueError("gradient_clip must be finite and positive")
+    if device == "auto":
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+    if device.startswith("cuda") and not torch.cuda.is_available():
+        raise RuntimeError("CUDA was requested but is not available in this PyTorch installation")
+    target_device = torch.device(device)
+    torch.manual_seed(seed)
+    random.seed(seed)
+    if target_device.type == "cuda":
+        torch.cuda.manual_seed_all(seed)
+
+    vocabulary_size = tokenizer.vocabulary_size
+    train_x, train_y = _make_samples_tensor(train_samples, context_size, vocabulary_size, torch)
+    valid_x, valid_y = _make_samples_tensor(validation_samples, context_size, vocabulary_size, torch)
+    test_x, test_y = _make_samples_tensor(test_samples, context_size, vocabulary_size, torch)
+    train_loader_generator = torch.Generator()
+    train_loader_generator.manual_seed(seed)
+    train_loader = DataLoader(
+        TensorDataset(train_x, train_y), batch_size=batch_size, shuffle=True,
+        generator=train_loader_generator, num_workers=num_workers,
+        pin_memory=target_device.type == "cuda",
+    )
+    validation_loader = DataLoader(
+        TensorDataset(valid_x, valid_y), batch_size=batch_size, shuffle=False,
+        num_workers=num_workers, pin_memory=target_device.type == "cuda",
+    )
+    test_loader = DataLoader(
+        TensorDataset(test_x, test_y), batch_size=batch_size, shuffle=False,
+        num_workers=num_workers, pin_memory=target_device.type == "cuda",
+    )
+
+    model_class = _build_model_class()
+    config = {
+        "vocabulary_size": vocabulary_size,
+        "context_size": context_size,
+        "model_dimension": model_dimension,
+        "num_heads": num_heads,
+        "num_layers": num_layers,
+        "feed_forward_dimension": feed_forward_dimension or model_dimension * 4,
+        "dropout": dropout,
+    }
+    checkpoint = Path(checkpoint_path)
+    start_epoch = 0
+    history = []
+    if resume_from is not None:
+        payload = torch.load(resume_from, map_location=target_device, weights_only=False)
+        if payload.get("format") != "origin-torch-sft-checkpoint":
+            raise ValueError("resume file is not an ORIGIN PyTorch SFT checkpoint")
+        if payload.get("tokenizer") != tokenizer.to_dict():
+            raise ValueError("resume checkpoint tokenizer does not match current train split")
+        if payload.get("model_config") != config:
+            raise ValueError("resume checkpoint model configuration does not match")
+        model = model_class(**config).to(target_device)
+        model.load_state_dict(payload["model_state"])
+        optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+        optimizer.load_state_dict(payload["optimizer_state"])
+        for group in optimizer.param_groups:
+            group["lr"] = learning_rate
+            group["weight_decay"] = weight_decay
+        start_epoch = int(payload.get("epoch", 0))
+        history = list(payload.get("history", []))
+        if "torch_rng_state" in payload:
+            torch.set_rng_state(payload["torch_rng_state"].cpu())
+        if target_device.type == "cuda" and payload.get("cuda_rng_states"):
+            torch.cuda.set_rng_state_all(payload["cuda_rng_states"])
+    else:
+        model = model_class(**config).to(target_device)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+
+    baseline = _evaluate(model, validation_loader, target_device, torch)
+    best_validation_loss = baseline["loss"]
+    baseline_payload = {
+        "format": "origin-torch-sft-checkpoint",
+        "version": 1,
+        "model_config": config,
+        "tokenizer": tokenizer.to_dict(),
+        "model_state": model.state_dict(),
+        "optimizer_state": optimizer.state_dict(),
+        "epoch": start_epoch,
+        "history": history,
+        "validation_loss": best_validation_loss,
+        "torch_rng_state": torch.get_rng_state(),
+        "cuda_rng_states": torch.cuda.get_rng_state_all() if target_device.type == "cuda" else None,
+    }
+    _atomic_save(baseline_payload, checkpoint, torch)
+    best_epoch = start_epoch
+    best_model_state = {key: value.detach().cpu().clone() for key, value in model.state_dict().items()}
+    best_optimizer_state = optimizer.state_dict()
+    accepted = False
+
+    for epoch in range(epochs):
+        model.train()
+        total_loss = 0.0
+        total_count = 0
+        for contexts, targets in train_loader:
+            contexts = contexts.to(target_device, non_blocking=True)
+            targets = targets.to(target_device, non_blocking=True)
+            optimizer.zero_grad(set_to_none=True)
+            logits = model(contexts)
+            loss = nn.functional.cross_entropy(logits, targets)
+            if not torch.isfinite(loss):
+                raise FloatingPointError("non-finite training loss detected")
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), gradient_clip)
+            optimizer.step()
+            count = int(targets.numel())
+            total_loss += float(loss.item()) * count
+            total_count += count
+        validation = _evaluate(model, validation_loader, target_device, torch)
+        row = {
+            "epoch": start_epoch + epoch + 1,
+            "train_loss": total_loss / max(total_count, 1),
+            "validation_loss": validation["loss"],
+            "validation_accuracy": validation["accuracy"],
+        }
+        history.append(row)
+        if validation["loss"] < best_validation_loss:
+            best_validation_loss = validation["loss"]
+            best_epoch = start_epoch + epoch + 1
+            accepted = True
+            best_model_state = {key: value.detach().cpu().clone() for key, value in model.state_dict().items()}
+            best_optimizer_state = optimizer.state_dict()
+            payload = {
+                "format": "origin-torch-sft-checkpoint",
+                "version": 1,
+                "model_config": config,
+                "tokenizer": tokenizer.to_dict(),
+                "model_state": best_model_state,
+                "optimizer_state": best_optimizer_state,
+                "epoch": best_epoch,
+                "history": history,
+                "validation_loss": best_validation_loss,
+                "torch_rng_state": torch.get_rng_state(),
+                "cuda_rng_states": torch.cuda.get_rng_state_all() if target_device.type == "cuda" else None,
+            }
+            _atomic_save(payload, checkpoint, torch)
+
+    if not accepted and not quality_gate and epochs:
+        best_model_state = {key: value.detach().cpu().clone() for key, value in model.state_dict().items()}
+        best_optimizer_state = optimizer.state_dict()
+        best_epoch = start_epoch + epochs
+        payload = {
+            "format": "origin-torch-sft-checkpoint",
+            "version": 1,
+            "model_config": config,
+            "tokenizer": tokenizer.to_dict(),
+            "model_state": best_model_state,
+            "optimizer_state": best_optimizer_state,
+            "epoch": best_epoch,
+            "history": history,
+            "validation_loss": history[-1]["validation_loss"],
+            "torch_rng_state": torch.get_rng_state(),
+            "cuda_rng_states": torch.cuda.get_rng_state_all() if target_device.type == "cuda" else None,
+        }
+        _atomic_save(payload, checkpoint, torch)
+        accepted = True
+
+    if accepted:
+        model.load_state_dict(best_model_state)
+    final_validation = _evaluate(model, validation_loader, target_device, torch)
+    final_test = _evaluate(model, test_loader, target_device, torch)
+    return {
+        "backend": "pytorch",
+        "device": str(target_device),
+        "cuda_available": torch.cuda.is_available(),
+        "cuda_device_name": torch.cuda.get_device_name(target_device) if target_device.type == "cuda" else None,
+        "model_config": config,
+        "sample_counts": {
+            "train": len(train_samples), "validation": len(validation_samples), "test": len(test_samples),
+        },
+        "baseline_validation": baseline,
+        "final_validation": final_validation,
+        "test": final_test,
+        "history": history,
+        "best_epoch": best_epoch,
+        "accepted": accepted,
+        "checkpoint_path": str(checkpoint),
+        "resume_from": str(resume_from) if resume_from is not None else None,
+        "limitations": [
+            "This checkpoint format is separate from the pure-Python ORIGIN checkpoint format.",
+            "The test split is evaluated once after training and is never used for model selection.",
+            "Validation next-token loss does not prove factuality, helpfulness, safety or fluent Japanese.",
+            "CUDA speed and memory depend on the user's drivers, GPU and PyTorch build.",
+        ],
+    }
+
+
+def load_torch_checkpoint(path: str | Path, device: str = "cpu"):
+    """Load an ORIGIN PyTorch checkpoint and return (model, tokenizer payload)."""
+    torch, _, _, _ = _torch()
+    from .byte_bpe_tokenizer import ByteBPETokenizer
+
+    payload = torch.load(path, map_location=device, weights_only=False)
+    if payload.get("format") != "origin-torch-sft-checkpoint":
+        raise ValueError("not an ORIGIN PyTorch SFT checkpoint")
+    model_class = _build_model_class()
+    model = model_class(**payload["model_config"]).to(device)
+    model.load_state_dict(payload["model_state"])
+    model.eval()
+    tokenizer = ByteBPETokenizer.from_dict(payload["tokenizer"])
+    return model, tokenizer
