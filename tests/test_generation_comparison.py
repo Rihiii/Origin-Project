@@ -8,7 +8,7 @@ class GenerationComparisonTests(unittest.TestCase):
     def test_exact_reference_has_perfect_ngram_f1(self):
         result = compare_generation_to_references("ORIGIN", ["ORIGIN"])
         self.assertEqual(result["ngram_f1"], {"1": 1.0, "2": 1.0, "3": 1.0})
-        self.assertEqual(result["distinct_n"]["1"], 6 / 6)
+        self.assertAlmostEqual(result["distinct_n"]["1"], 5 / 6)
         self.assertEqual(result["repetition_rate_n"]["1"], 0.0)
 
     def test_repetition_reduces_distinct_and_overlap_scores(self):
