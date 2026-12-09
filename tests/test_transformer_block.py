@@ -1,4 +1,5 @@
 """Transformer Blockのテスト。"""
+import copy
 import unittest
 
 from src.origin.transformer_block import TransformerBlock, layer_normalize
