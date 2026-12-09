@@ -330,15 +330,15 @@ class TransformerBlock:
         def update_parameter_tree(destination, base_value, trained_values):
             if isinstance(destination, list):
                 for index in range(len(destination)):
-                    update_parameter_tree(
+                    destination[index] = update_parameter_tree(
                         destination[index],
                         base_value[index],
                         [trained[index] for trained in trained_values],
                     )
-            else:
-                return base_value - learning_rate * sum(
-                    base_value - trained for trained in trained_values
-                )
+                return destination
+            return base_value - learning_rate * sum(
+                base_value - trained for trained in trained_values
+            )
 
         for path in parameter_paths:
             update_parameter_tree(
