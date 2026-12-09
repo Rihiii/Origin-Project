@@ -88,7 +88,7 @@ class CodeDatasetPreparationTests(unittest.TestCase):
             source = root / "source.jsonl"
             tasks = [self._task(f"task-{index}", f"Implement operation {index}.") for index in range(3)]
             tasks[0]["provenance"]["review_status"] = "draft"
-            source.write_text("".join(json.dumps(task) + "\\n" for task in tasks), encoding="utf-8")
+            source.write_text("".join(json.dumps(task) + "\n" for task in tasks), encoding="utf-8")
             prepare_code_task_splits(source, root / "splits")
             with self.assertRaisesRegex(ValueError, "not approved for training"):
                 export_architect_dialogue_splits(root / "splits", root / "sft")
@@ -98,8 +98,8 @@ class CodeDatasetPreparationTests(unittest.TestCase):
             root = Path(temporary)
             source = root / "source.jsonl"
             tasks = [self._task(f"task-{index}", f"Implement operation {index}.") for index in range(3)]
-            tasks[0]["reference_solution"] = "def broken(:\\n    pass"
-            source.write_text("".join(json.dumps(task) + "\\n" for task in tasks), encoding="utf-8")
+            tasks[0]["reference_solution"] = "def broken(:\n    pass"
+            source.write_text("".join(json.dumps(task) + "\n" for task in tasks), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "invalid Python syntax"):
                 prepare_code_task_splits(source, root / "splits")
 
@@ -108,7 +108,7 @@ class CodeDatasetPreparationTests(unittest.TestCase):
             root = Path(temporary)
             source = root / "source.jsonl"
             tasks = [self._task("duplicate", "First task."), self._task("duplicate", "Second task.")]
-            source.write_text("".join(json.dumps(task) + "\\n" for task in tasks), encoding="utf-8")
+            source.write_text("".join(json.dumps(task) + "\n" for task in tasks), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "duplicate task id"):
                 prepare_code_task_splits(source, root / "splits")
 
