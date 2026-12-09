@@ -98,7 +98,7 @@ It runs code and tests inside a container with:
 - read-only root filesystem and non-root UID;
 - all Linux capabilities dropped and no-new-privileges;
 - memory, CPU, process-count, file-size, and open-file limits;
-- an in-container wall-clock timer and bounded source/output sizes.
+- a container-side timeout supervisor and bounded source/output sizes.
 
 Docker must be installed and its daemon running. The first run may need to pull the Python image. This is defense in depth, not a formally secure boundary: the host kernel, Docker daemon, and image remain trusted. For hostile multi-tenant execution, move this service to disposable VMs or microVMs with separate infrastructure and monitoring.
 
