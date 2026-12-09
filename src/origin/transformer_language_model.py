@@ -390,6 +390,46 @@ class TransformerLanguageModel:
             history.append(total_loss / len(data))
         return history
 
+    def train_streaming(
+        self,
+        batches: Iterable[Sequence[tuple[Sequence[int], int]]],
+        epochs: int = 1,
+        learning_rate: float | None = None,
+        optimizer: str = "adam",
+        max_gradient_norm: float | None = 1.0,
+    ) -> list[float]:
+        """再反復可能なバッチIterableを使い、全サンプルを一括保持せず学習する。
+
+        各バッチを独立した更新単位として処理します。データ順の混合が必要な
+        場合はTextBatchLoaderのbounded shuffleを利用してください。
+        """
+        if not isinstance(epochs, int) or isinstance(epochs, bool) or epochs <= 0:
+            raise ValueError("epochs must be a positive integer")
+        if iter(batches) is batches:
+            raise ValueError("batches must be re-iterable; pass a TextBatchLoader, not a generator")
+        losses: list[float] = []
+        for _ in range(epochs):
+            total_loss = 0.0
+            total_samples = 0
+            for batch in batches:
+                batch_data = list(batch)
+                if not batch_data:
+                    continue
+                batch_losses = self.train(
+                    batch_data,
+                    epochs=1,
+                    learning_rate=learning_rate,
+                    max_gradient_norm=max_gradient_norm,
+                    batch_size=len(batch_data),
+                    optimizer=optimizer,
+                )
+                total_loss += batch_losses[-1] * len(batch_data)
+                total_samples += len(batch_data)
+            if total_samples == 0:
+                raise ValueError("streaming batches must not be empty")
+            losses.append(total_loss / total_samples)
+        return losses
+
     def fit(
         self,
         train_samples: Iterable[tuple[Sequence[int], int]],
