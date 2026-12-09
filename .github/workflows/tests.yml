@@ -24,3 +24,5 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Run transformer training example
         run: python -m examples.train_transformer_model
+      - name: Benchmark mini-batch training
+        run: python -m examples.benchmark_training
