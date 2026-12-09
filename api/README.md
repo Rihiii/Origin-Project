@@ -59,7 +59,7 @@ Endpoints:
 - `GET /health` — public service health and checkpoint configuration status.
 - `GET /v1/models` — authenticated model list.
 - `GET /v1/usage` — request count and last-request time for the calling key.
-- `POST /v1/chat/completions` is rate-limited per API key. Configure `ORIGIN_RATE_LIMIT_PER_MINUTE` (default: 60); a rejected request returns HTTP 429 and a `Retry-After` header.
+- `POST /v1/chat/completions` is rate-limited per API key. Configure `ORIGIN_RATE_LIMIT_PER_MINUTE` (default: 60); a rejected request returns HTTP 429 and a `Retry-After` header. The counter resets at the next UTC minute boundary.
 - `POST /v1/chat/completions` — authenticated text generation.
 - `POST /admin/v1/api-keys` — admin-only API key creation (raw key shown once).
 - `GET /admin/v1/api-keys` — admin-only key inventory and request counts.
