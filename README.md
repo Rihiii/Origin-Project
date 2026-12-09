@@ -549,3 +549,42 @@ model.train(
 - すべてPython標準ライブラリのみで実装
 
 現段階のlinear scheduleは、1回の `train()` 呼び出しで指定された総更新回数を基準にします。学習を複数回に分ける場合は、各呼び出しでスケジュールが再計算されます。Validation Lossに基づくReduce-on-PlateauやEarly Stoppingは次の改善候補です。
+## Phase 23 — Validation Lossによる学習制御
+
+`TransformerLanguageModel.fit()` を追加し、学習中にValidation Lossを監視できるようにしました。既存の `train()` APIと戻り値は維持しています。
+
+### 使い方
+
+```python
+history = model.fit(
+    train_samples,
+    validation_samples,
+    epochs=100,
+    batch_size=8,
+    optimizer="adam",
+    learning_rate=0.001,
+    plateau_patience=5,
+    plateau_factor=0.5,
+    min_learning_rate=0.00001,
+    early_stopping_patience=10,
+    history_path="origin_training_history.json",
+)
+```
+
+### 追加機能
+- 各epochのTrain Loss、Validation Loss、Validation Accuracy、学習率、Adam step数を記録
+- Validation Lossが指定epoch数改善しない場合に学習率を倍率で低下
+- 指定した最小学習率を下回らないよう制御
+- Validation Lossが改善しない状態が続いた場合にEarly Stopping
+- 最良Validation Loss時点のモデルパラメータとAdamモーメントを復元
+- 学習履歴をJSONへ保存し、後からグラフ化や分析に利用可能
+
+### データの扱い
+Validationデータは評価にのみ使い、勾配計算には使用しません。Testデータは引き続き学習制御に使わず、学習完了後の最終評価に限定してください。
+
+### 注意点
+- `fit()` はValidationデータを必須とします。
+- `plateau_patience=None` または `early_stopping_patience=None` で各機能を無効化できます。
+- Early Stoppingや学習率低下の判定はepoch単位です。
+- 最良状態の復元は既定で有効です。`restore_best=False` で無効化できます。
+- 学習履歴のJSONは `history_path` を指定した場合のみ保存されます。
