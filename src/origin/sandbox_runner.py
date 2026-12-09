@@ -90,7 +90,7 @@ def evaluate_python_solution_sandboxed(
             "--ulimit=nofile=64:64", "--ulimit=fsize=1048576:1048576",
             "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=16m",
             "--env=PYTHONDONTWRITEBYTECODE=1",
-            SANDBOX_IMAGE, "python", "-I", "-B", "-",
+            "-i", SANDBOX_IMAGE, "python", "-I", "-B", "-",
         ]
         try:
             with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
