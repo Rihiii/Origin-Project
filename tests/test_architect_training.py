@@ -128,6 +128,7 @@ class ArchitectTrainingPipelineTests(unittest.TestCase):
                     )
 
             self.assertTrue(train_mock.called)
+            self.assertIsNone(train_mock.call_args.kwargs["resume_from"])
             self.assertTrue(benchmark_mock.called)
             self.assertEqual(benchmark_mock.call_args.kwargs["evaluation_split"], "validation")
             self.assertTrue(checkpoint.is_file())
@@ -138,6 +139,8 @@ class ArchitectTrainingPipelineTests(unittest.TestCase):
             self.assertEqual(result["limitations"][2].split(".")[0], "The PyTorch trainer computes teacher-forced test loss once after training")
             saved = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(saved["format"], "origin-architect-training-pipeline")
+            self.assertEqual(saved["training_configuration"]["context_size"], 64)
+            self.assertIsNone(saved["training_configuration"]["resume_from"])
 
     def test_invalid_source_path_fails_before_preparation(self):
         with tempfile.TemporaryDirectory() as directory:
