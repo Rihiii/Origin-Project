@@ -1,8 +1,7 @@
 """Transformer Blockを使う小型の次文字予測モデル。
 
 Embedding + Positional Encoding + Causal Transformer Block + Softmax head。
-Phase 9では出力分類ヘッドを交差エントロピーで学習します。
-Transformer内部（Embedding/Attention/FFN）は初期化後固定です。
+Embedding・Attention・FFN・出力ヘッドを誤差逆伝播で学習します。
 """
 from __future__ import annotations
 
