@@ -1,4 +1,4 @@
-name: ORIGIN iOS Simulator Build
+name: ORIGIN iOS Unsigned Build
 on:
   push:
     branches: [main]
@@ -15,5 +15,11 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Build unsigned iOS Simulator app
-        run: xcodebuild -project ios/ORIGIN.xcodeproj -scheme ORIGIN -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+      - name: Build unsigned iOS device app
+        run: xcodebuild -project ios/ORIGIN.xcodeproj -scheme ORIGIN -destination 'generic/platform=iOS' -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Upload unsigned app bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ORIGIN-unsigned-ios-app
+          path: build/Build/Products/Release-iphoneos/ORIGIN.app
+          if-no-files-found: error
