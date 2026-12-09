@@ -10,7 +10,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .instruction_tuning import format_instruction_prompt
 from .memory import MemoryStore
@@ -160,6 +160,7 @@ class ConversationSession:
         repetition_penalty: float = 1.0,
         repetition_window: int = 0,
         stop_sequences: tuple[str, ...] = ("\n### ユーザー:", "\n### 会話終了###"),
+        on_token: Callable[[str], None] | None = None,
     ) -> dict:
         """Append a user turn, generate one assistant turn, and persist both.
 
@@ -211,6 +212,7 @@ class ConversationSession:
             repetition_window=repetition_window,
             utf8_token_bytes=byte_pieces,
             utf8_final=True,
+            on_token=on_token,
         )
         stopped_by = None
         if eos_token_id is not None and eos_token_id in generated_ids:
