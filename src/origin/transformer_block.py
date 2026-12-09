@@ -60,7 +60,7 @@ class TransformerBlock:
     ) -> None:
         if model_dimension <= 0:
             raise ValueError("model_dimension must be positive")
-        hidden_dimension = feed_forward_dimension or model_dimension * 4
+        hidden_dimension = model_dimension * 4 if feed_forward_dimension is None else feed_forward_dimension
         if hidden_dimension <= 0:
             raise ValueError("feed_forward_dimension must be positive")
         if epsilon <= 0:
