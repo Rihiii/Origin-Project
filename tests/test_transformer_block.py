@@ -91,6 +91,66 @@ class TransformerBlockTests(unittest.TestCase):
             for left, right in zip(left_row, right_row):
                 self.assertAlmostEqual(left, right, places=10)
 
+    def test_train_sequence_matches_finite_difference_gradients(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, feed_forward_dimension=6, seed=71)
+        gradients = [[0.2, -0.1, 0.3, 0.05], [-0.2, 0.4, 0.1, -0.3], [0.1, 0.2, -0.4, 0.3]]
+
+        def objective(candidate, values):
+            output = candidate.forward(values, causal=True)
+            return sum(
+                output[position][dimension] * gradients[position][dimension]
+                for position in range(len(values))
+                for dimension in range(4)
+            )
+
+        epsilon = 1e-5
+        expected_inputs = [[0.0] * 4 for _ in self.inputs]
+        for position in range(len(self.inputs)):
+            for dimension in range(4):
+                plus = copy.deepcopy(self.inputs)
+                minus = copy.deepcopy(self.inputs)
+                plus[position][dimension] += epsilon
+                minus[position][dimension] -= epsilon
+                expected_inputs[position][dimension] = (
+                    objective(block, plus) - objective(block, minus)
+                ) / (2.0 * epsilon)
+
+        expected_parameters = {}
+        for name, target in (
+            ("ffn", block.feed_forward_in),
+            ("query", block.attention.query_weights[0]),
+        ):
+            original = target[0][0]
+            target[0][0] = original + epsilon
+            plus = objective(block, self.inputs)
+            target[0][0] = original - epsilon
+            minus = objective(block, self.inputs)
+            target[0][0] = original
+            expected_parameters[name] = (plus - minus) / (2.0 * epsilon)
+
+        learning_rate = 1e-5
+        before_ffn = block.feed_forward_in[0][0]
+        before_query = block.attention.query_weights[0][0][0]
+        actual_inputs = block.train_sequence(
+            self.inputs, gradients, learning_rate=learning_rate,
+            max_gradient_norm=None,
+        )
+        for position in range(len(self.inputs)):
+            for dimension in range(4):
+                self.assertAlmostEqual(
+                    actual_inputs[position][dimension],
+                    expected_inputs[position][dimension],
+                    delta=2e-4,
+                )
+        self.assertAlmostEqual(
+            (before_ffn - block.feed_forward_in[0][0]) / learning_rate,
+            expected_parameters["ffn"], delta=2e-4,
+        )
+        self.assertAlmostEqual(
+            (before_query - block.attention.query_weights[0][0][0]) / learning_rate,
+            expected_parameters["query"], delta=2e-4,
+        )
+
     def test_train_sequence_skips_all_zero_gradients(self) -> None:
         block = TransformerBlock(model_dimension=4, num_heads=2, seed=53)
         before = copy.deepcopy(block)
