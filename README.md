@@ -1282,3 +1282,14 @@ python -m examples.evaluate_origin --checkpoint checkpoints/origin_dialogue.json
 ```
 
 Keep the held-out file separate from training and validation data. Do not tune training settings against the held-out test set; use a validation set for model selection and reserve the held-out set for final evaluation. The evaluator does not update model weights.
+
+
+## Audit dialogue data before training
+
+Before training on a dialogue JSONL file, run the structural audit:
+
+```powershell
+python -m examples.audit_origin_dialogues --input data/dialogues.jsonl --output reports/dialogue_audit.json
+```
+
+The report includes dialogue/message counts, average lengths, exact duplicate conversations, and unusually short or long messages. These checks are only preparation signals; they cannot verify facts, meaning, safety, consent, or copyright. Review the dataset manually and remove private information and secrets before training. The audit does not modify the source dataset.
