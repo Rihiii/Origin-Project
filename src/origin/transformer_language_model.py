@@ -118,6 +118,31 @@ class TransformerLanguageModel:
             total -= math.log(max(probabilities[target], 1e-12))
         return total / len(data)
 
+    def evaluate(self, samples: Iterable[tuple[Sequence[int], int]]) -> dict[str, float | int]:
+        """損失・正解率・サンプル数を重み更新なしで評価します。"""
+        data = [(list(context), target) for context, target in samples]
+        if not data:
+            raise ValueError("evaluation samples must not be empty")
+        total_loss = 0.0
+        correct = 0
+        for context, target in data:
+            self._validate_context(context)
+            if not isinstance(target, int) or isinstance(target, bool):
+                raise TypeError("target token ID must be an integer")
+            if not 0 <= target < self.vocabulary_size:
+                raise ValueError("target token ID out of range")
+            probabilities = self.predict_proba(context)
+            total_loss -= math.log(max(probabilities[target], 1e-12))
+            if max(range(self.vocabulary_size), key=probabilities.__getitem__) == target:
+                correct += 1
+        count = len(data)
+        return {
+            "loss": total_loss / count,
+            "accuracy": correct / count,
+            "correct": correct,
+            "samples": count,
+        }
+
     def train(
         self,
         samples: Iterable[tuple[Sequence[int], int]],
