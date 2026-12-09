@@ -90,6 +90,130 @@ def _build_model_class():
     return TorchTransformerLanguageModel
 
 
+
+def _build_cached_model_class():
+    """Build a decoder Transformer with explicit per-layer KV-cache support."""
+    torch, nn, _, _ = _torch()
+
+    class CachedCausalSelfAttention(nn.Module):
+        def __init__(self, dimension: int, heads: int):
+            super().__init__()
+            self.dimension = dimension
+            self.heads = heads
+            self.head_dimension = dimension // heads
+            self.qkv = nn.Linear(dimension, dimension * 3)
+            self.output = nn.Linear(dimension, dimension)
+
+        def forward(self, hidden, past_key_value=None, use_cache=False):
+            batch, length, dimension = hidden.shape
+            qkv = self.qkv(hidden).view(
+                batch, length, 3, self.heads, self.head_dimension
+            )
+            query, key, value = qkv.unbind(dim=2)
+            query = query.transpose(1, 2)
+            key = key.transpose(1, 2)
+            value = value.transpose(1, 2)
+            past_length = 0
+            if past_key_value is not None:
+                past_key, past_value = past_key_value
+                past_length = past_key.shape[2]
+                key = torch.cat((past_key, key), dim=2)
+                value = torch.cat((past_value, value), dim=2)
+            scores = torch.matmul(query, key.transpose(-2, -1))
+            scores = scores / math.sqrt(self.head_dimension)
+            key_positions = torch.arange(key.shape[2], device=hidden.device)
+            query_positions = past_length + torch.arange(length, device=hidden.device)
+            causal = key_positions.unsqueeze(0) <= query_positions.unsqueeze(1)
+            scores = scores.masked_fill(~causal.view(1, 1, length, -1), float("-inf"))
+            weights = torch.softmax(scores.float(), dim=-1).to(dtype=query.dtype)
+            attended = torch.matmul(weights, value)
+            attended = attended.transpose(1, 2).contiguous().view(batch, length, dimension)
+            result = self.output(attended)
+            present = (key, value) if use_cache else None
+            return result, present
+
+    class CachedTransformerBlock(nn.Module):
+        def __init__(self, dimension: int, heads: int, hidden_dimension: int):
+            super().__init__()
+            self.norm1 = nn.LayerNorm(dimension)
+            self.attention = CachedCausalSelfAttention(dimension, heads)
+            self.norm2 = nn.LayerNorm(dimension)
+            self.feed_forward = nn.Sequential(
+                nn.Linear(dimension, hidden_dimension),
+                nn.GELU(),
+                nn.Linear(hidden_dimension, dimension),
+            )
+
+        def forward(self, hidden, past_key_value=None, use_cache=False):
+            attended, present = self.attention(
+                self.norm1(hidden), past_key_value=past_key_value, use_cache=use_cache
+            )
+            hidden = hidden + attended
+            hidden = hidden + self.feed_forward(self.norm2(hidden))
+            return hidden, present
+
+    class TorchCachedTransformerLanguageModel(nn.Module):
+        """Causal Transformer whose incremental path reuses each layer's K/V."""
+
+        def __init__(
+            self, vocabulary_size: int, context_size: int,
+            model_dimension: int = 128, num_heads: int = 4,
+            num_layers: int = 4, feed_forward_dimension: int | None = None,
+        ):
+            super().__init__()
+            if vocabulary_size < 2 or context_size <= 0:
+                raise ValueError("vocabulary_size and context_size must be positive")
+            if model_dimension <= 0 or num_heads <= 0 or model_dimension % num_heads:
+                raise ValueError("model_dimension must be positive and divisible by num_heads")
+            if num_layers <= 0:
+                raise ValueError("num_layers must be positive")
+            hidden_dimension = feed_forward_dimension or model_dimension * 4
+            if hidden_dimension <= 0:
+                raise ValueError("feed_forward_dimension must be positive")
+            self.vocabulary_size = vocabulary_size
+            self.context_size = context_size
+            self.model_dimension = model_dimension
+            self.num_heads = num_heads
+            self.num_layers = num_layers
+            self.feed_forward_dimension = hidden_dimension
+            self.token_embedding = nn.Embedding(vocabulary_size, model_dimension)
+            self.position_embedding = nn.Embedding(context_size, model_dimension)
+            self.blocks = nn.ModuleList([
+                CachedTransformerBlock(model_dimension, num_heads, hidden_dimension)
+                for _ in range(num_layers)
+            ])
+            self.final_norm = nn.LayerNorm(model_dimension)
+            self.output = nn.Linear(model_dimension, vocabulary_size)
+
+        def forward_with_cache(self, token_ids, past_key_values=None):
+            if token_ids.ndim != 2 or token_ids.shape[1] < 1:
+                raise ValueError("token_ids must have shape [batch, non-empty sequence]")
+            past_key_values = past_key_values or [None] * self.num_layers
+            if len(past_key_values) != self.num_layers:
+                raise ValueError("past_key_values must contain one entry per transformer layer")
+            past_length = 0
+            if past_key_values[0] is not None:
+                past_length = past_key_values[0][0].shape[2]
+            total_length = past_length + token_ids.shape[1]
+            if total_length > self.context_size:
+                raise ValueError("cached sequence exceeds model context_size")
+            positions = torch.arange(
+                past_length, total_length, device=token_ids.device
+            ).unsqueeze(0)
+            hidden = self.token_embedding(token_ids) + self.position_embedding(positions)
+            presents = []
+            for block, past in zip(self.blocks, past_key_values):
+                hidden, present = block(hidden, past_key_value=past, use_cache=True)
+                presents.append(present)
+            logits = self.output(self.final_norm(hidden))
+            return logits, presents
+
+        def forward(self, token_ids):
+            logits, _ = self.forward_with_cache(token_ids)
+            return logits[:, -1, :]
+
+    return TorchCachedTransformerLanguageModel
+
 def _make_samples_tensor(samples, context_size, vocabulary_size, torch):
     if not samples:
         raise ValueError("sample collection must not be empty")

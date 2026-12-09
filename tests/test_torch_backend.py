@@ -196,6 +196,45 @@ class TorchBackendTests(unittest.TestCase):
             ))
             self.assertLessEqual(factory.call_count, 2 * tokenizer.vocabulary_size + 1)
 
+
+    def test_cached_transformer_matches_full_forward_and_reuses_kv(self):
+        import torch
+        from src.origin.torch_backend import _build_cached_model_class
+
+        torch.manual_seed(17)
+        model_class = _build_cached_model_class()
+        model = model_class(
+            vocabulary_size=31, context_size=8,
+            model_dimension=16, num_heads=4, num_layers=2,
+        ).eval()
+        tokens = torch.tensor([[1, 4, 7, 9, 3]], dtype=torch.long)
+        with torch.inference_mode():
+            full_logits = model.forward_with_cache(tokens)[0]
+            cache = None
+            step_logits = []
+            for index in range(tokens.shape[1]):
+                logits, cache = model.forward_with_cache(
+                    tokens[:, index:index + 1], cache
+                )
+                step_logits.append(logits)
+            incremental_logits = torch.cat(step_logits, dim=1)
+        self.assertEqual(len(cache), 2)
+        self.assertEqual(cache[0][0].shape[2], tokens.shape[1])
+        self.assertTrue(torch.allclose(full_logits, incremental_logits, atol=1e-6, rtol=1e-5))
+        with self.assertRaises(ValueError):
+            model.forward_with_cache(torch.ones((1, 4), dtype=torch.long), cache)
+
+    def test_cached_transformer_rejects_invalid_cache_depth(self):
+        import torch
+        from src.origin.torch_backend import _build_cached_model_class
+
+        model = _build_cached_model_class()(
+            vocabulary_size=8, context_size=4,
+            model_dimension=8, num_heads=2, num_layers=2,
+        )
+        with self.assertRaises(ValueError):
+            model.forward_with_cache(torch.tensor([[1]]), [(None, None)])
+
     def test_quality_gate_keeps_baseline_when_no_improvement(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "baseline.pt"
