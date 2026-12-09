@@ -56,3 +56,52 @@ The current Python candidate evaluator uses a temporary subprocess and timeout. 
 5. Train a dedicated Architect checkpoint only after reviewed data is large and diverse enough.
 6. Compare against untouched held-out tasks and retain rollback checkpoints.
 7. Reuse the evaluation and quality gates for Origin Oracle, while maintaining separate specialist datasets and checkpoints.
+
+
+## Proposal quality audit and human review
+
+Run a static structure audit before human review:
+
+```bash
+python -m examples.audit_architect_proposals \
+  --input data/architect_tasks/generated_proposals.jsonl
+```
+
+The report checks prompt length, Python syntax, number of test methods/assertions, duplicate prompts, duplicate reference implementations, and draft state. These checks are heuristic signals only and never approve a task automatically.
+
+Record an explicit decision for one task:
+
+```bash
+python -m examples.review_architect_proposal \
+  --input data/architect_tasks/generated_proposals.jsonl \
+  --task-id count-vowels-normalized \
+  --decision approve \
+  --reviewer "reviewer-id" \
+  --rationale "Reviewed prompt, edge cases, reference code, and test coverage."
+```
+
+An approval changes that task's provenance status to `reviewed` and records the reviewer, rationale, and timestamp both in the proposal and in an append-only review log. Rejected tasks are marked `rejected`. Only a task still in `draft` can receive a first decision; a new decision requires a deliberate manual reset.
+
+## Isolated execution for generated code
+
+The ordinary evaluator remains for trusted project-owned examples. For candidate or user-submitted Python code, use the separate Docker-backed evaluator:
+
+```bash
+python -m examples.evaluate_origin_code_sandboxed \
+  --tasks data/code_tasks/your_tasks.jsonl \
+  --solutions solutions.json \
+  --timeout 5
+```
+
+It runs code and tests inside a container with:
+- network disabled and no host bind mounts;
+- read-only root filesystem and non-root UID;
+- all Linux capabilities dropped and no-new-privileges;
+- memory, CPU, process-count, file-size, and open-file limits;
+- an in-container wall-clock timer and bounded source/output sizes.
+
+Docker must be installed and its daemon running. The first run may need to pull the Python image. This is defense in depth, not a formally secure boundary: the host kernel, Docker daemon, and image remain trusted. For hostile multi-tenant execution, move this service to disposable VMs or microVMs with separate infrastructure and monitoring.
+
+## Evaluation discipline
+
+Do not treat the proposal audit or bundled tests as an intelligence score. Architect progress should be measured on independently authored, unseen tasks with hidden tests, repeated runs, and category/difficulty breakdowns. Never tune against the final held-out test set. Keep the model checkpoint and training data version attached to every evaluation report.
