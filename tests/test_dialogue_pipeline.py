@@ -1,4 +1,4 @@
-""""Tests for conversation-level splits and dialogue training orchestration."""
+"""Tests for conversation-level splits and dialogue training orchestration."""
 import unittest
 
 from src.origin.dialogue_pipeline import split_dialogues, train_dialogues
