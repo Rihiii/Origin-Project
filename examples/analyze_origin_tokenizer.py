@@ -47,7 +47,7 @@ def main() -> None:
     else:
         destination = Path(args.output)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(rendered + "\\n", encoding="utf-8")
+        destination.write_text(rendered + "\n", encoding="utf-8")
         print(f"Tokenizer analysis saved: {destination}")
         print(rendered)
 
