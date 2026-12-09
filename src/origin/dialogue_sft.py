@@ -83,8 +83,7 @@ def train_prepared_dialogues(
     checkpoint.parent.mkdir(parents=True, exist_ok=True)
     # Preserve the starting checkpoint on rejection. For a fresh run, write a baseline
     # first; for resume, the source checkpoint itself remains untouched.
-    if resume_from is None:
-        model.save_checkpoint(checkpoint, tokenizer)
+    model.save_checkpoint(checkpoint, tokenizer)
     training = train_dialogues(
         model,
         tokenizer,
