@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 from collections.abc import Mapping
 
@@ -54,6 +55,18 @@ def audit_prepared_dialogues(directory: str | Path) -> dict:
         if not records:
             errors.append(f"empty_{name}_split")
 
+    within_split_duplicates = []
+    for name in _SPLITS:
+        counts = Counter(_fingerprint(record) for record in splits[name])
+        duplicate_count = sum(count - 1 for count in counts.values() if count > 1)
+        if duplicate_count:
+            within_split_duplicates.append({
+                "split": name,
+                "duplicate_dialogues": duplicate_count,
+            })
+    if within_split_duplicates:
+        errors.append("within_split_exact_duplicates")
+
     overlaps = []
     for index, left in enumerate(_SPLITS):
         for right in _SPLITS[index + 1:]:
@@ -69,6 +82,7 @@ def audit_prepared_dialogues(directory: str | Path) -> dict:
         "directory": str(root),
         "ready_for_training_review": not errors,
         "splits": stats,
+        "within_split_exact_duplicates": within_split_duplicates,
         "cross_split_exact_duplicates": overlaps,
         "errors": errors,
         "guidance": [
