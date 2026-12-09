@@ -202,3 +202,46 @@ python -m examples.promote_origin_architect_checkpoint \
 This is a conservative validation-set gate, not a guarantee of general
 correctness. The promoted checkpoint still requires a final, one-time held-out
 test evaluation.
+
+
+## End-to-end Origin Architect training
+
+A complete orchestration command now connects the reviewed task dataset to
+PyTorch SFT and a generated-code validation benchmark. It refuses to train
+unless every source task has explicit source/license/authoring metadata and
+`review_status: "reviewed"`. It does not silently approve draft proposals.
+
+Review source tasks with the proposal review workflow first. Then run:
+
+```powershell
+python -m examples.train_origin_architect \
+  --tasks data/architect_tasks/source.jsonl \
+  --work-dir data/architect_training \
+  --checkpoint checkpoints/origin-architect.pt \
+  --report reports/architect-training-pipeline.json \
+  --device auto \
+  --epochs 3 \
+  --batch-size 16 \
+  --context-size 256
+```
+
+The pipeline:
+1. Creates deterministic task-level train/validation/test splits.
+2. Blocks on incomplete provenance or unreviewed tasks.
+3. Exports the approved tasks to assistant-only SFT dialogues.
+4. Audits the dialogue splits and fits Byte-BPE on train only.
+5. Trains the from-scratch ORIGIN PyTorch Transformer with a validation-loss gate.
+6. Runs generated code from the resulting checkpoint against validation tasks
+   inside the Docker evaluator.
+7. Saves source/split/checkpoint hashes, training metrics, benchmark metrics,
+   and limitations in one JSON report.
+
+The trainer computes teacher-forced test loss once after training, but the
+programming benchmark used for iterative model selection is validation-only.
+The test task split must remain reserved for the final frozen-model evaluation.
+
+The initial eight tasks in `data/architect_tasks/source.jsonl` are still draft.
+The command will intentionally refuse to train until those tasks are reviewed
+and their provenance is confirmed. The initial dataset is also far too small
+to establish general programming ability; expand it substantially before
+interpreting benchmark results as meaningful.
