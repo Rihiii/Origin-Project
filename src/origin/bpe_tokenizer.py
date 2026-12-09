@@ -7,6 +7,7 @@ from collections.abc import Iterable
 
 UNKNOWN_TOKEN = "<UNK>"
 UNKNOWN_TEXT = "�"
+EOS_TOKEN = "<|end_turn|>"
 
 
 class BPETokenizer:
@@ -61,6 +62,7 @@ class BPETokenizer:
             self._merges.append(pair)
             sequences = [self._merge_sequence(sequence, pair, new_id) for sequence in sequences]
 
+        self._special_tokens: list[str] = []
         self._token_to_id = {
             token: token_id for token_id, token in enumerate(self._id_to_token)
         }
@@ -102,16 +104,53 @@ class BPETokenizer:
     def merge_rules(self) -> tuple[tuple[int, int], ...]:
         return tuple(self._merges)
 
-    def encode(self, text: str) -> list[int]:
-        if not isinstance(text, str):
-            raise TypeError("text must be a string")
+    @property
+    def eos_token_id(self) -> int | None:
+        return self._token_to_id.get(EOS_TOKEN)
+
+    def add_special_tokens(self, tokens: Iterable[str]) -> int:
+        added = 0
+        for token in tokens:
+            if not isinstance(token, str) or len(token) <= 1:
+                raise ValueError("special tokens must be strings longer than one character")
+            if token in self._token_to_id:
+                if token not in self._special_tokens:
+                    raise ValueError("special token conflicts with an existing token")
+                continue
+            self._token_to_id[token] = len(self._id_to_token)
+            self._id_to_token.append(token)
+            self._special_tokens.append(token)
+            added += 1
+        return added
+
+    def _encode_plain(self, text: str) -> list[int]:
         base_ids = self._base_token_to_id
         token_ids = [base_ids.get(character, 0) for character in text]
         for merge_index, pair in enumerate(self._merges):
-            token_ids = self._merge_sequence(
-                token_ids, pair, self._base_size + merge_index
-            )
+            token_ids = self._merge_sequence(token_ids, pair, self._base_size + merge_index)
         return token_ids
+
+    def encode(self, text: str) -> list[int]:
+        if not isinstance(text, str):
+            raise TypeError("text must be a string")
+        if not self._special_tokens:
+            return self._encode_plain(text)
+        result, plain, index = [], [], 0
+        specials = sorted(self._special_tokens, key=len, reverse=True)
+        while index < len(text):
+            special = next((item for item in specials if text.startswith(item, index)), None)
+            if special is None:
+                plain.append(text[index])
+                index += 1
+                continue
+            if plain:
+                result.extend(self._encode_plain("".join(plain)))
+                plain = []
+            result.append(self._token_to_id[special])
+            index += len(special)
+        if plain:
+            result.extend(self._encode_plain("".join(plain)))
+        return result
 
     def decode(self, token_ids: Iterable[int]) -> str:
         decoded: list[str] = []
@@ -130,6 +169,7 @@ class BPETokenizer:
             "type": "bpe",
             "vocabulary": list(self._id_to_token),
             "merges": [list(pair) for pair in self._merges],
+            "special_tokens": list(self._special_tokens),
         }
 
     @classmethod
@@ -146,7 +186,14 @@ class BPETokenizer:
         base_size = 1
         while base_size < len(vocabulary) and len(vocabulary[base_size]) == 1:
             base_size += 1
-        if not isinstance(merges, list) or len(merges) != len(vocabulary) - base_size:
+        special_tokens = payload.get("special_tokens", [])
+        if (not isinstance(special_tokens, list)
+                or any(not isinstance(token, str) or len(token) <= 1 for token in special_tokens)
+                or len(set(special_tokens)) != len(special_tokens)
+                or (special_tokens and vocabulary[-len(special_tokens):] != special_tokens)):
+            raise ValueError("invalid BPE special tokens")
+        merge_vocab_size = len(vocabulary) - len(special_tokens)
+        if not isinstance(merges, list) or len(merges) != merge_vocab_size - base_size:
             raise ValueError("BPE merge count does not match vocabulary")
         parsed: list[tuple[int, int]] = []
         for index, pair in enumerate(merges):
@@ -163,5 +210,6 @@ class BPETokenizer:
         instance = cls.__new__(cls)
         instance._id_to_token = list(vocabulary)
         instance._merges = parsed
-        instance._token_to_id = {}
+        instance._special_tokens = list(special_tokens)
+        instance._token_to_id = {token: index for index, token in enumerate(vocabulary)}
         return instance
