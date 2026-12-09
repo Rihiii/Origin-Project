@@ -47,6 +47,16 @@ class TransformerLanguageModelTests(unittest.TestCase):
         self.assertNotEqual(model.block.feed_forward_in, ffn_before)
         self.assertNotEqual(model.block.ffn_gamma, gamma_before)
 
+
+    def test_end_to_end_training_reduces_loss(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.005, seed=21
+        )
+        initial_loss = model.evaluate_loss(self.samples)
+        model.train(self.samples, epochs=100)
+        self.assertLess(model.evaluate_loss(self.samples), initial_loss)
+
     def test_generate_returns_requested_number_of_tokens(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
