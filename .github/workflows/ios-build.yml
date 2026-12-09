@@ -1,0 +1,19 @@
+name: ORIGIN iOS Simulator Build
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-build.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-build.yml"
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build unsigned iOS Simulator app
+        run: xcodebuild -project ios/ORIGIN.xcodeproj -scheme ORIGIN -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
