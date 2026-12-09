@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from api.app import APIKeyStore, create_app
+from api.app import APIKeyStore, _fit_torch_dialogue_prompt, create_app
 
 
 class FakeEngine:
@@ -178,6 +178,40 @@ class ORIGINAPITests(unittest.TestCase):
                 "/v1/models", headers={"Authorization": f"Bearer {new_key['api_key']}"}
             )
             self.assertEqual(denied.status_code, 401)
+
+
+    def test_torch_prompt_drops_oldest_complete_exchange_to_fit_context(self):
+        class CharacterTokenizer:
+            def encode(self, text):
+                return list(text)
+
+        messages = [
+            {"role": "system", "content": "丁寧に回答"},
+            {"role": "user", "content": "最初の質問です。"},
+            {"role": "assistant", "content": "最初の回答です。"},
+            {"role": "user", "content": "次の質問です。"},
+            {"role": "assistant", "content": "次の回答です。"},
+            {"role": "user", "content": "最新の質問です。"},
+        ]
+        prompt, truncated = _fit_torch_dialogue_prompt(
+            CharacterTokenizer(), 90, messages
+        )
+        self.assertTrue(truncated)
+        self.assertIn("最新の質問です。", prompt)
+        self.assertNotIn("最初の質問です。", prompt)
+        self.assertLessEqual(len(prompt), 90)
+
+    def test_torch_prompt_keeps_a_single_oversized_latest_question(self):
+        class CharacterTokenizer:
+            def encode(self, text):
+                return list(text)
+
+        prompt, truncated = _fit_torch_dialogue_prompt(
+            CharacterTokenizer(), 12,
+            [{"role": "user", "content": "最新の質問" * 100}],
+        )
+        self.assertTrue(truncated)
+        self.assertIn("最新の質問", prompt)
 
 
 if __name__ == "__main__":
