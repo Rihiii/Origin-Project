@@ -17,9 +17,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build unsigned iOS device app
         run: xcodebuild -project ios/ORIGIN.xcodeproj -scheme ORIGIN -destination 'generic/platform=iOS' -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
-      - name: Upload unsigned app bundle
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/ORIGIN.app Payload/ORIGIN.app
+          ditto -c -k --sequesterRsrc --keepParent Payload ORIGIN-unsigned.ipa
+      - name: Upload unsigned app and IPA
         uses: actions/upload-artifact@v4
         with:
-          name: ORIGIN-unsigned-ios-app
-          path: build/Build/Products/Release-iphoneos/ORIGIN.app
+          name: ORIGIN-unsigned-ios
+          path: |
+            build/Build/Products/Release-iphoneos/ORIGIN.app
+            ORIGIN-unsigned.ipa
           if-no-files-found: error
