@@ -1072,3 +1072,44 @@ python -m examples.dialogue_training_demo
 ### 注意点・制限
 
 Tokenizerは必ずTrain会話だけから構築してください。このAPIはその前提を説明・支援しますが、TokenizerがValidation/Testの内容を事前に学習していないかまでは判定できません。データが少ない場合は各splitの件数が少なく、Test Lossも不安定です。Testは学習や採否判断に使いません。品質ゲートはValidationの次トークン損失だけで判断し、返答の意味・正確さ・自然さを保証しません。小さなデモでORIGINが実用的な会話AIになったことを意味しません。
+
+
+## Phase 40 — UTF-8 Byte BPEと未知文字フォールバック
+
+新しい `ByteBPETokenizer` を追加しました。従来のCharacterTokenizer / BPETokenizerはそのまま残し、既存チェックポイントのTokenizer IDを変更しません。
+
+### 改善点
+- UTF-8の全256バイトを基本語彙として持つため、学習コーパスに存在しない日本語・絵文字・異体字もUNKへ潰さず符号化
+- 学習コーパス内で頻出するバイト列をBPEで結合し、繰り返しパターンのトークン数を削減
+- `<|end_turn|>` などの特殊トークンを1 IDとして追加可能
+- `to_dict` / `from_dict` による保存・復元
+- 標準Pythonのみで動作し、外部Tokenizer・事前学習済みモデル不要
+
+### 使用例
+
+```python
+from src.origin import ByteBPETokenizer, EOS_TOKEN
+
+tokenizer = ByteBPETokenizer(
+    ["ORIGINは日本語を学習します。", "日本語の文章を扱います。"],
+    vocab_size=320,
+    min_frequency=2,
+)
+tokenizer.add_special_tokens([EOS_TOKEN])
+encoded = tokenizer.encode("未学習の文字🧠も扱えます。" + EOS_TOKEN)
+print(tokenizer.decode(encoded))
+```
+
+### Windowsでの確認
+
+```powershell
+python -m unittest discover -s tests -v
+python -m examples.byte_bpe_demo
+```
+
+### 使い分けと制限
+- 従来の `BPETokenizer` はUnicode文字単位のBPEで、既存プロジェクトとの互換性を維持します。
+- `ByteBPETokenizer` はUTF-8バイト単位なので、未知のUnicode文字も可逆に扱えます。ただし、学習コーパスにない文字列は基本的に複数バイトトークンへ分かれ、必ずしも短くなりません。
+- Byte BPEの基本語彙はUNK 1個と256バイトで構成されるため、`vocab_size` は257以上が必要です。
+- Unicode正規化は自動実行しません。入力文字列を勝手に変えず、元の文字列を復元する設計です。
+- バイトを扱えることは、日本語の意味を理解できることを意味しません。自然な文章生成には、十分な日本語コーパスでの学習が引き続き必要です。
