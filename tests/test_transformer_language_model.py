@@ -143,6 +143,23 @@ class TransformerLanguageModelTests(unittest.TestCase):
         for original, loaded in zip(model.blocks, restored.blocks):
             self.assertEqual(original.feed_forward_in, loaded.feed_forward_in)
 
+    def test_training_accepts_disabled_gradient_clipping(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.001, seed=71, num_layers=2,
+        )
+        history = model.train(self.samples[:3], epochs=1, max_gradient_norm=None)
+        self.assertEqual(len(history), 1)
+        self.assertTrue(all(value == value for value in history))
+
+    def test_training_rejects_non_positive_gradient_clip_norm(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2,
+        )
+        with self.assertRaises(ValueError):
+            model.train(self.samples[:2], epochs=1, max_gradient_norm=0.0)
+
     def test_rejects_non_positive_layer_count(self) -> None:
         with self.assertRaises(ValueError):
             TransformerLanguageModel(
