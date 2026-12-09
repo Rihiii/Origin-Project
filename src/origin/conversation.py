@@ -202,40 +202,30 @@ class ConversationSession:
             "role": "user", "content": user_message.strip(),
             "created_at": _timestamp(),
         })
-        generated_ids: list[int] = []
-        generated_text = ""
-        stopped_by = None
         byte_pieces = getattr(self.tokenizer, "generation_byte_pieces", None)
-        for index in range(max_new_tokens):
-            utf8_prefix = (
-                b"".join(byte_pieces[token_id] for token_id in generated_ids)
-                if byte_pieces is not None else b""
-            )
-            token = self.model.generate(
-                context, length=1, temperature=temperature,
-                seed=None if seed is None else seed + index,
-                top_k=top_k,
-                repetition_penalty=repetition_penalty,
-                repetition_window=repetition_window,
-                utf8_token_bytes=byte_pieces,
-                utf8_prefix=utf8_prefix,
-                utf8_final=(index == max_new_tokens - 1),
-            )[0]
-            eos_token_id = getattr(self.tokenizer, "eos_token_id", None)
-            if eos_token_id is not None and token == eos_token_id:
-                stopped_by = EOS_TOKEN
-                break
-            generated_ids.append(token)
-            context = context[1:] + [token]
-            generated_text = self.tokenizer.decode(generated_ids)
-            matched = next(
-                (marker for marker in stop_sequences if generated_text.endswith(marker)),
-                None,
-            )
-            if matched is not None:
-                stopped_by = matched
-                generated_text = generated_text[:-len(matched)]
-                break
+        eos_token_id = getattr(self.tokenizer, "eos_token_id", None)
+        generated_ids = self.model.generate(
+            context, length=max_new_tokens, temperature=temperature,
+            seed=seed, top_k=top_k, eos_token_id=eos_token_id,
+            repetition_penalty=repetition_penalty,
+            repetition_window=repetition_window,
+            utf8_token_bytes=byte_pieces,
+            utf8_final=True,
+        )
+        stopped_by = None
+        if eos_token_id is not None and eos_token_id in generated_ids:
+            generated_ids = generated_ids[:generated_ids.index(eos_token_id)]
+            stopped_by = EOS_TOKEN
+        generated_text = self.tokenizer.decode(generated_ids)
+        stop_matches = [
+            (generated_text.find(marker), marker)
+            for marker in stop_sequences
+            if generated_text.find(marker) >= 0
+        ]
+        if stop_matches:
+            stop_index, stopped_marker = min(stop_matches, key=lambda item: item[0])
+            generated_text = generated_text[:stop_index]
+            stopped_by = stopped_marker
 
         answer = generated_text.strip()
         if not answer:
