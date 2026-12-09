@@ -844,3 +844,36 @@ print(result["improvement_accepted"])
 ```
 
 診断にはTrainデータを使い、Validationは採否判断だけに使用します。Testデータは最終評価用に分離してください。重点再学習は既存サンプルの再重み付けに相当し、新しい知識や意味理解を自動発見するものではありません。品質ゲートが改善を確認できなければモデル状態をロールバックします。
+
+
+## Phase 33 — 永続メモリと関連情報検索
+
+`src/origin/memory.py` に、ローカルJSONファイルを使う小さな永続メモリ `MemoryStore` を追加しました。
+
+### できること
+- `add`: 情報をカテゴリ・タグ・重要度（1〜5）・任意のJSONメタデータ付きで保存
+- `search`: 英単語と日本語の文字ペアを使った軽量な語句一致検索。関連度と重要度で並べ替え
+- `get` / `list_memories` / `delete`: ID指定の取得、一覧、削除
+- 同じカテゴリ内の同一内容は重複登録せず、タグ・重要度・メタデータを更新
+- `max_entries` を超えた場合は、重要度が低く古い記憶から整理
+- 一時ファイルからの置換でJSON保存を行い、書き込み途中の破損リスクを抑制
+
+### 使い方
+
+```python
+from src.origin import MemoryStore
+
+memory = MemoryStore("origin_memory.json", max_entries=1000)
+memory.add(
+    "ORIGINはWindowsで開発する",
+    category="project",
+    tags=["ORIGIN", "Windows"],
+    importance=5,
+)
+results = memory.search("Windows ORIGIN", limit=5)
+for item in results:
+    print(item["content"], item["score"])
+```
+
+### 制限
+今回の検索は単語・文字ペアの一致に基づく軽量な字句検索であり、意味検索やベクトル検索ではありません。モデルが会話から自動で重要事項を判断して保存する機能、検索結果をTransformerへ自動注入する機能、複数ユーザー間のアクセス制御はまだありません。保存する情報は呼び出し側が明示的に選び、ローカルファイルを適切に管理してください。
