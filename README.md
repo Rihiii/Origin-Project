@@ -443,3 +443,16 @@ model.train(
 
 ### 残る課題
 すべての位置に損失勾配がある場合は、まだprefixごとの再計算が発生します。次の最適化ではforward cacheを共有する本来の系列全体の逆伝播へ置き換えることを検討します。
+
+## Phase 17 — Transformer forward cacheの共有
+
+推論と学習で別々にforward計算を記述していた部分を統合し、Block内の中間値を共通のforward cacheとして保持する構造に変更しました。
+
+### 今回の実装
+- `_forward_with_cache()` がAttention、残差接続、LayerNorm、FFNの中間値を一度のforwardで計算
+- 通常の `forward()` はcache内の出力とAttention重みを返す
+- `train_last()` も同じcacheを利用し、推論と学習でforward計算の実装がずれないように変更
+- cacheの出力が公開forward APIと一致すること、および系列長が保たれることをテスト
+
+### 今回の範囲と残る課題
+この段階はforward計算と中間値の共有化です。`train_sequence()` のprefix分割そのものを、全位置まとめて処理する完全な単一backwardにはまだ置き換えていません。次段階ではAttentionのQ/K/VやLayerNormの勾配を系列全体でまとめて計算し、既存のprefix方式との数値一致を検証してから切り替えます。
