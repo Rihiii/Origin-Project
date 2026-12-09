@@ -1113,3 +1113,69 @@ python -m examples.byte_bpe_demo
 - Byte BPEの基本語彙はUNK 1個と256バイトで構成されるため、`vocab_size` は257以上が必要です。
 - Unicode正規化は自動実行しません。入力文字列を勝手に変えず、元の文字列を復元する設計です。
 - バイトを扱えることは、日本語の意味を理解できることを意味しません。自然な文章生成には、十分な日本語コーパスでの学習が引き続き必要です。
+
+
+## Phase 41 — 日本語コーパス取り込み基盤
+
+\`src/origin/corpus_ingestion.py\` に、文章ファイルを学習用データへ整理するストリーミング取り込み機能を追加しました。
+
+- フォルダ内の \`.txt\` / \`.jsonl\` を再帰的に検索
+- TXTは空行区切りの段落、JSONLは文字列または \`text\` / \`document\` フィールドを文書として読み込み
+- UTF-8で読み込み、制御文字の整理、短すぎる文書・長すぎる文書・置換文字・極端に単調な文書を除外
+- SHA-256ハッシュで重複文書を検出し、本文全体ではなくハッシュを保持
+- seedで再現可能なTrain / Validation / Test分割
+- \`train.jsonl\` / \`validation.jsonl\` / \`test.jsonl\` と \`corpus_report.json\` を出力
+- 読み込み処理は逐次実行し、コーパス全体を一括でメモリに読み込まない
+
+### Windowsでの実行
+
+\`\`\`powershell
+python -m unittest discover -s tests -v
+python -m examples.corpus_ingestion_demo
+\`\`\`
+
+データ準備の例：
+
+\`\`\`python
+from src.origin import ingest_corpus
+
+report = ingest_corpus(
+    ["C:/ORIGIN/corpus"],
+    "data/prepared",
+    min_characters=20,
+    max_characters=100000,
+    seed=42,
+)
+print(report["counts"])
+\`\`\`
+
+**重要:** Tokenizerは必ず \`train.jsonl\` の文章だけで構築してください。Validation / Testの文章をTokenizerの学習に混ぜると評価データの情報漏洩になります。
+
+### 制限
+
+この段階はデータを整理・分割する基盤であり、巨大な文章データを自動で集める機能ではありません。フィルターは単純なルールで、事実性・安全性・著作権・文章の意味的な有用性を判定しません。重複検出は文書数に比例したハッシュ集合をメモリに保持します。分割は文書ごとのランダム分割で、カテゴリ別の層化分割ではありません。
+
+
+## ORIGIN お試しチャットアプリ
+
+\`examples/origin_chat_app.py\` に、Python標準のTkinterで動く簡易デスクトップチャットを追加しました。外部AI APIや外部の学習済みモデルは呼び出しません。読み込むのはORIGIN自身のチェックポイントです。
+
+### 起動方法（Windows）
+
+\`\`\`powershell
+python -m examples.origin_chat_app
+\`\`\`
+
+画面の「モデルを開く」からORIGINのチェックポイントJSONを選択してください。パスを指定して直接起動することもできます。
+
+\`\`\`powershell
+python -m examples.origin_chat_app --checkpoint checkpoints/origin.json
+\`\`\`
+
+- 日本語で質問して送信
+- ORIGINの生成結果を画面に表示
+- 会話履歴を \`data/origin_chat_history.json\` に保存
+- 会話履歴のリセット
+- 生成処理はバックグラウンドスレッドで実行し、画面操作の停止を抑制
+
+**注意:** チェックポイントがまだない場合は、先にORIGINを学習して保存する必要があります。Phase 35〜40の小規模デモ用モデルは会話能力の評価に十分な学習をしていないため、返答が文字の羅列や不自然な文章になる可能性があります。このアプリは現在の実力を確認するためのテスト画面であり、会話品質を保証するものではありません。Tkinterの画面表示はWindows上で実際に起動して確認する必要があります。
