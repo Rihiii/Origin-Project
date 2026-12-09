@@ -9,19 +9,17 @@ from src.origin.multi_file_workspace import (
 
 
 class MultiFileWorkspaceTests(unittest.TestCase):
-    def test_normalizes_workspace_paths(self):
+    def test_normalizes_workspace_paths_and_package_markers(self):
         files = validate_workspace_files({
-            "pkg/math_utils.py": "def add(a, b): return a + b\n",
+            "pkg/math_utils.py": "def add(a, b): return a + b\\n",
             "pkg/__init__.py": "",
-        }) if False else validate_workspace_files({
-            "pkg/math_utils.py": "def add(a, b): return a + b\n",
         })
         self.assertEqual(list(files), ["pkg/__init__.py", "pkg/math_utils.py"])
 
     def test_rejects_path_traversal(self):
-        for path in ("../escape.py", "/absolute.py", "pkg/../../escape.py", "pkg\\escape.py"):
+        for path in ("../escape.py", "/absolute.py", "pkg/../../escape.py", "pkg\\\\escape.py"):
             with self.subTest(path=path), self.assertRaises(ValueError):
-                validate_workspace_files({path: "pass\n"})
+                validate_workspace_files({path: "pass\\n"})
 
     def test_rejects_non_python_and_reserved_paths(self):
         with self.assertRaises(ValueError):
@@ -39,12 +37,12 @@ class MultiFileWorkspaceTests(unittest.TestCase):
         result = evaluate_python_workspace_sandboxed(
             {
                 "app/__init__.py": "",
-                "app/math_utils.py": "def add(a, b):\n    return a + b\n",
-                "app/service.py": "from app.math_utils import add\ndef total(values):\n    return add(sum(values), 1)\n",
+                "app/math_utils.py": "def add(a, b):\\n    return a + b\\n",
+                "app/service.py": "from app.math_utils import add\\ndef total(values):\\n    return add(sum(values), 1)\\n",
             },
-            "import unittest\nfrom app.service import total\n"
-            "class WorkspaceTests(unittest.TestCase):\n"
-            "    def test_total(self): self.assertEqual(total([1, 2]), 4)\n",
+            "import unittest\\nfrom app.service import total\\n"
+            "class WorkspaceTests(unittest.TestCase):\\n"
+            "    def test_total(self): self.assertEqual(total([1, 2]), 4)\\n",
             evaluator=lambda code, tests, **kwargs: {
                 "passed": "app/service.py" in code and "WorkspaceTests" in tests,
                 "status": "passed", "return_code": 0, "duration_seconds": 0.01,
@@ -57,7 +55,7 @@ class MultiFileWorkspaceTests(unittest.TestCase):
     def test_task_evaluation_reports_missing_solution(self):
         task = {
             "id": "multi-app", "prompt": "Build a tiny package.",
-            "tests": "import unittest\nclass T(unittest.TestCase): pass\n",
+            "tests": "import unittest\\nclass T(unittest.TestCase): pass\\n",
             "category": "multi_file", "difficulty": "medium",
             "task_type": "implementation",
         }
@@ -79,7 +77,7 @@ class MultiFileWorkspaceTests(unittest.TestCase):
             return {"passed": True, "status": "passed", "return_code": 0,
                     "duration_seconds": 0.01, "stdout": "", "stderr": ""}
         report = evaluate_multi_file_tasks(
-            [task], {"multi-app": {"app.py": "VALUE = 3\n"}}, evaluator=evaluator
+            [task], {"multi-app": {"app.py": "VALUE = 3\\n"}}, evaluator=evaluator
         )
         self.assertTrue(report["summary"]["complete"])
         self.assertIn("app.py", seen["files"])
