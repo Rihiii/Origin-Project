@@ -295,8 +295,9 @@ class TransformerBlock:
     def train_sequence(
         self, inputs: Matrix, output_gradients: Matrix, learning_rate: float = 0.01,
         causal: bool = True, max_gradient_norm: float | None = 1.0,
-    ) -> list[list[float]]:
-        """全系列を一度forwardし、全位置をまとめて逆伝播する。"""
+        apply_updates: bool = True,
+    ) -> list[list[float]] | tuple[list[list[float]], dict[str, list]]:
+        """全系列を逆伝播する。apply_updates=Falseなら重みを変更せず勾配を返す。"""
         self._validate(inputs)
         self._validate(output_gradients)
         length = len(inputs)
@@ -491,6 +492,27 @@ class TransformerBlock:
         clip_scale = 1.0
         if max_gradient_norm is not None and gradient_norm > max_gradient_norm:
             clip_scale = max_gradient_norm / (gradient_norm + 1e-12)
+
+        if not apply_updates:
+            scaled = lambda tree: [
+                scaled(item) if isinstance(item, list) else item * clip_scale
+                for item in tree
+            ]
+            gradients = {
+                "attention_query": [scaled(item) for item in d_query_weights],
+                "attention_key": [scaled(item) for item in d_key_weights],
+                "attention_value": [scaled(item) for item in d_value_weights],
+                "attention_output": scaled(d_output_weights),
+                "feed_forward_in": scaled(d_w1),
+                "feed_forward_in_bias": scaled(d_b1),
+                "feed_forward_out": scaled(d_w2),
+                "feed_forward_out_bias": scaled(d_b2),
+                "attention_gamma": scaled(d_attn_gamma),
+                "attention_beta": scaled(d_attn_beta),
+                "ffn_gamma": scaled(d_ffn_gamma),
+                "ffn_beta": scaled(d_ffn_beta),
+            }
+            return d_inputs, gradients
 
         def apply_tree(parameters, gradients):
             if isinstance(parameters, list):
