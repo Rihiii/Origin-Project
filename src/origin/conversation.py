@@ -140,10 +140,12 @@ class ConversationSession:
 
         # Drop the oldest complete exchanges until the retained prompt fits.
         prompt = compose(selected)
+        history_trimmed = False
         while selected and len(self.tokenizer.encode(prompt)) > self.model.context_size:
             selected = selected[2:]
+            history_trimmed = True
             prompt = compose(selected)
-        return prompt
+        return prompt, history_trimmed
 
     def reply(
         self,
@@ -187,7 +189,7 @@ class ConversationSession:
             memory_store.search(user_message, limit=memory_limit)
             if memory_store is not None and memory_limit else []
         )
-        prompt = self._build_prompt(user_message, memories)
+        prompt, history_trimmed = self._build_prompt(user_message, memories)
         prompt_ids = self.tokenizer.encode(prompt)
         if not prompt_ids:
             raise ValueError("conversation prompt produced no tokens")
@@ -234,7 +236,7 @@ class ConversationSession:
             "history_turns": len(self.turns) // 2,
             "context_tokens": min(len(prompt_ids), self.model.context_size),
             "context_capacity": self.model.context_size,
-            "prompt_was_truncated": len(prompt_ids) > self.model.context_size,
+            "prompt_was_truncated": history_trimmed or len(prompt_ids) > self.model.context_size,
             "stopped_by": stopped_by,
             "stop_sequence_note": (
                 "停止文字列はTokenizerが生成可能な文字として学習コーパスに含む必要があります。"
