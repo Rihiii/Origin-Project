@@ -68,12 +68,27 @@ python -m examples.prepare_origin_code_tasks audit \
   --split-dir data/architect_tasks/splits
 ```
 
-Each task may include a `provenance` object with `source`, `license`,
-`authoring_method`, and `review_status`. Missing fields are explicitly marked
-as unspecified or unreviewed. The audit blocks the ready-for-training signal
-when provenance is incomplete or tasks are unreviewed. It also detects exact
-duplicates independent of task IDs, but cannot detect paraphrase or semantic
-leakage.
+Each task must include a syntactically valid Python `reference_solution` and a
+`provenance` object with `source`, `license`, `authoring_method`, and
+`review_status`. Missing fields are explicitly marked as unspecified or
+unreviewed. The audit blocks the ready-for-training signal when provenance is
+incomplete or tasks are not marked reviewed. It also detects exact duplicates
+independent of task IDs and answer metadata, but cannot detect paraphrase or
+semantic leakage.
+
+After a human has reviewed every task and its provenance, export the three
+splits to the existing ORIGIN assistant-only dialogue SFT format:
+
+```bash
+python -m examples.prepare_origin_code_tasks export-sft \
+  --split-dir data/architect_tasks/splits \
+  --output-dir data/architect_tasks/sft
+```
+
+This command refuses to export if the audit has warnings or errors. The resulting
+directory can be passed to `python -m examples.train_origin_sft --split-dir
+data/architect_tasks/sft`. Only the train split is used for gradient updates;
+validation and test remain separated by the existing dialogue SFT pipeline.
 
 ## Next milestones
 
