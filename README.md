@@ -1354,3 +1354,16 @@ The same `repetition_penalty` and `repetition_window` options are available on `
 - CharacterTokenizer and Unicode BPETokenizer keep their existing generation path.
 
 This prevents malformed byte sequences from being emitted by the ByteBPE decoder. It does **not** make the generated Japanese meaningful or grammatically correct, and it does not improve model weights. UTF-8 safety is a decoding-integrity guarantee, not a language-quality guarantee.
+
+
+## Compare Japanese generation settings on held-out dialogues
+
+Use the generation benchmark to run the same held-out prompts through greedy, balanced, and creative decoding profiles:
+
+```powershell
+python -m examples.benchmark_origin_generation --checkpoint checkpoints/origin_dialogue.json --dialogues data/heldout_dialogues.jsonl --output reports/generation_benchmark.json
+```
+
+The report stores each prompt, reference answer, generated answer, per-example metrics, profile averages, and elapsed generation time. It records output length, distinct-1/2/3, repetition rates, replacement-character rate, longest repeated character run, and character n-gram F1 against the reference. Use the same checkpoint, held-out dataset, and machine when comparing profiles.
+
+The benchmark does not train or modify model weights. Character n-gram F1 is only a surface-overlap diagnostic; the other automatic metrics are also proxies. They cannot reliably judge semantic relevance, factuality, grammar, helpfulness, or safety. Review the generated examples manually before choosing a profile. Keep the held-out dataset separate from training and validation data.
