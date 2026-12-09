@@ -8,6 +8,7 @@ from __future__ import annotations
 from array import array
 from collections import Counter
 from collections.abc import Iterable
+from itertools import islice
 import sqlite3
 import sys
 import tempfile
@@ -50,7 +51,7 @@ class ByteBPETokenizer:
         while len(self._pieces) < vocab_size:
             counts: Counter[tuple[int, int]] = Counter()
             for sequence in sequences:
-                counts.update(zip(sequence, sequence[1:]))
+                counts.update(zip(sequence, islice(sequence, 1, None)))
             if not counts:
                 break
             highest = max(counts.values())
@@ -130,7 +131,7 @@ class ByteBPETokenizer:
                             values.byteswap()
                         # Counter consumes the adjacent-pair iterator directly, avoiding
                         # one Python-level indexed lookup per token position.
-                        counts.update(zip(values, values[1:]))
+                        counts.update(zip(values, memoryview(values)[1:]))
                         if len(counts) >= 20000:
                             flush_counts(counts)
                     flush_counts(counts)
