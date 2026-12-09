@@ -9,12 +9,26 @@ from __future__ import annotations
 import copy
 import math
 import random
+from dataclasses import dataclass
 from collections.abc import Sequence
 
 from .attention import _validate_matrix
 from .multi_head_attention import MultiHeadSelfAttention
 
 Matrix = Sequence[Sequence[float]]
+
+
+@dataclass
+class _TransformerForwardCache:
+    """逆伝播で再利用するTransformer Blockのforward中間値。"""
+
+    attention_weights: list[list[list[float]]]
+    residual_attention: list[list[float]]
+    normalized_attention: list[list[float]]
+    hidden_pre: list[list[float]]
+    hidden_activated: list[list[float]]
+    residual_ffn: list[list[float]]
+    output: list[list[float]]
 
 
 def layer_normalize(
@@ -122,15 +136,14 @@ class TransformerBlock:
         if len(output_gradient) != dimension:
             raise ValueError("output_gradient must match model_dimension")
 
-        # Forward cache: attention and first normalization.
-        attn_out, attn_weights = self.attention.forward(inputs, causal=causal)
-        residual1 = [[float(inputs[i][d]) + attn_out[i][d] for d in range(dimension)] for i in range(length)]
-        norm1 = layer_normalize(residual1, self.epsilon, self.attention_gamma, self.attention_beta)
-        hidden_pre = self._linear(norm1, self.feed_forward_in, self.feed_forward_in_bias)
-        hidden_act = [[max(0.0, value) for value in row] for row in hidden_pre]
-        ffn_out = self._linear(hidden_act, self.feed_forward_out, self.feed_forward_out_bias)
-        residual2 = [[norm1[i][d] + ffn_out[i][d] for d in range(dimension)] for i in range(length)]
-        norm2 = layer_normalize(residual2, self.epsilon, self.ffn_gamma, self.ffn_beta)
+        # Reuse the same forward intermediates as inference; no duplicate math path.
+        cache = self._forward_with_cache(inputs, causal=causal)
+        attn_weights = cache.attention_weights
+        residual1 = cache.residual_attention
+        norm1 = cache.normalized_attention
+        hidden_pre = cache.hidden_pre
+        hidden_act = cache.hidden_activated
+        residual2 = cache.residual_ffn
 
         # Only the final token contributes directly to the next-token objective.
         dy = [float(value) for value in output_gradient]
@@ -391,13 +404,10 @@ class TransformerBlock:
 
         return accumulated_inputs
 
-    def forward(
-        self, inputs: Matrix, causal: bool = False, return_attention: bool = False
-    ):
-        """Transformer Blockを通した出力を返します。
-
-        return_attention=Trueなら (出力, 各headのattention重み) を返します。
-        """
+    def _forward_with_cache(
+        self, inputs: Matrix, causal: bool = False
+    ) -> _TransformerForwardCache:
+        """系列を一度だけforwardし、逆伝播で必要な中間値を保持する。"""
         self._validate(inputs)
         attention_output, attention_weights = self.attention.forward(inputs, causal=causal)
         residual_attention = [
@@ -407,13 +417,12 @@ class TransformerBlock:
         normalized_attention = layer_normalize(
             residual_attention, self.epsilon, self.attention_gamma, self.attention_beta
         )
-
-        hidden = self._linear(
+        hidden_pre = self._linear(
             normalized_attention, self.feed_forward_in, self.feed_forward_in_bias
         )
-        activated = [[max(0.0, value) for value in row] for row in hidden]
+        hidden_activated = [[max(0.0, value) for value in row] for row in hidden_pre]
         feed_forward_output = self._linear(
-            activated, self.feed_forward_out, self.feed_forward_out_bias
+            hidden_activated, self.feed_forward_out, self.feed_forward_out_bias
         )
         residual_ffn = [
             [normalized_attention[i][j] + feed_forward_output[i][j]
@@ -423,6 +432,24 @@ class TransformerBlock:
         output = layer_normalize(
             residual_ffn, self.epsilon, self.ffn_gamma, self.ffn_beta
         )
+        return _TransformerForwardCache(
+            attention_weights=attention_weights,
+            residual_attention=residual_attention,
+            normalized_attention=normalized_attention,
+            hidden_pre=hidden_pre,
+            hidden_activated=hidden_activated,
+            residual_ffn=residual_ffn,
+            output=output,
+        )
+
+    def forward(
+        self, inputs: Matrix, causal: bool = False, return_attention: bool = False
+    ):
+        """Transformer Blockを通した出力を返します。
+
+        return_attention=Trueなら (出力, 各headのattention重み) を返します。
+        """
+        cache = self._forward_with_cache(inputs, causal=causal)
         if return_attention:
-            return output, attention_weights
-        return output
+            return cache.output, cache.attention_weights
+        return cache.output
