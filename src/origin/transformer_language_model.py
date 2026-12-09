@@ -252,9 +252,11 @@ class TransformerLanguageModel:
                     parameters[index] -= rate * scale * gradients[index][0]
 
         def squared_norm(value):
+            if isinstance(value, list) and len(value) == 1 and not isinstance(value[0], list):
+                return value[0] * value[0]
             if isinstance(value, list):
                 return sum(squared_norm(item) for item in value)
-            return value[0] * value[0]
+            return value * value
 
         def zero_tree(value):
             if isinstance(value, list):
@@ -281,11 +283,11 @@ class TransformerLanguageModel:
                 divisor = float(len(batch))
                 for group in accumulated:
                     def divide(tree):
-                        if isinstance(tree, list):
+                        if isinstance(tree, list) and len(tree) == 1 and not isinstance(tree[0], list):
+                            tree[0] /= divisor
+                        elif isinstance(tree, list):
                             for item in tree:
                                 divide(item)
-                        else:
-                            tree[0] /= divisor
                     divide(group)
 
                 norm = math.sqrt(sum(squared_norm(group) for group in accumulated))
