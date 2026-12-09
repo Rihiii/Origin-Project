@@ -64,7 +64,7 @@ class DialoguePipelineTests(unittest.TestCase):
             for message in dialogue["messages"]
         ]
         tokenizer = CharacterTokenizer(train_text + [
-            "### ユーザー:\\n### ORIGIN:\\n"
+            "### ユーザー:\n### ORIGIN:\n"
         ])
         model = TransformerLanguageModel(
             tokenizer.vocabulary_size, context_size=12,
