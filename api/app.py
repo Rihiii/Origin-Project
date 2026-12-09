@@ -54,6 +54,14 @@ class APIKeyStore:
                         FOREIGN KEY(key_hash) REFERENCES api_keys(key_hash)
                     )"""
                 )
+                db.execute(
+                    """CREATE TABLE IF NOT EXISTS api_rate_windows (
+                        key_hash TEXT NOT NULL,
+                        window_start INTEGER NOT NULL,
+                        request_count INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY (key_hash, window_start)
+                    )"""
+                )
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -98,6 +106,32 @@ class APIKeyStore:
                        last_request_at = excluded.last_request_at""",
                     (digest, _utc_now()),
                 )
+
+    def allow_request(self, raw_key: str, limit_per_minute: int) -> bool:
+        """Atomically consume one request in the current UTC epoch-minute window."""
+        if limit_per_minute < 1:
+            return True
+        digest = self._hash(raw_key)
+        window_start = int(time.time() // 60)
+        with self._lock, closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """INSERT INTO api_rate_windows (key_hash, window_start, request_count)
+                   VALUES (?, ?, 1)
+                   ON CONFLICT(key_hash, window_start) DO UPDATE SET
+                   request_count = request_count + 1""",
+                (digest, window_start),
+            )
+            row = db.execute(
+                "SELECT request_count FROM api_rate_windows WHERE key_hash = ? AND window_start = ?",
+                (digest, window_start),
+            ).fetchone()
+            db.execute(
+                "DELETE FROM api_rate_windows WHERE window_start < ?",
+                (window_start - 2,),
+            )
+            db.commit()
+        return row["request_count"] <= limit_per_minute
 
     def usage(self, raw_key: str) -> dict:
         digest = self._hash(raw_key)
@@ -191,6 +225,7 @@ class RevokeKeyRequest(BaseModel):
 def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
     checkpoint_path = os.getenv("ORIGIN_CHECKPOINT_PATH", "checkpoints/origin.json")
     database_path = os.getenv("ORIGIN_API_KEYS_DB", "data/origin_api_keys.sqlite3")
+    rate_limit = int(os.getenv("ORIGIN_RATE_LIMIT_PER_MINUTE", "60"))
     store = key_store or APIKeyStore(database_path)
     inference_engine = engine
     engine_lock = threading.Lock()
@@ -234,9 +269,18 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
             raise HTTPException(status_code=401, detail="Invalid admin key.")
         return True
 
+    def enforce_rate_limit(api_key: str = Depends(require_api_key)):
+        if not store.allow_request(api_key, rate_limit):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Rate limit exceeded. Try again in the next minute.",
+                headers={"Retry-After": str(60 - int(time.time()) % 60)},
+            )
+        return api_key
+
     app = FastAPI(
         title="ORIGIN API",
-        version="0.2.0",
+        version="0.3.0",
         description="API for the independently developed ORIGIN language model.",
     )
     app.state.key_store = store
@@ -260,7 +304,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
     @app.post("/v1/chat/completions")
     def chat_completions(
         request: ChatCompletionRequest,
-        api_key: str = Depends(require_api_key),
+        api_key: str = Depends(enforce_rate_limit),
         active_engine=Depends(get_engine),
     ):
         if request.model != "origin":
