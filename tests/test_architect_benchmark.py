@@ -164,5 +164,60 @@ class ArchitectBenchmarkTests(unittest.TestCase):
                 load_benchmark_report(path)
 
 
+    def test_extract_python_code_prefers_fenced_block(self):
+        from src.origin.architect_benchmark import extract_python_code
+        response = "Explanation first.\n```python\ndef add(a, b):\n    return a + b\n```\nDone."
+        self.assertEqual(
+            extract_python_code(response),
+            "def add(a, b):\n    return a + b",
+        )
+
+    def test_generate_solutions_uses_deterministic_settings_and_records_empty(self):
+        from src.origin.architect_benchmark import generate_architect_solutions
+        calls = []
+        def generator(prompt, **settings):
+            calls.append((prompt, settings))
+            if len(calls) == 1:
+                return "```python\ndef solve():\n    return 42\n```"
+            return ""
+        solutions, report = generate_architect_solutions(
+            self.tasks, generator, max_new_tokens=80, seed=11
+        )
+        self.assertIn("task-a", solutions)
+        self.assertNotIn("task-b", solutions)
+        self.assertEqual(report["tasks_with_source"], 1)
+        self.assertEqual(report["tasks_without_source"], 1)
+        self.assertEqual(calls[0][1]["temperature"], 0.0)
+        self.assertEqual(calls[0][1]["top_k"], 1)
+        self.assertEqual(calls[1][1]["seed"], 12)
+        self.assertIn("Origin Architect", calls[0][0])
+
+    def test_torch_checkpoint_pipeline_generates_and_evaluates(self):
+        from unittest.mock import patch
+        from src.origin.architect_benchmark import run_architect_torch_checkpoint_benchmark
+        from src.origin import torch_backend
+        class FakeTokenizer:
+            pass
+        class FakeModel:
+            pass
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "checkpoint.pt"
+            checkpoint.write_bytes(b"test checkpoint")
+            with patch.object(torch_backend, "load_torch_checkpoint", return_value=(FakeModel(), FakeTokenizer())):
+                with patch.object(torch_backend, "iter_generate_torch_text", return_value=iter(["def solve():\n    return 1\n"])):
+                    report = run_architect_torch_checkpoint_benchmark(
+                        self.tasks,
+                        checkpoint,
+                        evaluation_split="validation",
+                        max_new_tokens=32,
+                        evaluator=fake_evaluator({"task-a", "task-b"}),
+                    )
+        self.assertEqual(report["generation"]["backend"], "origin_pytorch")
+        self.assertEqual(report["generation"]["tasks_with_source"], 2)
+        self.assertEqual(report["summary"]["passed"], 2)
+        self.assertEqual(report["checkpoint"]["sha256"], report["generation"]["checkpoint_sha256"])
+        self.assertIn("generated_solutions", report)
+
+
 if __name__ == "__main__":
     unittest.main()
