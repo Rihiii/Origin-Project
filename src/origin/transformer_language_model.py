@@ -275,14 +275,6 @@ class TransformerLanguageModel:
                         return [clone_tree(item) for item in value]
                     return value
 
-                def restore_tree(destination, source):
-                    if isinstance(destination, list):
-                        for index in range(len(destination)):
-                            restore_tree(destination[index], source[index])
-                    else:
-                        # The parent list owns scalar replacement.
-                        return
-
                 def restore_parameters(destination, source):
                     for index in range(len(destination)):
                         if isinstance(destination[index], list):
