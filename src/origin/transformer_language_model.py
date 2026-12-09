@@ -427,7 +427,7 @@ class TransformerLanguageModel:
         first_block = self.blocks[0]
         payload = {
             "format": "origin-transformer-checkpoint",
-            "version": 2,
+            "version": 3,
             "config": {
                 "vocabulary_size": self.vocabulary_size,
                 "context_size": self.context_size,
@@ -445,6 +445,10 @@ class TransformerLanguageModel:
                 "blocks": [self._block_parameters(block) for block in self.blocks],
             },
             "rng_state": self._nested_lists(self._rng.getstate()),
+            "training_state": {
+                "optimizer_name": self._optimizer_name,
+                "adam_state": self._nested_lists(self._adam_state),
+            },
         }
         destination = Path(path)
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -457,7 +461,7 @@ class TransformerLanguageModel:
         """version 1の単一Blockとversion 2の複数Block checkpointを復元します。"""
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
         version = payload.get("version")
-        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2):
+        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3):
             raise ValueError("unsupported or invalid ORIGIN checkpoint format")
         config = payload["config"]
         vocabulary = payload["vocabulary"]
@@ -469,7 +473,7 @@ class TransformerLanguageModel:
         if list(tokenizer.vocabulary) != vocabulary:
             raise ValueError("checkpoint vocabulary is not in canonical tokenizer order")
 
-        num_layers = config.get("num_layers", 1) if version == 2 else 1
+        num_layers = config.get("num_layers", 1) if version >= 2 else 1
         if not isinstance(num_layers, int) or num_layers <= 0:
             raise ValueError("checkpoint num_layers must be a positive integer")
         model = cls(
@@ -548,6 +552,48 @@ class TransformerLanguageModel:
             block.attention_beta = vector("attention_beta", dimension, block_params)
             block.ffn_gamma = vector("ffn_gamma", dimension, block_params)
             block.ffn_beta = vector("ffn_beta", dimension, block_params)
+
+        if version >= 3 and "training_state" in payload:
+            training_state = payload["training_state"]
+            optimizer_name = training_state.get("optimizer_name")
+            if optimizer_name not in (None, "sgd", "adam"):
+                raise ValueError("invalid checkpoint optimizer name")
+            model._optimizer_name = optimizer_name
+            adam_state = training_state.get("adam_state")
+            if adam_state is not None:
+                if optimizer_name != "adam" or not isinstance(adam_state, dict):
+                    raise ValueError("invalid checkpoint Adam state")
+                if not isinstance(adam_state.get("step"), int) or adam_state["step"] < 0:
+                    raise ValueError("invalid checkpoint Adam step")
+                parameter_groups = model._trainable_parameter_groups()
+
+                def checked_tree(template, value):
+                    if isinstance(template, list):
+                        if not isinstance(value, list) or len(value) != len(template):
+                            raise ValueError("invalid checkpoint optimizer state shape")
+                        return [checked_tree(a, b) for a, b in zip(template, value)]
+                    if not isinstance(value, (int, float)):
+                        raise ValueError("invalid checkpoint optimizer state value")
+                    return float(value)
+
+                if len(adam_state.get("first_moments", [])) != len(parameter_groups):
+                    raise ValueError("invalid checkpoint Adam first moments")
+                if len(adam_state.get("second_moments", [])) != len(parameter_groups):
+                    raise ValueError("invalid checkpoint Adam second moments")
+                model._adam_state = {
+                    "step": adam_state["step"],
+                    "first_moments": [
+                        checked_tree(group, state)
+                        for group, state in zip(parameter_groups, adam_state["first_moments"])
+                    ],
+                    "second_moments": [
+                        checked_tree(group, state)
+                        for group, state in zip(parameter_groups, adam_state["second_moments"])
+                    ],
+                    "beta1": float(adam_state.get("beta1", 0.9)),
+                    "beta2": float(adam_state.get("beta2", 0.999)),
+                    "epsilon": float(adam_state.get("epsilon", 1e-8)),
+                }
 
         if "rng_state" in payload:
             model._rng.setstate(cls._nested_tuples(payload["rng_state"]))
