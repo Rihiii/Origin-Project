@@ -161,13 +161,20 @@ class TransformerLanguageModel:
         samples: Iterable[tuple[Sequence[int], int]],
         epochs: int = 100,
         learning_rate: float | None = None,
+        max_gradient_norm: float | None = 1.0,
     ) -> list[float]:
-        """Embedding・Transformer Block・出力ヘッドをSGDでend-to-end学習します。"""
+        """Embedding・Transformer Block・出力ヘッドをSGDでend-to-end学習します。
+
+        max_gradient_normは各Transformer Blockの系列勾配に適用します。
+        Noneを指定するとBlock内の勾配クリッピングを無効にします。
+        """
         if epochs <= 0:
             raise ValueError("epochs must be positive")
         rate = self.learning_rate if learning_rate is None else learning_rate
         if rate <= 0:
             raise ValueError("learning_rate must be positive")
+        if max_gradient_norm is not None and max_gradient_norm <= 0:
+            raise ValueError("max_gradient_norm must be positive or None")
         data = [(list(context), target) for context, target in samples]
         if not data:
             raise ValueError("training samples must not be empty")
@@ -217,6 +224,7 @@ class TransformerLanguageModel:
                         sequence_gradients,
                         learning_rate=rate,
                         causal=True,
+                        max_gradient_norm=max_gradient_norm,
                     )
                 input_gradients = sequence_gradients
                 for position, token_id in enumerate(context):
