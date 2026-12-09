@@ -40,7 +40,7 @@ class ByteBPETokenizerTests(unittest.TestCase):
             ByteBPETokenizer(["abc"], vocab_size=256)
         with self.assertRaises(ValueError):
             ByteBPETokenizer(["abc"], min_frequency=0)
-        payload = ByteBPETokenizer(["abc"], vocab_size=260).to_dict()
+        payload = ByteBPETokenizer(["abababab"], vocab_size=260).to_dict()
         payload["merges"][0] = [999, 999]
         with self.assertRaises(ValueError):
             ByteBPETokenizer.from_dict(payload)
