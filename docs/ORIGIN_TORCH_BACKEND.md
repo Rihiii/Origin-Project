@@ -42,3 +42,14 @@ A best-validation checkpoint is retained. The test split is evaluated only after
 - It does not yet implement mixed precision, distributed training, gradient accumulation, or a learning-rate scheduler.
 - The checkpoint format is separate from the pure-Python backend.
 - Validation loss and token accuracy do not establish factuality, safety, helpfulness, or fluent Japanese. Review held-out generations manually.
+
+
+## Interactive chat
+
+After training, start a terminal conversation:
+
+```powershell
+python -m examples.chat_origin_torch --checkpoint checkpoints/origin-torch-sft.pt --device auto
+```
+
+Enter `/exit` to quit. This is a local smoke-test interface, not the production API server. The prompt is formatted with ORIGIN's existing Japanese role markers, and generation enforces valid UTF-8 for ByteBPE output.
