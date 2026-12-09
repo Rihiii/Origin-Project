@@ -70,6 +70,8 @@ class TransformerLanguageModel:
         ]
         self.output_biases = [0.0] * vocabulary_size
         self.position_vectors = positional_encoding(context_size, model_dimension)
+        self._optimizer_name: str | None = None
+        self._adam_state: dict | None = None
 
     @property
     def block(self) -> TransformerBlock:
@@ -233,8 +235,11 @@ class TransformerLanguageModel:
         learning_rate: float | None = None,
         max_gradient_norm: float | None = 1.0,
         batch_size: int = 1,
+        optimizer: str = "sgd",
+        lr_schedule: str = "constant",
+        warmup_steps: int = 0,
     ) -> list[float]:
-        """非破壊的な勾配計算とGradient BufferによるミニバッチSGD。"""
+        """Gradient Bufferを使ったSGDまたはAdamによるミニバッチ学習。"""
         if epochs <= 0:
             raise ValueError("epochs must be positive")
         rate = self.learning_rate if learning_rate is None else learning_rate
@@ -244,6 +249,14 @@ class TransformerLanguageModel:
             raise ValueError("max_gradient_norm must be positive or None")
         if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size <= 0:
             raise ValueError("batch_size must be a positive integer")
+        if optimizer not in ("sgd", "adam"):
+            raise ValueError("optimizer must be 'sgd' or 'adam'")
+        if lr_schedule not in ("constant", "linear"):
+            raise ValueError("lr_schedule must be 'constant' or 'linear'")
+        if not isinstance(warmup_steps, int) or isinstance(warmup_steps, bool) or warmup_steps < 0:
+            raise ValueError("warmup_steps must be a non-negative integer")
+        if lr_schedule == "constant" and warmup_steps:
+            raise ValueError("warmup_steps requires lr_schedule='linear'")
         data = [(list(context), target) for context, target in samples]
         if not data:
             raise ValueError("training samples must not be empty")
@@ -288,15 +301,29 @@ class TransformerLanguageModel:
                     else:
                         parameters[index] -= rate * scale * gradients[index]
 
+        parameter_groups = self._trainable_parameter_groups()
+        if optimizer != self._optimizer_name:
+            self._optimizer_name = optimizer
+            self._adam_state = None
+        if optimizer == "adam" and self._adam_state is None:
+            self._adam_state = {
+                "step": 0,
+                "first_moments": [zero_tree(group) for group in parameter_groups],
+                "second_moments": [zero_tree(group) for group in parameter_groups],
+                "beta1": 0.9,
+                "beta2": 0.999,
+                "epsilon": 1e-8,
+            }
+
+        batches_per_epoch = math.ceil(len(data) / batch_size)
+        total_steps = epochs * batches_per_epoch
         history: list[float] = []
         for _ in range(epochs):
             self._rng.shuffle(data)
             total_loss = 0.0
             for batch_start in range(0, len(data), batch_size):
                 batch = data[batch_start:batch_start + batch_size]
-                parameter_groups = self._trainable_parameter_groups()
                 gradient_buffer = [zero_tree(group) for group in parameter_groups]
-
                 for context, target in batch:
                     loss, sample_gradients = self._compute_one_sample_gradients(
                         context, target
@@ -316,8 +343,59 @@ class TransformerLanguageModel:
                 if max_gradient_norm is not None and gradient_norm > max_gradient_norm:
                     clip_scale = max_gradient_norm / (gradient_norm + 1e-12)
 
-                for parameters, gradients in zip(parameter_groups, gradient_buffer):
-                    apply_gradient(parameters, gradients, clip_scale)
+                step = 1
+                current_rate = rate
+                if lr_schedule == "linear":
+                    completed = (len(history) * batches_per_epoch
+                                 + batch_start // batch_size + 1)
+                    if warmup_steps and completed <= warmup_steps:
+                        current_rate = rate * completed / warmup_steps
+                    else:
+                        decay_steps = max(1, total_steps - warmup_steps)
+                        progress = min(1.0, max(
+                            0.0, (completed - warmup_steps) / decay_steps
+                        ))
+                        current_rate = rate * (1.0 - progress)
+
+                if optimizer == "sgd":
+                    for parameters, gradients in zip(parameter_groups, gradient_buffer):
+                        apply_gradient(parameters, gradients, clip_scale)
+                    if lr_schedule == "linear":
+                        # apply_gradient closes over the base rate; scale it for this step.
+                        factor = current_rate / rate
+                        if factor != 1.0:
+                            # SGD was applied above at the base rate; correct the difference.
+                            for parameters, gradients in zip(parameter_groups, gradient_buffer):
+                                def correct(p, g):
+                                    if isinstance(p, list):
+                                        for index in range(len(p)):
+                                            if isinstance(p[index], list):
+                                                correct(p[index], g[index])
+                                            else:
+                                                p[index] += rate * (1.0 - factor) * clip_scale * g[index]
+                                correct(parameters, gradients)
+                else:
+                    state = self._adam_state
+                    state["step"] += 1
+                    step = state["step"]
+                    beta1, beta2 = state["beta1"], state["beta2"]
+                    for parameters, gradients, first, second in zip(
+                        parameter_groups, gradient_buffer,
+                        state["first_moments"], state["second_moments"],
+                    ):
+                        def adam_update(p, g, m, v):
+                            if isinstance(p, list):
+                                for index in range(len(p)):
+                                    if isinstance(p[index], list):
+                                        adam_update(p[index], g[index], m[index], v[index])
+                                    else:
+                                        grad = g[index] * clip_scale
+                                        m[index] = beta1 * m[index] + (1.0 - beta1) * grad
+                                        v[index] = beta2 * v[index] + (1.0 - beta2) * grad * grad
+                                        m_hat = m[index] / (1.0 - beta1 ** step)
+                                        v_hat = v[index] / (1.0 - beta2 ** step)
+                                        p[index] -= current_rate * m_hat / (math.sqrt(v_hat) + state["epsilon"])
+                        adam_update(parameters, gradients, first, second)
 
             history.append(total_loss / len(data))
         return history
