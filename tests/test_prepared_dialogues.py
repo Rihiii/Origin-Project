@@ -63,8 +63,10 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertTrue(first["ready_for_training_review"])
             self.assertEqual(
                 sum(item["dialogues"] for item in first["splits"].values()),
-                len(source_records),
+                len(sample_dialogues(30)),
             )
+            self.assertEqual(first["source_dialogues"], len(source_records))
+            self.assertEqual(first["duplicates_removed"], 2)
 
     def test_audit_rejects_cross_split_exact_duplicates(self):
         with tempfile.TemporaryDirectory() as directory:
