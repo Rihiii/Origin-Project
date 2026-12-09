@@ -1,6 +1,7 @@
 """Conversation-level dataset splitting and CPU-friendly dialogue training."""
 from __future__ import annotations
 
+import json
 import random
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -17,7 +18,12 @@ def split_dialogues(
     *,
     seed: int = 42,
 ) -> dict[str, list[dict]]:
-    """Split whole conversations so turns from one conversation never leak across sets."""
+    """Split conversations without allowing exact duplicate dialogues across sets.
+
+    Exact duplicates are kept together as a group. Ratios are applied to the
+    number of unique dialogue groups, so returned record counts can differ from
+    the requested ratios when duplicates are present.
+    """
     records = validate_dialogues(dialogues)
     if len(records) < 3:
         raise ValueError("at least three dialogues are required for train/validation/test")
@@ -29,20 +35,35 @@ def split_dialogues(
         raise ValueError("split ratios must be between 0 and 1")
     if train_ratio + validation_ratio >= 1:
         raise ValueError("train_ratio + validation_ratio must be less than 1")
-    indices = list(range(len(records)))
-    random.Random(seed).shuffle(indices)
-    train_count = max(1, int(len(indices) * train_ratio))
-    validation_count = max(1, int(len(indices) * validation_ratio))
-    if train_count + validation_count >= len(indices):
-        train_count = len(indices) - 2
+
+    grouped: dict[str, list[dict]] = {}
+    for record in records:
+        fingerprint = json.dumps(
+            record, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        grouped.setdefault(fingerprint, []).append(record)
+
+    groups = list(grouped.values())
+    if len(groups) < 3:
+        raise ValueError(
+            "at least three unique dialogues are required; exact duplicates "
+            "are grouped to prevent train/validation/test leakage"
+        )
+    random.Random(seed).shuffle(groups)
+    train_count = max(1, int(len(groups) * train_ratio))
+    validation_count = max(1, int(len(groups) * validation_ratio))
+    if train_count + validation_count >= len(groups):
+        train_count = len(groups) - 2
         validation_count = 1
-    train_ids = indices[:train_count]
-    validation_ids = indices[train_count:train_count + validation_count]
-    test_ids = indices[train_count + validation_count:]
+
+    group_splits = {
+        "train": groups[:train_count],
+        "validation": groups[train_count:train_count + validation_count],
+        "test": groups[train_count + validation_count:],
+    }
     return {
-        "train": [records[i] for i in train_ids],
-        "validation": [records[i] for i in validation_ids],
-        "test": [records[i] for i in test_ids],
+        name: [record for group in split for record in group]
+        for name, split in group_splits.items()
     }
 
 
