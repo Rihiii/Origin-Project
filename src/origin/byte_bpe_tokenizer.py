@@ -85,6 +85,7 @@ class ByteBPETokenizer:
                 connection.execute("PRAGMA temp_store=FILE")
                 connection.execute("CREATE TABLE sequences (id INTEGER PRIMARY KEY, tokens BLOB NOT NULL)")
                 connection.execute("CREATE TABLE pair_counts (left_id INTEGER NOT NULL, right_id INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(left_id, right_id))")
+                pending_sequences = []
                 for text in texts:
                     if not isinstance(text, str):
                         raise TypeError("texts must contain only strings")
@@ -96,7 +97,16 @@ class ByteBPETokenizer:
                         raise RuntimeError("this platform does not provide 32-bit unsigned array items")
                     if sys.byteorder != "little":
                         encoded.byteswap()
-                    connection.execute("INSERT INTO sequences(tokens) VALUES (?)", (encoded.tobytes(),))
+                    pending_sequences.append((encoded.tobytes(),))
+                    if len(pending_sequences) >= 512:
+                        connection.executemany(
+                            "INSERT INTO sequences(tokens) VALUES (?)", pending_sequences
+                        )
+                        pending_sequences.clear()
+                if pending_sequences:
+                    connection.executemany(
+                        "INSERT INTO sequences(tokens) VALUES (?)", pending_sequences
+                    )
                 if not found_nonempty:
                     raise ValueError("at least one non-empty training text is required")
                 connection.commit()
@@ -117,12 +127,12 @@ class ByteBPETokenizer:
                         values.frombytes(blob)
                         if sys.byteorder != "little":
                             values.byteswap()
-                        counts = Counter()
-                        for index in range(len(values) - 1):
-                            counts[(values[index], values[index + 1])] += 1
-                            if len(counts) >= 20000:
-                                flush_counts(counts)
-                        flush_counts(counts)
+                        # Counter consumes the adjacent-pair iterator directly, avoiding
+                        # one Python-level indexed lookup per token position.
+                        counts.update(zip(values, values[1:]))
+                        if len(counts) >= 20000:
+                            flush_counts(counts)
+                    flush_counts(counts)
                     best = connection.execute(
                         "SELECT left_id, right_id, count FROM pair_counts ORDER BY count DESC, left_id ASC, right_id ASC LIMIT 1"
                     ).fetchone()
@@ -144,11 +154,27 @@ class ByteBPETokenizer:
                             values.frombytes(blob)
                             if sys.byteorder != "little":
                                 values.byteswap()
-                            merged = cls._merge_sequence(list(values), pair, new_id)
-                            packed = array("I", merged)
+                            # Most rows often do not contain the selected pair. Avoid
+                            # rewriting those rows and keep the merge in compact arrays.
+                            if not any(
+                                values[index] == left and values[index + 1] == right
+                                for index in range(len(values) - 1)
+                            ):
+                                continue
+                            merged = array("I")
+                            index = 0
+                            while index < len(values):
+                                if (index + 1 < len(values)
+                                        and values[index] == left
+                                        and values[index + 1] == right):
+                                    merged.append(new_id)
+                                    index += 2
+                                else:
+                                    merged.append(values[index])
+                                    index += 1
                             if sys.byteorder != "little":
-                                packed.byteswap()
-                            updates.append((packed.tobytes(), row_id))
+                                merged.byteswap()
+                            updates.append((merged.tobytes(), row_id))
                         connection.executemany("UPDATE sequences SET tokens=? WHERE id=?", updates)
                     connection.commit()
             finally:
