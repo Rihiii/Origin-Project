@@ -13,7 +13,7 @@ from pathlib import Path
 from collections.abc import Iterable, Sequence
 
 from .attention import positional_encoding
-from .tokenizer import CharacterTokenizer
+from .tokenizer import CharacterTokenizer, TokenizerProtocol
 from .transformer_block import TransformerBlock
 
 
@@ -602,14 +602,15 @@ class TransformerLanguageModel:
             "ffn_beta": block.ffn_beta,
         }
 
-    def save_checkpoint(self, path: str | Path, tokenizer: CharacterTokenizer) -> None:
+    def save_checkpoint(self, path: str | Path, tokenizer: TokenizerProtocol) -> None:
         """モデル全Blockのパラメータと語彙をJSONへ保存します。"""
         if tokenizer.vocabulary_size != self.vocabulary_size:
             raise ValueError("tokenizer vocabulary size does not match the model")
         first_block = self.blocks[0]
         payload = {
             "format": "origin-transformer-checkpoint",
-            "version": 3,
+            "version": 4,
+            "tokenizer": tokenizer.to_dict(),
             "config": {
                 "vocabulary_size": self.vocabulary_size,
                 "context_size": self.context_size,
@@ -639,11 +640,11 @@ class TransformerLanguageModel:
         )
 
     @classmethod
-    def load_checkpoint(cls, path: str | Path) -> tuple["TransformerLanguageModel", CharacterTokenizer]:
+    def load_checkpoint(cls, path: str | Path) -> tuple["TransformerLanguageModel", TokenizerProtocol]:
         """version 1の単一Blockとversion 2の複数Block checkpointを復元します。"""
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
         version = payload.get("version")
-        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3):
+        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3, 4):
             raise ValueError("unsupported or invalid ORIGIN checkpoint format")
         config = payload["config"]
         vocabulary = payload["vocabulary"]
@@ -651,9 +652,23 @@ class TransformerLanguageModel:
             raise ValueError("checkpoint vocabulary does not match its configuration")
         if not vocabulary or vocabulary[0] != "<UNK>":
             raise ValueError("checkpoint vocabulary must begin with <UNK>")
-        tokenizer = CharacterTokenizer(["".join(vocabulary[1:])])
+        if version >= 4:
+            tokenizer_payload = payload.get("tokenizer")
+            if not isinstance(tokenizer_payload, dict):
+                raise ValueError("checkpoint tokenizer payload is missing")
+            if tokenizer_payload.get("type") == "bpe":
+                from .bpe_tokenizer import BPETokenizer
+                tokenizer = BPETokenizer.from_dict(tokenizer_payload)
+            elif tokenizer_payload.get("type") == "character":
+                tokenizer = CharacterTokenizer.from_dict(tokenizer_payload)
+            else:
+                raise ValueError("unsupported checkpoint tokenizer type")
+        else:
+            tokenizer = CharacterTokenizer(["".join(vocabulary[1:])])
+            if list(tokenizer.vocabulary) != vocabulary:
+                raise ValueError("checkpoint vocabulary is not in canonical tokenizer order")
         if list(tokenizer.vocabulary) != vocabulary:
-            raise ValueError("checkpoint vocabulary is not in canonical tokenizer order")
+            raise ValueError("checkpoint tokenizer vocabulary does not match checkpoint vocabulary")
 
         num_layers = config.get("num_layers", 1) if version >= 2 else 1
         if not isinstance(num_layers, int) or num_layers <= 0:
