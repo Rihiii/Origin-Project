@@ -15,6 +15,16 @@ class ByteBPETokenizerTests(unittest.TestCase):
         self.assertEqual(tokenizer.decode(tokenizer.encode(text)), text)
         self.assertNotIn(0, tokenizer.encode(text))
 
+    def test_generation_byte_pieces_match_tokenizer_vocabulary(self):
+        tokenizer = ByteBPETokenizer(["あいうあいう"], vocab_size=275)
+        pieces = tokenizer.generation_byte_pieces
+        self.assertEqual(len(pieces), tokenizer.vocabulary_size)
+        self.assertIsNone(pieces[0])
+        self.assertEqual(pieces[1], b"\\x00")
+        self.assertEqual(pieces[256], b"\\xff")
+        for token_id, piece in enumerate(pieces[1:len(tokenizer._pieces)], start=1):
+            self.assertEqual(piece, bytes.fromhex(tokenizer._pieces[token_id]))
+
     def test_repeated_utf8_patterns_are_merged(self):
         text = "日本語の文章。日本語の文章。日本語の文章。"
         tokenizer = ByteBPETokenizer([text], vocab_size=320, min_frequency=2)
