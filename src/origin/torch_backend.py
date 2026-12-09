@@ -371,3 +371,97 @@ def load_torch_checkpoint(path: str | Path, device: str = "cpu"):
     model.eval()
     tokenizer = ByteBPETokenizer.from_dict(payload["tokenizer"])
     return model, tokenizer
+
+
+def generate_torch_text(
+    model,
+    tokenizer,
+    prompt: str,
+    *,
+    max_new_tokens: int = 80,
+    temperature: float = 0.8,
+    top_k: int | None = 40,
+    seed: int | None = None,
+) -> str:
+    """Generate a continuation from a loaded PyTorch checkpoint.
+
+    ByteBPE candidates are filtered to keep generated UTF-8 valid, matching the
+    integrity guarantee of ORIGIN's standard-library generation path.
+    """
+    torch, _, _, _ = _torch()
+    import codecs
+
+    if not isinstance(prompt, str) or not prompt:
+        raise ValueError("prompt must be a non-empty string")
+    if not isinstance(max_new_tokens, int) or isinstance(max_new_tokens, bool) or max_new_tokens < 0:
+        raise ValueError("max_new_tokens must be a non-negative integer")
+    if not math.isfinite(temperature) or temperature < 0:
+        raise ValueError("temperature must be finite and non-negative")
+    if top_k is not None and (not isinstance(top_k, int) or isinstance(top_k, bool) or top_k <= 0):
+        raise ValueError("top_k must be a positive integer or None")
+    if tokenizer.vocabulary_size != model.vocabulary_size:
+        raise ValueError("tokenizer vocabulary size must match the model")
+
+    prompt_ids = tokenizer.encode(prompt)
+    if not prompt_ids:
+        raise ValueError("prompt must encode to at least one token")
+    context_size = model.context_size
+    context = ([0] * max(0, context_size - len(prompt_ids)) + prompt_ids)[-context_size:]
+    device = next(model.parameters()).device
+    generator = None
+    if seed is not None:
+        generator = torch.Generator(device=device)
+        generator.manual_seed(seed)
+    eos_id = getattr(tokenizer, "eos_token_id", None)
+    byte_pieces = getattr(tokenizer, "generation_byte_pieces", None)
+    pending = b""
+    generated = []
+    model.eval()
+
+    for step in range(max_new_tokens):
+        input_ids = torch.tensor([context], dtype=torch.long, device=device)
+        with torch.no_grad():
+            logits = model(input_ids)[0].float()
+        if temperature > 0:
+            logits = logits / temperature
+        if top_k is not None and top_k < logits.numel():
+            threshold = torch.topk(logits, top_k).values[-1]
+            logits = logits.masked_fill(logits < threshold, float("-inf"))
+
+        if byte_pieces is not None:
+            valid = torch.zeros_like(logits, dtype=torch.bool)
+            next_pending = {}
+            for token_id, piece in enumerate(byte_pieces):
+                if piece is None:
+                    if token_id == eos_id and not pending:
+                        valid[token_id] = True
+                    continue
+                decoder = codecs.getincrementaldecoder("utf-8")("strict")
+                decoder.setstate((pending, 0))
+                try:
+                    decoder.decode(piece, final=False)
+                    remaining = decoder.getstate()[0]
+                except UnicodeDecodeError:
+                    continue
+                if step == max_new_tokens - 1 and remaining:
+                    continue
+                valid[token_id] = True
+                next_pending[token_id] = remaining
+            logits = logits.masked_fill(~valid, float("-inf"))
+        else:
+            next_pending = {}
+
+        if not torch.isfinite(logits).any():
+            break
+        if temperature == 0:
+            next_id = int(torch.argmax(logits).item())
+        else:
+            probabilities = torch.softmax(logits, dim=-1)
+            next_id = int(torch.multinomial(probabilities, 1, generator=generator).item())
+        if next_id == eos_id:
+            break
+        generated.append(next_id)
+        context = (context + [next_id])[-context_size:]
+        if byte_pieces is not None:
+            pending = next_pending.get(next_id, pending)
+    return prompt + tokenizer.decode(generated)
