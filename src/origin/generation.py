@@ -15,6 +15,8 @@ def generate_text(
     top_k: int | None = None,
     seed: int | None = None,
     stop_on_eos: bool = True,
+    repetition_penalty: float = 1.0,
+    repetition_window: int = 0,
 ) -> str:
     """文字列promptの続き最大max_new_tokens個を生成し、promptと結合して返す。
 
@@ -40,6 +42,8 @@ def generate_text(
     generated = model.generate(
         context, length=max_new_tokens, temperature=temperature, seed=seed,
         top_k=top_k, eos_token_id=eos_id,
+        repetition_penalty=repetition_penalty,
+        repetition_window=repetition_window,
     )
     if eos_id is not None and eos_id in generated:
         generated = generated[:generated.index(eos_id)]
