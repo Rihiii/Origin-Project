@@ -301,9 +301,13 @@ class TransformerBlock:
         accumulated_inputs = [[0.0] * self.model_dimension for _ in range(length)]
         updated_clones = []
         for position in range(length):
+            prefix_gradient = [float(value) for value in output_gradients[position]]
+            # A zero output gradient contributes neither parameter nor input
+            # gradients. Skipping it avoids a full prefix forward/backward pass.
+            if not any(value != 0.0 for value in prefix_gradient):
+                continue
             clone = copy.deepcopy(original)
             prefix = [list(row) for row in inputs[:position + 1]]
-            prefix_gradient = [float(value) for value in output_gradients[position]]
             input_gradient = clone.train_last(
                 prefix, prefix_gradient, learning_rate=1.0, causal=True
             )
