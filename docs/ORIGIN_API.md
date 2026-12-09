@@ -40,7 +40,8 @@ Never place the admin secret or a production API key in source code, the Xcode p
 2. Open ORIGIN on iOS and tap the sliders/settings icon.
 3. Enter the HTTPS base URL, for example `https://api.example.com`.
 4. Enter the client API key and save.
-5. Send a message. The app posts the conversation to `POST /v1/chat/completions`.
+5. Use **接続テスト** to verify the HTTPS endpoint, bearer key, and `origin` model through `GET /v1/models`.
+6. Send a message. The app posts the conversation to `POST /v1/chat/completions`.
 
 The API key is stored in iOS Keychain. The base URL is stored in app preferences. The Swift client uses HTTPS; plain HTTP is accepted only for localhost development. Chat content is sent to the configured ORIGIN server for inference.
 
