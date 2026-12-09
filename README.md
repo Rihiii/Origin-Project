@@ -768,3 +768,27 @@ print(report["rejected"])
 ```
 
 品質フィルターは明示的なルールベースです。事実誤認、危険な内容、意味の有用性、文法の正しさは判定できません。必ず除外理由を確認し、必要なら閾値を調整してください。重複除去後にTrain / Validation / Testへ分割し、同一文書が複数splitへ入ることを避けます。
+
+
+## Phase 30 — 検証損失による学習採否とロールバック
+
+`train_with_quality_gate` を追加しました。学習前のValidation Lossと学習後のValidation Lossを比較し、指定した改善幅を超えた場合だけ候補モデルを採用します。
+
+- 改善した場合：更新後のモデルを維持し、任意でチェックポイントを保存
+- 改善しない場合：重みだけでなくOptimizer状態・乱数状態を含むモデル状態を復元
+- チェックポイント保存に失敗した場合も、モデル状態を復元して例外を通知
+- 学習データと検証データは分けて渡す
+
+```python
+from src.origin import train_with_quality_gate
+
+result = train_with_quality_gate(
+    model, train_samples, validation_samples,
+    epochs=8, batch_size=4, optimizer="adam",
+    checkpoint_path="origin_accepted_checkpoint.json",
+    tokenizer=tokenizer,
+)
+print(result)
+```
+
+このゲートは指定したValidation Lossに対する改善判定です。文章の事実性・安全性・意味の品質を保証するものではありません。検証データ自体の偏りや過学習にも注意してください。
