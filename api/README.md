@@ -41,7 +41,21 @@ The API loads the selected model lazily on the first chat request and serializes
 
 For deployment, bind to the private/container interface expected by the host, terminate HTTPS at a trusted reverse proxy or platform ingress, keep both environment secrets private, and never expose the admin key to the iOS app.
 
-## Admin dashboard\n\nOpen `http://127.0.0.1:8000/admin` after starting the API. Enter the `ORIGIN_ADMIN_KEY` value in the private console to list keys, issue a key, view request counts, and revoke a key. The admin secret remains in the current page session only; the raw client key is shown once. Do not expose this console over an untrusted network. Use HTTPS and add stronger administrator identity controls before any public deployment.\n\n## Train ORIGIN from your own text\n\nPlace at least three distinct UTF-8 `.txt` or `.md` documents (16 or more characters each) in `data/corpus/`. Then run:\n\n```powershell\npython -m examples.train_origin --corpus-dir data/corpus --epochs 5 --checkpoint checkpoints/origin.json\n```\n\nThe trainer builds a byte-level BPE vocabulary from training documents only, separates validation and held-out test documents, trains the native Transformer, saves a checkpoint, and reloads it to verify the checkpoint format. The small default settings are intended for CPU experimentation, not production-scale model quality. Increase model size and training data only after checking available hardware and training time.\n\n## Create an API key
+## Admin dashboard
+
+Open `http://127.0.0.1:8000/admin` after starting the API. Enter the `ORIGIN_ADMIN_KEY` value in the private console to list keys, issue a key, view request counts, and revoke a key. The admin secret remains in the current page session only; the raw client key is shown once. Do not expose this console over an untrusted network. Use HTTPS and add stronger administrator identity controls before any public deployment.
+
+## Train ORIGIN from your own text
+
+Place at least three distinct UTF-8 `.txt` or `.md` documents (16 or more characters each) in `data/corpus/`. Then run:
+
+```powershell
+python -m examples.train_origin --corpus-dir data/corpus --epochs 5 --checkpoint checkpoints/origin.json
+```
+
+The trainer builds a byte-level BPE vocabulary from training documents only, separates validation and held-out test documents, trains the native Transformer, saves a checkpoint, and reloads it to verify the checkpoint format. The small default settings are intended for CPU experimentation, not production-scale model quality. Increase model size and training data only after checking available hardware and training time.
+
+## Create an API key
 
 The admin endpoint is disabled unless `ORIGIN_ADMIN_KEY` is configured. Create a client key:
 
@@ -71,8 +85,10 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/v1/chat/completions -H
 
 Endpoints:
 
-- `GET /health` — public service health and checkpoint configuration status.\n- `GET /admin` — private browser console for API key administration (requires the admin secret for actions).
-- `GET /v1/models` — authenticated inference model list. At present this returns only `origin`.\n- `GET /v1/model-profiles` — authenticated specialist roadmap (Architect, Oracle, etc.). This is descriptive metadata only; it does not make untrained specialists selectable or claim their checkpoints exist.
+- `GET /health` — public service health and checkpoint configuration status.
+- `GET /admin` — private browser console for API key administration (requires the admin secret for actions).
+- `GET /v1/models` — authenticated inference model list. At present this returns only `origin`.
+- `GET /v1/model-profiles` — authenticated specialist roadmap (Architect, Oracle, etc.). This is descriptive metadata only; it does not make untrained specialists selectable or claim their checkpoints exist.
 - `GET /v1/usage` — request count and last-request time for the calling key.
 - `POST /v1/chat/completions` is rate-limited per API key. Configure `ORIGIN_RATE_LIMIT_PER_MINUTE` (default: 60); a rejected request returns HTTP 429 and a `Retry-After` header. The counter resets at the next UTC minute boundary.
 - `POST /v1/chat/completions` — authenticated text generation.
