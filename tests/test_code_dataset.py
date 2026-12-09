@@ -71,7 +71,16 @@ class CodeDatasetPreparationTests(unittest.TestCase):
             source.write_text("".join(json.dumps(task) + "\n" for task in tasks), encoding="utf-8")
             report = prepare_code_task_splits(source, root / "splits")
             self.assertFalse(report["ready_for_training_review"])
-            self.assertTrue(any("contains_unreviewed_tasks" in warning for warning in report["warnings"]))
+            self.assertTrue(any("contains_tasks_not_marked_reviewed" in warning for warning in report["warnings"]))
+
+    def test_duplicate_ids_are_rejected_in_source_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.jsonl"
+            tasks = [self._task("duplicate", "First task."), self._task("duplicate", "Second task.")]
+            source.write_text("".join(json.dumps(task) + "\\n" for task in tasks), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate task id"):
+                prepare_code_task_splits(source, root / "splits")
 
     def test_audit_detects_cross_split_leakage(self):
         with tempfile.TemporaryDirectory() as temporary:
