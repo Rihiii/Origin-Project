@@ -15,7 +15,7 @@ struct ChatMessage: Identifiable {
     enum Role { case user, assistant, system }
     let id = UUID()
     let role: Role
-    let text: String
+    var text: String
 }
 
 struct CheckpointSummary {
@@ -163,22 +163,35 @@ final class ChatViewModel: ObservableObject {
         }
         requestMessages.append(ORIGINAPIMessage(role: "user", content: text))
         messages.append(ChatMessage(role: .user, text: text))
+        let assistantPlaceholder = ChatMessage(role: .assistant, text: "")
+        messages.append(assistantPlaceholder)
         draft = ""
         isGenerating = true
 
         let configuredURL = serverURL
         let configuredKey = apiKey
+        let assistantID = assistantPlaceholder.id
         Task {
             do {
-                let answer = try await apiClient.send(
+                let answer = try await apiClient.sendStreaming(
                     baseURL: configuredURL,
                     apiKey: configuredKey,
                     messages: requestMessages,
                     maxTokens: 128,
                     temperature: 0.7
-                )
-                messages.append(ChatMessage(role: .assistant, text: answer))
+                ) { delta in
+                    if let index = self.messages.firstIndex(where: { $0.id == assistantID }) {
+                        self.messages[index].text += delta
+                    }
+                }
+                if let index = self.messages.firstIndex(where: { $0.id == assistantID }) {
+                    self.messages[index].text = answer
+                }
             } catch {
+                if let index = self.messages.firstIndex(where: { $0.id == assistantID }),
+                   self.messages[index].text.isEmpty {
+                    self.messages.remove(at: index)
+                }
                 alertText = error.localizedDescription
             }
             isGenerating = false
@@ -215,6 +228,9 @@ struct ContentView: View {
                     .padding(.vertical, 20)
                 }
                 .onChange(of: viewModel.messages.count) { _, _ in
+                    if let last = viewModel.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
+                }
+                .onChange(of: viewModel.messages.last?.text ?? "") { _, _ in
                     if let last = viewModel.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
             }
