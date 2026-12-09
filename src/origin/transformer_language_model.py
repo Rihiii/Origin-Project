@@ -5,6 +5,7 @@ Embedding・Attention・FFN・出力ヘッドを誤差逆伝播で学習しま�
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
 import random
@@ -156,17 +157,66 @@ class TransformerLanguageModel:
             "samples": count,
         }
 
+    def _train_one_sample(self, context: Sequence[int], target: int, rate: float) -> float:
+        """更新前のモデル状態から1サンプル分の未クリップ勾配を適用する。"""
+        embedded = [
+            [self.embeddings[token_id][d] + self.position_vectors[position][d]
+             for d in range(self.model_dimension)]
+            for position, token_id in enumerate(context)
+        ]
+        layer_inputs = [embedded]
+        encoded = embedded
+        for block in self.blocks:
+            encoded = block.forward(encoded, causal=True)
+            layer_inputs.append(encoded)
+        features = encoded[-1]
+        probabilities = self._probabilities_from_features(features)
+        loss = -math.log(max(probabilities[target], 1e-12))
+
+        d_features = [0.0] * self.model_dimension
+        for token_id, probability in enumerate(probabilities):
+            delta = probability - (1.0 if token_id == target else 0.0)
+            for d in range(self.model_dimension):
+                d_features[d] += self.output_weights[token_id][d] * delta
+                self.output_weights[token_id][d] -= rate * delta * features[d]
+            self.output_biases[token_id] -= rate * delta
+
+        sequence_gradients = [
+            [0.0] * self.model_dimension for _ in range(self.context_size)
+        ]
+        sequence_gradients[-1] = d_features
+        for block_index in reversed(range(self.num_layers)):
+            sequence_gradients = self.blocks[block_index].train_sequence(
+                layer_inputs[block_index],
+                sequence_gradients,
+                learning_rate=rate,
+                causal=True,
+                max_gradient_norm=None,
+            )
+        for position, token_id in enumerate(context):
+            for d in range(self.model_dimension):
+                self.embeddings[token_id][d] -= rate * sequence_gradients[position][d]
+        return loss
+
+    def _trainable_parameter_groups(self) -> list:
+        """モデル全体の更新対象を、再帰処理可能なリストとして返す。"""
+        groups = [self.embeddings, self.output_weights, self.output_biases]
+        for block in self.blocks:
+            groups.extend(self._block_parameters(block).values())
+        return groups
+
     def train(
         self,
         samples: Iterable[tuple[Sequence[int], int]],
         epochs: int = 100,
         learning_rate: float | None = None,
         max_gradient_norm: float | None = 1.0,
+        batch_size: int = 1,
     ) -> list[float]:
-        """Embedding・Transformer Block・出力ヘッドをSGDでend-to-end学習します。
+        """全モデル勾配を平均するミニバッチSGDでend-to-end学習します。
 
-        max_gradient_normは各Transformer Blockの系列勾配に適用します。
-        Noneを指定するとBlock内の勾配クリッピングを無効にします。
+        各ミニバッチのサンプル勾配は同じ更新前パラメータから計算し、
+        平均勾配を一度だけモデル全体へ適用します。
         """
         if epochs <= 0:
             raise ValueError("epochs must be positive")
@@ -175,6 +225,8 @@ class TransformerLanguageModel:
             raise ValueError("learning_rate must be positive")
         if max_gradient_norm is not None and max_gradient_norm <= 0:
             raise ValueError("max_gradient_norm must be positive or None")
+        if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size <= 0:
+            raise ValueError("batch_size must be a positive integer")
         data = [(list(context), target) for context, target in samples]
         if not data:
             raise ValueError("training samples must not be empty")
@@ -185,51 +237,64 @@ class TransformerLanguageModel:
             if not 0 <= target < self.vocabulary_size:
                 raise ValueError("target token ID out of range")
 
+        def accumulate(base, candidate, total):
+            if isinstance(base, list):
+                for index in range(len(base)):
+                    accumulate(base[index], candidate[index], total[index])
+            else:
+                total[0] += (base - candidate) / rate
+
+        def add_scaled(parameters, gradients, scale):
+            if isinstance(parameters, list):
+                for index in range(len(parameters)):
+                    add_scaled(parameters[index], gradients[index], scale)
+            else:
+                parameters[0] -= rate * scale * gradients[0]
+
+        def squared_norm(value):
+            if isinstance(value, list):
+                return sum(squared_norm(item) for item in value)
+            return value[0] * value[0]
+
+        def zero_tree(value):
+            if isinstance(value, list):
+                return [zero_tree(item) for item in value]
+            return [0.0]
+
         history: list[float] = []
         for _ in range(epochs):
             self._rng.shuffle(data)
             total_loss = 0.0
-            for context, target in data:
-                embedded = [
-                    [self.embeddings[token_id][d] + self.position_vectors[position][d]
-                     for d in range(self.model_dimension)]
-                    for position, token_id in enumerate(context)
-                ]
-                layer_inputs = [embedded]
-                encoded = embedded
-                for block in self.blocks:
-                    encoded = block.forward(encoded, causal=True)
-                    layer_inputs.append(encoded)
-                features = encoded[-1]
-                probabilities = self._probabilities_from_features(features)
-                total_loss -= math.log(max(probabilities[target], 1e-12))
+            for batch_start in range(0, len(data), batch_size):
+                batch = data[batch_start:batch_start + batch_size]
+                base_groups = self._trainable_parameter_groups()
+                accumulated = [zero_tree(group) for group in base_groups]
+                for context, target in batch:
+                    sample_model = copy.deepcopy(self)
+                    total_loss += sample_model._train_one_sample(context, target, rate)
+                    sample_groups = sample_model._trainable_parameter_groups()
+                    for base, candidate, total in zip(
+                        base_groups, sample_groups, accumulated
+                    ):
+                        accumulate(base, candidate, total)
 
-                # Softmax + cross-entropy derivative.
-                d_features = [0.0] * self.model_dimension
-                for token_id, probability in enumerate(probabilities):
-                    delta = probability - (1.0 if token_id == target else 0.0)
-                    for d in range(self.model_dimension):
-                        d_features[d] += self.output_weights[token_id][d] * delta
-                        self.output_weights[token_id][d] -= rate * delta * features[d]
-                    self.output_biases[token_id] -= rate * delta
+                divisor = float(len(batch))
+                for group in accumulated:
+                    def divide(tree):
+                        if isinstance(tree, list):
+                            for item in tree:
+                                divide(item)
+                        else:
+                            tree[0] /= divisor
+                    divide(group)
 
-                # 逆順に全Blockへ系列全位置の勾配を伝播する。
-                sequence_gradients = [
-                    [0.0] * self.model_dimension for _ in range(self.context_size)
-                ]
-                sequence_gradients[-1] = d_features
-                for block_index in reversed(range(self.num_layers)):
-                    sequence_gradients = self.blocks[block_index].train_sequence(
-                        layer_inputs[block_index],
-                        sequence_gradients,
-                        learning_rate=rate,
-                        causal=True,
-                        max_gradient_norm=max_gradient_norm,
-                    )
-                input_gradients = sequence_gradients
-                for position, token_id in enumerate(context):
-                    for d in range(self.model_dimension):
-                        self.embeddings[token_id][d] -= rate * input_gradients[position][d]
+                norm = math.sqrt(sum(squared_norm(group) for group in accumulated))
+                clip_scale = 1.0
+                if max_gradient_norm is not None and norm > max_gradient_norm:
+                    clip_scale = max_gradient_norm / (norm + 1e-12)
+
+                for parameters, gradients in zip(base_groups, accumulated):
+                    add_scaled(parameters, gradients, clip_scale)
 
             history.append(total_loss / len(data))
         return history
