@@ -4,10 +4,26 @@ import unittest
 from pathlib import Path
 
 from src.origin.dialogue_data import save_dialogue_dataset
-from src.origin.dialogue_workflow import train_dialogue_file
+from src.origin.dialogue_data import ROLE_PREFIX
+from src.origin.dialogue_workflow import _build_training_texts, train_dialogue_file
 
 
 class DialogueWorkflowTests(unittest.TestCase):
+    def test_tokenizer_corpus_matches_training_message_boundaries(self):
+        dialogues = [{"messages": [
+            {"role": "system", "content": "規則"},
+            {"role": "user", "content": "質問"},
+            {"role": "assistant", "content": "回答"},
+        ]}]
+        self.assertEqual(
+            _build_training_texts(dialogues),
+            [
+                ROLE_PREFIX["system"] + "規則\n",
+                ROLE_PREFIX["user"] + "質問\n",
+                ROLE_PREFIX["assistant"] + "回答",
+            ],
+        )
+
     def test_train_file_fits_tokenizer_on_train_and_saves_checkpoint(self):
         records = [
             {"messages": [
