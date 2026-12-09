@@ -1,0 +1,61 @@
+"""Tests for optional ORIGIN PyTorch backend."""
+import importlib.util
+import tempfile
+import unittest
+from pathlib import Path
+
+from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
+from src.origin.dialogue_data import EOS_TOKEN, create_dialogue_samples
+from src.origin.torch_backend import train_torch_sft, load_torch_checkpoint
+
+
+@unittest.skipUnless(importlib.util.find_spec("torch"), "optional PyTorch dependency is not installed")
+class TorchBackendTests(unittest.TestCase):
+    def setUp(self):
+        self.dialogues = [
+            {"messages": [
+                {"role": "user", "content": "こんにちは"},
+                {"role": "assistant", "content": "こんにちは！"},
+            ]},
+            {"messages": [
+                {"role": "user", "content": "元気ですか"},
+                {"role": "assistant", "content": "元気です。"},
+            ]},
+            {"messages": [
+                {"role": "user", "content": "ありがとう"},
+                {"role": "assistant", "content": "どういたしまして。"},
+            ]},
+        ]
+        self.tokenizer = ByteBPETokenizer(
+            ["### ユーザー:\nこんにちは", "### ORIGIN:\nこんにちは！"],
+            vocab_size=270,
+        )
+        self.tokenizer.add_special_tokens([EOS_TOKEN])
+        self.samples = create_dialogue_samples(self.tokenizer, self.dialogues, 8)
+
+    def test_cpu_training_saves_loadable_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin.pt"
+            result = train_torch_sft(
+                self.samples, self.samples, self.samples, self.tokenizer, checkpoint,
+                context_size=8, model_dimension=8, num_heads=2, num_layers=1,
+                epochs=1, batch_size=4, learning_rate=0.001, device="cpu",
+            )
+            self.assertTrue(checkpoint.is_file())
+            self.assertEqual(result["backend"], "pytorch")
+            model, tokenizer = load_torch_checkpoint(checkpoint)
+            self.assertEqual(tokenizer.to_dict(), self.tokenizer.to_dict())
+            self.assertEqual(model.vocabulary_size, self.tokenizer.vocabulary_size)
+
+    def test_rejects_wrong_sample_context_shape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                train_torch_sft(
+                    [([1, 2], 3)], self.samples, self.samples, self.tokenizer,
+                    Path(directory) / "bad.pt", context_size=8,
+                    model_dimension=8, num_heads=2, num_layers=1, epochs=1,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
