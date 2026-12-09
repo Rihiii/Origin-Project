@@ -77,3 +77,28 @@ XOR（排他的論理和）は単一パーセプトロンでは解けません�
 ## 原則
 
 ORIGINは一度に巨大なものを作るのではなく、小さな実験を確実に動かし、その結果を確認してから次へ進みます。
+
+
+## Phase 3 — 文字の数値化と学習データ
+
+- `CharacterTokenizer` は学習用テキストに登場する文字へ、安定した整数IDを割り当てます。
+- 未知の文字は専用ID `0` に変換します。
+- `create_next_character_samples` は、直前の数文字を入力、その次の文字を正解として並べた学習サンプルを作ります。
+- 日本語、英数字、空白、改行も文字として扱えます。外部ライブラリは不要です。
+
+この段階は「文字を数値に変換し、予測問題を作る」ところまでです。まだ文章の意味を理解したり、次の文字を学習して生成したりするニューラル言語モデルは実装していません。
+
+### 簡単な使い方
+
+```python
+from src.origin import CharacterTokenizer, create_next_character_samples
+
+corpus = "こんにちは、ORIGIN"
+tokenizer = CharacterTokenizer([corpus])
+ids = tokenizer.encode("こんにちは")
+print(ids)
+print(tokenizer.decode(ids))
+
+samples = create_next_character_samples(tokenizer, corpus, context_size=3)
+print("学習サンプル数:", len(samples))
+```
