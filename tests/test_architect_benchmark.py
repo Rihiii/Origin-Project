@@ -62,6 +62,22 @@ class ArchitectBenchmarkTests(unittest.TestCase):
         self.assertEqual(report["breakdown"]["difficulty"]["easy"]["passed"], 1)
         self.assertTrue(report["summary"]["complete"])
 
+    def test_rejects_unknown_solution_ids(self):
+        with self.assertRaisesRegex(ValueError, "unknown task IDs"):
+            run_architect_benchmark(
+                self.tasks, {"not-a-task": "pass"},
+                evaluation_split="test", evaluator=fake_evaluator(set()),
+            )
+
+    def test_timeout_must_be_finite_and_bounded(self):
+        for timeout in (0, -1, 31, float("inf")):
+            with self.subTest(timeout=timeout):
+                with self.assertRaises(ValueError):
+                    run_architect_benchmark(
+                        self.tasks, {}, evaluation_split="test",
+                        timeout_seconds=timeout, evaluator=fake_evaluator(set()),
+                    )
+
     def test_test_split_must_be_explicitly_declared(self):
         with self.assertRaises(ValueError):
             run_architect_benchmark(
