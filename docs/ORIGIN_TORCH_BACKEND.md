@@ -1,0 +1,44 @@
+# ORIGIN Optional PyTorch SFT Backend
+
+## What it is
+
+The original ORIGIN Transformer remains the dependency-free reference backend. This optional backend is a separate decoder-only Transformer implemented with PyTorch. It can use CPU or CUDA when the installed PyTorch build and NVIDIA driver support it.
+
+It reuses ORIGIN's existing ByteBPE tokenizer, prepared conversation splits, and assistant-only sample builder. User/system messages remain context; only assistant response tokens and the end-of-turn token are targets.
+
+## Install on Windows
+
+First activate the same Python environment used for ORIGIN. Install PyTorch using the official selector at https://pytorch.org/get-started/locally/ so the selected wheel matches your Python version and CUDA setup. Then install the optional dependency file:
+
+```powershell
+python -m pip install -r requirements-torch.txt
+python -c "import torch; print(torch.__version__); print('CUDA:', torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU only')"
+```
+
+Do not install a CUDA wheel blindly. A CPU-only PyTorch installation is valid and will run the same backend more slowly.
+
+## Train
+
+Prepare and audit the dialogue splits with the existing commands, then run:
+
+```powershell
+python -m examples.train_origin_torch_sft --split-dir data/dialogues/processed --checkpoint checkpoints/origin-torch-sft.pt --report reports/torch_sft_run.json --device auto
+```
+
+To force CPU or a specific CUDA device, use `--device cpu`, `--device cuda`, or `--device cuda:0`.
+
+The default model is larger than the pure-Python teaching model. Start with `--model-dimension 64 --heads 4 --layers 2 --context-size 128 --batch-size 8` if GPU memory is limited.
+
+## Checkpoints and continuation
+
+The `.pt` checkpoint is a distinct format; it is not compatible with the pure-Python JSON checkpoint. It stores model configuration, tokenizer data, model weights, AdamW state, epoch/history, and RNG state. Resume with `--resume-from checkpoints/origin-torch-sft.pt` and the same train split, tokenizer configuration, and model configuration.
+
+A best-validation checkpoint is retained. The test split is evaluated only after training and is never used for selecting weights. The optional quality gate rejects a run that does not improve validation loss over its starting checkpoint.
+
+## Current limitations
+
+- This first PyTorch implementation preserves the existing fixed-context next-token objective and assistant-only targets; it is not yet a full production LLM training stack.
+- It currently materializes training samples as tensors in host RAM. Very large corpora will need streaming or sharded datasets.
+- It does not yet implement mixed precision, distributed training, gradient accumulation, or a learning-rate scheduler.
+- The checkpoint format is separate from the pure-Python backend.
+- Validation loss and token accuracy do not establish factuality, safety, helpfulness, or fluent Japanese. Review held-out generations manually.
