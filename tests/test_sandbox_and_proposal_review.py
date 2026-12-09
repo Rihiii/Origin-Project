@@ -109,7 +109,8 @@ class SandboxedExecutionTests(unittest.TestCase):
         self.assertIn("--cap-drop=ALL", command)
         self.assertIn("--pids-limit=32", command)
         self.assertEqual(command.count("--mount"), 0)
-        self.assertIn("signal.setitimer", run.call_args.kwargs["input"])
+        self.assertIn("-i", command)
+        self.assertIn("timeout", command)
         self.assertIn("def add", run.call_args.kwargs["input"])
 
     def test_source_size_and_timeout_are_bounded(self):
