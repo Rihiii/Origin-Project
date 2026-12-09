@@ -1434,3 +1434,24 @@ The preparation step writes `train.jsonl`, `validation.jsonl`, `test.jsonl`, and
 詳細は [docs/ORIGIN_DIALOGUE_SFT.md](docs/ORIGIN_DIALOGUE_SFT.md) を参照してください。
 
 **注意:** 継続学習を可能にしたことと、日本語能力が向上したことは別です。実データで学習し、同じ未使用評価データと人手レビューで比較して初めて性能改善を判断できます。
+
+
+## Phase 46 — PC/GPU診断とモデル規模見積もり
+
+Windows PCでORIGINを学習する前に、実行環境とモデル規模を確認できる診断CLIを追加しました。
+
+- OS、CPU、論理コア数、Python、物理メモリ容量を取得
+- NVIDIA GPUがある場合は nvidia-smi から名前・VRAM・Compute Capabilityを取得
+- PyTorchが既にインストールされている場合だけ、CUDA利用可否・GPU名・BF16対応を追加確認（依存追加やインストールは行わない）
+- 語彙数、Context長、モデル次元、Head数、Layer数からパラメータ数を算出
+- FP32重み容量とAdamの重み＋一次/二次モーメント容量を理論値として見積もり
+- 現行ORIGINが純Python実装であり、GPUが検出されてもGPU学習には対応していないことを明示
+
+### Windowsでの実行
+
+    python -m examples.inspect_origin_hardware
+    python -m examples.inspect_origin_hardware --vocab-size 512 --context-size 128 --model-dimension 32 --heads 4 --layers 2 --batch-size 8 --output reports/hardware.json
+
+見積もりは数値配列の理論的な下限です。Pythonオブジェクト、勾配、Activation、データセット、一時バッファのメモリは含まれません。実際の必要メモリや学習速度を保証するものではありません。
+
+**次の大きな工程:** この診断結果を使い、実機に合うPyTorchベースの高速学習バックエンドを別実装として追加し、現行純Python版との数値・品質比較を行います。現行版を壊さず切り替え可能にする方針です。
