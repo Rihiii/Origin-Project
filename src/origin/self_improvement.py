@@ -186,3 +186,104 @@ def run_self_improvement_cycle(
         "final_validation": after,
         "improvement_accepted": quality_result["accepted"],
     }
+
+
+def run_self_improvement_campaign(
+    model,
+    train_samples: Iterable[tuple[Sequence[int], int]],
+    validation_samples: Iterable[tuple[Sequence[int], int]],
+    *,
+    tokenizer=None,
+    max_cycles: int = 3,
+    epochs_per_cycle: int = 1,
+    learning_rate: float | None = None,
+    batch_size: int = 1,
+    max_repeats: int = 3,
+    max_extra_samples: int = 1000,
+    min_samples: int = 1,
+    top_k: int = 10,
+    min_improvement: float = 0.0,
+    checkpoint_path=None,
+    audit_log_path=None,
+) -> dict[str, Any]:
+    """Run a bounded sequence of self-improvement cycles.
+
+    Training and validation examples must be disjoint. Validation data is used
+    only for model selection and is never added to the training set. The loop
+    stops immediately after a rejected candidate, because the quality gate
+    restores the previous model state and repeating the same update is unsafe
+    and usually uninformative. This is a bounded training controller, not an
+    autonomous source of new knowledge or a semantic self-understanding system.
+    """
+    if (not isinstance(max_cycles, int) or isinstance(max_cycles, bool)
+            or not 1 <= max_cycles <= 20):
+        raise ValueError("max_cycles must be an integer between 1 and 20")
+    train_data = [(list(context), target) for context, target in train_samples]
+    validation_data = [(list(context), target) for context, target in validation_samples]
+    if not train_data or not validation_data:
+        raise ValueError("training and validation samples must not be empty")
+    train_keys = {(tuple(context), target) for context, target in train_data}
+    validation_keys = {(tuple(context), target) for context, target in validation_data}
+    overlap = train_keys.intersection(validation_keys)
+    if overlap:
+        raise ValueError(
+            "training and validation samples must be disjoint; "
+            "validation data must remain held out"
+        )
+
+    initial_validation = model.evaluate(validation_data)
+    cycles: list[dict[str, Any]] = []
+    stop_reason = "max_cycles_reached"
+    for cycle_index in range(1, max_cycles + 1):
+        result = run_self_improvement_cycle(
+            model,
+            train_data,
+            validation_data,
+            tokenizer=tokenizer,
+            epochs=epochs_per_cycle,
+            learning_rate=learning_rate,
+            batch_size=batch_size,
+            max_repeats=max_repeats,
+            max_extra_samples=max_extra_samples,
+            min_samples=min_samples,
+            top_k=top_k,
+            min_improvement=min_improvement,
+            checkpoint_path=checkpoint_path,
+            audit_log_path=audit_log_path,
+        )
+        gate = result["quality_gate"]
+        cycles.append({
+            "cycle": cycle_index,
+            "accepted": bool(result["improvement_accepted"]),
+            "baseline_validation_loss": gate["baseline_validation_loss"],
+            "candidate_validation_loss": gate["candidate_validation_loss"],
+            "improvement": gate["improvement"],
+            "added_training_samples": result["added_training_samples"],
+            "checkpoint_saved": bool(gate.get("checkpoint_saved", False)),
+        })
+        if not result["improvement_accepted"]:
+            stop_reason = "quality_gate_rejected"
+            break
+
+    final_validation = model.evaluate(validation_data)
+    return {
+        "format": "origin-self-improvement-campaign",
+        "version": 1,
+        "cycles_requested": max_cycles,
+        "cycles_completed": len(cycles),
+        "stop_reason": stop_reason,
+        "initial_validation": initial_validation,
+        "final_validation": final_validation,
+        "validation_loss_change": (
+            initial_validation["loss"] - final_validation["loss"]
+        ),
+        "accepted_cycles": sum(item["accepted"] for item in cycles),
+        "checkpoint_path": str(checkpoint_path) if checkpoint_path is not None else None,
+        "audit_log_path": str(audit_log_path) if audit_log_path is not None else None,
+        "cycles": cycles,
+        "limitations": [
+            "The campaign only reweights existing training examples; it does not create verified new knowledge.",
+            "Validation loss is a model-selection signal, not a measure of semantic correctness or general intelligence.",
+            "The caller is responsible for keeping a separate final test set untouched.",
+        ],
+    }
