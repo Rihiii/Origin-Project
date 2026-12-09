@@ -104,6 +104,178 @@ class TransformerBlock:
         if dimension != self.model_dimension:
             raise ValueError(f"inputs must have model_dimension={self.model_dimension}")
 
+
+    def train_last(
+        self, inputs: Matrix, output_gradient: Sequence[float], learning_rate: float = 0.01,
+        causal: bool = True,
+    ) -> list[list[float]]:
+        """系列最終位置の損失をBlock全体へ逆伝播し、全パラメータを更新する。
+
+        戻り値は各入力位置に対する勾配。次文字予測の最終位置損失に対応します。
+        """
+        self._validate(inputs)
+        if learning_rate <= 0:
+            raise ValueError("learning_rate must be positive")
+        length = len(inputs)
+        dimension = self.model_dimension
+        if len(output_gradient) != dimension:
+            raise ValueError("output_gradient must match model_dimension")
+
+        # Forward cache: attention and first normalization.
+        attn_out, attn_weights = self.attention.forward(inputs, causal=causal)
+        residual1 = [[float(inputs[i][d]) + attn_out[i][d] for d in range(dimension)] for i in range(length)]
+        norm1 = layer_normalize(residual1, self.epsilon, self.attention_gamma, self.attention_beta)
+        hidden_pre = self._linear(norm1, self.feed_forward_in, self.feed_forward_in_bias)
+        hidden_act = [[max(0.0, value) for value in row] for row in hidden_pre]
+        ffn_out = self._linear(hidden_act, self.feed_forward_out, self.feed_forward_out_bias)
+        residual2 = [[norm1[i][d] + ffn_out[i][d] for d in range(dimension)] for i in range(length)]
+        norm2 = layer_normalize(residual2, self.epsilon, self.ffn_gamma, self.ffn_beta)
+
+        # Only the final token contributes directly to the next-token objective.
+        dy = [float(value) for value in output_gradient]
+        last = length - 1
+
+        def layer_norm_backward(row, gamma, upstream):
+            mean = sum(row) / dimension
+            variance = sum((value - mean) ** 2 for value in row) / dimension
+            inv = 1.0 / math.sqrt(variance + self.epsilon)
+            xhat = [(value - mean) * inv for value in row]
+            dgamma = [upstream[d] * xhat[d] for d in range(dimension)]
+            dbeta = list(upstream)
+            scaled = [upstream[d] * gamma[d] for d in range(dimension)]
+            mean_scaled = sum(scaled) / dimension
+            mean_scaled_x = sum(scaled[d] * xhat[d] for d in range(dimension)) / dimension
+            dx = [inv * (scaled[d] - mean_scaled - xhat[d] * mean_scaled_x) for d in range(dimension)]
+            return dx, dgamma, dbeta
+
+        # Second LayerNorm -> residual2.
+        d_residual2, d_ffn_gamma, d_ffn_beta = layer_norm_backward(
+            residual2[last], self.ffn_gamma, dy
+        )
+        d_norm1 = list(d_residual2)  # residual branch
+        d_ffn_out = d_residual2
+
+        # FFN output projection.
+        d_w2 = [[hidden_act[last][i] * d_ffn_out[j] for j in range(dimension)]
+                for i in range(self.feed_forward_dimension)]
+        d_b2 = list(d_ffn_out)
+        d_hidden_act = [
+            sum(self.feed_forward_out[i][j] * d_ffn_out[j] for j in range(dimension))
+            for i in range(self.feed_forward_dimension)
+        ]
+        d_hidden_pre = [
+            d_hidden_act[i] if hidden_pre[last][i] > 0.0 else 0.0
+            for i in range(self.feed_forward_dimension)
+        ]
+        d_w1 = [[norm1[last][i] * d_hidden_pre[j] for j in range(self.feed_forward_dimension)]
+                for i in range(dimension)]
+        d_b1 = list(d_hidden_pre)
+        for i in range(dimension):
+            d_norm1[i] += sum(self.feed_forward_in[i][j] * d_hidden_pre[j]
+                              for j in range(self.feed_forward_dimension))
+
+        # First LayerNorm -> residual1.
+        d_residual1, d_attn_gamma, d_attn_beta = layer_norm_backward(
+            residual1[last], self.attention_gamma, d_norm1
+        )
+        d_inputs = [[0.0] * dimension for _ in range(length)]
+        for d in range(dimension):
+            d_inputs[last][d] += d_residual1[d]  # first residual branch
+        d_attn_out_last = d_residual1
+
+        # Reconstruct Q/K/V and attention head outputs for the final query.
+        from .multi_head_attention import _linear
+        attention = self.attention
+        head_dim = attention.head_dimension
+        scale = math.sqrt(head_dim)
+        d_output_projection = [[0.0] * dimension for _ in range(dimension)]
+        concat_last = [0.0] * dimension
+        head_cache = []
+        for h in range(attention.num_heads):
+            q = _linear(inputs, attention.query_weights[h])
+            k = _linear(inputs, attention.key_weights[h])
+            v = _linear(inputs, attention.value_weights[h])
+            weights = attn_weights[h][last]
+            head_out = [sum(weights[j] * v[j][d] for j in range(length)) for d in range(head_dim)]
+            head_cache.append((q, k, v, weights, head_out))
+            concat_last[h * head_dim:(h + 1) * head_dim] = head_out
+
+        for i in range(dimension):
+            for j in range(dimension):
+                d_output_projection[i][j] = concat_last[i] * d_attn_out_last[j]
+        d_concat = [
+            sum(attention.output_weights[i][j] * d_attn_out_last[j] for j in range(dimension))
+            for i in range(dimension)
+        ]
+
+        d_q_weights = []
+        d_k_weights = []
+        d_v_weights = []
+        d_o_weights = d_output_projection
+        for h, (q, k, v, weights, head_out) in enumerate(head_cache):
+            offset = h * head_dim
+            d_head = d_concat[offset:offset + head_dim]
+            d_q = [0.0] * head_dim
+            d_k = [[0.0] * head_dim for _ in range(length)]
+            d_v = [[0.0] * head_dim for _ in range(length)]
+            d_scores = [sum(d_head[d] * v[j][d] for d in range(head_dim)) for j in range(length)]
+            weighted_score_gradient = sum(weights[j] * d_scores[j] for j in range(length))
+            for j in range(length):
+                d_score = weights[j] * (d_scores[j] - weighted_score_gradient)
+                if causal and j > last:
+                    d_score = 0.0
+                for d in range(head_dim):
+                    d_q[d] += d_score * k[j][d] / scale
+                    d_k[j][d] += d_score * q[last][d] / scale
+                    d_v[j][d] += weights[j] * d_head[d]
+            grad_q = [[float(inputs[last][i]) * d_q[j] for j in range(head_dim)] for i in range(dimension)]
+            grad_k = [[sum(float(inputs[pos][i]) * d_k[pos][j] for pos in range(length))
+                       for j in range(head_dim)] for i in range(dimension)]
+            grad_v = [[sum(float(inputs[pos][i]) * d_v[pos][j] for pos in range(length))
+                       for j in range(head_dim)] for i in range(dimension)]
+            d_q_weights.append(grad_q)
+            d_k_weights.append(grad_k)
+            d_v_weights.append(grad_v)
+            for pos in range(length):
+                for i in range(dimension):
+                    d_inputs[pos][i] += sum(attention.query_weights[h][i][j] * d_q[j]
+                                             for j in range(head_dim)) if pos == last else 0.0
+                    d_inputs[pos][i] += sum(attention.key_weights[h][i][j] * d_k[pos][j]
+                                             for j in range(head_dim))
+                    d_inputs[pos][i] += sum(attention.value_weights[h][i][j] * d_v[pos][j]
+                                             for j in range(head_dim))
+
+        # Apply updates only after all gradients have been computed.
+        for i in range(dimension):
+            for j in range(dimension):
+                attention.output_weights[i][j] -= learning_rate * d_o_weights[i][j]
+        for h in range(attention.num_heads):
+            for weights, gradient in (
+                (attention.query_weights[h], d_q_weights[h]),
+                (attention.key_weights[h], d_k_weights[h]),
+                (attention.value_weights[h], d_v_weights[h]),
+            ):
+                for i in range(dimension):
+                    for j in range(head_dim):
+                        weights[i][j] -= learning_rate * gradient[i][j]
+        for i in range(dimension):
+            self.attention_gamma[i] -= learning_rate * d_attn_gamma[i]
+            self.attention_beta[i] -= learning_rate * d_attn_beta[i]
+            self.ffn_gamma[i] -= learning_rate * d_ffn_gamma[i]
+            self.ffn_beta[i] -= learning_rate * d_ffn_beta[i]
+            for j in range(self.feed_forward_dimension):
+                self.feed_forward_in[i][j] -= learning_rate * d_w1[i][j]
+        for j in range(self.feed_forward_dimension):
+            self.feed_forward_in_bias[j] -= learning_rate * d_b1[j]
+            for i in range(dimension):
+                self.feed_forward_out[i][j] -= learning_rate * d_w2[i][j] if False else 0.0
+        for i in range(self.feed_forward_dimension):
+            for j in range(dimension):
+                self.feed_forward_out[i][j] -= learning_rate * d_w2[i][j]
+        for j in range(dimension):
+            self.feed_forward_out_bias[j] -= learning_rate * d_b2[j]
+        return d_inputs
+
     def forward(
         self, inputs: Matrix, causal: bool = False, return_attention: bool = False
     ):
