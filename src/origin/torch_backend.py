@@ -266,6 +266,9 @@ def _make_samples_mmap_dataset(samples, context_size, vocabulary_size, torch, *,
                 if sample_count % chunk_size == 0:
                     handle.write(pending.tobytes())
                     pending = array("q")
+            # Flush the final partial chunk; otherwise mmap reads zero-filled rows.
+            if pending:
+                handle.write(pending.tobytes())
         if sample_count == 0:
             raise ValueError("sample collection must not be empty")
         mapped = torch.from_file(path, shared=True, size=sample_count * width, dtype=torch.long).view(sample_count, width)
