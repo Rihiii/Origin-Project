@@ -5,7 +5,7 @@ import random
 from collections.abc import Iterable, Iterator, Sequence
 from typing import TypeAlias
 
-from .tokenizer import CharacterTokenizer
+from .tokenizer import TokenizerProtocol
 
 Sample: TypeAlias = tuple[list[int], int]
 
@@ -67,7 +67,7 @@ def split_document_corpus(
 
 
 def iter_next_character_samples(
-    tokenizer: CharacterTokenizer,
+    tokenizer: TokenizerProtocol,
     documents: Iterable[str],
     context_size: int,
 ) -> Iterator[Sample]:
