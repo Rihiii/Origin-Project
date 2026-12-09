@@ -160,7 +160,7 @@ class TransformerLanguageModelTests(unittest.TestCase):
         model.predict_proba = lambda context: [0.0, 0.9, 0.8]
         generated = model.generate(
             [1, 1], length=1, temperature=0,
-            utf8_token_bytes=(None, b"\\xe3", b"A"),
+            utf8_token_bytes=(None, b"\xe3", b"A"),
         )
         self.assertEqual(generated, [2])
         self.assertEqual(b"A".decode("utf-8"), "A")
