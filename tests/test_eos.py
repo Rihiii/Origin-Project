@@ -57,6 +57,19 @@ class EOSTokenTests(unittest.TestCase):
             self.assertEqual(loaded.vocabulary_size, tokenizer.vocabulary_size)
             self.assertEqual(loaded_tokenizer.eos_token_id, tokenizer.eos_token_id)
 
+    def test_model_generation_stops_immediately_when_eos_is_selected(self):
+        tokenizer = CharacterTokenizer(["AB"])
+        tokenizer.add_special_tokens([EOS_TOKEN])
+        model = TransformerLanguageModel(tokenizer.vocabulary_size, context_size=2,
+                                         model_dimension=4, num_heads=2)
+        def predict(_context):
+            probabilities = [0.0] * model.vocabulary_size
+            probabilities[tokenizer.eos_token_id] = 1.0
+            return probabilities
+        model.predict_proba = predict
+        self.assertEqual(model.generate([0, 0], length=12, eos_token_id=tokenizer.eos_token_id),
+                         [tokenizer.eos_token_id])
+
     def test_generate_text_stops_before_eos(self):
         tokenizer = CharacterTokenizer(["AB"])
         tokenizer.add_special_tokens([EOS_TOKEN])
