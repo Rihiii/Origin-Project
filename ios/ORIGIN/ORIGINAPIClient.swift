@@ -46,7 +46,50 @@ private struct ORIGINAPIErrorBody: Decodable {
     let detail: String?
 }
 
+private struct ORIGINModelsResponse: Decodable {
+    struct Model: Decodable { let id: String }
+    let data: [Model]
+}
+
 struct ORIGINAPIClient {
+    func testConnection(baseURL: String, apiKey: String) async throws -> String {
+        let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: trimmedURL),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host, !host.isEmpty else {
+            throw ORIGINAPIError.invalidBaseURL
+        }
+        let isLocalDevelopmentHost = ["localhost", "127.0.0.1"].contains(host)
+        guard scheme == "https" || (scheme == "http" && isLocalDevelopmentHost) else {
+            throw ORIGINAPIError.insecureTransport
+        }
+        guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ORIGINAPIError.missingAPIKey
+        }
+        components.path = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        components.path = (components.path.isEmpty ? "" : "/" + components.path) + "/v1/models"
+        guard let endpoint = components.url else { throw ORIGINAPIError.invalidBaseURL }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 20
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw ORIGINAPIError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            let body = try? JSONDecoder().decode(ORIGINAPIErrorBody.self, from: data)
+            throw ORIGINAPIError.server(
+                status: http.statusCode,
+                message: body?.detail ?? (String(data: data, encoding: .utf8) ?? "Unknown server error")
+            )
+        }
+        guard let models = try? JSONDecoder().decode(ORIGINModelsResponse.self, from: data),
+              models.data.contains(where: { $0.id == "origin" }) else {
+            throw ORIGINAPIError.invalidResponse
+        }
+        return "接続成功：ORIGINモデルを確認しました。"
+    }
+
     func send(
         baseURL: String,
         apiKey: String,
