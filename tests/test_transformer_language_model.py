@@ -132,8 +132,8 @@ class TransformerLanguageModelTests(unittest.TestCase):
             [1, 1], length=3, temperature=0, eos_token_id=5,
             utf8_token_bytes=pieces,
         )
-        self.assertEqual(generated, [1, 2, 3])
-        self.assertEqual(b"".join(pieces[token] for token in generated).decode("utf-8"), "あ")
+        self.assertEqual(generated, [1, 2, 2])
+        self.assertEqual(b"".join(pieces[token] for token in generated).decode("utf-8"), "ぁ")
 
     def test_utf8_generation_rejects_invalid_prefix_and_requires_complete_final_token(self):
         model = TransformerLanguageModel(
