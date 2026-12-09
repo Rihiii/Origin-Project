@@ -176,7 +176,7 @@ class ORIGINEngine:
         self._inference_lock = threading.Lock()
 
     def reply(self, messages: list[dict], *, max_tokens: int, temperature: float) -> str:
-        system_text = "\\n".join(
+        system_text = "\n".join(
             item["content"] for item in messages if item["role"] == "system"
         )
         turns = [
@@ -189,7 +189,7 @@ class ORIGINEngine:
         latest_user = turns[-1]["content"]
         if system_text:
             turns[-1]["content"] = (
-                "### システム指示:\\n" + system_text + "\\n\\n### ユーザー:\\n" + latest_user
+                "### システム指示:\n" + system_text + "\n\n### ユーザー:\n" + latest_user
             )
         session = ConversationSession(self.model, self.tokenizer, max_history_turns=8)
         session.turns = turns[:-1]
