@@ -235,3 +235,139 @@ def load_benchmark_report(path: str | Path) -> dict[str, Any]:
     }:
         raise ValueError("not an ORIGIN Architect benchmark report")
     return report
+
+
+def extract_python_code(response: str) -> str:
+    """Extract the largest fenced Python block, or return plain source text."""
+    import re
+
+    if not isinstance(response, str):
+        raise TypeError("model response must be text")
+    blocks = re.findall(
+        r"```(?:python|py)?[ \t]*\n(.*?)\n```",
+        response,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if blocks:
+        return max(blocks, key=len).strip()
+    return response.strip()
+
+
+def generate_architect_solutions(
+    tasks,
+    generator,
+    *,
+    max_new_tokens: int = 256,
+    seed: int = 42,
+) -> tuple[dict[str, str], dict[str, Any]]:
+    """Generate one code answer per task through an injected ORIGIN generator."""
+    from .dialogue_data import format_dialogue_prompt
+
+    if not callable(generator):
+        raise TypeError("generator must be callable")
+    if not isinstance(max_new_tokens, int) or isinstance(max_new_tokens, bool) or not 1 <= max_new_tokens <= 4096:
+        raise ValueError("max_new_tokens must be an integer between 1 and 4096")
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise TypeError("seed must be an integer")
+
+    records = validate_code_tasks(tasks)
+    solutions: dict[str, str] = {}
+    generation_rows = []
+    system_prompt = (
+        "You are Origin Architect, a programming specialist. Solve the task. "
+        "Return the complete Python source code only. Do not claim tests were run. "
+        "Follow the required function names and interfaces exactly."
+    )
+    for index, task in enumerate(records):
+        prompt = format_dialogue_prompt(
+            [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": task["prompt"]},
+            ],
+            include_final_assistant_prefix=True,
+        )
+        response = generator(
+            prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=0.0,
+            top_k=1,
+            seed=seed + index,
+        )
+        if not isinstance(response, str):
+            raise TypeError(f"generator returned non-text output for task {task['id']}")
+        source = extract_python_code(response)
+        status = "generated" if source else "empty_generation"
+        if source:
+            solutions[task["id"]] = source
+        generation_rows.append({
+            "id": task["id"],
+            "status": status,
+            "response_characters": len(response),
+            "source_characters": len(source),
+            "source_sha256": (
+                hashlib.sha256(source.encode("utf-8")).hexdigest() if source else None
+            ),
+        })
+    return solutions, {
+        "method": "injected_origin_generator",
+        "temperature": 0.0,
+        "top_k": 1,
+        "max_new_tokens": max_new_tokens,
+        "seed": seed,
+        "tasks_requested": len(records),
+        "tasks_with_source": len(solutions),
+        "tasks_without_source": len(records) - len(solutions),
+        "results": generation_rows,
+    }
+
+
+def run_architect_torch_checkpoint_benchmark(
+    tasks,
+    checkpoint_path: str | Path,
+    *,
+    evaluation_split: str,
+    device: str = "cpu",
+    max_new_tokens: int = 256,
+    seed: int = 42,
+    timeout_seconds: float = 5.0,
+    evaluator=evaluate_python_solution_sandboxed,
+) -> dict[str, Any]:
+    """Generate and evaluate code directly from an ORIGIN PyTorch checkpoint."""
+    from .torch_backend import iter_generate_torch_text, load_torch_checkpoint
+
+    records = validate_code_tasks(tasks)
+    model, tokenizer = load_torch_checkpoint(checkpoint_path, device=device)
+
+    def generator(prompt, **settings):
+        return "".join(iter_generate_torch_text(
+            model,
+            tokenizer,
+            prompt,
+            max_new_tokens=settings["max_new_tokens"],
+            temperature=settings["temperature"],
+            top_k=settings["top_k"],
+            seed=settings["seed"],
+        ))
+
+    solutions, generation = generate_architect_solutions(
+        records, generator, max_new_tokens=max_new_tokens, seed=seed
+    )
+    report = run_architect_benchmark(
+        records,
+        solutions,
+        evaluation_split=evaluation_split,
+        checkpoint_path=checkpoint_path,
+        timeout_seconds=timeout_seconds,
+        evaluator=evaluator,
+    )
+    report["generation"] = generation | {
+        "backend": "origin_pytorch",
+        "device": device,
+        "checkpoint_sha256": report["checkpoint"]["sha256"],
+    }
+    report["generated_solutions"] = solutions
+    report["summary"]["complete"] = (
+        report["summary"]["complete"]
+        and generation["tasks_without_source"] == 0
+    )
+    return report
