@@ -4,7 +4,11 @@ from __future__ import annotations
 import argparse
 import json
 
-from src.origin.code_dataset import audit_code_task_splits, prepare_code_task_splits
+from src.origin.code_dataset import (
+    audit_code_task_splits,
+    export_architect_dialogue_splits,
+    prepare_code_task_splits,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -18,6 +22,9 @@ def main(argv: list[str] | None = None) -> int:
     prepare.add_argument("--seed", type=int, default=42)
     audit = subparsers.add_parser("audit", help="audit an existing split directory")
     audit.add_argument("--split-dir", required=True)
+    export = subparsers.add_parser("export-sft", help="export reviewed splits to dialogue SFT JSONL")
+    export.add_argument("--split-dir", required=True)
+    export.add_argument("--output-dir", required=True)
     args = parser.parse_args(argv)
 
     if args.command == "prepare":
@@ -28,8 +35,10 @@ def main(argv: list[str] | None = None) -> int:
             validation_ratio=args.validation_ratio,
             seed=args.seed,
         )
-    else:
+    elif args.command == "audit":
         report = audit_code_task_splits(args.split_dir)
+    else:
+        report = export_architect_dialogue_splits(args.split_dir, args.output_dir)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if not report["errors"] else 1
 
