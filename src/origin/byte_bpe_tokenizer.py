@@ -110,8 +110,8 @@ class ByteBPETokenizer:
 
     def _encode_bytes(self, text: str) -> list[int]:
         ids = [value + 1 for value in text.encode("utf-8")]
-        for merge in self._merges:
-            ids = self._merge_sequence(ids, merge, len(self._pieces[:257]) + self._merges.index(merge) + 1)
+        for merge_index, merge in enumerate(self._merges):
+            ids = self._merge_sequence(ids, merge, 257 + merge_index)
         return ids
 
     def encode(self, text: str) -> list[int]:
