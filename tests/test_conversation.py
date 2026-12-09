@@ -79,6 +79,28 @@ class ConversationSessionTests(unittest.TestCase):
         self.assertTrue(result["retrieved_memories"])
         self.assertIn("ORIGINはWindowsで開発する", result["prompt"])
 
+    def test_byte_bpe_conversation_keeps_generated_text_valid_utf8(self):
+        from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
+
+        tokenizer = ByteBPETokenizer(
+            ["会話の流れを踏まえて返答してください。こんにちは。ORIGINです。"],
+            vocab_size=275,
+        )
+        model = TransformerLanguageModel(
+            tokenizer.vocabulary_size, context_size=96,
+            model_dimension=4, num_heads=2, seed=41,
+        )
+        session = ConversationSession(model, tokenizer)
+        result = session.reply(
+            "こんにちは", max_new_tokens=24, temperature=0.9,
+            seed=13, stop_sequences=(),
+        )
+        self.assertNotIn(chr(0xFFFD), result["answer"])
+        self.assertEqual(
+            tokenizer.decode(tokenizer.encode(result["answer"])),
+            result["answer"],
+        )
+
     def test_clear_persists_empty_history(self):
         session = ConversationSession(self.model, self.tokenizer, self.history_path)
         session.turns = [{"role": "user", "content": "質問", "created_at": "t"}]
