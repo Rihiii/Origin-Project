@@ -156,8 +156,10 @@ class TransformerLanguageModel:
             "samples": count,
         }
 
-    def _train_one_sample(self, context: Sequence[int], target: int, rate: float) -> float:
-        """更新前のモデル状態から1サンプル分の未クリップ勾配を適用する。"""
+    def _compute_one_sample_gradients(
+        self, context: Sequence[int], target: int
+    ) -> tuple[float, list]:
+        """重みを変更せず、1サンプル分の全モデル勾配を返す。"""
         embedded = [
             [self.embeddings[token_id][d] + self.position_vectors[position][d]
              for d in range(self.model_dimension)]
@@ -168,34 +170,54 @@ class TransformerLanguageModel:
         for block in self.blocks:
             encoded = block.forward(encoded, causal=True)
             layer_inputs.append(encoded)
+
         features = encoded[-1]
         probabilities = self._probabilities_from_features(features)
         loss = -math.log(max(probabilities[target], 1e-12))
-
         d_features = [0.0] * self.model_dimension
+        output_weight_gradients = [
+            [0.0] * self.model_dimension for _ in range(self.vocabulary_size)
+        ]
+        output_bias_gradients = [0.0] * self.vocabulary_size
         for token_id, probability in enumerate(probabilities):
             delta = probability - (1.0 if token_id == target else 0.0)
+            output_bias_gradients[token_id] = delta
             for d in range(self.model_dimension):
                 d_features[d] += self.output_weights[token_id][d] * delta
-                self.output_weights[token_id][d] -= rate * delta * features[d]
-            self.output_biases[token_id] -= rate * delta
+                output_weight_gradients[token_id][d] = delta * features[d]
 
         sequence_gradients = [
             [0.0] * self.model_dimension for _ in range(self.context_size)
         ]
         sequence_gradients[-1] = d_features
+        block_gradients = [None] * self.num_layers
         for block_index in reversed(range(self.num_layers)):
-            sequence_gradients = self.blocks[block_index].train_sequence(
-                layer_inputs[block_index],
-                sequence_gradients,
-                learning_rate=rate,
-                causal=True,
-                max_gradient_norm=None,
+            sequence_gradients, block_gradients[block_index] = (
+                self.blocks[block_index].train_sequence(
+                    layer_inputs[block_index],
+                    sequence_gradients,
+                    learning_rate=1.0,
+                    causal=True,
+                    max_gradient_norm=None,
+                    apply_updates=False,
+                )
             )
+
+        embedding_gradients = [
+            [0.0] * self.model_dimension for _ in range(self.vocabulary_size)
+        ]
         for position, token_id in enumerate(context):
             for d in range(self.model_dimension):
-                self.embeddings[token_id][d] -= rate * sequence_gradients[position][d]
-        return loss
+                embedding_gradients[token_id][d] += sequence_gradients[position][d]
+
+        groups = [
+            embedding_gradients,
+            output_weight_gradients,
+            output_bias_gradients,
+        ]
+        for gradients in block_gradients:
+            groups.extend(gradients.values())
+        return loss, groups
 
     def _trainable_parameter_groups(self) -> list:
         """モデル全体の更新対象を、再帰処理可能なリストとして返す。"""
@@ -212,11 +234,7 @@ class TransformerLanguageModel:
         max_gradient_norm: float | None = 1.0,
         batch_size: int = 1,
     ) -> list[float]:
-        """全モデル勾配を平均するミニバッチSGDでend-to-end学習します。
-
-        各ミニバッチのサンプル勾配は同じ更新前パラメータから計算し、
-        平均勾配を一度だけモデル全体へ適用します。
-        """
+        """非破壊的な勾配計算とGradient BufferによるミニバッチSGD。"""
         if epochs <= 0:
             raise ValueError("epochs must be positive")
         rate = self.learning_rate if learning_rate is None else learning_rate
@@ -236,31 +254,54 @@ class TransformerLanguageModel:
             if not 0 <= target < self.vocabulary_size:
                 raise ValueError("target token ID out of range")
 
-        def accumulate(base, candidate, total):
-            if isinstance(base, list):
-                for index in range(len(base)):
-                    accumulate(base[index], candidate[index], total[index])
-            else:
-                total[0] += (base - candidate) / rate
-
-        def add_scaled(parameters, gradients, scale):
-            for index in range(len(parameters)):
-                if isinstance(parameters[index], list):
-                    add_scaled(parameters[index], gradients[index], scale)
-                else:
-                    parameters[index] -= rate * scale * gradients[index][0]
-
-        def squared_norm(value):
-            if isinstance(value, list) and len(value) == 1 and not isinstance(value[0], list):
-                return value[0] * value[0]
-            if isinstance(value, list):
-                return sum(squared_norm(item) for item in value)
-            return value * value
-
         def zero_tree(value):
             if isinstance(value, list):
                 return [zero_tree(item) for item in value]
-            return [0.0]
+            return 0.0
+
+        def add_tree(total, gradient):
+            if isinstance(total, list):
+                for index in range(len(total)):
+                    add_tree(total[index], gradient[index])
+            else:
+                return total + gradient
+
+        def accumulate_in_place(total, gradient):
+            if isinstance(total, list):
+                for index in range(len(total)):
+                    accumulate_in_place(total[index], gradient[index])
+            else:
+                # Scalar values are accumulated by the containing list.
+                return
+
+        def add_values(total, gradient):
+            if isinstance(total, list):
+                for index in range(len(total)):
+                    if isinstance(total[index], list):
+                        add_values(total[index], gradient[index])
+                    else:
+                        total[index] += gradient[index]
+
+        def divide_tree(tree, divisor):
+            if isinstance(tree, list):
+                for index in range(len(tree)):
+                    if isinstance(tree[index], list):
+                        divide_tree(tree[index], divisor)
+                    else:
+                        tree[index] /= divisor
+
+        def sum_squares(tree):
+            if isinstance(tree, list):
+                return sum(sum_squares(item) for item in tree)
+            return tree * tree
+
+        def apply_gradient(parameters, gradients, scale):
+            if isinstance(parameters, list):
+                for index in range(len(parameters)):
+                    if isinstance(parameters[index], list):
+                        apply_gradient(parameters[index], gradients[index], scale)
+                    else:
+                        parameters[index] -= rate * scale * gradients[index]
 
         history: list[float] = []
         for _ in range(epochs):
@@ -268,50 +309,30 @@ class TransformerLanguageModel:
             total_loss = 0.0
             for batch_start in range(0, len(data), batch_size):
                 batch = data[batch_start:batch_start + batch_size]
-                base_groups = self._trainable_parameter_groups()
-                accumulated = [zero_tree(group) for group in base_groups]
-                def clone_tree(value):
-                    if isinstance(value, list):
-                        return [clone_tree(item) for item in value]
-                    return value
-
-                def restore_parameters(destination, source):
-                    for index in range(len(destination)):
-                        if isinstance(destination[index], list):
-                            restore_parameters(destination[index], source[index])
-                        else:
-                            destination[index] = source[index]
+                parameter_groups = self._trainable_parameter_groups()
+                gradient_buffer = [zero_tree(group) for group in parameter_groups]
 
                 for context, target in batch:
-                    # Snapshot only trainable arrays; do not clone the model,
-                    # its blocks, RNG, or other Python object graph.
-                    snapshot = clone_tree(base_groups)
-                    total_loss += self._train_one_sample(context, target, rate)
-                    sample_groups = self._trainable_parameter_groups()
-                    for base, candidate, total in zip(
-                        snapshot, sample_groups, accumulated
-                    ):
-                        accumulate(base, candidate, total)
-                    for destination, source in zip(base_groups, snapshot):
-                        restore_parameters(destination, source)
+                    loss, sample_gradients = self._compute_one_sample_gradients(
+                        context, target
+                    )
+                    total_loss += loss
+                    for buffer, gradient in zip(gradient_buffer, sample_gradients):
+                        add_values(buffer, gradient)
 
                 divisor = float(len(batch))
-                for group in accumulated:
-                    def divide(tree):
-                        if isinstance(tree, list) and len(tree) == 1 and not isinstance(tree[0], list):
-                            tree[0] /= divisor
-                        elif isinstance(tree, list):
-                            for item in tree:
-                                divide(item)
-                    divide(group)
+                for buffer in gradient_buffer:
+                    divide_tree(buffer, divisor)
 
-                norm = math.sqrt(sum(squared_norm(group) for group in accumulated))
+                gradient_norm = math.sqrt(
+                    sum(sum_squares(buffer) for buffer in gradient_buffer)
+                )
                 clip_scale = 1.0
-                if max_gradient_norm is not None and norm > max_gradient_norm:
-                    clip_scale = max_gradient_norm / (norm + 1e-12)
+                if max_gradient_norm is not None and gradient_norm > max_gradient_norm:
+                    clip_scale = max_gradient_norm / (gradient_norm + 1e-12)
 
-                for parameters, gradients in zip(base_groups, accumulated):
-                    add_scaled(parameters, gradients, clip_scale)
+                for parameters, gradients in zip(parameter_groups, gradient_buffer):
+                    apply_gradient(parameters, gradients, clip_scale)
 
             history.append(total_loss / len(data))
         return history
