@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
@@ -35,7 +35,7 @@ class APIKeyStore:
         self.path = str(path)
         self._lock = threading.Lock()
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with self._connect() as db:
+        with closing(self._connect()) as db, self._connect_transaction(db):
             db.execute(
                 """CREATE TABLE IF NOT EXISTS api_keys (
                     key_hash TEXT PRIMARY KEY,
@@ -52,13 +52,17 @@ class APIKeyStore:
         return db
 
     @staticmethod
+    def _connect_transaction(db):
+        return db
+
+    @staticmethod
     def _hash(raw_key: str) -> str:
         return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
     def create(self, name: str) -> dict:
         raw_key = "org_live_" + secrets.token_urlsafe(32)
         prefix = raw_key[:16]
-        with self._lock, self._connect() as db:
+        with self._lock, closing(self._connect()) as db, self._connect_transaction(db):
             db.execute(
                 "INSERT INTO api_keys (key_hash, key_prefix, name, created_at) VALUES (?, ?, ?, ?)",
                 (self._hash(raw_key), prefix, name, _utc_now()),
@@ -68,7 +72,7 @@ class APIKeyStore:
 
     def is_valid(self, raw_key: str) -> bool:
         digest = self._hash(raw_key)
-        with self._lock, self._connect() as db:
+        with self._lock, closing(self._connect()) as db:
             row = db.execute(
                 "SELECT key_hash FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
                 (digest,),
