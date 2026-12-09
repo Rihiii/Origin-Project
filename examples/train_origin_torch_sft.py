@@ -46,7 +46,7 @@ def main() -> None:
         for dialogue in iter_dialogue_dataset(split_dir / "train.jsonl"):
             for message in dialogue["messages"]:
                 yield ROLE_PREFIX[message["role"]] + message["content"] + (
-                    "\\n" if message["role"] != "assistant" else ""
+                    "\n" if message["role"] != "assistant" else ""
                 )
 
     tokenizer = ByteBPETokenizer.from_stream(
