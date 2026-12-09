@@ -264,7 +264,7 @@ def _make_samples_mmap_dataset(samples, context_size, vocabulary_size, torch, *,
                 pending.extend((*context, target))
                 sample_count += 1
                 if sample_count % chunk_size == 0:
-                    pending.tofile(handle)
+                    handle.write(pending.tobytes())
                     pending = array("q")
         if sample_count == 0:
             raise ValueError("sample collection must not be empty")
