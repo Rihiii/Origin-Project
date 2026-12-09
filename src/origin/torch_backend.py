@@ -133,22 +133,25 @@ def _build_cached_model_class():
             return result, present
 
     class CachedTransformerBlock(nn.Module):
-        def __init__(self, dimension: int, heads: int, hidden_dimension: int):
+        def __init__(self, dimension: int, heads: int, hidden_dimension: int, dropout: float = 0.0):
             super().__init__()
             self.norm1 = nn.LayerNorm(dimension)
             self.attention = CachedCausalSelfAttention(dimension, heads)
+            self.attention_dropout = nn.Dropout(dropout)
             self.norm2 = nn.LayerNorm(dimension)
             self.feed_forward = nn.Sequential(
                 nn.Linear(dimension, hidden_dimension),
                 nn.GELU(),
+                nn.Dropout(dropout),
                 nn.Linear(hidden_dimension, dimension),
+                nn.Dropout(dropout),
             )
 
         def forward(self, hidden, past_key_value=None, use_cache=False):
             attended, present = self.attention(
                 self.norm1(hidden), past_key_value=past_key_value, use_cache=use_cache
             )
-            hidden = hidden + attended
+            hidden = hidden + self.attention_dropout(attended)
             hidden = hidden + self.feed_forward(self.norm2(hidden))
             return hidden, present
 
@@ -159,14 +162,15 @@ def _build_cached_model_class():
             self, vocabulary_size: int, context_size: int,
             model_dimension: int = 128, num_heads: int = 4,
             num_layers: int = 4, feed_forward_dimension: int | None = None,
+            dropout: float = 0.0,
         ):
             super().__init__()
             if vocabulary_size < 2 or context_size <= 0:
                 raise ValueError("vocabulary_size and context_size must be positive")
             if model_dimension <= 0 or num_heads <= 0 or model_dimension % num_heads:
                 raise ValueError("model_dimension must be positive and divisible by num_heads")
-            if num_layers <= 0:
-                raise ValueError("num_layers must be positive")
+            if num_layers <= 0 or not 0.0 <= dropout < 1.0:
+                raise ValueError("num_layers must be positive and dropout must be in [0, 1)")
             hidden_dimension = feed_forward_dimension or model_dimension * 4
             if hidden_dimension <= 0:
                 raise ValueError("feed_forward_dimension must be positive")
@@ -176,10 +180,11 @@ def _build_cached_model_class():
             self.num_heads = num_heads
             self.num_layers = num_layers
             self.feed_forward_dimension = hidden_dimension
+            self.dropout = dropout
             self.token_embedding = nn.Embedding(vocabulary_size, model_dimension)
             self.position_embedding = nn.Embedding(context_size, model_dimension)
             self.blocks = nn.ModuleList([
-                CachedTransformerBlock(model_dimension, num_heads, hidden_dimension)
+                CachedTransformerBlock(model_dimension, num_heads, hidden_dimension, dropout)
                 for _ in range(num_layers)
             ])
             self.final_norm = nn.LayerNorm(model_dimension)
@@ -285,6 +290,7 @@ def train_torch_sft(
     precision: str = "auto",
     resume_from: str | Path | None = None,
     quality_gate: bool = True,
+    use_kv_cache: bool = True,
 ) -> dict[str, Any]:
     """Train assistant-only next-token samples; save best validation checkpoint."""
     torch, nn, DataLoader, TensorDataset = _torch()
@@ -342,7 +348,8 @@ def train_torch_sft(
         num_workers=num_workers, pin_memory=target_device.type == "cuda",
     )
 
-    model_class = _build_model_class()
+    architecture = "cached-v1" if use_kv_cache else "encoder-v1"
+    model_class = _build_cached_model_class() if use_kv_cache else _build_model_class()
     config = {
         "vocabulary_size": vocabulary_size,
         "context_size": context_size,
@@ -351,6 +358,7 @@ def train_torch_sft(
         "num_layers": num_layers,
         "feed_forward_dimension": feed_forward_dimension or model_dimension * 4,
         "dropout": dropout,
+        "architecture": architecture,
     }
     checkpoint = Path(checkpoint_path)
     start_epoch = 0
@@ -363,7 +371,14 @@ def train_torch_sft(
             raise ValueError("resume checkpoint tokenizer does not match current train split")
         if payload.get("model_config") != config:
             raise ValueError("resume checkpoint model configuration does not match")
-        model = model_class(**config).to(target_device)
+        saved_config = payload["model_config"]
+        saved_architecture = saved_config.get("architecture", "encoder-v1")
+        if saved_architecture not in {"cached-v1", "encoder-v1"}:
+            raise ValueError("checkpoint uses an unsupported ORIGIN model architecture")
+        if saved_architecture != architecture:
+            raise ValueError("resume checkpoint architecture does not match use_kv_cache")
+        model_config = {key: value for key, value in saved_config.items() if key != "architecture"}
+        model = model_class(**model_config).to(target_device)
         model.load_state_dict(payload["model_state"])
         optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
         optimizer.load_state_dict(payload["optimizer_state"])
@@ -496,6 +511,7 @@ def train_torch_sft(
     final_test = _evaluate(model, test_loader, target_device, torch)
     return {
         "backend": "pytorch",
+        "model_architecture": architecture,
         "device": str(target_device),
         "precision": precision,
         "gradient_accumulation_steps": gradient_accumulation_steps,
@@ -532,8 +548,16 @@ def load_torch_checkpoint(path: str | Path, device: str = "cpu"):
     payload = torch.load(path, map_location=device, weights_only=False)
     if payload.get("format") != "origin-torch-sft-checkpoint":
         raise ValueError("not an ORIGIN PyTorch SFT checkpoint")
-    model_class = _build_model_class()
-    model = model_class(**payload["model_config"]).to(device)
+    saved_config = payload["model_config"]
+    architecture = saved_config.get("architecture", "encoder-v1")
+    if architecture == "cached-v1":
+        model_class = _build_cached_model_class()
+    elif architecture == "encoder-v1":
+        model_class = _build_model_class()
+    else:
+        raise ValueError(f"unsupported ORIGIN model architecture: {architecture}")
+    model_config = {key: value for key, value in saved_config.items() if key != "architecture"}
+    model = model_class(**model_config).to(device)
     model.load_state_dict(payload["model_state"])
     model.eval()
     tokenizer = ByteBPETokenizer.from_dict(payload["tokenizer"])
@@ -584,10 +608,29 @@ def iter_generate_torch_text(
     utf8_transition_cache = {}
     model.eval()
 
+    cached_inference = callable(getattr(model, "forward_with_cache", None))
+    past_key_values = None
+    cached_length = 0
+
     for step in range(max_new_tokens):
-        input_ids = torch.tensor([context], dtype=torch.long, device=device)
-        with torch.inference_mode():
-            logits = model(input_ids)[0].float()
+        if cached_inference:
+            if past_key_values is None or cached_length >= context_size:
+                input_ids = torch.tensor([context], dtype=torch.long, device=device)
+                with torch.inference_mode():
+                    cached_logits, past_key_values = model.forward_with_cache(input_ids)
+                cached_length = len(context)
+            else:
+                input_ids = torch.tensor([[context[-1]]], dtype=torch.long, device=device)
+                with torch.inference_mode():
+                    cached_logits, past_key_values = model.forward_with_cache(
+                        input_ids, past_key_values
+                    )
+                cached_length += 1
+            logits = cached_logits[0, -1, :].float()
+        else:
+            input_ids = torch.tensor([context], dtype=torch.long, device=device)
+            with torch.inference_mode():
+                logits = model(input_ids)[0].float()
         if temperature > 0:
             logits = logits / temperature
         if byte_pieces is not None:

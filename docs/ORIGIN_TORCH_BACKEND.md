@@ -30,7 +30,7 @@ python -m examples.train_origin_torch_sft --split-dir data/dialogues/processed -
 
 To force CPU or a specific CUDA device, use `--device cpu`, `--device cuda`, or `--device cuda:0`.
 
-The default model is larger than the pure-Python teaching model. Start with `--model-dimension 64 --heads 4 --layers 2 --context-size 128 --batch-size 8` if GPU memory is limited.
+The default model uses incremental KV-cache decoding. The cache reduces repeated attention work during token generation, but training still uses full causal sequences. The default model is larger than the pure-Python teaching model. Start with `--model-dimension 64 --heads 4 --layers 2 --context-size 128 --batch-size 8` if GPU memory is limited.
 
 ## Checkpoints and continuation
 
@@ -52,7 +52,7 @@ A best-validation checkpoint is retained. The test split is evaluated only after
 
 The repository also contains an experimental cache-capable causal Transformer implementation in `src/origin/torch_backend.py`, created by `_build_cached_model_class()`. Its `forward_with_cache(token_ids, past_key_values)` method returns logits and one Key/Value cache per layer. It supports token-by-token incremental inference while the sequence remains within `context_size`.
 
-This architecture is currently isolated from the default trainer, checkpoint loader, and API engine. Existing checkpoints continue to use the original `TransformerEncoder` architecture. The cache implementation is covered by a numerical equivalence test that compares full-sequence logits with token-by-token cached logits. It must not be treated as a production generation speedup until it is integrated into checkpoint creation/loading and measured on the same trained checkpoint.
+New PyTorch SFT runs now use this architecture by default and save `architecture: cached-v1` in the checkpoint. The checkpoint loader selects the matching model implementation automatically, and token generation uses incremental cached decoding. Older checkpoints without an architecture marker remain supported as `encoder-v1`. Use `use_kv_cache=False` in the Python training API to create the legacy encoder architecture. Numerical equivalence and checkpoint round-trip tests cover both paths. The actual speed gain depends on prompt length, device and model size; benchmark the same trained checkpoint before assuming a particular improvement.
 
 ## Interactive chat
 

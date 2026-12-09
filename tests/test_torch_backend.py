@@ -235,6 +235,47 @@ class TorchBackendTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.forward_with_cache(torch.tensor([[1]]), [(None, None)])
 
+
+    def test_cached_training_checkpoint_loads_and_generates_incrementally(self):
+        import torch
+        from src.origin.torch_backend import load_torch_checkpoint
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "cached.pt"
+            result = train_torch_sft(
+                self.samples, self.samples, self.samples, self.tokenizer, checkpoint,
+                context_size=8, model_dimension=8, num_heads=2, num_layers=1,
+                epochs=1, batch_size=4, learning_rate=0.001, device="cpu",
+                quality_gate=False,
+            )
+            self.assertEqual(result["model_architecture"], "cached-v1")
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+            self.assertEqual(payload["model_config"]["architecture"], "cached-v1")
+            model, tokenizer = load_torch_checkpoint(checkpoint)
+            self.assertTrue(callable(getattr(model, "forward_with_cache", None)))
+            prompt = "### ユーザー:\\nこんにちは\\n### ORIGIN:\\n"
+            generated = generate_torch_text(
+                model, tokenizer, prompt, max_new_tokens=5, temperature=0,
+            )
+            self.assertTrue(generated.startswith(prompt))
+
+    def test_encoder_checkpoint_architecture_remains_selectable(self):
+        import torch
+        from src.origin.torch_backend import load_torch_checkpoint
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "encoder.pt"
+            train_torch_sft(
+                self.samples, self.samples, self.samples, self.tokenizer, checkpoint,
+                context_size=8, model_dimension=8, num_heads=2, num_layers=1,
+                epochs=1, batch_size=4, device="cpu", use_kv_cache=False,
+                quality_gate=False,
+            )
+            payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+            self.assertEqual(payload["model_config"]["architecture"], "encoder-v1")
+            model, _ = load_torch_checkpoint(checkpoint)
+            self.assertFalse(callable(getattr(model, "forward_with_cache", None)))
+
     def test_quality_gate_keeps_baseline_when_no_improvement(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "baseline.pt"
