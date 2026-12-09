@@ -279,7 +279,7 @@ class TransformerLanguageModelTests(unittest.TestCase):
             min_delta=1e6,
         )
         self.assertEqual(len(history), 3)
-        self.assertLess(history[1]["learning_rate"], history[0]["learning_rate"])
+        self.assertLess(history[2]["learning_rate"], history[1]["learning_rate"])
         self.assertGreater(history[-1]["optimizer_step"], 0)
 
     def test_fit_restores_best_validation_parameters(self) -> None:
