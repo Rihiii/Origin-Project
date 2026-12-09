@@ -6,10 +6,12 @@ from pathlib import Path
 
 from src.origin.code_dataset import (
     audit_code_task_splits,
+    load_source_code_tasks,
     export_architect_dialogue_splits,
     prepare_code_task_splits,
 )
 from src.origin.dialogue_data import load_dialogue_dataset
+from src.origin.code_tasks import evaluate_code_tasks
 
 
 class CodeDatasetPreparationTests(unittest.TestCase):
@@ -54,6 +56,14 @@ class CodeDatasetPreparationTests(unittest.TestCase):
             export_report = export_architect_dialogue_splits(output, root / "sft")
             self.assertTrue(export_report["training_safety"]["approved"])
             self.assertEqual(len(load_dialogue_dataset(root / "sft" / "train.jsonl")), 8)
+
+    def test_all_reference_solutions_pass_their_unit_tests(self):
+        repository_root = Path(__file__).resolve().parents[1]
+        records = load_source_code_tasks(repository_root / "data/architect_tasks/source.jsonl")
+        solutions = {record["id"]: record["reference_solution"] for record in records}
+        report = evaluate_code_tasks(records, solutions)
+        self.assertEqual(report["summary"]["passed"], len(records), report["results"])
+        self.assertEqual(report["summary"]["pass_rate"], 1.0)
 
     def test_duplicate_content_with_different_ids_is_removed(self):
         with tempfile.TemporaryDirectory() as temporary:
