@@ -20,6 +20,9 @@ def train_with_quality_gate(
     min_improvement: float = 0.0,
     checkpoint_path: str | Path | None = None,
     tokenizer=None,
+    audit_log_path: str | Path | None = None,
+    audit_metadata: dict[str, Any] | None = None,
+    training_documents: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Train a candidate model and keep it only when validation loss improves.
 
@@ -61,7 +64,7 @@ def train_with_quality_gate(
         if not accepted:
             model.__dict__.clear()
             model.__dict__.update(snapshot)
-        return {
+        result = {
             "accepted": accepted,
             "baseline_validation_loss": baseline["loss"],
             "candidate_validation_loss": candidate["loss"],
@@ -69,6 +72,15 @@ def train_with_quality_gate(
             "training_losses": training_losses,
             "checkpoint_saved": checkpoint_saved,
         }
+        if audit_log_path is not None:
+            from .experiment_registry import record_training_run
+            record_training_run(
+                audit_log_path,
+                result,
+                metadata=audit_metadata,
+                documents=training_documents,
+            )
+        return result
     except Exception:
         model.__dict__.clear()
         model.__dict__.update(snapshot)
