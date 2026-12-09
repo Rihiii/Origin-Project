@@ -6,7 +6,8 @@ from pathlib import Path
 
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
 from src.origin.dialogue_data import EOS_TOKEN, create_dialogue_samples
-from src.origin.torch_backend import train_torch_sft, load_torch_checkpoint, generate_torch_text, iter_generate_torch_text
+from src.origin.torch_backend import (train_torch_sft, load_torch_checkpoint,
+    generate_torch_text, iter_generate_torch_text, benchmark_torch_kv_cache)
 
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "optional PyTorch dependency is not installed")
@@ -223,6 +224,51 @@ class TorchBackendTests(unittest.TestCase):
         self.assertTrue(torch.allclose(full_logits, incremental_logits, atol=1e-6, rtol=1e-5))
         with self.assertRaises(ValueError):
             model.forward_with_cache(torch.ones((1, 4), dtype=torch.long), cache)
+
+
+    def test_kv_cache_and_full_recompute_match_and_benchmark_same_weights(self):
+        from src.origin.torch_backend import _build_cached_model_class
+        import torch
+        torch.manual_seed(23)
+        model = _build_cached_model_class()(
+            vocabulary_size=self.tokenizer.vocabulary_size, context_size=12,
+            model_dimension=16, num_heads=4, num_layers=2,
+        ).eval()
+        prompt = "### ORIGIN:\\n"
+        cached = "".join(iter_generate_torch_text(
+            model, self.tokenizer, prompt, max_new_tokens=5, temperature=0,
+            top_k=None, seed=9, use_kv_cache=True))
+        recomputed = "".join(iter_generate_torch_text(
+            model, self.tokenizer, prompt, max_new_tokens=5, temperature=0,
+            top_k=None, seed=9, use_kv_cache=False))
+        self.assertEqual(cached, recomputed)
+        report = benchmark_torch_kv_cache(
+            model, self.tokenizer, prompt, max_new_tokens=5, temperature=0,
+            top_k=None, warmup=0, repeats=1, seed=9)
+        self.assertTrue(report["same_model_weights"])
+        self.assertTrue(report["outputs_match"])
+        self.assertTrue(report["kv_cache"]["kv_cache_enabled"])
+        self.assertFalse(report["full_context_recompute"]["kv_cache_enabled"])
+        self.assertIsNotNone(report["speedup_ratio"])
+
+    def test_explicit_kv_cache_requires_supported_model(self):
+        import torch
+        class TinyTokenizer:
+            vocabulary_size = 2
+            eos_token_id = 1
+            def encode(self, text): return [0]
+            def decode(self, token_ids): return ""
+        class TinyModel(torch.nn.Module):
+            vocabulary_size = 2
+            context_size = 2
+            def __init__(self):
+                super().__init__()
+                self.anchor = torch.nn.Parameter(torch.zeros(()))
+            def forward(self, token_ids):
+                return torch.zeros((1, 2), device=token_ids.device)
+        with self.assertRaises(ValueError):
+            list(iter_generate_torch_text(TinyModel(), TinyTokenizer(), "x",
+                                          max_new_tokens=1, use_kv_cache=True))
 
     def test_cached_transformer_rejects_invalid_cache_depth(self):
         import torch

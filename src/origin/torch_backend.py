@@ -576,8 +576,13 @@ def iter_generate_torch_text(
     temperature: float = 0.8,
     top_k: int | None = 40,
     seed: int | None = None,
+    use_kv_cache: bool | None = None,
 ):
-    """Yield decoded text as soon as complete UTF-8 token pieces are generated."""
+    """Yield decoded text as soon as complete UTF-8 token pieces are generated.
+
+    None automatically uses a model KV cache when available; False deliberately
+    recomputes the full context for fair benchmarking. True requires cache support.
+    """
     torch, _, _, _ = _torch()
     import codecs
 
@@ -589,6 +594,11 @@ def iter_generate_torch_text(
         raise ValueError("temperature must be finite and non-negative")
     if top_k is not None and (not isinstance(top_k, int) or isinstance(top_k, bool) or top_k <= 0):
         raise ValueError("top_k must be a positive integer or None")
+    if use_kv_cache not in (None, True, False):
+        raise ValueError("use_kv_cache must be True, False, or None")
+    supports_kv_cache = callable(getattr(model, "forward_with_cache", None))
+    if use_kv_cache is True and not supports_kv_cache:
+        raise ValueError("use_kv_cache=True requires a cache-capable model")
     if tokenizer.vocabulary_size != model.vocabulary_size:
         raise ValueError("tokenizer vocabulary size must match the model")
 
@@ -611,7 +621,7 @@ def iter_generate_torch_text(
     utf8_transition_cache = {}
     model.eval()
 
-    cached_inference = callable(getattr(model, "forward_with_cache", None))
+    cached_inference = supports_kv_cache and use_kv_cache is not False
     past_key_values = None
     cached_length = 0
 
@@ -710,6 +720,7 @@ def generate_torch_text(
     temperature: float = 0.8,
     top_k: int | None = 40,
     seed: int | None = None,
+    use_kv_cache: bool | None = None,
 ) -> str:
     """Return the original prompt followed by its generated continuation.
 
@@ -722,6 +733,7 @@ def generate_torch_text(
         temperature=temperature,
         top_k=top_k,
         seed=seed,
+        use_kv_cache=use_kv_cache,
     ))
     return prompt + continuation
 
@@ -737,6 +749,7 @@ def benchmark_torch_generation(
     warmup: int = 1,
     repeats: int = 3,
     seed: int = 42,
+    use_kv_cache: bool | None = None,
 ) -> dict[str, Any]:
     """Measure first-chunk latency and throughput for the PyTorch generator.
 
@@ -755,6 +768,7 @@ def benchmark_torch_generation(
         for _ in iter_generate_torch_text(
             model, tokenizer, prompt, max_new_tokens=max_new_tokens,
             temperature=temperature, top_k=top_k, seed=seed + index,
+            use_kv_cache=use_kv_cache,
         ):
             pass
 
@@ -768,6 +782,7 @@ def benchmark_torch_generation(
         for piece in iter_generate_torch_text(
             model, tokenizer, prompt, max_new_tokens=max_new_tokens,
             temperature=temperature, top_k=top_k, seed=seed + warmup + index,
+            use_kv_cache=use_kv_cache,
         ):
             if first_chunk is None:
                 first_chunk = perf_counter() - started
@@ -786,6 +801,7 @@ def benchmark_torch_generation(
         "warmup_runs": warmup,
         "measured_runs": repeats,
         "max_new_tokens": max_new_tokens,
+        "kv_cache_enabled": (supports_cache if False else (callable(getattr(model, "forward_with_cache", None)) if use_kv_cache is None else bool(use_kv_cache))),
         "generated_characters_per_run": character_counts,
         "mean_seconds": statistics.mean(elapsed_rows),
         "median_seconds": statistics.median(elapsed_rows),
@@ -795,4 +811,36 @@ def benchmark_torch_generation(
         ),
         "characters_per_second": total_chars / total_seconds if total_seconds > 0 else 0.0,
         "note": "Speed diagnostics only; this benchmark does not measure response quality.",
+    }
+
+
+def benchmark_torch_kv_cache(
+    model, tokenizer, prompt: str, *, max_new_tokens: int = 80,
+    temperature: float = 0.0, top_k: int | None = 40,
+    warmup: int = 1, repeats: int = 3, seed: int = 42,
+) -> dict[str, Any]:
+    """Compare cache and full-context decoding using exactly the same weights."""
+    if not callable(getattr(model, "forward_with_cache", None)):
+        raise ValueError("KV-cache comparison requires a cache-capable model")
+    common = dict(max_new_tokens=max_new_tokens, temperature=temperature,
+                  top_k=top_k, warmup=warmup, repeats=repeats, seed=seed)
+    cached = benchmark_torch_generation(model, tokenizer, prompt,
+                                        use_kv_cache=True, **common)
+    recompute = benchmark_torch_generation(model, tokenizer, prompt,
+                                           use_kv_cache=False, **common)
+    cached_output = "".join(iter_generate_torch_text(
+        model, tokenizer, prompt, max_new_tokens=max_new_tokens,
+        temperature=temperature, top_k=top_k, seed=seed, use_kv_cache=True))
+    recomputed_output = "".join(iter_generate_torch_text(
+        model, tokenizer, prompt, max_new_tokens=max_new_tokens,
+        temperature=temperature, top_k=top_k, seed=seed, use_kv_cache=False))
+    baseline = recompute["mean_seconds"]
+    accelerated = cached["mean_seconds"]
+    return {
+        "format": "origin-torch-kv-cache-comparison", "version": 1,
+        "same_model_weights": True,
+        "outputs_match": cached_output == recomputed_output,
+        "speedup_ratio": baseline / accelerated if accelerated > 0 else None,
+        "kv_cache": cached, "full_context_recompute": recompute,
+        "note": "Speed diagnostics only; short runs and small models may be dominated by measurement noise.",
     }
