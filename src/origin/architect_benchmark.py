@@ -1,0 +1,237 @@
+"""Reproducible, sandboxed benchmark runs for Origin Architect."""
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+from .code_tasks import validate_code_tasks
+from .sandbox_runner import evaluate_python_solution_sandboxed
+
+
+def _canonical_hash(value: Any) -> str:
+    encoded = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _file_hash(path: str | Path | None) -> str | None:
+    if path is None:
+        return None
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def run_architect_benchmark(
+    tasks,
+    solutions: Mapping[str, str],
+    *,
+    evaluation_split: str,
+    checkpoint_path: str | Path | None = None,
+    timeout_seconds: float = 5.0,
+    evaluator=evaluate_python_solution_sandboxed,
+) -> dict[str, Any]:
+    """Evaluate one solution set in Docker and produce a traceable report.
+
+    The caller must supply tasks from a held-out validation or test file.
+    The final test split should be run only after model selection is complete.
+    """
+    if evaluation_split not in {"validation", "test"}:
+        raise ValueError("evaluation_split must be 'validation' or 'test'")
+    if not isinstance(solutions, Mapping) or not all(
+        isinstance(key, str) and isinstance(value, str)
+        for key, value in solutions.items()
+    ):
+        raise TypeError("solutions must map task IDs to source strings")
+
+    records = validate_code_tasks(tasks)
+    task_manifest = [
+        {
+            "id": task["id"],
+            "language": task["language"],
+            "category": task["category"],
+            "difficulty": task["difficulty"],
+            "task_type": task["task_type"],
+            "prompt": task["prompt"],
+            "starter_code": task["starter_code"],
+            "tests": task["tests"],
+        }
+        for task in records
+    ]
+    task_set_hash = _canonical_hash(task_manifest)
+    checkpoint_hash = _file_hash(checkpoint_path)
+    results = []
+    for task in records:
+        source = solutions.get(task["id"])
+        if source is None:
+            result = {
+                "passed": False,
+                "status": "missing_solution",
+                "return_code": None,
+                "duration_seconds": 0.0,
+                "stdout": "",
+                "stderr": "No solution supplied for this task.",
+            }
+        else:
+            result = evaluator(
+                source, task["tests"], timeout_seconds=timeout_seconds
+            )
+        results.append({
+            "id": task["id"],
+            "category": task["category"],
+            "difficulty": task["difficulty"],
+            "task_type": task["task_type"],
+            "solution_sha256": (
+                hashlib.sha256(source.encode("utf-8")).hexdigest()
+                if source is not None else None
+            ),
+            **result,
+        })
+
+    sandbox_unavailable = any(
+        item["status"] == "sandbox_unavailable" for item in results
+    )
+    passed = sum(bool(item["passed"]) for item in results)
+    grouped: dict[str, dict[str, dict[str, Any]]] = {
+        "category": {}, "difficulty": {}, "task_type": {}
+    }
+    for item in results:
+        for dimension in grouped:
+            key = item[dimension]
+            bucket = grouped[dimension].setdefault(
+                key, {"tasks": 0, "passed": 0, "failed": 0}
+            )
+            bucket["tasks"] += 1
+            bucket["passed"] += int(bool(item["passed"]))
+            bucket["failed"] += int(not item["passed"])
+    for dimension in grouped.values():
+        for bucket in dimension.values():
+            bucket["pass_rate"] = bucket["passed"] / bucket["tasks"]
+
+    return {
+        "format": "origin-architect-benchmark",
+        "version": 1,
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "evaluation_split": evaluation_split,
+        "task_set_sha256": task_set_hash,
+        "checkpoint": {
+            "path": str(checkpoint_path) if checkpoint_path is not None else None,
+            "sha256": checkpoint_hash,
+        },
+        "solution_set_sha256": _canonical_hash({
+            key: hashlib.sha256(value.encode("utf-8")).hexdigest()
+            for key, value in sorted(solutions.items())
+        }),
+        "sandbox": {
+            "runtime": "docker",
+            "available": not sandbox_unavailable,
+            "timeout_seconds": timeout_seconds,
+        },
+        "summary": {
+            "tasks": len(results),
+            "passed": passed,
+            "failed": len(results) - passed,
+            "pass_rate": passed / len(results) if results else 0.0,
+            "complete": not sandbox_unavailable and all(
+                item["status"] != "missing_solution" for item in results
+            ),
+        },
+        "breakdown": grouped,
+        "results": results,
+        "interpretation_limits": [
+            "Scores measure only the supplied tests, not general programming ability.",
+            "A task-set hash is required to compare runs fairly.",
+            "The validation split is for development; reserve the final test split for a frozen candidate.",
+            "Docker is defense in depth, not a formal VM security boundary.",
+            "A checkpoint hash identifies weights but does not prove the submitted solutions came from that checkpoint.",
+        ],
+    }
+
+
+def compare_architect_benchmarks(
+    baseline: Mapping[str, Any],
+    candidate: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Compare two complete runs on exactly the same held-out task manifest."""
+    for label, report in (("baseline", baseline), ("candidate", candidate)):
+        if report.get("format") != "origin-architect-benchmark":
+            raise ValueError(f"{label} is not an ORIGIN Architect benchmark report")
+        if not report.get("summary", {}).get("complete"):
+            raise ValueError(f"{label} benchmark is incomplete")
+    if baseline.get("task_set_sha256") != candidate.get("task_set_sha256"):
+        raise ValueError("benchmark task sets differ; comparison would be invalid")
+    if baseline.get("evaluation_split") != candidate.get("evaluation_split"):
+        raise ValueError("evaluation splits differ; comparison would be invalid")
+
+    before = {item["id"]: item for item in baseline.get("results", [])}
+    after = {item["id"]: item for item in candidate.get("results", [])}
+    if set(before) != set(after):
+        raise ValueError("benchmark task IDs differ")
+    improved, regressed, unchanged = [], [], []
+    for task_id in sorted(before):
+        old_passed = bool(before[task_id]["passed"])
+        new_passed = bool(after[task_id]["passed"])
+        if not old_passed and new_passed:
+            improved.append(task_id)
+        elif old_passed and not new_passed:
+            regressed.append(task_id)
+        else:
+            unchanged.append(task_id)
+    baseline_rate = baseline["summary"]["pass_rate"]
+    candidate_rate = candidate["summary"]["pass_rate"]
+    delta = candidate_rate - baseline_rate
+    return {
+        "format": "origin-architect-benchmark-comparison",
+        "version": 1,
+        "evaluation_split": baseline["evaluation_split"],
+        "task_set_sha256": baseline["task_set_sha256"],
+        "baseline_checkpoint_sha256": baseline.get("checkpoint", {}).get("sha256"),
+        "candidate_checkpoint_sha256": candidate.get("checkpoint", {}).get("sha256"),
+        "baseline_pass_rate": baseline_rate,
+        "candidate_pass_rate": candidate_rate,
+        "pass_rate_delta": delta,
+        "pass_rate_delta_percentage_points": delta * 100.0,
+        "improved_tasks": improved,
+        "regressed_tasks": regressed,
+        "unchanged_tasks": unchanged,
+        "regression_free": not regressed,
+        "candidate_better": delta > 0,
+        "decision": (
+            "improved_without_regressions" if delta > 0 and not regressed
+            else "improved_with_regressions" if delta > 0
+            else "regressed" if delta < 0
+            else "no_net_change"
+        ),
+        "warning": "A benchmark comparison is evidence only for this task set and its supplied tests.",
+    }
+
+
+def write_benchmark_report(report: Mapping[str, Any], path: str | Path) -> Path:
+    """Atomically write a JSON benchmark or comparison report."""
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(destination)
+    return destination
+
+
+def load_benchmark_report(path: str | Path) -> dict[str, Any]:
+    """Load a benchmark report and check its top-level format."""
+    report = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(report, dict) or report.get("format") not in {
+        "origin-architect-benchmark",
+        "origin-architect-benchmark-comparison",
+    }:
+        raise ValueError("not an ORIGIN Architect benchmark report")
+    return report
