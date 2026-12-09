@@ -1,0 +1,169 @@
+"""Streaming ingestion of plain-text and JSONL corpora for ORIGIN."""
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import re
+from collections import Counter
+from pathlib import Path
+from typing import Iterable, Iterator
+
+
+def discover_corpus_files(paths: Iterable[str | Path]) -> list[Path]:
+    """Expand files/directories into a sorted list of supported corpus files."""
+    found: set[Path] = set()
+    for raw in paths:
+        path = Path(raw)
+        if path.is_dir():
+            candidates = path.rglob("*")
+        else:
+            candidates = (path,)
+        for candidate in candidates:
+            if candidate.is_file() and candidate.suffix.lower() in {".txt", ".jsonl"}:
+                found.add(candidate.resolve())
+    return sorted(found)
+
+
+def _iter_text_paragraphs(path: Path) -> Iterator[str]:
+    paragraph: list[str] = []
+    for line in path.open("r", encoding="utf-8-sig"):
+        if line.strip():
+            paragraph.append(line.rstrip("\r\n"))
+        elif paragraph:
+            yield "\n".join(paragraph)
+            paragraph = []
+    if paragraph:
+        yield "\n".join(paragraph)
+
+
+def _iter_jsonl_documents(path: Path, counters: Counter) -> Iterator[str]:
+    with path.open("r", encoding="utf-8-sig") as handle:
+        for line_number, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                counters["invalid_json"] += 1
+                continue
+            if isinstance(item, str):
+                yield item
+            elif isinstance(item, dict):
+                value = item.get("text", item.get("document"))
+                if isinstance(value, str):
+                    yield value
+                else:
+                    counters["invalid_record"] += 1
+            else:
+                counters["invalid_record"] += 1
+
+
+def _normalize_document(text: str) -> str:
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = "".join(ch for ch in text if ch in "\n\t" or ord(ch) >= 32)
+    return "\n".join(line.strip() for line in text.split("\n")).strip()
+
+
+def ingest_corpus(
+    input_paths: Iterable[str | Path],
+    output_dir: str | Path,
+    *,
+    min_characters: int = 20,
+    max_characters: int = 100_000,
+    train_ratio: float = 0.8,
+    validation_ratio: float = 0.1,
+    seed: int = 42,
+) -> dict:
+    """Stream documents into deduplicated train/validation/test JSONL files.
+
+    Deduplication stores SHA-256 digests (not document bodies). A seeded online
+    split keeps the full corpus out of RAM. Tokenizer fitting must use train.jsonl
+    only; validation/test are held out for evaluation.
+    """
+    if not isinstance(min_characters, int) or isinstance(min_characters, bool) or min_characters < 1:
+        raise ValueError("min_characters must be a positive integer")
+    if not isinstance(max_characters, int) or isinstance(max_characters, bool) or max_characters < min_characters:
+        raise ValueError("max_characters must be an integer >= min_characters")
+    if not 0 < train_ratio < 1 or not 0 < validation_ratio < 1 or train_ratio + validation_ratio >= 1:
+        raise ValueError("split ratios must be positive and sum to less than 1")
+
+    files = discover_corpus_files(input_paths)
+    if not files:
+        raise FileNotFoundError("no .txt or .jsonl corpus files found")
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    temporary_paths = {name: destination / (name + ".jsonl.tmp") for name in ("train", "validation", "test")}
+    final_paths = {name: destination / (name + ".jsonl") for name in ("train", "validation", "test")}
+    counters: Counter = Counter()
+    seen: set[bytes] = set()
+    rng = random.Random(seed)
+
+    try:
+        with {name: path.open("w", encoding="utf-8", newline="\n") for name, path in temporary_paths.items()} as handles:
+            for source in files:
+                counters["files"] += 1
+                try:
+                    rows = _iter_jsonl_documents(source, counters) if source.suffix.lower() == ".jsonl" else _iter_text_paragraphs(source)
+                    for raw in rows:
+                        counters["documents_seen"] += 1
+                        normalized = _normalize_document(raw)
+                        length = len(normalized)
+                        if length < min_characters:
+                            counters["too_short"] += 1
+                            continue
+                        if length > max_characters:
+                            counters["too_long"] += 1
+                            continue
+                        if "\ufffd" in normalized or "\x00" in normalized:
+                            counters["invalid_characters"] += 1
+                            continue
+                        compact = re.sub(r"\s+", "", normalized)
+                        if compact and len(set(compact)) / len(compact) < 0.02:
+                            counters["low_diversity"] += 1
+                            continue
+                        digest = hashlib.sha256(normalized.casefold().encode("utf-8")).digest()
+                        if digest in seen:
+                            counters["duplicates"] += 1
+                            continue
+                        seen.add(digest)
+                        pick = rng.random()
+                        split = "train" if pick < train_ratio else (
+                            "validation" if pick < train_ratio + validation_ratio else "test"
+                        )
+                        record = {"text": normalized, "source": source.name}
+                        handles[split].write(json.dumps(record, ensure_ascii=False) + "\n")
+                        counters[split] += 1
+                        counters["characters"] += length
+                except UnicodeDecodeError:
+                    counters["unreadable_files"] += 1
+            for handle in handles.values():
+                handle.flush()
+        for name in temporary_paths:
+            temporary_paths[name].replace(final_paths[name])
+    except Exception:
+        for path in temporary_paths.values():
+            path.unlink(missing_ok=True)
+        raise
+
+    report = {
+        "format": "origin-corpus-report",
+        "version": 1,
+        "seed": seed,
+        "ratios": {"train": train_ratio, "validation": validation_ratio,
+                   "test": 1.0 - train_ratio - validation_ratio},
+        "counts": dict(counters),
+        "outputs": {name: str(path) for name, path in final_paths.items()},
+        "tokenizer_guidance": "Fit the tokenizer using train.jsonl only. Never fit on validation.jsonl or test.jsonl.",
+        "limitations": [
+            "Heuristic filtering cannot determine factual accuracy, safety, copyright status, or semantic usefulness.",
+            "Online random splitting is reproducible for the same ordered inputs and seed, but is not stratified.",
+            "Deduplication retains one SHA-256 digest per accepted document in memory.",
+        ],
+    }
+    report_path = destination / "corpus_report.json"
+    temporary_report = destination / "corpus_report.json.tmp"
+    temporary_report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary_report.replace(report_path)
+    report["report_path"] = str(report_path)
+    return report
