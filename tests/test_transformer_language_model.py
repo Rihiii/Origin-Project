@@ -444,6 +444,29 @@ class TransformerLanguageModelTests(unittest.TestCase):
                 model_dimension=4, num_heads=2, num_layers=0,
             )
 
+    def test_utf8_generation_emits_incremental_decoded_token_callbacks(self):
+        from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
+
+        tokenizer = ByteBPETokenizer(["日本語の生成テストです。"], vocab_size=275)
+        model = TransformerLanguageModel(
+            tokenizer.vocabulary_size, context_size=8, model_dimension=4,
+            num_heads=2, seed=401,
+        )
+        chunks = []
+        generated = model.generate(
+            [1] * model.context_size,
+            length=18,
+            temperature=0.8,
+            seed=402,
+            utf8_token_bytes=tokenizer.generation_byte_pieces,
+            utf8_final=True,
+            on_token=chunks.append,
+        )
+        self.assertTrue(generated)
+        self.assertTrue(chunks)
+        self.assertEqual("".join(chunks), tokenizer.decode(generated))
+        self.assertNotIn(chr(0xFFFD), "".join(chunks))
+
     def test_generate_returns_requested_number_of_tokens(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
