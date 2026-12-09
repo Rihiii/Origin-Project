@@ -1,22 +1,22 @@
-"""次文字予測モデル向けの学習サンプル作成。"""
+"""次トークン予測モデル向けの学習サンプル作成。"""
 
 from __future__ import annotations
 
-from .tokenizer import CharacterTokenizer
+from .tokenizer import TokenizerProtocol
 
 
 def create_next_character_samples(
-    tokenizer: CharacterTokenizer,
+    tokenizer: TokenizerProtocol,
     text: str,
     context_size: int,
 ) -> list[tuple[list[int], int]]:
-    """直前context_size文字のID列と、その次の文字IDを組にして返す。
+    """直前context_sizeトークンのID列と、その次のトークンIDを組にして返す。
 
     例: context_size=3 の場合、"ABCDE" から
     ([A, B, C], D), ([B, C, D], E) を作る。
     """
-    if not isinstance(tokenizer, CharacterTokenizer):
-        raise TypeError("tokenizer must be a CharacterTokenizer")
+    if not callable(getattr(tokenizer, "encode", None)):
+        raise TypeError("tokenizer must provide an encode(text) method")
     if not isinstance(text, str):
         raise TypeError("text must be a string")
     if not isinstance(context_size, int) or isinstance(context_size, bool):
