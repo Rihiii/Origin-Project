@@ -63,27 +63,44 @@ class MultiHeadSelfAttention:
         if dimension != self.model_dimension:
             raise ValueError(f"inputs must have model_dimension={self.model_dimension}")
 
-    def forward(
-        self, inputs: Matrix, causal: bool = False
-    ) -> tuple[list[list[float]], list[list[list[float]]]]:
-        """出力系列と各headのAttention重みを返します。"""
+    def _forward_with_cache(self, inputs: Matrix, causal: bool = False):
+        """Attentionを一度計算し、逆伝播用のQ/K/Vとhead出力も返す。"""
         self._validate(inputs)
-        head_outputs: list[list[list[float]]] = []
-        all_weights: list[list[list[float]]] = []
+        queries = []
+        keys = []
+        values = []
+        head_outputs = []
+        all_weights = []
         for head in range(self.num_heads):
             query = _linear(inputs, self.query_weights[head])
             key = _linear(inputs, self.key_weights[head])
             value = _linear(inputs, self.value_weights[head])
-            output, weights = scaled_dot_product_attention(query, key, value, causal=causal)
+            output, weights = scaled_dot_product_attention(
+                query, key, value, causal=causal
+            )
+            queries.append(query)
+            keys.append(key)
+            values.append(value)
             head_outputs.append(output)
             all_weights.append(weights)
 
         sequence_length = len(inputs)
         concatenated = [
-            [head_outputs[h][position][d] for h in range(self.num_heads) for d in range(self.head_dimension)]
+            [head_outputs[h][position][d]
+             for h in range(self.num_heads) for d in range(self.head_dimension)]
             for position in range(sequence_length)
         ]
-        return _linear(concatenated, self.output_weights), all_weights
+        output = _linear(concatenated, self.output_weights)
+        return output, all_weights, queries, keys, values, head_outputs
+
+    def forward(
+        self, inputs: Matrix, causal: bool = False
+    ) -> tuple[list[list[float]], list[list[list[float]]]]:
+        """出力系列と各headのAttention重みを返します。"""
+        output, weights, _, _, _, _ = self._forward_with_cache(
+            inputs, causal=causal
+        )
+        return output, weights
 
     def train_step(
         self,
