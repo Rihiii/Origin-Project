@@ -2,31 +2,65 @@
 
 独立したAIを、基礎から自分たちで作るプロジェクトです。
 
-## 方針
-- 学習済みAIモデルや外部AI APIには依存せず、AIの中核を自作する
-- 最初はPython標準ライブラリだけで小さく実装する
-- 実験・テスト・記録を重ねながら段階的に拡張する
+## 開発方針
+- 学習済みAIモデルや外部AI APIに依存せず、AIの中核を自作する
+- まずは小さな仕組みを実装し、テストで動作を確認してから拡張する
+- Phase 1ではPython標準ライブラリのみを使用する
 
-## Phase 1 — 最初の学習モデル
-最初の目標は、パーセプトロンを実装し、AND真理値表を学習させることです。
+## Phase 1 — パーセプトロン
+
+最初のモデルとして、人工ニューロンの基本形であるパーセプトロンを実装しました。
+現在はAND真理値表を学習することが目標です。
 
 ### 開発環境
-- Python 3.11 以上
-- Phase 1では外部ライブラリ不要
+- Python 3.11以上
+- 外部ライブラリ不要
 
-### 予定する構成
+### ファイル構成
+
 ```
-src/origin/perceptron.py
-tests/test_perceptron.py
-README.md
+src/
+  __init__.py
+  origin/
+    __init__.py
+    perceptron.py
+tests/
+  __init__.py
+  test_perceptron.py
 ```
 
-### 完了条件
-- ANDの4通りの入力を正しく分類できる
-- テストで4ケースすべてを検証できる
-- 学習手順と実行方法を説明できる
+### Windowsでの実行方法
 
-## ロードマップ
+リポジトリのフォルダでターミナルを開き、次を実行します。
+
+```powershell
+python --version
+python -m unittest discover -s tests -v
+```
+
+テストでは、ANDの4パターン（0 AND 0、0 AND 1、1 AND 0、1 AND 1）が正しく分類されることを確認します。
+
+### 使い方
+
+```python
+from src.origin import Perceptron
+
+training_data = [
+    ([0, 0], 0),
+    ([0, 1], 0),
+    ([1, 0], 0),
+    ([1, 1], 1),
+]
+
+model = Perceptron(input_size=2)
+epochs_used = model.train(training_data)
+
+print("学習エポック数:", epochs_used)
+print("1 AND 1 =", model.predict([1, 1]))
+```
+
+## 開発ロードマップ
+
 1. ニューラルネットワークの基礎
 2. トークン化と次トークン予測
 3. Transformerの独自実装
@@ -35,4 +69,5 @@ README.md
 6. 会話・ツール利用を統合した独立AI
 
 ## 原則
+
 ORIGINは一度に巨大なものを作るのではなく、小さな実験を確実に動かし、その結果を確認してから次へ進みます。
