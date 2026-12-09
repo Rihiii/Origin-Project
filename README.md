@@ -1319,3 +1319,25 @@ The standalone function is also available:
 ```python
 from src.origin import analyze_dialogue_context_coverage
 ```
+
+
+## Repetition-aware generation
+
+The Transformer generator now supports an optional repetition penalty. It reduces the sampling probability of token IDs that appeared in the most recent generated-token window. The default settings preserve the previous behavior.
+
+```python
+from src.origin import generate_text
+
+answer = generate_text(
+    model,
+    tokenizer,
+    "### ユーザー:\\nこんにちは。\\n### ORIGIN:\\n",
+    max_new_tokens=80,
+    temperature=0.7,
+    top_k=40,
+    repetition_penalty=1.15,
+    repetition_window=32,
+)
+```
+
+The same `repetition_penalty` and `repetition_window` options are available on `TransformerLanguageModel.generate` and `ConversationSession.reply`. A penalty of 1.0 disables the adjustment; the window counts generated tokens, not characters. Excessive penalties can make answers unnatural or prevent useful repeated words. This is a decoding control, not a substitute for better training data or model quality.
