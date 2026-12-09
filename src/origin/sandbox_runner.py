@@ -65,19 +65,20 @@ def evaluate_python_solution_sandboxed(
     # through stdin; no host directory or credential is mounted into it.
     payload = json.dumps({"code": code, "tests": tests}, ensure_ascii=False)
     runner = (
-        "import json, sys, types, unittest\n"
-        "data = json.loads(sys.stdin.readline())\n"
-        "candidate = types.ModuleType('candidate')\n"
-        "exec(compile(data['code'], '<origin-candidate>', 'exec'), candidate.__dict__)\n"
-        "sys.modules['candidate'] = candidate\n"
-        "exec(compile(data['tests'], '<origin-tests>', 'exec'), globals())\n"
-        "suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules['__main__'])\n"
-        "result = unittest.TextTestRunner(verbosity=2).run(suite)\n"
-        "raise SystemExit(0 if result.wasSuccessful() else 1)\n"
+        "import json, sys, types, unittest, signal\\n"
+        "data = json.loads(" + repr(payload) + ")\\n"
+        "def _origin_timeout(_signum, _frame): raise TimeoutError('execution time limit exceeded')\\n"
+        "signal.signal(signal.SIGALRM, _origin_timeout)\\n"
+        "signal.setitimer(signal.ITIMER_REAL, " + repr(float(timeout_seconds)) + ")\\n"
+        "candidate = types.ModuleType('candidate')\\n"
+        "exec(compile(data['code'], '<origin-candidate>', 'exec'), candidate.__dict__)\\n"
+        "sys.modules['candidate'] = candidate\\n"
+        "exec(compile(data['tests'], '<origin-tests>', 'exec'), globals())\\n"
+        "suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules['__main__'])\\n"
+        "result = unittest.TextTestRunner(verbosity=2).run(suite)\\n"
+        "raise SystemExit(0 if result.wasSuccessful() else 1)\\n"
     )
-    # Send a single JSON line followed by runner source. The runner reads only
-    # the first line as data, leaving the remainder as Python source.
-    stdin_payload = payload + "\n" + runner
+    stdin_payload = runner
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="origin-docker-eval-") as directory:
         root = Path(directory)
