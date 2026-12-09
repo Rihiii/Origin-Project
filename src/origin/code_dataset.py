@@ -18,13 +18,14 @@ def _canonical(record: dict[str, Any]) -> str:
 
 def _fingerprint(record: dict[str, Any]) -> str:
     # IDs are bookkeeping, not task content: renaming a task must not hide leakage.
-    content = {key: value for key, value in record.items() if key != "id"}
+    content = {key: value for key, value in record.items() if key not in {"id", "provenance"}}
     return hashlib.sha256(_canonical(content).encode("utf-8")).hexdigest()
 
 
 def load_source_code_tasks(path: str | Path) -> list[dict[str, Any]]:
     """Load tasks and retain provenance fields after normal task validation."""
     records: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
     with Path(path).open("r", encoding="utf-8") as handle:
         for line_number, line in enumerate(handle, start=1):
             if not line.strip():
@@ -36,7 +37,14 @@ def load_source_code_tasks(path: str | Path) -> list[dict[str, Any]]:
             if not isinstance(raw, dict):
                 raise ValueError(f"task on line {line_number} must be a JSON object")
             normalized = validate_code_tasks([raw])[0]
+            if normalized["id"] in seen_ids:
+                raise ValueError(f"duplicate task id: {normalized['id']}")
+            seen_ids.add(normalized["id"])
             provenance = raw.get("provenance", {})
+            if "reference_solution" in raw:
+                if not isinstance(raw["reference_solution"], str) or not raw["reference_solution"].strip():
+                    raise ValueError(f"task {normalized['id']} reference_solution must be non-empty text")
+                normalized["reference_solution"] = raw["reference_solution"]
             if not isinstance(provenance, dict):
                 raise ValueError(f"task {normalized['id']} provenance must be an object")
             normalized["provenance"] = {
@@ -156,16 +164,17 @@ def audit_code_task_splits(directory: str | Path) -> dict[str, Any]:
             categories[record["category"]] += 1
             difficulties[record["difficulty"]] += 1
             review_statuses[record["provenance"]["review_status"]] += 1
-            if record["provenance"]["source"] == "unspecified":
-                warnings.append(f"{split_name}:{record['id']}:source_unspecified")
-            if record["provenance"]["license"] == "unspecified":
-                warnings.append(f"{split_name}:{record['id']}:license_unspecified")
+            for provenance_field in ("source", "license", "authoring_method"):
+                if record["provenance"][provenance_field] == "unspecified":
+                    warnings.append(f"{split_name}:{record['id']}:{provenance_field}_unspecified")
+            if record["provenance"]["review_status"] != "reviewed":
+                warnings.append(f"{split_name}:{record['id']}:not_reviewed")
         if duplicates:
             errors.append(f"within_{split_name}_exact_duplicates")
         if not records:
             errors.append(f"empty_{split_name}_split")
-        if review_statuses.get("unreviewed", 0):
-            warnings.append(f"{split_name}:contains_unreviewed_tasks")
+        if any(status != "reviewed" for status in review_statuses):
+            warnings.append(f"{split_name}:contains_tasks_not_marked_reviewed")
         split_stats[split_name] = {
             "tasks": len(records),
             "categories": dict(sorted(categories.items())),
