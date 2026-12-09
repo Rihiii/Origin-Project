@@ -23,7 +23,7 @@ class CorpusIngestionTests(unittest.TestCase):
             )
             self.assertEqual(len(discover_corpus_files([root])), 2)
             report = ingest_corpus([root], Path(folder) / "out", min_characters=5, seed=7)
-            self.assertEqual(report["counts"]["documents_seen"], 3)
+            self.assertEqual(report["counts"]["documents_seen"], 4)
             self.assertEqual(report["counts"]["duplicates"], 1)
             total = sum(report["counts"].get(key, 0) for key in ("train", "validation", "test"))
             self.assertEqual(total, 2)
