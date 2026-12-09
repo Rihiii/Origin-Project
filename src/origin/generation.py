@@ -52,3 +52,66 @@ def evaluate_generation(text: str) -> dict[str, float | int]:
         "distinct_1": unique / count if count else 0.0,
         "repetition_rate": 1.0 - unique / count if count else 0.0,
     }
+
+
+def compare_generation_to_references(
+    generated_text: str,
+    reference_texts: list[str] | tuple[str, ...],
+    ngram_orders: tuple[int, ...] = (1, 2, 3),
+) -> dict[str, float | int | dict[str, float]]:
+    """生成文と参照文をn-gramの重なりで比較する軽量な指標を返す。
+
+    各nについて、参照文側の出現回数の最大値を上限としてprecision/recallを計算。
+    意味の同一性、文法、事実の正しさを判定する指標ではない。
+    """
+    from collections import Counter
+
+    if not isinstance(generated_text, str):
+        raise TypeError("generated_text must be a string")
+    if not isinstance(reference_texts, (list, tuple)) or not reference_texts:
+        raise ValueError("reference_texts must be a non-empty list or tuple")
+    if any(not isinstance(item, str) or not item for item in reference_texts):
+        raise ValueError("reference texts must be non-empty strings")
+    if not isinstance(ngram_orders, tuple) or not ngram_orders:
+        raise ValueError("ngram_orders must be a non-empty tuple")
+    if any(not isinstance(n, int) or isinstance(n, bool) or n <= 0 for n in ngram_orders):
+        raise ValueError("ngram orders must be positive integers")
+    if len(set(ngram_orders)) != len(ngram_orders):
+        raise ValueError("ngram_orders must not contain duplicates")
+
+    def counts(text: str, n: int):
+        units = list(text)
+        return Counter(tuple(units[i:i + n]) for i in range(max(0, len(units) - n + 1)))
+
+    scores: dict[str, float] = {}
+    distinct: dict[str, float] = {}
+    repetition: dict[str, float] = {}
+    for n in ngram_orders:
+        generated_counts = counts(generated_text, n)
+        reference_counts = [counts(reference, n) for reference in reference_texts]
+        reference_max = Counter()
+        for ref_counts in reference_counts:
+            for gram, amount in ref_counts.items():
+                reference_max[gram] = max(reference_max[gram], amount)
+
+        generated_total = sum(generated_counts.values())
+        reference_total = sum(reference_max.values())
+        matched = sum(min(amount, reference_max[gram])
+                      for gram, amount in generated_counts.items())
+        precision = matched / generated_total if generated_total else 0.0
+        recall = matched / reference_total if reference_total else 0.0
+        f1 = (2 * precision * recall / (precision + recall)
+              if precision + recall else 0.0)
+        key = str(n)
+        scores[key] = f1
+        distinct[key] = (len(generated_counts) / generated_total
+                         if generated_total else 0.0)
+        repetition[key] = (1.0 - distinct[key] if generated_total else 0.0)
+
+    return {
+        "characters": len(generated_text),
+        "reference_count": len(reference_texts),
+        "ngram_f1": scores,
+        "distinct_n": distinct,
+        "repetition_rate_n": repetition,
+    }
