@@ -266,3 +266,31 @@ Keep the source task file, split seed, tokenizer vocabulary size, context size,
 model dimensions, and architecture unchanged when resuming. The full
 configuration and source/checkpoint fingerprints are written to the pipeline
 report.
+
+
+## Multi-file Python workspace evaluation
+
+Origin Architect now has a separate evaluator for small repository-style Python projects. A task carries its prompt and unittest source, while the candidate solution is a mapping from relative Python paths to source text. The workspace validator rejects absolute paths, traversal, reserved test paths, non-Python files, excessive file counts, and workspaces larger than 48 KB.
+
+Example solution JSON:
+
+```json
+{
+  "build-report": {
+    "reporting/__init__.py": "",
+    "reporting/formatters.py": "def title(name):\\n    return name.title()\\n",
+    "reporting/service.py": "from reporting.formatters import title\\ndef build(name):\\n    return {'title': title(name)}\\n"
+  }
+}
+```
+
+Run the multi-file evaluator:
+
+```bash
+python -m examples.evaluate_origin_multi_file \
+  --tasks data/architect_tasks/multi_file_tasks.jsonl \
+  --solutions candidate_workspaces.json \
+  --output reports/architect-multi-file.json
+```
+
+The evaluator creates an ephemeral workspace inside the existing Docker resource-limited runner and makes its root importable, so tests can import across package files. The current design is intended for controlled benchmark candidates: candidate code and tests share the same runtime and the tests are not tamper-proof hidden tests. Do not interpret this as a hostile-code VM or proof of general software-engineering ability. The original single-file benchmark remains unchanged and backwards compatible.
