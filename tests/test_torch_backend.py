@@ -178,8 +178,7 @@ class TorchBackendTests(unittest.TestCase):
         from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
         from src.origin.torch_backend import iter_generate_torch_text
 
-        tokenizer = ByteBPETokenizer()
-        tokenizer.train(["あ"], vocab_size=300)
+        tokenizer = ByteBPETokenizer(["あ"], vocab_size=270)
 
         class TinyModel(torch.nn.Module):
             vocabulary_size = tokenizer.vocabulary_size
@@ -195,7 +194,7 @@ class TorchBackendTests(unittest.TestCase):
                 TinyModel(), tokenizer, "x", max_new_tokens=4,
                 temperature=0, top_k=None,
             ))
-            self.assertLess(factory.call_count, 4 * tokenizer.vocabulary_size)
+            self.assertLessEqual(factory.call_count, 2 * tokenizer.vocabulary_size + 1)
 
     def test_quality_gate_keeps_baseline_when_no_improvement(self):
         with tempfile.TemporaryDirectory() as directory:
