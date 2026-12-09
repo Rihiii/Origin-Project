@@ -273,6 +273,28 @@ python examples/train_transformer_model.py
 ```
 
 ### 重要な学習上の制限
-Phase 9では、Transformer Blockを使った次文字予測と生成を統合しました。ただし、**現時点で勾配更新されるのは最終Softmax出力ヘッドの重みとバイアスだけ**です。Embedding、AttentionのQ/K/V射影、Feed Forward層、Layer Normalizationは初期化後固定で、Block全体への誤差逆伝播は未実装です。
+Phase 9では、Transformer Blockを使った次文字予測と生成を統合しました。Phase 9時点では、勾配更新されるのは最終Softmax出力ヘッドだけでした。この制限はPhase 10で解消しています。サンプルコーパスへの過学習を避ける検証、train/validation/test分割を使った評価、大規模学習、GPU最適化も今後の課題です。
 
-そのため、これはTransformer表現を利用した小型の次文字予測実験であり、Transformer全体をend-to-endで学習する完成モデルではありません。サンプルコーパスへの過学習を避ける検証、train/validation/test分割を使った評価、大規模学習、GPU最適化も今後の課題です。
+
+## Phase 10 — Transformer全体への誤差逆伝播
+
+Phase 9の出力ヘッド限定学習を拡張し、次文字予測の最終位置から損失勾配を逆方向へ伝える学習経路を実装しました。
+
+### 更新対象
+- 最終Softmax出力層
+- 文字Embedding
+- Multi-Head AttentionのQuery / Key / Value / Output射影
+- Attention後とFFN後のLayer Normalization（gamma / beta）
+- Feed Forward Networkの2つの線形層とバイアス
+
+### 学習方式
+固定長コンテキストの最終位置に対する交差エントロピー損失を計算し、Causal Attentionの依存関係を保ちながら、各系列位置のKey / ValueおよびEmbeddingまで勾配を伝播します。Python標準ライブラリのみを使う小規模な教育用実装です。
+
+### 実行方法
+```powershell
+python -m unittest discover -s tests -v
+python examples/train_transformer_model.py
+```
+
+### 制限・次の課題
+現在は単一Transformer Block、固定長文字コンテキスト、最終位置の次文字損失を対象とします。複数Blockの積層、バッチ学習、Dropout、学習率スケジューラ、チェックポイント保存、GPU最適化は未実装です。大規模言語モデルの品質や意味理解を実現した段階ではありません。学習データに対する損失低下だけでなく、未使用データでの汎化評価が必要です。
