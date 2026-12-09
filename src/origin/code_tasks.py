@@ -16,6 +16,14 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 
+TASK_CATEGORIES = {
+    "fundamentals", "algorithms", "data_structures", "debugging",
+    "testing", "refactoring", "software_design", "multi_file",
+}
+TASK_DIFFICULTIES = {"easy", "medium", "hard"}
+TASK_TYPES = {"implementation", "debugging", "testing", "refactoring"}
+
+
 def validate_code_tasks(tasks: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Validate and normalize benchmark tasks."""
     normalized: list[dict[str, Any]] = []
@@ -42,9 +50,25 @@ def validate_code_tasks(tasks: Iterable[Mapping[str, Any]]) -> list[dict[str, An
         starter = task.get("starter_code", "")
         if not isinstance(starter, str):
             raise ValueError(f"task {task_id} starter_code must be a string")
+        category = task.get("category", "fundamentals")
+        difficulty = task.get("difficulty", "easy")
+        task_type = task.get("task_type", "implementation")
+        for field, value, allowed in (
+            ("category", category, TASK_CATEGORIES),
+            ("difficulty", difficulty, TASK_DIFFICULTIES),
+            ("task_type", task_type, TASK_TYPES),
+        ):
+            if not isinstance(value, str) or value not in allowed:
+                raise ValueError(
+                    f"task {task_id} has invalid {field} {value!r}; "
+                    f"expected one of {sorted(allowed)}"
+                )
         normalized.append({
             "id": task_id,
             "language": language,
+            "category": category,
+            "difficulty": difficulty,
+            "task_type": task_type,
             "prompt": prompt.strip(),
             "starter_code": starter,
             "tests": tests,
@@ -169,6 +193,21 @@ def evaluate_code_tasks(
         results.append({"id": task["id"], **result})
     passed = sum(item["passed"] for item in results)
     total = len(results)
+    task_by_id = {task["id"]: task for task in records}
+    grouped: dict[str, dict[str, dict[str, int]]] = {
+        "category": {}, "difficulty": {}, "task_type": {}
+    }
+    for result in results:
+        task = task_by_id[result["id"]]
+        for dimension in grouped:
+            key = task[dimension]
+            bucket = grouped[dimension].setdefault(key, {"tasks": 0, "passed": 0, "failed": 0})
+            bucket["tasks"] += 1
+            bucket["passed"] += int(result["passed"])
+            bucket["failed"] += int(not result["passed"])
+    for dimension in grouped.values():
+        for bucket in dimension.values():
+            bucket["pass_rate"] = bucket["passed"] / bucket["tasks"]
     return {
         "format": "origin-code-evaluation",
         "version": 1,
@@ -184,6 +223,7 @@ def evaluate_code_tasks(
             "failed": total - passed,
             "pass_rate": passed / total if total else 0.0,
         },
+        "breakdown": grouped,
         "results": results,
     }
 
