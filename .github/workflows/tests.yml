@@ -68,6 +68,7 @@ jobs:
                   "language": "python",
                   "prompt": f"Implement unique operation {index}.",
                   "starter_code": "def solve():\n    pass\n",
+                  "reference_solution": "def solve():\n    return 1\n",
                   "tests": "class CandidateTests(unittest.TestCase):\n    def test_value(self):\n        self.assertEqual(candidate.solve(), 1)\n",
                   "category": "fundamentals",
                   "difficulty": "easy",
@@ -80,6 +81,8 @@ jobs:
           PY
           python -m examples.prepare_origin_code_tasks prepare --input /tmp/origin-architect-tasks.jsonl --output-dir /tmp/origin-architect-splits
           python -m examples.prepare_origin_code_tasks audit --split-dir /tmp/origin-architect-splits
+          python -m examples.prepare_origin_code_tasks export-sft --split-dir /tmp/origin-architect-splits --output-dir /tmp/origin-architect-sft
+          python -c "from src.origin.dialogue_data import load_dialogue_dataset; assert len(load_dialogue_dataset('/tmp/origin-architect-sft/train.jsonl')) == 8"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Run transformer training example
