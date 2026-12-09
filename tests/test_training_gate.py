@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from src.origin.tokenizer import CharacterTokenizer
 from src.origin.training_gate import train_with_quality_gate
+from src.origin.experiment_registry import load_training_runs
 from src.origin.transformer_language_model import TransformerLanguageModel
 
 
@@ -78,6 +79,27 @@ class TrainingGateTests(unittest.TestCase):
             train_with_quality_gate(
                 self.model, self.samples, self.samples, checkpoint_path="x.json"
             )
+
+    def test_audit_log_records_training_decision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log_path = Path(directory) / "runs.jsonl"
+            with patch.object(self.model, "train", return_value=[1.0]), \
+                 patch.object(self.model, "evaluate", side_effect=[
+                     {"loss": 2.0, "accuracy": 0.0, "correct": 0, "samples": len(self.samples)},
+                     {"loss": 1.0, "accuracy": 0.0, "correct": 0, "samples": len(self.samples)},
+                 ]):
+                result = train_with_quality_gate(
+                    self.model, self.samples, self.samples,
+                    audit_log_path=log_path,
+                    audit_metadata={"tag": "integration"},
+                    training_documents=["training corpus sample"],
+                )
+            self.assertTrue(result["accepted"])
+            rows = load_training_runs(log_path)
+            self.assertEqual(len(rows), 1)
+            self.assertTrue(rows[0]["accepted"])
+            self.assertEqual(rows[0]["metadata"]["tag"], "integration")
+            self.assertEqual(len(rows[0]["document_fingerprints"]), 1)
 
     def test_rejects_invalid_improvement_threshold(self):
         with self.assertRaises(ValueError):
