@@ -6,6 +6,7 @@ from pathlib import Path
 from .byte_bpe_tokenizer import ByteBPETokenizer
 from .dialogue_data import ROLE_PREFIX, load_dialogue_dataset
 from .dialogue_pipeline import split_dialogues, train_dialogues
+from .context_analysis import analyze_dialogue_context_coverage
 from .transformer_language_model import TransformerLanguageModel
 
 
@@ -58,12 +59,16 @@ def train_dialogue_file(
         epochs=epochs, learning_rate=learning_rate, batch_size=batch_size,
         quality_gate=quality_gate, checkpoint_path=checkpoint_path,
     )
+    context_analysis = analyze_dialogue_context_coverage(
+        tokenizer, splits["train"], context_size
+    )
     return {
         "dataset_path": str(dataset_path),
         "checkpoint_path": str(checkpoint_path),
         "tokenizer_fit_split": "train",
         "split_counts": {name: len(records) for name, records in splits.items()},
         "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
+        "training_context_analysis": context_analysis,
         "model_config": {
             "context_size": context_size, "model_dimension": model_dimension,
             "num_heads": num_heads, "num_layers": num_layers,
