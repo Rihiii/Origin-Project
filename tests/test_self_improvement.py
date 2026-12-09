@@ -69,7 +69,7 @@ class SelfImprovementTests(unittest.TestCase):
     def test_cycle_uses_quality_gate_and_records_validation(self):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "runs.jsonl"
-            with patch("src.origin.self_improvement.train_with_quality_gate") as gate:
+            with patch("src.origin.training_gate.train_with_quality_gate") as gate:
                 gate.return_value = {
                     "accepted": True,
                     "baseline_validation_loss": 2.0,
@@ -89,7 +89,7 @@ class SelfImprovementTests(unittest.TestCase):
             self.assertEqual(kwargs["audit_log_path"], log)
 
     def test_rejected_cycle_reports_restored_model_validation(self):
-        with patch("src.origin.self_improvement.train_with_quality_gate") as gate:
+        with patch("src.origin.training_gate.train_with_quality_gate") as gate:
             gate.return_value = {
                 "accepted": False,
                 "baseline_validation_loss": 2.0,
