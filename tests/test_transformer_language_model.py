@@ -31,6 +31,22 @@ class TransformerLanguageModelTests(unittest.TestCase):
         self.assertNotEqual(model.output_weights, before)
         self.assertLess(final_loss, initial_loss)
 
+
+    def test_end_to_end_training_updates_embedding_attention_and_ffn(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.01, seed=13
+        )
+        embedding_before = [row[:] for row in model.embeddings]
+        query_before = [[row[:] for row in head] for head in model.block.attention.query_weights]
+        ffn_before = [row[:] for row in model.block.feed_forward_in]
+        gamma_before = list(model.block.ffn_gamma)
+        model.train(self.samples, epochs=2)
+        self.assertNotEqual(model.embeddings, embedding_before)
+        self.assertNotEqual(model.block.attention.query_weights, query_before)
+        self.assertNotEqual(model.block.feed_forward_in, ffn_before)
+        self.assertNotEqual(model.block.ffn_gamma, gamma_before)
+
     def test_generate_returns_requested_number_of_tokens(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
