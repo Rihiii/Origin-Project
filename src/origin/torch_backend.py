@@ -456,6 +456,8 @@ def iter_generate_torch_text(
     decoder = codecs.getincrementaldecoder("utf-8")("strict") if byte_pieces is not None else None
     generated = []
     previous_decoded = ""
+    # Cache UTF-8 validity masks by pending byte prefix and final-step state.
+    utf8_transition_cache = {}
     model.eval()
 
     for step in range(max_new_tokens):
@@ -465,25 +467,30 @@ def iter_generate_torch_text(
         if temperature > 0:
             logits = logits / temperature
         if byte_pieces is not None:
-            valid = torch.zeros_like(logits, dtype=torch.bool)
-            next_pending = {}
             pending = decoder.getstate()[0]
-            for token_id, piece in enumerate(byte_pieces):
-                if piece is None:
-                    if token_id == eos_id and not pending:
-                        valid[token_id] = True
-                    continue
-                candidate_decoder = codecs.getincrementaldecoder("utf-8")("strict")
-                candidate_decoder.setstate((pending, 0))
-                try:
-                    candidate_decoder.decode(piece, final=False)
-                    remaining = candidate_decoder.getstate()[0]
-                except UnicodeDecodeError:
-                    continue
-                if step == max_new_tokens - 1 and remaining:
-                    continue
-                valid[token_id] = True
-                next_pending[token_id] = remaining
+            cache_key = (pending, step == max_new_tokens - 1)
+            valid = utf8_transition_cache.get(cache_key)
+            if valid is None:
+                valid_ids = []
+                for token_id, piece in enumerate(byte_pieces):
+                    if piece is None:
+                        if token_id == eos_id and not pending:
+                            valid_ids.append(token_id)
+                        continue
+                    candidate_decoder = codecs.getincrementaldecoder("utf-8")("strict")
+                    candidate_decoder.setstate((pending, 0))
+                    try:
+                        candidate_decoder.decode(piece, final=False)
+                        remaining = candidate_decoder.getstate()[0]
+                    except UnicodeDecodeError:
+                        continue
+                    if step == max_new_tokens - 1 and remaining:
+                        continue
+                    valid_ids.append(token_id)
+                valid = torch.zeros_like(logits, dtype=torch.bool)
+                if valid_ids:
+                    valid[valid_ids] = True
+                utf8_transition_cache[cache_key] = valid
             logits = logits.masked_fill(~valid, float("-inf"))
         else:
             next_pending = {}

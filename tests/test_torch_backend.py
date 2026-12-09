@@ -170,6 +170,33 @@ class TorchBackendTests(unittest.TestCase):
                 TinyModel(), PlainTokenizer(), "x", warmup=-1
             )
 
+
+    def test_utf8_transition_mask_is_cached_per_pending_state(self):
+        import torch
+        from unittest.mock import patch
+        import codecs
+        from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
+        from src.origin.torch_backend import iter_generate_torch_text
+
+        tokenizer = ByteBPETokenizer()
+        tokenizer.train(["あ"], vocab_size=300)
+
+        class TinyModel(torch.nn.Module):
+            vocabulary_size = tokenizer.vocabulary_size
+            context_size = 2
+            def __init__(self):
+                super().__init__()
+                self.anchor = torch.nn.Parameter(torch.zeros(()))
+            def forward(self, token_ids):
+                return torch.zeros((1, self.vocabulary_size), device=token_ids.device)
+
+        with patch("codecs.getincrementaldecoder", wraps=codecs.getincrementaldecoder) as factory:
+            list(iter_generate_torch_text(
+                TinyModel(), tokenizer, "x", max_new_tokens=4,
+                temperature=0, top_k=None,
+            ))
+            self.assertLess(factory.call_count, 4 * tokenizer.vocabulary_size)
+
     def test_quality_gate_keeps_baseline_when_no_improvement(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "baseline.pt"
