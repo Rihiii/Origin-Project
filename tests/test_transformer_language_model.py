@@ -118,6 +118,40 @@ class TransformerLanguageModelTests(unittest.TestCase):
         self.assertEqual(without_penalty, [token_b, token_b])
         self.assertEqual(with_penalty, [token_b, token_a])
 
+    def test_utf8_constrained_generation_filters_invalid_bytes_and_preserves_japanese(self):
+        model = TransformerLanguageModel(
+            vocabulary_size=6, context_size=2, model_dimension=4,
+            num_heads=2, seed=163,
+        )
+        # Prefer a continuation byte first, and EOS while the Japanese character
+        # is incomplete. The decoder must choose E3 -> 81 -> 82 instead.
+        probabilities = [0.0, 0.8, 0.9, 0.7, 0.6, 0.75]
+        model.predict_proba = lambda context: probabilities
+        pieces = (None, b"\\xe3", b"\\x81", b"\\x82", b"A", None)
+        generated = model.generate(
+            [1, 1], length=3, temperature=0, eos_token_id=5,
+            utf8_token_bytes=pieces,
+        )
+        self.assertEqual(generated, [1, 2, 3])
+        self.assertEqual(b"".join(pieces[token] for token in generated).decode("utf-8"), "あ")
+
+    def test_utf8_generation_rejects_invalid_prefix_and_requires_complete_final_token(self):
+        model = TransformerLanguageModel(
+            vocabulary_size=3, context_size=2, model_dimension=4,
+            num_heads=2, seed=167,
+        )
+        model.predict_proba = lambda context: [0.0, 0.9, 0.8]
+        pieces = (None, b"\\x81", b"A")
+        with self.assertRaises(ValueError):
+            model.generate([1, 1], length=1, utf8_token_bytes=pieces,
+                           utf8_prefix=b"\\xff")
+        # A continuation byte cannot stand alone as the final output.
+        generated = model.generate(
+            [1, 1], length=1, temperature=0,
+            utf8_token_bytes=pieces, utf8_prefix=b"\\xe3",
+        )
+        self.assertEqual(generated, [])
+
     def test_repetition_penalty_arguments_are_validated(self):
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
