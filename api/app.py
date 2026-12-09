@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from src.origin.conversation import ConversationSession
@@ -284,6 +285,13 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
         description="API for the independently developed ORIGIN language model.",
     )
     app.state.key_store = store
+
+    @app.get("/admin", include_in_schema=False)
+    def admin_dashboard():
+        dashboard_path = Path(__file__).resolve().parent.parent / "dashboard" / "index.html"
+        if not dashboard_path.is_file():
+            raise HTTPException(status_code=404, detail="Admin dashboard is not installed.")
+        return FileResponse(dashboard_path, media_type="text/html")
 
     @app.get("/health")
     def health():
