@@ -86,7 +86,7 @@ class TransformerBlockTests(unittest.TestCase):
             for old, new in zip(before_row, after_row):
                 self.assertLessEqual(abs(new - old), 0.0010000001)
 
-    def test_train_sequence_can_disable_gradient_clipping(self) -> None:
+    def test_train_sequence_rejects_non_positive_clipping_threshold(self) -> None:
         block = TransformerBlock(model_dimension=4, num_heads=2)
         with self.assertRaises(ValueError):
             block.train_sequence(
