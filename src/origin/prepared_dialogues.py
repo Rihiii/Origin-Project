@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import Counter
+import sqlite3
+import tempfile
 from pathlib import Path
 from collections.abc import Mapping
 
-from .dialogue_data import load_dialogue_dataset, save_dialogue_dataset, validate_dialogues
+from .dialogue_data import iter_dialogue_dataset, load_dialogue_dataset, save_dialogue_dataset, validate_dialogues
 from .dialogue_pipeline import split_dialogues
 
 _SPLITS = ("train", "validation", "test")
@@ -19,72 +20,77 @@ def _fingerprint(dialogue: Mapping) -> str:
 
 
 def audit_prepared_dialogues(directory: str | Path) -> dict:
-    """Check split files, dialogue validity, exact cross-split duplicates and counts."""
+    """Audit prepared splits with disk-backed fingerprints and bounded RAM."""
     root = Path(directory)
     if not root.is_dir():
         raise FileNotFoundError(f"prepared dialogue directory not found: {root}")
     errors: list[str] = []
-    splits: dict[str, list[dict]] = {}
-    fingerprints: dict[str, set[str]] = {}
     stats: dict[str, dict] = {}
-
-    for name in _SPLITS:
-        path = root / f"{name}.jsonl"
-        if not path.is_file():
-            errors.append(f"missing_{name}_file")
-            splits[name] = []
-            fingerprints[name] = set()
-            stats[name] = {"dialogues": 0, "messages": 0, "assistant_messages": 0, "assistant_characters": 0}
-            continue
-        try:
-            records = load_dialogue_dataset(path)
-        except (ValueError, TypeError) as error:
-            errors.append(f"invalid_{name}_data:{error}")
-            records = []
-        splits[name] = records
-        fingerprints[name] = {_fingerprint(record) for record in records}
-        messages = [message for record in records for message in record["messages"]]
-        assistants = [message for message in messages if message["role"] == "assistant"]
-        stats[name] = {
-            "dialogues": len(records),
-            "messages": len(messages),
-            "assistant_messages": len(assistants),
-            "assistant_characters": sum(len(message["content"]) for message in assistants),
-            "unique_dialogues": len(fingerprints[name]),
-        }
-        if not records:
-            errors.append(f"empty_{name}_split")
-
     within_split_duplicates = []
-    for name in _SPLITS:
-        counts = Counter(_fingerprint(record) for record in splits[name])
-        duplicate_count = sum(count - 1 for count in counts.values() if count > 1)
-        if duplicate_count:
-            within_split_duplicates.append({
-                "split": name,
-                "duplicate_dialogues": duplicate_count,
-            })
-    if within_split_duplicates:
-        errors.append("within_split_exact_duplicates")
-
     overlaps = []
-    for index, left in enumerate(_SPLITS):
-        for right in _SPLITS[index + 1:]:
-            duplicate_count = len(fingerprints[left] & fingerprints[right])
-            if duplicate_count:
-                overlaps.append({"splits": [left, right], "duplicate_dialogues": duplicate_count})
-    if overlaps:
-        errors.append("cross_split_exact_duplicates")
-
+    with tempfile.TemporaryDirectory(prefix="origin-dialogue-audit-") as temporary:
+        connection = sqlite3.connect(Path(temporary) / "fingerprints.sqlite3")
+        try:
+            connection.execute("CREATE TABLE fingerprints (split TEXT NOT NULL, fingerprint TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(split, fingerprint))")
+            for name in _SPLITS:
+                path = root / f"{name}.jsonl"
+                if not path.is_file():
+                    errors.append(f"missing_{name}_file")
+                    stats[name] = {"dialogues": 0, "messages": 0, "assistant_messages": 0, "assistant_characters": 0, "unique_dialogues": 0}
+                    continue
+                dialogue_count = message_count = assistant_count = assistant_characters = 0
+                try:
+                    for record in iter_dialogue_dataset(path):
+                        dialogue_count += 1
+                        messages = record["messages"]
+                        message_count += len(messages)
+                        for message in messages:
+                            if message["role"] == "assistant":
+                                assistant_count += 1
+                                assistant_characters += len(message["content"])
+                        connection.execute(
+                            "INSERT INTO fingerprints(split, fingerprint, count) VALUES (?, ?, 1) "
+                            "ON CONFLICT(split, fingerprint) DO UPDATE SET count=count+1",
+                            (name, _fingerprint(record)),
+                        )
+                    connection.commit()
+                except (ValueError, TypeError) as error:
+                    errors.append(f"invalid_{name}_data:{error}")
+                unique_count = connection.execute(
+                    "SELECT COUNT(*) FROM fingerprints WHERE split=?", (name,)
+                ).fetchone()[0]
+                stats[name] = {"dialogues": dialogue_count, "messages": message_count,
+                    "assistant_messages": assistant_count, "assistant_characters": assistant_characters,
+                    "unique_dialogues": unique_count}
+                if dialogue_count == 0:
+                    errors.append(f"empty_{name}_split")
+            for name in _SPLITS:
+                duplicate_count = connection.execute(
+                    "SELECT COALESCE(SUM(count - 1), 0) FROM fingerprints WHERE split=? AND count>1",
+                    (name,),
+                ).fetchone()[0]
+                if duplicate_count:
+                    within_split_duplicates.append({"split": name, "duplicate_dialogues": duplicate_count})
+            if within_split_duplicates:
+                errors.append("within_split_exact_duplicates")
+            for index, left in enumerate(_SPLITS):
+                for right in _SPLITS[index + 1:]:
+                    duplicate_count = connection.execute(
+                        "SELECT COUNT(*) FROM fingerprints a JOIN fingerprints b "
+                        "ON a.fingerprint=b.fingerprint WHERE a.split=? AND b.split=?",
+                        (left, right),
+                    ).fetchone()[0]
+                    if duplicate_count:
+                        overlaps.append({"splits": [left, right], "duplicate_dialogues": duplicate_count})
+            if overlaps:
+                errors.append("cross_split_exact_duplicates")
+        finally:
+            connection.close()
     return {
-        "format": "origin-prepared-dialogue-audit",
-        "version": 1,
-        "directory": str(root),
-        "ready_for_training_review": not errors,
-        "splits": stats,
-        "within_split_exact_duplicates": within_split_duplicates,
-        "cross_split_exact_duplicates": overlaps,
-        "errors": errors,
+        "format": "origin-prepared-dialogue-audit", "version": 2,
+        "directory": str(root), "ready_for_training_review": not errors,
+        "splits": stats, "within_split_exact_duplicates": within_split_duplicates,
+        "cross_split_exact_duplicates": overlaps, "errors": errors,
         "guidance": [
             "Tokenizer fitting must use train.jsonl only.",
             "Use validation.jsonl for model selection and test.jsonl once for final held-out evaluation.",
