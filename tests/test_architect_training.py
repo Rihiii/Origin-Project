@@ -142,6 +142,49 @@ class ArchitectTrainingPipelineTests(unittest.TestCase):
             self.assertEqual(saved["training_configuration"]["context_size"], 64)
             self.assertIsNone(saved["training_configuration"]["resume_from"])
 
+    @unittest.skipUnless(__import__("importlib").util.find_spec("torch"), "PyTorch is optional")
+    def test_real_torch_training_writes_loadable_architect_checkpoint(self):
+        from src.origin.torch_backend import load_torch_checkpoint
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.jsonl"
+            checkpoint = root / "architect.pt"
+            write_tasks(source, make_tasks(count=6))
+            benchmark_result = {
+                "format": "origin-architect-benchmark",
+                "version": 1,
+                "evaluation_split": "validation",
+                "summary": {"tasks": 1, "passed": 0, "failed": 1, "pass_rate": 0.0, "complete": True},
+                "task_set_sha256": "validation-manifest",
+                "checkpoint": {"sha256": "checkpoint-hash"},
+                "results": [],
+            }
+            with patch(
+                "src.origin.architect_benchmark.run_architect_torch_checkpoint_benchmark",
+                return_value=benchmark_result,
+            ):
+                result = train_architect_from_reviewed_tasks(
+                    source,
+                    root / "work",
+                    checkpoint,
+                    report_path=root / "report.json",
+                    vocab_size=257,
+                    context_size=16,
+                    model_dimension=8,
+                    num_heads=2,
+                    num_layers=1,
+                    epochs=1,
+                    batch_size=32,
+                    device="cpu",
+                    shuffle_buffer_size=32,
+                    benchmark_max_new_tokens=8,
+                )
+            self.assertTrue(checkpoint.is_file())
+            model, tokenizer = load_torch_checkpoint(checkpoint, device="cpu")
+            self.assertEqual(model.context_size, 16)
+            self.assertGreater(tokenizer.vocabulary_size, 257)
+            self.assertEqual(result["checkpoint"]["sha256"], result["checkpoint"]["sha256"])
+
     def test_invalid_source_path_fails_before_preparation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
