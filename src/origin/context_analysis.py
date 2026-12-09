@@ -1,0 +1,93 @@
+"""Measure how much of the latest user prompt survives a model context window."""
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+
+from .dialogue_data import ROLE_PREFIX, validate_dialogues
+
+
+def _percentile(values: list[int], percentile: float) -> int:
+    ordered = sorted(values)
+    index = max(0, min(len(ordered) - 1, int((len(ordered) - 1) * percentile + 0.999999)))
+    return ordered[index]
+
+
+def analyze_dialogue_context_coverage(
+    tokenizer,
+    dialogues: Iterable[Mapping],
+    context_size: int,
+) -> dict:
+    """Report latest-user-prompt truncation for a fixed context window.
+
+    This is a dataset diagnostic. It does not change model weights or imply that
+    the model understands all tokens that fit inside its context.
+    """
+    if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
+        raise ValueError("context_size must be a positive integer")
+    records = validate_dialogues(dialogues)
+    prompt_lengths: list[int] = []
+    covered_tokens = 0
+    total_prompt_tokens = 0
+    fully_visible = 0
+    assistant_turns = 0
+
+    for dialogue in records:
+        history: list[int] = []
+        latest_user_span: tuple[int, int] | None = None
+        for message in dialogue["messages"]:
+            role = message["role"]
+            prefix_ids = tokenizer.encode(ROLE_PREFIX[role])
+            history.extend(prefix_ids)
+            content_ids = tokenizer.encode(
+                message["content"] + ("\\n" if role != "assistant" else "")
+            )
+            if role == "user":
+                start = len(history)
+                history.extend(content_ids)
+                latest_user_span = (start, len(history))
+            elif role == "assistant":
+                if latest_user_span is not None:
+                    start, end = latest_user_span
+                    prompt_length = end - start
+                    window_start = max(0, len(history) - context_size)
+                    visible = max(0, end - max(start, window_start))
+                    prompt_lengths.append(prompt_length)
+                    total_prompt_tokens += prompt_length
+                    covered_tokens += visible
+                    fully_visible += visible == prompt_length
+                    assistant_turns += 1
+                history.extend(content_ids)
+                eos_id = getattr(tokenizer, "eos_token_id", None)
+                if eos_id is not None:
+                    history.append(eos_id)
+                latest_user_span = None
+            else:
+                history.extend(content_ids)
+
+    if not prompt_lengths:
+        raise ValueError("dialogues contain no assistant turns with a preceding user prompt")
+
+    return {
+        "context_size": context_size,
+        "assistant_turns": assistant_turns,
+        "latest_user_prompt_tokens": {
+            "mean": sum(prompt_lengths) / len(prompt_lengths),
+            "p50": _percentile(prompt_lengths, 0.50),
+            "p90": _percentile(prompt_lengths, 0.90),
+            "p95": _percentile(prompt_lengths, 0.95),
+            "max": max(prompt_lengths),
+        },
+        "latest_user_prompt_coverage": {
+            "visible_tokens": covered_tokens,
+            "total_tokens": total_prompt_tokens,
+            "token_weighted_rate": covered_tokens / total_prompt_tokens if total_prompt_tokens else 1.0,
+            "fully_visible_turns": fully_visible,
+            "fully_visible_rate": fully_visible / assistant_turns,
+            "truncated_turns": assistant_turns - fully_visible,
+        },
+        "interpretation": (
+            "Coverage measures whether the latest user message remains inside the "
+            "model input window after earlier conversation history. It does not "
+            "measure comprehension or answer quality."
+        ),
+    }
