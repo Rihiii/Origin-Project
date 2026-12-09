@@ -310,63 +310,42 @@ class TransformerBlock:
                     accumulated_inputs[source_position][dimension] += value
             updated_clones.append(clone)
 
-        def update_tree(target, baseline, trained):
-            if isinstance(target, list):
-                for index in range(len(target)):
-                    update_tree(target[index], baseline[index], trained[index])
-            else:
-                gradient = baseline - trained
-                return baseline - learning_rate * gradient
-
-        def apply_tree(target, baseline, trained):
-            if isinstance(target, list):
-                for index in range(len(target)):
-                    apply_tree(target[index], baseline[index], trained[index])
-            else:
-                return baseline - learning_rate * (baseline - trained)
-
         # Sum per-position parameter gradients, all measured from identical weights.
         baseline = original
-        groups = [
-            ("attention.query_weights",), ("attention.key_weights",),
-            ("attention.value_weights",), ("attention.output_weights",),
-            ("feed_forward_in",), ("feed_forward_in_bias",),
-            ("feed_forward_out",), ("feed_forward_out_bias",),
-            ("attention_gamma",), ("attention_beta",), ("ffn_gamma",), ("ffn_beta",),
-        ]
+
         def get_path(root, path):
             value = root
             for part in path.split("."):
                 value = getattr(value, part)
             return value
 
-        for path_tuple in groups:
-            path = path_tuple[0]
-            target = get_path(self, path)
-            base_value = get_path(baseline, path)
-            trained_values = [get_path(clone, path) for clone in updated_clones]
-            def apply_sum(dst, base, trained_list):
-                if isinstance(dst, list):
-                    for index in range(len(dst)):
-                        apply_sum(dst[index], base[index], [item[index] for item in trained_list])
-                else:
-                    total_gradient = sum(base - item for item in trained_list)
-                    return base - learning_rate * total_gradient
-            def assign_tree(dst, base, trained_list):
-                if isinstance(dst, list):
-                    for index in range(len(dst)):
-                        assign_tree(dst[index], base[index], [item[index] for item in trained_list])
-                else:
-                    return base - learning_rate * sum(base - item for item in trained_list)
-            def mutate(dst, base, trained_list):
-                if isinstance(dst, list):
-                    for index in range(len(dst)):
-                        value = mutate(dst[index], base[index], [item[index] for item in trained_list])
-                        if value is not None:
-                            dst[index] = value
-                else:
-                    return base - learning_rate * sum(base - item for item in trained_list)
-            mutate(target, base_value, trained_values)
+        parameter_paths = (
+            "attention.query_weights", "attention.key_weights",
+            "attention.value_weights", "attention.output_weights",
+            "feed_forward_in", "feed_forward_in_bias",
+            "feed_forward_out", "feed_forward_out_bias",
+            "attention_gamma", "attention_beta", "ffn_gamma", "ffn_beta",
+        )
+
+        def update_parameter_tree(destination, base_value, trained_values):
+            if isinstance(destination, list):
+                for index in range(len(destination)):
+                    update_parameter_tree(
+                        destination[index],
+                        base_value[index],
+                        [trained[index] for trained in trained_values],
+                    )
+            else:
+                return base_value - learning_rate * sum(
+                    base_value - trained for trained in trained_values
+                )
+
+        for path in parameter_paths:
+            update_parameter_tree(
+                get_path(self, path),
+                get_path(baseline, path),
+                [get_path(clone, path) for clone in updated_clones],
+            )
 
         return accumulated_inputs
 
