@@ -22,6 +22,9 @@ def main(argv=None) -> int:
     parser.add_argument("--layers", type=int, default=4)
     parser.add_argument("--vocab-size", type=int, default=512)
     parser.add_argument("--learning-rate", type=float, default=0.0003)
+    parser.add_argument("--gradient-accumulation-steps", type=int, default=1)
+    parser.add_argument("--precision", choices=("auto", "fp32", "fp16", "bf16"), default="auto")
+    parser.add_argument("--resume-from", help="Resume a compatible Architect checkpoint")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-new-tokens", type=int, default=256)
     args = parser.parse_args(argv)
@@ -40,6 +43,9 @@ def main(argv=None) -> int:
         num_layers=args.layers,
         vocab_size=args.vocab_size,
         learning_rate=args.learning_rate,
+        gradient_accumulation_steps=args.gradient_accumulation_steps,
+        precision=args.precision,
+        resume_from=args.resume_from,
         training_seed=args.seed,
         split_seed=args.seed,
         benchmark_max_new_tokens=args.max_new_tokens,
