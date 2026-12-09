@@ -1,5 +1,5 @@
 """Train a tiny BPE Transformer and generate a continuation."""
-from src.origin import BPETokenizer, TransformerLanguageModel, evaluate_generation, generate_text
+from src.origin import (BPETokenizer, TransformerLanguageModel, evaluate_generation, generate_text, compare_generation_to_references)
 from src.origin.sequence_dataset import create_next_character_samples
 
 texts = [
@@ -23,3 +23,4 @@ generated = generate_text(
 )
 print("Generated:", generated)
 print("Diagnostics:", evaluate_generation(generated))
+print("Reference comparison:", compare_generation_to_references(generated, texts))
