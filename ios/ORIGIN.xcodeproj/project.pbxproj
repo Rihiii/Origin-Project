@@ -5,7 +5,7 @@
  objectVersion = 56;
  objects = {
   A00000000000000000000001 = { isa = PBXProject; attributes = { LastUpgradeCheck = 1600; }; buildConfigurationList = A00000000000000000000008; compatibilityVersion = "Xcode 14.0"; mainGroup = A00000000000000000000002; productRefGroup = A00000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000004,); };
-  A00000000000000000000002 = { isa = PBXGroup; children = (A00000000000000000000005,A00000000000000000000006,A00000000000000000000007,); sourceTree = "<group>"; };
+  A00000000000000000000002 = { isa = PBXGroup; children = (A00000000000000000000007,A00000000000000000000003,); sourceTree = "<group>"; };
   A00000000000000000000003 = { isa = PBXGroup; children = (A00000000000000000000009,); name = Products; sourceTree = "<group>"; };
   A00000000000000000000004 = { isa = PBXNativeTarget; buildConfigurationList = A0000000000000000000000A; buildPhases = (A0000000000000000000000B,A0000000000000000000000C,); buildRules = (); dependencies = (); name = ORIGIN; productName = ORIGIN; productReference = A00000000000000000000009; productType = "com.apple.product-type.application"; };
   A00000000000000000000005 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ORIGINApp.swift; sourceTree = "<group>"; };
