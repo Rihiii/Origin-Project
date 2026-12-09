@@ -369,10 +369,12 @@ def train_torch_sft(
             raise ValueError("resume file is not an ORIGIN PyTorch SFT checkpoint")
         if payload.get("tokenizer") != tokenizer.to_dict():
             raise ValueError("resume checkpoint tokenizer does not match current train split")
-        if payload.get("model_config") != config:
-            raise ValueError("resume checkpoint model configuration does not match")
         saved_config = payload["model_config"]
         saved_architecture = saved_config.get("architecture", "encoder-v1")
+        normalized_saved_config = dict(saved_config)
+        normalized_saved_config["architecture"] = saved_architecture
+        if normalized_saved_config != config:
+            raise ValueError("resume checkpoint model configuration does not match")
         if saved_architecture not in {"cached-v1", "encoder-v1"}:
             raise ValueError("checkpoint uses an unsupported ORIGIN model architecture")
         if saved_architecture != architecture:
