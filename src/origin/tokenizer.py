@@ -3,6 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Protocol
+
+
+class TokenizerProtocol(Protocol):
+    @property
+    def vocabulary_size(self) -> int: ...
+
+    @property
+    def vocabulary(self) -> tuple[str, ...]: ...
+
+    def encode(self, text: str) -> list[int]: ...
+
+    def decode(self, token_ids: Iterable[int]) -> str: ...
 
 
 UNKNOWN_TOKEN = "<UNK>"
@@ -44,6 +57,29 @@ class CharacterTokenizer:
         if not isinstance(text, str):
             raise TypeError("text must be a string")
         return [self._token_to_id.get(character, 0) for character in text]
+
+    def to_dict(self) -> dict:
+        """Tokenizer構造をJSON互換データへ変換する。"""
+        return {"type": "character", "vocabulary": list(self._id_to_token)}
+
+    @classmethod
+    def from_dict(cls, payload: dict) -> "CharacterTokenizer":
+        """保存済みの文字語彙からTokenizerを復元する。"""
+        if not isinstance(payload, dict) or payload.get("type") != "character":
+            raise ValueError("invalid character tokenizer payload")
+        vocabulary = payload.get("vocabulary")
+        if (not isinstance(vocabulary, list) or len(vocabulary) < 2
+                or vocabulary[0] != UNKNOWN_TOKEN
+                or any(not isinstance(token, str) or len(token) != 1 for token in vocabulary[1:])):
+            raise ValueError("invalid character tokenizer vocabulary")
+        instance = cls.__new__(cls)
+        instance._id_to_token = list(vocabulary)
+        instance._token_to_id = {
+            token: token_id for token_id, token in enumerate(vocabulary)
+        }
+        if list(instance.vocabulary) != [UNKNOWN_TOKEN, *sorted(vocabulary[1:])]:
+            raise ValueError("character vocabulary is not canonical")
+        return instance
 
     def decode(self, token_ids: Iterable[int]) -> str:
         """文字ID列を文字列へ戻す。未知IDは置換文字として表示する。"""
