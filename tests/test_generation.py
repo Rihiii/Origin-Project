@@ -35,7 +35,7 @@ class TextGenerationTests(unittest.TestCase):
             model, tokenizer, "日本語", max_new_tokens=25,
             temperature=0.9, seed=29,
         )
-        self.assertNotIn("\\uFFFD", result)
+        self.assertNotIn(chr(0xFFFD), result)
         self.assertEqual(tokenizer.decode(tokenizer.encode(result)), result)
 
     def test_generation_is_reproducible_with_seed(self):
