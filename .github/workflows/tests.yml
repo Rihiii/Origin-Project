@@ -31,7 +31,7 @@ jobs:
       - name: Check ORIGIN dialogue audit CLI syntax
         run: python -m py_compile examples/audit_origin_dialogues.py src/origin/dialogue_audit.py
       - name: Check ORIGIN tokenizer analysis CLI syntax
-        run: python -m py_compile examples/analyze_origin_tokenizer.py src/origin/tokenizer_analysis.py
+        run: python -m py_compile examples/analyze_origin_tokenizer.py src/origin/tokenizer_analysis.py src/origin/context_analysis.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Run transformer training example
