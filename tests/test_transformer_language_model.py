@@ -19,6 +19,25 @@ class TransformerLanguageModelTests(unittest.TestCase):
         self.assertEqual(len(probabilities), self.tokenizer.vocabulary_size)
         self.assertAlmostEqual(sum(probabilities), 1.0)
 
+    def test_evaluate_reports_loss_accuracy_and_sample_count(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
+        )
+        before = [row[:] for row in model.output_weights]
+        result = model.evaluate(self.samples)
+        self.assertEqual(result["samples"], len(self.samples))
+        self.assertGreaterEqual(result["accuracy"], 0.0)
+        self.assertLessEqual(result["accuracy"], 1.0)
+        self.assertGreater(result["loss"], 0.0)
+        self.assertEqual(model.output_weights, before)
+
+    def test_evaluate_rejects_empty_samples(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
+        )
+        with self.assertRaises(ValueError):
+            model.evaluate([])
+
     def test_training_updates_output_head_and_reduces_loss(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
