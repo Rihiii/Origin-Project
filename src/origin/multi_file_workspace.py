@@ -16,7 +16,7 @@ from .code_tasks import validate_code_tasks
 from .sandbox_runner import MAX_SOURCE_BYTES, evaluate_python_solution_sandboxed
 
 MAX_WORKSPACE_FILES = 64
-MAX_WORKSPACE_BYTES = 512_000
+MAX_WORKSPACE_BYTES = 48_000
 _RESERVED_PREFIXES = ("__origin_tests__/",)
 
 
