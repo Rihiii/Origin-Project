@@ -6,6 +6,7 @@ Python標準ライブラリのみで動作する教育用forward実装です。
 """
 from __future__ import annotations
 
+import copy
 import math
 import random
 from collections.abc import Sequence
@@ -273,6 +274,101 @@ class TransformerBlock:
         for j in range(dimension):
             self.feed_forward_out_bias[j] -= learning_rate * d_b2[j]
         return d_inputs
+
+    def train_sequence(
+        self, inputs: Matrix, output_gradients: Matrix, learning_rate: float = 0.01,
+        causal: bool = True,
+    ) -> list[list[float]]:
+        """全系列位置の出力勾配をBlockへ逆伝播し、パラメータを更新する。
+
+        因果Attentionでは位置tの出力は0..tの入力だけに依存するため、
+        各位置の勾配を対応するprefix上のtrain_lastへ分解して計算し、
+        更新前パラメータを基準に勾配を合算する。戻り値は全入力位置の勾配。
+        """
+        self._validate(inputs)
+        self._validate(output_gradients)
+        length = len(inputs)
+        if len(output_gradients) != length:
+            raise ValueError("output_gradients must match the input sequence length")
+        if learning_rate <= 0:
+            raise ValueError("learning_rate must be positive")
+        if not causal:
+            raise ValueError("train_sequence currently requires causal=True")
+
+        original = copy.deepcopy(self)
+        accumulated_inputs = [[0.0] * self.model_dimension for _ in range(length)]
+        updated_clones = []
+        for position in range(length):
+            clone = copy.deepcopy(original)
+            prefix = [list(row) for row in inputs[:position + 1]]
+            prefix_gradient = [float(value) for value in output_gradients[position]]
+            input_gradient = clone.train_last(
+                prefix, prefix_gradient, learning_rate=1.0, causal=True
+            )
+            for source_position, row in enumerate(input_gradient):
+                for dimension, value in enumerate(row):
+                    accumulated_inputs[source_position][dimension] += value
+            updated_clones.append(clone)
+
+        def update_tree(target, baseline, trained):
+            if isinstance(target, list):
+                for index in range(len(target)):
+                    update_tree(target[index], baseline[index], trained[index])
+            else:
+                gradient = baseline - trained
+                return baseline - learning_rate * gradient
+
+        def apply_tree(target, baseline, trained):
+            if isinstance(target, list):
+                for index in range(len(target)):
+                    apply_tree(target[index], baseline[index], trained[index])
+            else:
+                return baseline - learning_rate * (baseline - trained)
+
+        # Sum per-position parameter gradients, all measured from identical weights.
+        baseline = original
+        groups = [
+            ("attention.query_weights",), ("attention.key_weights",),
+            ("attention.value_weights",), ("attention.output_weights",),
+            ("feed_forward_in",), ("feed_forward_in_bias",),
+            ("feed_forward_out",), ("feed_forward_out_bias",),
+            ("attention_gamma",), ("attention_beta",), ("ffn_gamma",), ("ffn_beta",),
+        ]
+        def get_path(root, path):
+            value = root
+            for part in path.split("."):
+                value = getattr(value, part)
+            return value
+
+        for path_tuple in groups:
+            path = path_tuple[0]
+            target = get_path(self, path)
+            base_value = get_path(baseline, path)
+            trained_values = [get_path(clone, path) for clone in updated_clones]
+            def apply_sum(dst, base, trained_list):
+                if isinstance(dst, list):
+                    for index in range(len(dst)):
+                        apply_sum(dst[index], base[index], [item[index] for item in trained_list])
+                else:
+                    total_gradient = sum(base - item for item in trained_list)
+                    return base - learning_rate * total_gradient
+            def assign_tree(dst, base, trained_list):
+                if isinstance(dst, list):
+                    for index in range(len(dst)):
+                        assign_tree(dst[index], base[index], [item[index] for item in trained_list])
+                else:
+                    return base - learning_rate * sum(base - item for item in trained_list)
+            def mutate(dst, base, trained_list):
+                if isinstance(dst, list):
+                    for index in range(len(dst)):
+                        value = mutate(dst[index], base[index], [item[index] for item in trained_list])
+                        if value is not None:
+                            dst[index] = value
+                else:
+                    return base - learning_rate * sum(base - item for item in trained_list)
+            mutate(target, base_value, trained_values)
+
+        return accumulated_inputs
 
     def forward(
         self, inputs: Matrix, causal: bool = False, return_attention: bool = False
