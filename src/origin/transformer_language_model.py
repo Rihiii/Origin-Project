@@ -480,6 +480,7 @@ class TransformerLanguageModel:
                 no_improvement += 1
                 no_plateau_improvement += 1
 
+            epoch_learning_rate = current_rate
             if (
                 plateau_patience is not None
                 and no_plateau_improvement >= plateau_patience
@@ -493,7 +494,7 @@ class TransformerLanguageModel:
                 "train_loss": train_loss,
                 "validation_loss": validation_loss,
                 "validation_accuracy": validation_metrics["accuracy"],
-                "learning_rate": current_rate,
+                "learning_rate": epoch_learning_rate,
                 "optimizer_step": (
                     self._adam_state["step"] if self._adam_state is not None else None
                 ),
