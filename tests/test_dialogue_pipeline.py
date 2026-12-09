@@ -42,7 +42,7 @@ class DialoguePipelineTests(unittest.TestCase):
             if duplicate in items
         ]
         self.assertEqual(len(locations), 1)
-        self.assertEqual(len(splits[locations[0]]), 3)
+        self.assertEqual(sum(item == duplicate for item in splits[locations[0]]), 3)
         self.assertEqual(sum(len(items) for items in splits.values()), len(records))
 
     def test_requires_three_dialogues_and_valid_ratios(self):
