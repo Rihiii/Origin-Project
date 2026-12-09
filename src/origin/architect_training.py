@@ -103,7 +103,7 @@ def train_architect_from_reviewed_tasks(
         for dialogue in iter_dialogue_dataset(dialogue_dir / "train.jsonl"):
             for message in dialogue["messages"]:
                 yield ROLE_PREFIX[message["role"]] + message["content"] + (
-                    "\\n" if message["role"] != "assistant" else ""
+                    "\n" if message["role"] != "assistant" else ""
                 )
 
     tokenizer = ByteBPETokenizer.from_stream(
@@ -237,7 +237,7 @@ def train_architect_from_reviewed_tasks(
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".tmp")
     temporary.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\\n",
+        json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
         encoding="utf-8",
     )
     temporary.replace(destination)
