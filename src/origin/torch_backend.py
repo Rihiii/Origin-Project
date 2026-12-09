@@ -394,7 +394,8 @@ def train_torch_sft(
         if target_device.type == "cuda" and payload.get("cuda_rng_states"):
             torch.cuda.set_rng_state_all(payload["cuda_rng_states"])
     else:
-        model = model_class(**config).to(target_device)
+        model_config = {key: value for key, value in config.items() if key != "architecture"}
+        model = model_class(**model_config).to(target_device)
         optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
 
     baseline = _evaluate(model, validation_loader, target_device, torch)
