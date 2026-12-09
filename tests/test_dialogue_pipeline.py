@@ -1,4 +1,4 @@
-"""Tests for conversation-level splits and dialogue training orchestration."""
+""""Tests for conversation-level splits and dialogue training orchestration."""
 import unittest
 
 from src.origin.dialogue_pipeline import split_dialogues, train_dialogues
@@ -33,11 +33,28 @@ class DialoguePipelineTests(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertTrue(all(first[key] for key in ("train", "validation", "test")))
 
+    def test_exact_duplicate_dialogues_stay_in_one_split(self):
+        duplicate = make_dialogues(1)[0]
+        records = make_dialogues(8) + [duplicate, duplicate]
+        splits = split_dialogues(records, seed=23)
+        locations = [
+            name for name, items in splits.items()
+            if duplicate in items
+        ]
+        self.assertEqual(len(locations), 1)
+        self.assertEqual(len(splits[locations[0]]), 3)
+        self.assertEqual(sum(len(items) for items in splits.values()), len(records))
+
     def test_requires_three_dialogues_and_valid_ratios(self):
         with self.assertRaises(ValueError):
             split_dialogues(make_dialogues(2))
         with self.assertRaises(ValueError):
             split_dialogues(make_dialogues(), train_ratio=0.8, validation_ratio=0.2)
+
+    def test_rejects_fewer_than_three_unique_dialogues(self):
+        duplicate = make_dialogues(1)[0]
+        with self.assertRaisesRegex(ValueError, "three unique dialogues"):
+            split_dialogues([duplicate, duplicate, duplicate])
 
     def test_training_uses_assistant_targets_and_reports_test(self):
         splits = split_dialogues(make_dialogues(12), seed=3)
@@ -47,7 +64,7 @@ class DialoguePipelineTests(unittest.TestCase):
             for message in dialogue["messages"]
         ]
         tokenizer = CharacterTokenizer(train_text + [
-            "### ユーザー:\n### ORIGIN:\n"
+            "### ユーザー:\\n### ORIGIN:\\n"
         ])
         model = TransformerLanguageModel(
             tokenizer.vocabulary_size, context_size=12,
