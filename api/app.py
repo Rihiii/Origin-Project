@@ -241,6 +241,8 @@ def _fit_torch_dialogue_prompt(tokenizer, context_size: int, messages: list[dict
         include_system = False
         truncated = True
         prompt = compose(include_system)
+    if len(tokenizer.encode(prompt)) > context_size:
+        truncated = True
     return prompt, truncated
 
 
