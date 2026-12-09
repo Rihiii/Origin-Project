@@ -93,6 +93,14 @@ class ByteBPETokenizer:
     def eos_token_id(self) -> int | None:
         return self._special_ids.get(EOS_TOKEN)
 
+    @property
+    def generation_byte_pieces(self) -> tuple[bytes | None, ...]:
+        """生成時のUTF-8検証用。通常トークンはバイト列、特殊/未知IDはNone。"""
+        pieces: list[bytes | None] = [None]
+        pieces.extend(bytes.fromhex(piece) for piece in self._pieces[1:])
+        pieces.extend([None] * len(self._special_tokens))
+        return tuple(pieces)
+
     def add_special_tokens(self, tokens: Iterable[str]) -> int:
         added = 0
         for token in tokens:
