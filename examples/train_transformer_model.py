@@ -5,6 +5,12 @@ from pathlib import Path
 from src.origin.data_split import split_text_corpus
 from src.origin.tokenizer import CharacterTokenizer
 from src.origin.transformer_language_model import TransformerLanguageModel, encode_contexts
+from src.origin.training_analysis import (
+    analyze_overfitting,
+    export_history_csv,
+    export_training_graphs,
+    save_experiment,
+)
 
 
 corpus = ("ORIGINは自分で学ぶ小さなAIです。ORIGINは文字の並びを学習します。\n" * 3)
@@ -48,6 +54,21 @@ print("学習後 validation:", model.evaluate(validation_samples))
 print(f"実行epoch数: {len(history)}")
 print(f"最終epoch train loss: {history[-1]['train_loss']:.4f}")
 print("学習履歴: origin_training_history.json")
+print("過学習診断:", analyze_overfitting(history))
+print("グラフ:", export_training_graphs(history, "origin_training_reports"))
+export_history_csv(history, "origin_training_reports/history.csv")
+save_experiment(
+    history,
+    "origin_training_reports/experiment.json",
+    metadata={
+        "name": "ORIGIN baseline",
+        "optimizer": "adam",
+        "model_dimension": model.model_dimension,
+        "num_layers": model.num_layers,
+        "context_size": model.context_size,
+    },
+)
+print("実験レポート: origin_training_reports/experiment.json")
 
 # Test set is held out from training and is evaluated only after training.
 print("test:", model.evaluate(test_samples))
