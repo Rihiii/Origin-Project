@@ -920,3 +920,46 @@ python -m examples.memory_generation_demo
 ### 重要な制限
 
 これは検索した記憶を入力トークンへ追加する retrieval-augmented generation の最初の実装です。現在のORIGINは小型の次トークン予測モデルであり、指示追従用に十分学習されていません。そのため、記憶が回答に正しく反映される保証や、意味理解・事実性の保証はありません。コンテキストが短い場合は記憶も質問も一部しか渡せません。比較機能のn-gram指標も文字列の表面的な一致を測るだけです。今後は、十分な学習データ・長いコンテキスト・指示形式の学習・回答品質評価を整える必要があります。
+
+## Phase 35 — 質問・回答形式の学習（Instruction Tuning）
+
+既存の因果Transformerを使い、指示文に続く回答トークンを教師あり学習する機能を追加しました。外部の学習済みモデルやAI APIは使いません。
+
+### 追加機能
+- `format_instruction_prompt`: 指示・任意入力・回答の共通フォーマット
+- `create_instruction_samples`: 回答部分だけを学習ターゲットにした固定長サンプルを作成。指示文自体は正解ラベルとして学習しない
+- `train_instructions`: 既存のAdam/SGD学習器で指示データを学習
+- `generate_instruction_response`: 指示形式で回答文を生成
+- `evaluate_instruction_model`: 未使用の質問・回答データで回答トークンのteacher-forced loss/accuracyを測定
+
+### 最小利用例
+```python
+from src.origin import (
+    CharacterTokenizer, TransformerLanguageModel, train_instructions,
+    generate_instruction_response, format_instruction_prompt,
+)
+
+examples = [
+    {"instruction": "日本の首都は？", "output": "東京です。"},
+    {"instruction": "2足す3は？", "output": "5です。"},
+]
+training_texts = [
+    format_instruction_prompt(item["instruction"]) + item["output"]
+    for item in examples
+]
+tokenizer = CharacterTokenizer(training_texts)
+model = TransformerLanguageModel(
+    tokenizer.vocabulary_size, context_size=32, model_dimension=16, num_heads=2
+)
+train_instructions(model, tokenizer, examples, epochs=30, optimizer="adam")
+print(generate_instruction_response(model, tokenizer, "日本の首都は？"))
+```
+
+### Windowsでの確認
+```powershell
+python -m unittest discover -s tests -v
+python -m examples.instruction_tuning_demo
+```
+
+### 制限と注意
+これは小規模な指示形式への追加学習機能です。encoder-decoderや高度な対話システムではありません。モデルは固定長の因果Transformerで、学習データの量・多様性・品質に強く左右されます。回答の停止トークンや安全性調整、複数ターンの会話制御はまだありません。デモの小さなデータで一般的な質問応答能力が得られたとは判断できません。Tokenizerは学習データだけで構築し、評価用データは重み更新に使わず、回答トークンの損失・正解率で比較してください。
