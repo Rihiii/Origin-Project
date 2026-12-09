@@ -6,8 +6,10 @@ Transformer内部（Embedding/Attention/FFN）は初期化後固定です。
 """
 from __future__ import annotations
 
+import json
 import math
 import random
+from pathlib import Path
 from collections.abc import Iterable, Sequence
 
 from .attention import positional_encoding
@@ -171,6 +173,133 @@ class TransformerLanguageModel:
             history.append(total_loss / len(data))
         return history
 
+    @staticmethod
+    def _nested_lists(value):
+        if isinstance(value, tuple):
+            return [TransformerLanguageModel._nested_lists(item) for item in value]
+        if isinstance(value, list):
+            return [TransformerLanguageModel._nested_lists(item) for item in value]
+        return value
+
+    @staticmethod
+    def _nested_tuples(value):
+        if isinstance(value, list):
+            return tuple(TransformerLanguageModel._nested_tuples(item) for item in value)
+        return value
+
+    def save_checkpoint(self, path: str | Path, tokenizer: CharacterTokenizer) -> None:
+        """モデルの全パラメータと語彙をJSONチェックポイントへ保存する。"""
+        if tokenizer.vocabulary_size != self.vocabulary_size:
+            raise ValueError("tokenizer vocabulary size does not match the model")
+        attention = self.block.attention
+        payload = {
+            "format": "origin-transformer-checkpoint",
+            "version": 1,
+            "config": {
+                "vocabulary_size": self.vocabulary_size,
+                "context_size": self.context_size,
+                "model_dimension": self.model_dimension,
+                "num_heads": attention.num_heads,
+                "feed_forward_dimension": self.block.feed_forward_dimension,
+                "learning_rate": self.learning_rate,
+            },
+            "vocabulary": list(tokenizer.vocabulary),
+            "parameters": {
+                "embeddings": self.embeddings,
+                "output_weights": self.output_weights,
+                "output_biases": self.output_biases,
+                "attention_query": attention.query_weights,
+                "attention_key": attention.key_weights,
+                "attention_value": attention.value_weights,
+                "attention_output": attention.output_weights,
+                "feed_forward_in": self.block.feed_forward_in,
+                "feed_forward_in_bias": self.block.feed_forward_in_bias,
+                "feed_forward_out": self.block.feed_forward_out,
+                "feed_forward_out_bias": self.block.feed_forward_out_bias,
+                "attention_gamma": self.block.attention_gamma,
+                "attention_beta": self.block.attention_beta,
+                "ffn_gamma": self.block.ffn_gamma,
+                "ffn_beta": self.block.ffn_beta,
+            },
+            "rng_state": self._nested_lists(self._rng.getstate()),
+        }
+        destination = Path(path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    @classmethod
+    def load_checkpoint(cls, path: str | Path) -> tuple["TransformerLanguageModel", CharacterTokenizer]:
+        """JSONチェックポイントからモデルと対応Tokenizerを復元する。"""
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        if payload.get("format") != "origin-transformer-checkpoint" or payload.get("version") != 1:
+            raise ValueError("unsupported or invalid ORIGIN checkpoint format")
+        config = payload["config"]
+        vocabulary = payload["vocabulary"]
+        if not isinstance(vocabulary, list) or len(vocabulary) != config["vocabulary_size"]:
+            raise ValueError("checkpoint vocabulary does not match its configuration")
+        if not vocabulary or vocabulary[0] != "<UNK>":
+            raise ValueError("checkpoint vocabulary must begin with <UNK>")
+        tokenizer = CharacterTokenizer(["".join(vocabulary[1:])])
+        if list(tokenizer.vocabulary) != vocabulary:
+            raise ValueError("checkpoint vocabulary is not in canonical tokenizer order")
+
+        model = cls(
+            vocabulary_size=config["vocabulary_size"],
+            context_size=config["context_size"],
+            model_dimension=config["model_dimension"],
+            num_heads=config["num_heads"],
+            feed_forward_dimension=config["feed_forward_dimension"],
+            learning_rate=config["learning_rate"],
+        )
+        params = payload["parameters"]
+
+        def matrix(name, rows, columns):
+            value = params[name]
+            if (not isinstance(value, list) or len(value) != rows
+                    or any(not isinstance(row, list) or len(row) != columns for row in value)):
+                raise ValueError(f"invalid checkpoint parameter shape: {name}")
+            return [[float(item) for item in row] for row in value]
+
+        def vector(name, size):
+            value = params[name]
+            if not isinstance(value, list) or len(value) != size:
+                raise ValueError(f"invalid checkpoint parameter shape: {name}")
+            return [float(item) for item in value]
+
+        dimension = model.model_dimension
+        hidden = model.block.feed_forward_dimension
+        heads = model.block.attention.num_heads
+        head_dimension = model.block.attention.head_dimension
+        model.embeddings = matrix("embeddings", model.vocabulary_size, dimension)
+        model.output_weights = matrix("output_weights", model.vocabulary_size, dimension)
+        model.output_biases = vector("output_biases", model.vocabulary_size)
+        model.block.attention.query_weights = [
+            matrix_from_payload(params["attention_query"], h, dimension, head_dimension, "attention_query")
+            for h in range(heads)
+        ]
+        model.block.attention.key_weights = [
+            matrix_from_payload(params["attention_key"], h, dimension, head_dimension, "attention_key")
+            for h in range(heads)
+        ]
+        model.block.attention.value_weights = [
+            matrix_from_payload(params["attention_value"], h, dimension, head_dimension, "attention_value")
+            for h in range(heads)
+        ]
+        model.block.attention.output_weights = matrix("attention_output", dimension, dimension)
+        model.block.feed_forward_in = matrix("feed_forward_in", dimension, hidden)
+        model.block.feed_forward_in_bias = vector("feed_forward_in_bias", hidden)
+        model.block.feed_forward_out = matrix("feed_forward_out", hidden, dimension)
+        model.block.feed_forward_out_bias = vector("feed_forward_out_bias", dimension)
+        model.block.attention_gamma = vector("attention_gamma", dimension)
+        model.block.attention_beta = vector("attention_beta", dimension)
+        model.block.ffn_gamma = vector("ffn_gamma", dimension)
+        model.block.ffn_beta = vector("ffn_beta", dimension)
+        if "rng_state" in payload:
+            model._rng.setstate(cls._nested_tuples(payload["rng_state"]))
+        return model, tokenizer
+
     def generate(
         self,
         seed_context: Sequence[int],
@@ -199,6 +328,14 @@ class TransformerLanguageModel:
             generated.append(next_id)
             context = context[1:] + [next_id]
         return generated
+
+
+def matrix_from_payload(value, index, rows, columns, name):
+    if (not isinstance(value, list) or len(value) <= index
+            or not isinstance(value[index], list) or len(value[index]) != rows
+            or any(not isinstance(row, list) or len(row) != columns for row in value[index])):
+        raise ValueError(f"invalid checkpoint parameter shape: {name}")
+    return [[float(item) for item in row] for row in value[index]]
 
 
 def encode_contexts(
