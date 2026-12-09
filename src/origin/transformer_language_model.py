@@ -11,7 +11,7 @@ import json
 import math
 import random
 from pathlib import Path
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from .attention import positional_encoding
 from .tokenizer import CharacterTokenizer, TokenizerProtocol
@@ -836,6 +836,7 @@ class TransformerLanguageModel:
         utf8_token_bytes: Sequence[bytes | None] | None = None,
         utf8_prefix: bytes = b"",
         utf8_final: bool = True,
+        on_token: Callable[[str], None] | None = None,
     ) -> list[int]:
         """自己回帰生成。ByteBPEでは任意でUTF-8として有効な出力だけを選択します。"""
         if not isinstance(length, int) or isinstance(length, bool) or length < 0:
@@ -946,7 +947,12 @@ class TransformerLanguageModel:
             if decoder is not None:
                 piece = utf8_token_bytes[next_id]
                 if piece is not None:
-                    decoder.decode(piece, final=(utf8_final and len(generated) == length))
+                    visible_text = decoder.decode(
+                        piece, final=(utf8_final and len(generated) == length)
+                    )
+                    if visible_text and on_token is not None:
+                        on_token(visible_text)
+            elif on_token is not None:
             context = context[1:] + [next_id]
         return generated
 
