@@ -46,6 +46,9 @@ class TorchBackendTests(unittest.TestCase):
             model, tokenizer = load_torch_checkpoint(checkpoint)
             self.assertEqual(tokenizer.to_dict(), self.tokenizer.to_dict())
             self.assertEqual(model.vocabulary_size, self.tokenizer.vocabulary_size)
+            from src.origin.torch_backend import generate_torch_text
+            generated = generate_torch_text(model, tokenizer, "### ユーザー:\\nこんにちは\\n### ORIGIN:\\n", max_new_tokens=4, temperature=0)
+            self.assertTrue(generated.startswith("### ユーザー:\\nこんにちは\\n### ORIGIN:\\n"))
 
     def test_rejects_wrong_sample_context_shape(self):
         with tempfile.TemporaryDirectory() as directory:
