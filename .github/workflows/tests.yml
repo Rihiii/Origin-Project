@@ -20,6 +20,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install ORIGIN API test dependencies
+        run: python -m pip install -r requirements-api.txt
       - name: Check desktop chat app syntax
         run: python -m py_compile examples/origin_chat_app.py
       - name: Run unit tests
