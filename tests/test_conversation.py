@@ -1,0 +1,100 @@
+"""Tests for persistent multi-turn ORIGIN conversations."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from src.origin import (
+    CharacterTokenizer, ConversationSession, MemoryStore,
+    TransformerLanguageModel,
+)
+
+
+class ConversationSessionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.history_path = Path(self.temp.name) / "chat" / "history.json"
+        corpus = [
+            "### 指示:\n会話の流れを踏まえて、ユーザーの最新の発言に返答してください。"
+            "\n### 入力:\n### 参考記憶:\nORIGINはWindowsで開発する"
+            "\n### 会話履歴:\n### ユーザー:\nこんにちは"
+            "\n### ORIGIN:\nこんにちは。"
+            "\n### ユーザー:\n開発環境は？"
+            "\n### 回答:\n### 会話終了###"
+        ]
+        self.tokenizer = CharacterTokenizer(corpus)
+        self.model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=32,
+            model_dimension=4, num_heads=2, seed=36,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_reply_adds_both_roles_and_persists(self):
+        session = ConversationSession(self.model, self.tokenizer, self.history_path)
+        result = session.reply(
+            "こんにちは", max_new_tokens=3, temperature=0, seed=1,
+            stop_sequences=(),
+        )
+        self.assertTrue(result["answer"])
+        self.assertEqual([x["role"] for x in session.turns], ["user", "assistant"])
+        restored = ConversationSession(self.model, self.tokenizer, self.history_path)
+        self.assertEqual(restored.export_history(), session.export_history())
+
+    def test_next_prompt_contains_previous_turn(self):
+        session = ConversationSession(self.model, self.tokenizer, max_history_turns=2)
+        session.turns = [
+            {"role": "user", "content": "最初の質問", "created_at": "t1"},
+            {"role": "assistant", "content": "最初の回答", "created_at": "t2"},
+        ]
+        result = session.reply(
+            "続きの質問", max_new_tokens=1, temperature=0, seed=2,
+            stop_sequences=(),
+        )
+        self.assertIn("最初の質問", result["prompt"])
+        self.assertIn("最初の回答", result["prompt"])
+        self.assertIn("続きの質問", result["prompt"])
+
+    def test_history_is_bounded_and_prompt_reports_truncation(self):
+        session = ConversationSession(self.model, self.tokenizer, max_history_turns=1)
+        session.turns = [
+            {"role": "user", "content": "古い質問" * 10, "created_at": "t1"},
+            {"role": "assistant", "content": "古い回答" * 10, "created_at": "t2"},
+        ]
+        result = session.reply(
+            "新しい質問", max_new_tokens=1, temperature=0, seed=3,
+            stop_sequences=(),
+        )
+        self.assertNotIn("古い質問", result["prompt"])
+        self.assertTrue(result["prompt_was_truncated"])
+
+    def test_optional_memory_retrieval_is_included(self):
+        store = MemoryStore(Path(self.temp.name) / "memory.json")
+        store.add("ORIGINはWindowsで開発する", category="project", tags=["Windows"])
+        session = ConversationSession(self.model, self.tokenizer)
+        result = session.reply(
+            "WindowsのORIGIN", memory_store=store, max_new_tokens=1,
+            temperature=0, seed=4, stop_sequences=(),
+        )
+        self.assertTrue(result["retrieved_memories"])
+        self.assertIn("ORIGINはWindowsで開発する", result["prompt"])
+
+    def test_clear_persists_empty_history(self):
+        session = ConversationSession(self.model, self.tokenizer, self.history_path)
+        session.turns = [{"role": "user", "content": "質問", "created_at": "t"}]
+        session.clear()
+        restored = ConversationSession(self.model, self.tokenizer, self.history_path)
+        self.assertEqual(restored.turns, [])
+
+    def test_invalid_message_and_options_are_rejected(self):
+        session = ConversationSession(self.model, self.tokenizer)
+        with self.assertRaises(ValueError):
+            session.reply(" ")
+        with self.assertRaises(ValueError):
+            session.reply("質問", max_new_tokens=-1)
+        with self.assertRaises(ValueError):
+            ConversationSession(self.model, self.tokenizer, max_history_turns=0)
+
+
+if __name__ == "__main__":
+    unittest.main()
