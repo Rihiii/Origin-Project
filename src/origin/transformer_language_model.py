@@ -952,7 +952,6 @@ class TransformerLanguageModel:
                     )
                     if visible_text and on_token is not None:
                         on_token(visible_text)
-            elif on_token is not None:
             context = context[1:] + [next_id]
         return generated
 
