@@ -100,6 +100,10 @@ def main() -> None:
         raise SystemExit("epochs, layers, and batch-size must be positive.")
     if args.context_size <= 0 or args.model_dimension <= 0:
         raise SystemExit("context-size and model-dimension must be positive.")
+    if args.vocab_size < 257:
+        raise SystemExit("vocab-size must be at least 257 for byte-level BPE.")
+    if args.learning_rate <= 0:
+        raise SystemExit("learning-rate must be positive.")
     if args.model_dimension % 2:
         raise SystemExit("model-dimension must be divisible by 2 attention heads.")
 
@@ -121,7 +125,6 @@ def main() -> None:
     print("ORIGIN native training")
     print(f"Documents: {split_counts}")
     print(f"Vocabulary: {tokenizer.vocabulary_size} tokens")
-    print(f"Parameters: {sum(len(row) for row in model.embeddings) + sum(len(row) for row in model.output_weights)}+ transformer weights")
     print("Validation before:", model.evaluate(validation_samples))
 
     for epoch in range(1, args.epochs + 1):
