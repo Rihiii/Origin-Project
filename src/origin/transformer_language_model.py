@@ -910,6 +910,18 @@ class TransformerLanguageModel:
                         trial.decode(piece, final=final_step)
                     except UnicodeDecodeError:
                         continue
+                    pending = trial.getstate()[0]
+                    if pending and not final_step:
+                        lead = pending[0]
+                        expected_length = (
+                            2 if 0xC2 <= lead <= 0xDF else
+                            3 if 0xE0 <= lead <= 0xEF else
+                            4 if 0xF0 <= lead <= 0xF4 else 1
+                        )
+                        bytes_needed = max(0, expected_length - len(pending))
+                        remaining_steps = length - len(generated) - 1
+                        if remaining_steps < bytes_needed:
+                            continue
                     valid_candidates.append(token_id)
                 candidates = valid_candidates
                 if not candidates:
