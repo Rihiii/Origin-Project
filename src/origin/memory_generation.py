@@ -79,6 +79,8 @@ def generate_memory_augmented_response(
     memory_ids = tokenizer.encode(memory_text) if memory_text else []
     kept_memory = memory_ids[-memory_capacity:] if memory_capacity else []
     context_ids = (kept_memory + kept_query)[-model.context_size:]
+    # The language model API requires a fixed-size context; left-pad with UNK ID 0.
+    context_ids = ([0] * (model.context_size - len(context_ids))) + context_ids
     generated_ids = model.generate(
         context_ids, length=max_new_tokens, temperature=temperature,
         seed=seed, top_k=top_k,
