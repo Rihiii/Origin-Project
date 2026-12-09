@@ -326,8 +326,9 @@ def train_torch_sft(
         _atomic_save(payload, checkpoint, torch)
         accepted = True
 
-    if accepted:
-        model.load_state_dict(best_model_state)
+    # Restore the selected checkpoint weights even when the quality gate rejects
+    # every epoch; reports and test metrics must describe the saved model.
+    model.load_state_dict(best_model_state)
     final_validation = _evaluate(model, validation_loader, target_device, torch)
     final_test = _evaluate(model, test_loader, target_device, torch)
     return {
