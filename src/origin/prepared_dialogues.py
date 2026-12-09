@@ -8,8 +8,7 @@ import tempfile
 from pathlib import Path
 from collections.abc import Mapping
 
-from .dialogue_data import iter_dialogue_dataset, load_dialogue_dataset, save_dialogue_dataset, validate_dialogues
-from .dialogue_pipeline import split_dialogues
+from .dialogue_data import iter_dialogue_dataset, load_dialogue_dataset
 
 _SPLITS = ("train", "validation", "test")
 
@@ -108,13 +107,97 @@ def prepare_dialogue_splits(
     validation_ratio: float = 0.1,
     seed: int = 42,
 ) -> dict:
-    """Split JSONL by whole conversation and persist stable split files."""
-    records = load_dialogue_dataset(input_path)
-    splits = split_dialogues(records, train_ratio, validation_ratio, seed=seed)
+    """Stream source JSONL into deterministic, conversation-level split files."""
+    if not isinstance(train_ratio, (int, float)) or isinstance(train_ratio, bool):
+        raise TypeError("train_ratio must be numeric")
+    if not isinstance(validation_ratio, (int, float)) or isinstance(validation_ratio, bool):
+        raise TypeError("validation_ratio must be numeric")
+    if not 0 < train_ratio < 1 or not 0 < validation_ratio < 1:
+        raise ValueError("split ratios must be between 0 and 1")
+    if train_ratio + validation_ratio >= 1:
+        raise ValueError("train_ratio + validation_ratio must be less than 1")
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise TypeError("seed must be an integer")
+
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
-    for name in _SPLITS:
-        save_dialogue_dataset(destination / f"{name}.jsonl", splits[name])
+    temporary_files = []
+    with tempfile.TemporaryDirectory(prefix="origin-dialogue-split-") as temporary:
+        connection = sqlite3.connect(Path(temporary) / "source.sqlite3")
+        try:
+            connection.execute(
+                "CREATE TABLE dialogues (id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, payload TEXT NOT NULL)"
+            )
+            connection.execute(
+                "CREATE TABLE groups (fingerprint TEXT PRIMARY KEY, order_key TEXT NOT NULL)"
+            )
+            for record in iter_dialogue_dataset(input_path):
+                fingerprint = _fingerprint(record)
+                order_key = hashlib.sha256(
+                    f"{seed}:{fingerprint}".encode("utf-8")
+                ).hexdigest()
+                payload = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+                connection.execute(
+                    "INSERT INTO dialogues(fingerprint, payload) VALUES (?, ?)",
+                    (fingerprint, payload),
+                )
+                connection.execute(
+                    "INSERT OR IGNORE INTO groups(fingerprint, order_key) VALUES (?, ?)",
+                    (fingerprint, order_key),
+                )
+            connection.commit()
+            group_count = connection.execute("SELECT COUNT(*) FROM groups").fetchone()[0]
+            if group_count < 3:
+                raise ValueError(
+                    "at least three unique dialogues are required; exact duplicates "
+                    "are grouped to prevent train/validation/test leakage"
+                )
+            train_count = max(1, int(group_count * train_ratio))
+            validation_count = max(1, int(group_count * validation_ratio))
+            if train_count + validation_count >= group_count:
+                train_count = group_count - 2
+                validation_count = 1
+
+            connection.execute(
+                "CREATE TABLE assignments (fingerprint TEXT PRIMARY KEY, split TEXT NOT NULL, order_key TEXT NOT NULL)"
+            )
+            ordered_groups = connection.execute(
+                "SELECT fingerprint, order_key FROM groups ORDER BY order_key, fingerprint"
+            )
+            for index, (fingerprint, order_key) in enumerate(ordered_groups):
+                if index < train_count:
+                    split = "train"
+                elif index < train_count + validation_count:
+                    split = "validation"
+                else:
+                    split = "test"
+                connection.execute(
+                    "INSERT INTO assignments(fingerprint, split, order_key) VALUES (?, ?, ?)",
+                    (fingerprint, split, order_key),
+                )
+            connection.commit()
+
+            for name in _SPLITS:
+                temporary_path = destination / f".{name}.jsonl.tmp"
+                temporary_files.append(temporary_path)
+                with temporary_path.open("w", encoding="utf-8", newline="\n") as handle:
+                    rows = connection.execute(
+                        "SELECT d.payload FROM dialogues d JOIN assignments a "
+                        "ON a.fingerprint=d.fingerprint WHERE a.split=? "
+                        "ORDER BY a.order_key, d.id",
+                        (name,),
+                    )
+                    for (payload,) in rows:
+                        handle.write(payload + "\n")
+                temporary_path.replace(destination / f"{name}.jsonl")
+        finally:
+            connection.close()
+            for temporary_path in temporary_files:
+                try:
+                    temporary_path.unlink()
+                except FileNotFoundError:
+                    pass
+
     audit = audit_prepared_dialogues(destination)
     if not audit["ready_for_training_review"]:
         raise ValueError("prepared dialogue split audit failed: " + ", ".join(audit["errors"]))
@@ -124,6 +207,7 @@ def prepare_dialogue_splits(
         "validation": validation_ratio,
         "test": 1.0 - train_ratio - validation_ratio,
     }
+    audit["split_strategy"] = "disk_backed_seeded_hash_of_exact_dialogue_fingerprint"
     return audit
 
 
