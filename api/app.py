@@ -237,7 +237,7 @@ class TorchORIGINEngine:
             )
         answer = generated[len(prompt):]
         # Do not leak a subsequent role marker if the model continues past its answer.
-        for marker in ("\\n### ユーザー:", "\\n### ORIGIN:", "\\n### システム:"):
+        for marker in ("### ユーザー:", "### ORIGIN:", "### システム:"):
             if marker in answer:
                 answer = answer.split(marker, 1)[0]
         return answer.strip()
