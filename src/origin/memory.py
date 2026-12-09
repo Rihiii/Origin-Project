@@ -16,7 +16,7 @@ from typing import Any
 
 
 _SCHEMA_VERSION = 1
-_CJK_RUN = re.compile(r"[\\u3040-\\u30ff\\u3400-\\u9fff]+")
+_CJK_RUN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]+")
 _WORD = re.compile(r"[a-z0-9_]+", re.IGNORECASE)
 
 
@@ -97,7 +97,7 @@ class MemoryStore:
             ) as handle:
                 temporary_name = handle.name
                 json.dump(payload, handle, ensure_ascii=False, indent=2)
-                handle.write("\\n")
+                handle.write("\n")
             os.replace(temporary_name, self.path)
         finally:
             if temporary_name and os.path.exists(temporary_name):
@@ -156,7 +156,7 @@ class MemoryStore:
             result = dict(existing)
         else:
             digest = hashlib.sha256(
-                (category + "\\0" + content.casefold()).encode("utf-8")
+                (category + "\0" + content.casefold()).encode("utf-8")
             ).hexdigest()[:20]
             result = {
                 "id": digest,
