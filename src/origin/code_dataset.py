@@ -17,7 +17,9 @@ def _canonical(record: dict[str, Any]) -> str:
 
 
 def _fingerprint(record: dict[str, Any]) -> str:
-    return hashlib.sha256(_canonical(record).encode("utf-8")).hexdigest()
+    # IDs are bookkeeping, not task content: renaming a task must not hide leakage.
+    content = {key: value for key, value in record.items() if key != "id"}
+    return hashlib.sha256(_canonical(content).encode("utf-8")).hexdigest()
 
 
 def load_source_code_tasks(path: str | Path) -> list[dict[str, Any]]:
