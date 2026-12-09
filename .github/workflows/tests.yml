@@ -34,8 +34,8 @@ jobs:
         run: python -m py_compile examples/evaluate_origin.py src/origin/evaluation.py
       - name: Check ORIGIN programming evaluation syntax
         run: python -m py_compile examples/evaluate_origin_code.py examples/prepare_origin_code_tasks.py src/origin/code_tasks.py src/origin/code_dataset.py tests/test_code_tasks.py tests/test_code_dataset.py
-      - name: Check ORIGIN self-improvement and task proposal syntax
-        run: python -m py_compile src/origin/self_improvement.py src/origin/task_proposals.py examples/generate_architect_task_proposals.py tests/test_self_improvement_campaign.py tests/test_task_proposals.py
+      - name: Check ORIGIN self-improvement, sandbox and proposal review syntax
+        run: python -m py_compile src/origin/self_improvement.py src/origin/task_proposals.py src/origin/sandbox_runner.py src/origin/proposal_review.py examples/generate_architect_task_proposals.py examples/audit_architect_proposals.py examples/review_architect_proposal.py examples/evaluate_origin_code_sandboxed.py tests/test_self_improvement_campaign.py tests/test_task_proposals.py tests/test_sandbox_and_proposal_review.py
       - name: Check ORIGIN model family syntax
         run: python -m py_compile src/origin/model_family.py tests/test_model_family.py
       - name: Check ORIGIN dialogue audit CLI syntax
@@ -99,6 +99,8 @@ jobs:
         run: python -m examples.self_improvement_demo
       - name: Generate and verify Architect task proposals
         run: python -m examples.generate_architect_task_proposals --output /tmp/origin-generated-architect-proposals.jsonl && python -c "import json; rows=[json.loads(line) for line in open('/tmp/origin-generated-architect-proposals.jsonl', encoding='utf-8')]; assert len(rows) >= 10 and all(row['provenance']['review_status'] == 'draft' for row in rows)"
+      - name: Audit Architect proposal quality
+        run: python -m examples.audit_architect_proposals --input /tmp/origin-generated-architect-proposals.jsonl --output /tmp/origin-proposal-quality.json && python -c "import json; report=json.load(open('/tmp/origin-proposal-quality.json', encoding='utf-8')); assert report['summary']['all_static_checks_passed'] and report['automatic_approval'] is False"
       - name: Run memory demo
         run: python -m examples.memory_demo
       - name: Run memory-augmented generation demo
