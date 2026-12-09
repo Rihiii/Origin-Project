@@ -36,10 +36,11 @@ def generate_text(
     context = ([0] * max(0, model.context_size - len(prompt_ids)) + prompt_ids)[-model.context_size:]
     if not isinstance(stop_on_eos, bool):
         raise ValueError("stop_on_eos must be a boolean")
-    generated = model.generate(
-        context, length=max_new_tokens, temperature=temperature, seed=seed, top_k=top_k
-    )
     eos_id = getattr(tokenizer, "eos_token_id", None) if stop_on_eos else None
+    generated = model.generate(
+        context, length=max_new_tokens, temperature=temperature, seed=seed,
+        top_k=top_k, eos_token_id=eos_id,
+    )
     if eos_id is not None and eos_id in generated:
         generated = generated[:generated.index(eos_id)]
     return prompt + tokenizer.decode(generated)
