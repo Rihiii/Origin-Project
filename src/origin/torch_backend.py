@@ -122,14 +122,22 @@ def _build_cached_model_class():
                 past_length = past_key.shape[2]
                 key = torch.cat((past_key, key), dim=2)
                 value = torch.cat((past_value, value), dim=2)
-            scores = torch.matmul(query, key.transpose(-2, -1))
-            scores = scores / math.sqrt(self.head_dimension)
-            key_positions = torch.arange(key.shape[2], device=hidden.device)
-            query_positions = past_length + torch.arange(length, device=hidden.device)
-            causal = key_positions.unsqueeze(0) <= query_positions.unsqueeze(1)
-            scores = scores.masked_fill(~causal.view(1, 1, length, -1), float("-inf"))
-            weights = torch.softmax(scores.float(), dim=-1).to(dtype=query.dtype)
-            attended = torch.matmul(weights, value)
+            # SDPA dispatches to FlashAttention / memory-efficient kernels when supported.
+            if past_length == 0:
+                attended = torch.nn.functional.scaled_dot_product_attention(
+                    query, key, value, is_causal=True, dropout_p=0.0
+                )
+            elif length == 1:
+                attended = torch.nn.functional.scaled_dot_product_attention(
+                    query, key, value, is_causal=False, dropout_p=0.0
+                )
+            else:
+                key_positions = torch.arange(key.shape[2], device=hidden.device)
+                query_positions = past_length + torch.arange(length, device=hidden.device)
+                causal = key_positions.unsqueeze(0) <= query_positions.unsqueeze(1)
+                attended = torch.nn.functional.scaled_dot_product_attention(
+                    query, key, value, attn_mask=causal, is_causal=False, dropout_p=0.0
+                )
             attended = attended.transpose(1, 2).contiguous().view(batch, length, dimension)
             result = self.output(attended)
             present = (key, value) if use_cache else None
@@ -300,6 +308,32 @@ def _make_samples_mmap_dataset(samples, context_size, vocabulary_size, torch, *,
                 pass
     return MemoryMappedSamples(mapped, path)
 
+def _make_buffered_shuffle_sampler(dataset, torch, *, buffer_size=65536, seed=42):
+    """Bound shuffle memory for disk-backed datasets; avoids randperm(dataset_size)."""
+    if not isinstance(buffer_size, int) or isinstance(buffer_size, bool) or buffer_size <= 0:
+        raise ValueError("shuffle buffer size must be a positive integer")
+    class BufferedShuffleSampler(torch.utils.data.Sampler):
+        def __init__(self):
+            self.dataset = dataset
+            self.generator = torch.Generator()
+            self.generator.manual_seed(seed)
+        def __len__(self):
+            return len(self.dataset)
+        def __iter__(self):
+            size = len(self.dataset)
+            buffer = list(range(min(size, buffer_size)))
+            next_index = len(buffer)
+            while next_index < size and buffer:
+                slot = int(torch.randint(len(buffer), (1,), generator=self.generator).item())
+                yield buffer[slot]
+                buffer[slot] = next_index
+                next_index += 1
+            if buffer:
+                for slot in torch.randperm(len(buffer), generator=self.generator).tolist():
+                    yield buffer[slot]
+    return BufferedShuffleSampler()
+
+
 def _evaluate(model, loader, device, torch):
     model.eval()
     total_loss = 0.0
@@ -352,6 +386,7 @@ def train_torch_sft(
     resume_from: str | Path | None = None,
     quality_gate: bool = True,
     use_kv_cache: bool = True,
+    shuffle_buffer_size: int = 65536,
 ) -> dict[str, Any]:
     """Train assistant-only next-token samples; save best validation checkpoint."""
     torch, nn, DataLoader, TensorDataset = _torch()
@@ -393,20 +428,24 @@ def train_torch_sft(
     train_dataset = _make_samples_mmap_dataset(train_samples, context_size, vocabulary_size, torch)
     validation_dataset = _make_samples_mmap_dataset(validation_samples, context_size, vocabulary_size, torch)
     test_dataset = _make_samples_mmap_dataset(test_samples, context_size, vocabulary_size, torch)
-    train_loader_generator = torch.Generator()
-    train_loader_generator.manual_seed(seed)
+    train_sampler = _make_buffered_shuffle_sampler(
+        train_dataset, torch, buffer_size=shuffle_buffer_size, seed=seed
+    )
+    loader_options = {
+        "num_workers": num_workers,
+        "pin_memory": target_device.type == "cuda",
+        "persistent_workers": num_workers > 0,
+    }
+    if num_workers > 0:
+        loader_options["prefetch_factor"] = 2
     train_loader = DataLoader(
-        train_dataset, batch_size=batch_size, shuffle=True,
-        generator=train_loader_generator, num_workers=num_workers,
-        pin_memory=target_device.type == "cuda",
+        train_dataset, batch_size=batch_size, sampler=train_sampler, **loader_options
     )
     validation_loader = DataLoader(
-        validation_dataset, batch_size=batch_size, shuffle=False,
-        num_workers=num_workers, pin_memory=target_device.type == "cuda",
+        validation_dataset, batch_size=batch_size, shuffle=False, **loader_options
     )
     test_loader = DataLoader(
-        test_dataset, batch_size=batch_size, shuffle=False,
-        num_workers=num_workers, pin_memory=target_device.type == "cuda",
+        test_dataset, batch_size=batch_size, shuffle=False, **loader_options
     )
 
     architecture = "cached-v1" if use_kv_cache else "encoder-v1"
@@ -424,6 +463,12 @@ def train_torch_sft(
     checkpoint = Path(checkpoint_path)
     start_epoch = 0
     history = []
+    def make_optimizer():
+        return torch.optim.AdamW(
+            model.parameters(), lr=learning_rate, weight_decay=weight_decay,
+            fused=(target_device.type == "cuda"),
+        )
+
     if resume_from is not None:
         payload = torch.load(resume_from, map_location=target_device, weights_only=False)
         if payload.get("format") != "origin-torch-sft-checkpoint":
@@ -443,7 +488,7 @@ def train_torch_sft(
         model_config = {key: value for key, value in saved_config.items() if key != "architecture"}
         model = model_class(**model_config).to(target_device)
         model.load_state_dict(payload["model_state"])
-        optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+        optimizer = make_optimizer()
         optimizer.load_state_dict(payload["optimizer_state"])
         for group in optimizer.param_groups:
             group["lr"] = learning_rate
@@ -457,7 +502,7 @@ def train_torch_sft(
     else:
         model_config = {key: value for key, value in config.items() if key != "architecture"}
         model = model_class(**model_config).to(target_device)
-        optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+        optimizer = make_optimizer()
 
     baseline = _evaluate(model, validation_loader, target_device, torch)
     best_validation_loss = baseline["loss"]
@@ -579,6 +624,10 @@ def train_torch_sft(
         "device": str(target_device),
         "precision": precision,
         "gradient_accumulation_steps": gradient_accumulation_steps,
+        "attention_kernel": "pytorch_scaled_dot_product_attention",
+        "optimizer_fused": target_device.type == "cuda",
+        "shuffle_strategy": "bounded_buffer",
+        "shuffle_buffer_size": shuffle_buffer_size,
         "effective_batch_size": batch_size * gradient_accumulation_steps,
         "cuda_available": torch.cuda.is_available(),
         "cuda_device_name": torch.cuda.get_device_name(target_device) if target_device.type == "cuda" else None,
