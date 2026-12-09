@@ -157,7 +157,7 @@ def get_model_profile(model_id: str) -> ModelProfile:
 def validate_model_profiles(profiles: Iterable[ModelProfile] = MODEL_PROFILES) -> None:
     """Validate IDs, statuses, and non-empty specialist specifications."""
     seen: set[str] = set()
-    allowed_statuses = {"first_specialist", "proposed", "long_term", "trained", "available"}
+    allowed_statuses = {"first_specialist", "second_specialist", "proposed", "long_term", "trained", "available"}
     for profile in profiles:
         if not profile.model_id.startswith("origin-"):
             raise ValueError(f"model ID must start with 'origin-': {profile.model_id}")
