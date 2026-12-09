@@ -196,7 +196,7 @@ def generate_architect_task_proposals(
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".tmp")
     temporary.write_text(
-        "".join(json.dumps(task, ensure_ascii=False, sort_keys=True) + "\\n" for task in tasks),
+        "".join(json.dumps(task, ensure_ascii=False, sort_keys=True) + "\n" for task in tasks),
         encoding="utf-8",
     )
     temporary.replace(destination)
