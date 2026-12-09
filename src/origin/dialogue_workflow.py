@@ -10,6 +10,20 @@ from .context_analysis import analyze_dialogue_context_coverage
 from .transformer_language_model import TransformerLanguageModel
 
 
+def _build_training_texts(dialogues: list[dict]) -> list[str]:
+    """Build tokenizer corpus with the same message boundaries used for training.
+
+    User/system messages end with a newline in create_dialogue_samples; assistant
+    messages end at the dedicated EOS token instead.
+    """
+    return [
+        ROLE_PREFIX[message["role"]] + message["content"]
+        + ("\n" if message["role"] != "assistant" else "")
+        for dialogue in dialogues
+        for message in dialogue["messages"]
+    ]
+
+
 def train_dialogue_file(
     dataset_path: str | Path,
     checkpoint_path: str | Path,
@@ -35,11 +49,7 @@ def train_dialogue_file(
     splits = split_dialogues(
         dialogues, train_ratio, validation_ratio, seed=seed
     )
-    training_texts = [
-        ROLE_PREFIX[message["role"]] + message["content"]
-        for dialogue in splits["train"]
-        for message in dialogue["messages"]
-    ]
+    training_texts = _build_training_texts(splits["train"])
     tokenizer = ByteBPETokenizer(
         training_texts + list(ROLE_PREFIX.values()),
         vocab_size=vocab_size,
