@@ -169,6 +169,8 @@ def train_architect_from_reviewed_tasks(
         warnings.append(
             "Context size is below 512 tokens; longer software requirements may be truncated."
         )
+    if not benchmark["summary"]["complete"]:
+        warnings.append("Validation code benchmark is incomplete; Docker may be unavailable or generation returned empty source.")
     if not training_report["accepted"]:
         warnings.append(
             "The quality gate rejected all training epochs; the saved checkpoint is the baseline."
