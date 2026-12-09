@@ -1,0 +1,58 @@
+"""TransformerLanguageModelの統合テスト。"""
+import unittest
+
+from src.origin.tokenizer import CharacterTokenizer
+from src.origin.transformer_language_model import TransformerLanguageModel, encode_contexts
+
+
+class TransformerLanguageModelTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = "ABABACABABACABABAC"
+        self.tokenizer = CharacterTokenizer([self.text])
+        self.samples = encode_contexts(self.tokenizer, self.text, 3)
+
+    def test_predict_probability_shape_and_sum(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
+        )
+        probabilities = model.predict_proba(self.samples[0][0])
+        self.assertEqual(len(probabilities), self.tokenizer.vocabulary_size)
+        self.assertAlmostEqual(sum(probabilities), 1.0)
+
+    def test_training_updates_output_head_and_reduces_loss(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.08, seed=7
+        )
+        before = [row[:] for row in model.output_weights]
+        initial_loss = model.evaluate_loss(self.samples)
+        model.train(self.samples, epochs=80)
+        final_loss = model.evaluate_loss(self.samples)
+        self.assertNotEqual(model.output_weights, before)
+        self.assertLess(final_loss, initial_loss)
+
+    def test_generate_returns_requested_number_of_tokens(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
+        )
+        generated = model.generate(self.samples[0][0], length=5)
+        self.assertEqual(len(generated), 5)
+        self.assertTrue(all(0 <= token < self.tokenizer.vocabulary_size for token in generated))
+
+    def test_rejects_wrong_context_length(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
+        )
+        with self.assertRaises(ValueError):
+            model.predict_proba([1, 2])
+
+    def test_rejects_empty_training_samples(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
+        )
+        with self.assertRaises(ValueError):
+            model.train([], epochs=1)
+
+
+if __name__ == "__main__":
+    unittest.main()
