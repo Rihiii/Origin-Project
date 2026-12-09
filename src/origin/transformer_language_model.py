@@ -826,8 +826,9 @@ class TransformerLanguageModel:
         temperature: float = 0.0,
         seed: int | None = None,
         top_k: int | None = None,
+        eos_token_id: int | None = None,
     ) -> list[int]:
-        """自己回帰的に次トークンを生成します。top_kで候補を上位K件に制限できます。"""
+        """自己回帰生成。eos_token_idが出力された時点で即時終了します。"""
         if not isinstance(length, int) or isinstance(length, bool) or length < 0:
             raise ValueError("length must be a non-negative integer")
         if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
@@ -838,6 +839,11 @@ class TransformerLanguageModel:
             or top_k <= 0 or top_k > self.vocabulary_size
         ):
             raise ValueError("top_k must be between 1 and vocabulary_size")
+        if eos_token_id is not None and (
+            not isinstance(eos_token_id, int) or isinstance(eos_token_id, bool)
+            or not 0 <= eos_token_id < self.vocabulary_size
+        ):
+            raise ValueError("eos_token_id must be a valid vocabulary ID")
         context = list(seed_context)
         self._validate_context(context)
         rng = random.Random(seed)
@@ -862,6 +868,8 @@ class TransformerLanguageModel:
                 weights = [math.exp(value - maximum) for value in scaled]
                 next_id = rng.choices(candidates, weights=weights, k=1)[0]
             generated.append(next_id)
+            if eos_token_id is not None and next_id == eos_token_id:
+                break
             context = context[1:] + [next_id]
         return generated
 
