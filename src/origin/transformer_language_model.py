@@ -293,13 +293,14 @@ class TransformerLanguageModel:
                 return sum(sum_squares(item) for item in tree)
             return tree * tree
 
+        step_rate = rate
         def apply_gradient(parameters, gradients, scale):
             if isinstance(parameters, list):
                 for index in range(len(parameters)):
                     if isinstance(parameters[index], list):
                         apply_gradient(parameters[index], gradients[index], scale)
                     else:
-                        parameters[index] -= rate * scale * gradients[index]
+                        parameters[index] -= step_rate * scale * gradients[index]
 
         parameter_groups = self._trainable_parameter_groups()
         if optimizer != self._optimizer_name:
@@ -358,22 +359,9 @@ class TransformerLanguageModel:
                         current_rate = rate * (1.0 - progress)
 
                 if optimizer == "sgd":
+                    step_rate = current_rate
                     for parameters, gradients in zip(parameter_groups, gradient_buffer):
                         apply_gradient(parameters, gradients, clip_scale)
-                    if lr_schedule == "linear":
-                        # apply_gradient closes over the base rate; scale it for this step.
-                        factor = current_rate / rate
-                        if factor != 1.0:
-                            # SGD was applied above at the base rate; correct the difference.
-                            for parameters, gradients in zip(parameter_groups, gradient_buffer):
-                                def correct(p, g):
-                                    if isinstance(p, list):
-                                        for index in range(len(p)):
-                                            if isinstance(p[index], list):
-                                                correct(p[index], g[index])
-                                            else:
-                                                p[index] += rate * (1.0 - factor) * clip_scale * g[index]
-                                correct(parameters, gradients)
                 else:
                     state = self._adam_state
                     state["step"] += 1
