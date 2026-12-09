@@ -18,7 +18,7 @@ def _canonical(record: dict[str, Any]) -> str:
 
 def _fingerprint(record: dict[str, Any]) -> str:
     # IDs are bookkeeping, not task content: renaming a task must not hide leakage.
-    content = {key: value for key, value in record.items() if key not in {"id", "provenance"}}
+    content = {key: value for key, value in record.items() if key not in {"id", "provenance", "reference_solution"}}
     return hashlib.sha256(_canonical(content).encode("utf-8")).hexdigest()
 
 
