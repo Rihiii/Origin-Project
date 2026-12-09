@@ -55,7 +55,7 @@ class ORIGINAPITests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 401)
 
-    def test_openai_compatible_chat_response_and_usage(self):
+    def test_model_profiles_are_visible_but_not_advertised_as_available_checkpoints(self):\n        response = self.client.get(\n            "/v1/model-profiles", headers={"Authorization": f"Bearer {self.key}"}\n        )\n        self.assertEqual(response.status_code, 200)\n        body = response.json()\n        self.assertEqual(body["available_model_ids"], ["origin"])\n        profiles = {item["id"]: item for item in body["data"]}\n        self.assertEqual(profiles["origin-architect"]["status"], "first_specialist")\n        self.assertEqual(profiles["origin-oracle"]["status"], "second_specialist")\n        self.assertIn("not independently trained", body["note"])\n\n    def test_model_profiles_require_api_key(self):\n        response = self.client.get("/v1/model-profiles")\n        self.assertEqual(response.status_code, 401)\n\n    def test_openai_compatible_chat_response_and_usage(self):
         response = self.client.post(
             "/v1/chat/completions",
             headers={"Authorization": f"Bearer {self.key}"},
