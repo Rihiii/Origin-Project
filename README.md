@@ -1480,3 +1480,30 @@ PyTorchはPCのPython・GPUドライバーに合う公式インストール手�
 詳細：[docs/ORIGIN_TORCH_BACKEND.md](docs/ORIGIN_TORCH_BACKEND.md)
 
 **制限:** 初版はサンプルをホストRAM上のTensorへ展開します。巨大コーパス向けストリーミング、混合精度、分散学習、勾配蓄積、LR schedulerは未実装です。GPU速度・必要VRAMは実機とPyTorchビルドで変わります。学習を実行した事実や日本語品質の向上を示すものではありません。
+
+
+## Phase 48 — PyTorch勾配蓄積のサンプル単位補正
+
+PyTorch SFTバックエンドの勾配蓄積を修正しました。最終ミニバッチのサイズが通常バッチより小さい場合でも、各サンプルが等しい重みで損失に寄与するように、実際のサンプル数で損失を重み付けします。
+
+- 不完全な最終ミニバッチを含む勾配蓄積をサンプル数ベースで補正
+- 同じ初期seed・同じデータで、勾配蓄積と通常の大きなバッチの更新結果を比較する回帰テストを追加
+- 既存の純Pythonモデル、PyTorch checkpoint形式、API契約は変更しない
+
+## Phase 49 — Swift iOSアプリとPython ORIGIN APIの接続
+
+iOSアプリのチャット経路を、端末内のローカル推論からPython ORIGIN APIへのリモート推論へ切り替えました。SwiftはネイティブUIとAPIクライアントを担当し、モデル重み・Tokenizer・推論エンジンはPythonサーバー側で管理します。
+
+- `ios/ORIGIN/ORIGINAPIClient.swift`: HTTPS対応の非同期APIクライアント
+- `POST /v1/chat/completions` に会話履歴を送信し、ORIGINの応答を受信
+- APIキーはiOS Keychainに保存し、ソースコードやUserDefaultsへ保存しない
+- APIサーバーURLはアプリ設定から変更可能
+- API未設定時は設定画面を案内し、ローカルチェックポイントをサーバー推論と誤認させない
+- 既存Python APIのBearer認証・レート制限・使用量記録・管理者キー発行を利用
+- Xcodeプロジェクトへ新しいSwiftファイルを登録
+
+### APIサーバーの準備
+
+起動方法、チェックポイント指定、管理者キーからiOS用APIキーを発行する手順、HTTPS運用上の注意は [docs/ORIGIN_API.md](docs/ORIGIN_API.md) を参照してください。
+
+**現在の制限:** iOSクライアントは非ストリーミングJSON応答を使用します。公開HTTPSサーバーのデプロイ、実際のチェックポイント配置、実機からの接続確認はサーバー環境が必要です。GitHub ActionsのiOSビルド成功だけでは公開APIの稼働を意味しません。次段階ではストリーミング応答、API接続テスト、実機通信確認を追加します。
