@@ -830,8 +830,10 @@ class TransformerLanguageModel:
         seed: int | None = None,
         top_k: int | None = None,
         eos_token_id: int | None = None,
+        repetition_penalty: float = 1.0,
+        repetition_window: int = 0,
     ) -> list[int]:
-        """自己回帰生成。eos_token_idが出力された時点で即時終了します。"""
+        """自己回帰生成。必要に応じて直近の生成トークンへの反復ペナルティを適用します。"""
         if not isinstance(length, int) or isinstance(length, bool) or length < 0:
             raise ValueError("length must be a non-negative integer")
         if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
@@ -847,24 +849,37 @@ class TransformerLanguageModel:
             or not 0 <= eos_token_id < self.vocabulary_size
         ):
             raise ValueError("eos_token_id must be a valid vocabulary ID")
+        if (not isinstance(repetition_penalty, (int, float))
+                or isinstance(repetition_penalty, bool)
+                or not math.isfinite(repetition_penalty)
+                or repetition_penalty < 1.0):
+            raise ValueError("repetition_penalty must be a finite number >= 1")
+        if (not isinstance(repetition_window, int)
+                or isinstance(repetition_window, bool) or repetition_window < 0):
+            raise ValueError("repetition_window must be a non-negative integer")
         context = list(seed_context)
         self._validate_context(context)
         rng = random.Random(seed)
         generated: list[int] = []
         for _ in range(length):
             probabilities = self.predict_proba(context)
+            adjusted = list(probabilities)
+            if repetition_penalty > 1.0 and repetition_window:
+                repeated = set(generated[-repetition_window:])
+                for token_id in repeated:
+                    adjusted[token_id] /= repetition_penalty
             candidates = list(range(self.vocabulary_size))
             if top_k is not None:
                 candidates = sorted(
-                    candidates, key=lambda token_id: (-probabilities[token_id], token_id)
+                    candidates, key=lambda token_id: (-adjusted[token_id], token_id)
                 )[:top_k]
             if temperature == 0:
                 next_id = candidates[0] if top_k is not None else max(
-                    range(self.vocabulary_size), key=probabilities.__getitem__
+                    range(self.vocabulary_size), key=adjusted.__getitem__
                 )
             else:
                 scaled = [
-                    math.log(max(probabilities[token_id], 1e-12)) / temperature
+                    math.log(max(adjusted[token_id], 1e-12)) / temperature
                     for token_id in candidates
                 ]
                 maximum = max(scaled)
