@@ -1349,6 +1349,7 @@ The same `repetition_penalty` and `repetition_window` options are available on `
 
 - Candidate tokens that would create an invalid UTF-8 sequence are filtered before greedy or sampled selection.
 - EOS is allowed only at a UTF-8 character boundary.
+- The decoder looks ahead at the remaining token budget, avoiding a multi-byte character start that cannot be completed before generation ends.
 - The final generated token must leave a complete UTF-8 sequence; incomplete trailing characters are not returned.
 - CharacterTokenizer and Unicode BPETokenizer keep their existing generation path.
 
