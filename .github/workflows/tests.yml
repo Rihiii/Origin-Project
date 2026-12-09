@@ -36,8 +36,8 @@ jobs:
         run: python -m py_compile examples/evaluate_origin_code.py examples/evaluate_origin_multi_file.py examples/prepare_origin_code_tasks.py src/origin/code_tasks.py src/origin/code_dataset.py src/origin/multi_file_workspace.py tests/test_code_tasks.py tests/test_code_dataset.py tests/test_multi_file_workspace.py
       - name: Check ORIGIN self-improvement, sandbox and proposal review syntax
         run: python -m py_compile src/origin/self_improvement.py src/origin/task_proposals.py src/origin/sandbox_runner.py src/origin/proposal_review.py examples/generate_architect_task_proposals.py examples/audit_architect_proposals.py examples/review_architect_proposal.py examples/evaluate_origin_code_sandboxed.py examples/benchmark_origin_architect.py examples/compare_origin_architect_benchmarks.py examples/promote_origin_architect_checkpoint.py examples/train_origin_architect.py src/origin/architect_benchmark.py src/origin/architect_training.py tests/test_architect_benchmark.py tests/test_architect_training.py tests/test_self_improvement_campaign.py tests/test_task_proposals.py tests/test_sandbox_and_proposal_review.py
-      - name: Check ORIGIN model family syntax
-        run: python -m py_compile src/origin/model_family.py tests/test_model_family.py
+      - name: Check ORIGIN model family and Oracle evaluation syntax
+        run: python -m py_compile src/origin/model_family.py src/origin/oracle_evaluation.py examples/evaluate_origin_oracle.py tests/test_model_family.py tests/test_oracle_evaluation.py
       - name: Check ORIGIN dialogue audit CLI syntax
         run: python -m py_compile examples/audit_origin_dialogues.py src/origin/dialogue_audit.py
       - name: Check ORIGIN tokenizer analysis CLI syntax
