@@ -64,16 +64,16 @@ class BPETokenizerTests(unittest.TestCase):
             BPETokenizer.from_dict(payload)
 
     def test_next_token_dataset_accepts_bpe_tokenizer(self) -> None:
-        samples = create_next_character_samples(self.tokenizer, "abababababab", 2)
+        samples = create_next_character_samples(self.tokenizer, "abababababab", 1)
         self.assertTrue(samples)
-        self.assertTrue(all(len(context) == 2 for context, _ in samples))
+        self.assertTrue(all(len(context) == 1 for context, _ in samples))
 
     def test_transformer_checkpoint_preserves_bpe_tokenizer(self) -> None:
         tokenizer = self.tokenizer
-        samples = create_next_character_samples(tokenizer, "abababababab", 2)
+        samples = create_next_character_samples(tokenizer, "abababababab", 1)
         model = TransformerLanguageModel(
             tokenizer.vocabulary_size,
-            context_size=2,
+            context_size=1,
             model_dimension=4,
             num_heads=2,
             seed=37,
