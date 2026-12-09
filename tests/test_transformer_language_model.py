@@ -57,6 +57,38 @@ class TransformerLanguageModelTests(unittest.TestCase):
         model.train(self.samples, epochs=100)
         self.assertLess(model.evaluate_loss(self.samples), initial_loss)
 
+
+    def test_checkpoint_restores_predictions_parameters_and_vocabulary(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.01, seed=31
+        )
+        model.train(self.samples, epochs=3)
+        expected = model.predict_proba(self.samples[0][0])
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin.json"
+            model.save_checkpoint(checkpoint, self.tokenizer)
+            restored, restored_tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint)
+        self.assertEqual(restored_tokenizer.vocabulary, self.tokenizer.vocabulary)
+        actual = restored.predict_proba(self.samples[0][0])
+        for left, right in zip(expected, actual):
+            self.assertAlmostEqual(left, right, places=12)
+
+    def test_checkpoint_rejects_wrong_vocabulary(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
+        )
+        other_tokenizer = CharacterTokenizer(["XYZ"])
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                model.save_checkpoint(Path(directory) / "bad.json", other_tokenizer)
+
     def test_generate_returns_requested_number_of_tokens(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
