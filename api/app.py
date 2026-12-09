@@ -203,6 +203,47 @@ class ORIGINEngine:
         return result["answer"]
 
 
+def _fit_torch_dialogue_prompt(tokenizer, context_size: int, messages: list[dict]) -> tuple[str, bool]:
+    """Fit an API conversation by dropping oldest complete exchanges.
+
+    The newest user message is retained even when it alone exceeds the context.
+    """
+    from src.origin.dialogue_data import format_dialogue_prompt
+
+    if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
+        raise ValueError("context_size must be a positive integer")
+    system_text = "\\n\\n".join(
+        item["content"] for item in messages if item["role"] == "system"
+    )
+    history = [
+        {"role": item["role"], "content": item["content"]}
+        for item in messages if item["role"] in {"user", "assistant"}
+    ]
+    if not history or history[-1]["role"] != "user":
+        raise ValueError("the last message must have role 'user'")
+
+    def compose(include_system: bool) -> str:
+        records = ([{"role": "system", "content": system_text}]
+                   if include_system and system_text else [])
+        records.extend(history)
+        return format_dialogue_prompt(records, include_final_assistant_prefix=True)
+
+    include_system = bool(system_text)
+    prompt = compose(include_system)
+    truncated = False
+    while len(tokenizer.encode(prompt)) > context_size and len(history) >= 3:
+        if history[0]["role"] != "user" or history[1]["role"] != "assistant":
+            break
+        history = history[2:]
+        truncated = True
+        prompt = compose(include_system)
+    if len(tokenizer.encode(prompt)) > context_size and include_system:
+        include_system = False
+        truncated = True
+        prompt = compose(include_system)
+    return prompt, truncated
+
+
 class TorchORIGINEngine:
     """Loads and serves a locally trained ORIGIN PyTorch SFT checkpoint."""
 
@@ -217,19 +258,11 @@ class TorchORIGINEngine:
         self._inference_lock = threading.Lock()
 
     def reply(self, messages: list[dict], *, max_tokens: int, temperature: float) -> str:
-        from src.origin.dialogue_data import format_dialogue_prompt
         from src.origin.torch_backend import generate_torch_text
 
-        history = []
-        system_messages = [item["content"] for item in messages if item["role"] == "system"]
-        for item in messages:
-            if item["role"] in {"user", "assistant"}:
-                history.append({"role": item["role"], "content": item["content"]})
-        if not history or history[-1]["role"] != "user":
-            raise ValueError("the last message must have role 'user'")
-        if system_messages:
-            history.insert(0, {"role": "system", "content": "\n\n".join(system_messages)})
-        prompt = format_dialogue_prompt(history, include_final_assistant_prefix=True)
+        prompt, _history_truncated = _fit_torch_dialogue_prompt(
+            self.tokenizer, self.model.context_size, messages
+        )
         with self._inference_lock:
             generated = generate_torch_text(
                 self.model, self.tokenizer, prompt,
