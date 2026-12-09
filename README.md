@@ -661,3 +661,41 @@ Tokenizerの語彙はTrain文書だけから構築してください。Validatio
 
 ### メモリと速度の制約
 `TextBatchLoader` は文書ごとに文字ID列を作り、学習サンプル全体は一括生成しません。`shuffle_buffer_size` がシャッフル時に保持するサンプル数の上限です。ただし、現在の文字単位TokenizerとPython実装は教育・小規模実験向けです。巨大コーパスやGPU学習向けの高速実装ではなく、1文書自体が大きい場合はその文書の文字ID列を一時的に保持します。
+## Phase 26 — BPEサブワードTokenizer
+
+`BPETokenizer` を追加し、文字の隣接ペアのうち頻出するものを順番に結合して、学習コーパス専用のサブワード語彙を構築できるようにしました。Unicode文字を基礎単位にするため、日本語も扱えます。外部ライブラリは不要です。
+
+### 追加機能
+- `BPETokenizer(texts, vocab_size=1000, min_frequency=2)`: 学習文章から決定的なBPE語彙とmerge規則を学習
+- `encode` / `decode`: 文字列とトークンID列を相互変換。未知文字はUNK IDへ変換
+- `merge_rules`: 学習された結合規則を確認
+- `to_dict` / `from_dict`: 語彙とmerge順序をJSON互換形式で保存・復元
+- 次トークン学習データ生成と既存TransformerでBPE ID列を利用可能
+- Transformer checkpoint version 4でBPE tokenizerをモデルと一緒に保存・復元。version 1〜3の既存チェックポイント読み込みも維持
+
+### Windowsで試す
+
+```powershell
+python -m unittest discover -s tests -v
+python -m examples.bpe_tokenizer_demo
+```
+
+### 使用例
+
+```python
+from src.origin import BPETokenizer, TransformerLanguageModel
+from src.origin.sequence_dataset import create_next_character_samples
+
+train_texts = ["同じ文章パターンを学習します。", "文章を小さな単位に分けます。"]
+tokenizer = BPETokenizer(train_texts, vocab_size=500, min_frequency=2)
+samples = create_next_character_samples(tokenizer, train_texts[0], context_size=8)
+model = TransformerLanguageModel(tokenizer.vocabulary_size, context_size=8)
+model.train(samples, epochs=10, optimizer="adam")
+model.save_checkpoint("origin_bpe.json", tokenizer)
+```
+
+### 注意点・制限
+- BPE語彙は必ずTrain文章だけから学習してください。Validation/TestをTokenizer学習に混ぜるとデータ漏洩になります。
+- 今回はUnicode文字を基礎単位とする簡易BPEです。標準的なbyte-level BPEとは異なり、未知のUnicode文字はUNKになります。
+- トークン数が減るかどうかは文章と学習済み語彙によります。短い文章や未知の文章で必ず圧縮されるわけではありません。
+- BPEは表現を圧縮する仕組みであり、それ自体が意味理解を実現するわけではありません。
