@@ -1243,3 +1243,31 @@ print(report["training"]["test_metrics"])
 **この段階のiOSアプリは、チャットUIとチェックポイント情報の読み込みまでです。iOS上でのTransformer推論はまだ実装されていません。** メッセージを送ると推論エンジン未移植であることを案内します。Python版チェックポイントを読み込めることと、iPhone上で回答生成できることは別です。
 
 次段階では、Python版のTransformer（Embedding / Causal Attention / LayerNorm / FFN / ByteBPE / EOS / sampling）をSwiftとAccelerate等で移植し、Python版との数値一致テストを作ってから実際の回答生成を有効化します。Simulatorビルド成功は実機動作や署名済みIPAの完成を意味しません。
+
+
+## Phase 43 — iOS端末内のORIGIN推論エンジン（初期移植）
+
+`ios/ORIGIN/ORIGINRuntime.swift` を追加し、Python版のByte BPE + Transformer推論をSwiftへ移植しました。
+
+### 実装内容
+
+- ORIGIN checkpoint JSONの読み込みとモデル重み形状の検証
+- ByteBPETokenizerのUTF-8バイト符号化、学習済みmerge適用、特殊トークン/EOS、デコード
+- Python版と同じSin/Cos位置エンコーディング
+- Causal Multi-Head Self-Attention（未来位置を参照しないマスク）
+- 残差接続、Layer Normalization（epsilon=1e-5）
+- ReLU Feed Forward Network
+- 出力Softmax相当のlogit最大値によるGreedy生成
+- EOSで生成終了
+- チャット画面から推論をバックグラウンド実行し、結果を表示
+- 推論はiPhone内で完結し、外部AI APIを呼び出さない
+
+### 対応チェックポイント
+
+現時点では、Phase 40以降の `byte_bpe` Tokenizerを含むVersion 5形式を対象とします。Character / codepoint BPE Tokenizerや旧形式は明示的に未対応です。学習時と同じ会話形式でプロンプトを構築します。
+
+### 注意事項
+
+これは初期移植です。iOS上の推論実行・Swiftコンパイル・Pythonとの数値一致はGitHub Actionsの結果を確認中です。数値演算の順序や浮動小数点差により完全一致しない可能性があるため、次の作業では固定チェックポイントを使ったPython / Swiftのtokenizer・logit比較テストを追加します。大きなモデルではJSON読み込み時のメモリ消費や生成速度も測定が必要です。
+
+**重要:** iOSアプリがByte BPE以外のチェックポイントを読み込めない場合は、Python側でByteBPETokenizerを使用して学習・保存してください。署名はXcode側で利用者自身のApple Developer設定を行ってください。
