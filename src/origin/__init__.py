@@ -9,5 +9,6 @@ from .neural_network import NeuralNetwork
 from .perceptron import Perceptron
 from .sequence_dataset import create_next_character_samples
 from .tokenizer import CharacterTokenizer
+from .transformer_block import TransformerBlock, layer_normalize
 
-__all__ = ["CharacterLanguageModel", "CharacterTokenizer", "EmbeddingLanguageModel", "MultiHeadSelfAttention", "NeuralNetwork", "Perceptron", "create_next_character_samples", "positional_encoding", "scaled_dot_product_attention", "split_text_corpus"]
+__all__ = ["CharacterLanguageModel", "CharacterTokenizer", "EmbeddingLanguageModel", "MultiHeadSelfAttention", "NeuralNetwork", "Perceptron", "create_next_character_samples", "positional_encoding", "scaled_dot_product_attention", "split_text_corpus", "TransformerBlock", "layer_normalize"]
