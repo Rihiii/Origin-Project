@@ -989,3 +989,24 @@ print(result["answer"])
 ### 制限
 
 この機能は会話履歴をプロンプトへ再投入する軽量な会話ラッパーです。モデル自体に会話の意味理解が新しく備わるわけではありません。長い履歴はコンテキスト上限により切り詰められます。停止文字列はTokenizerが表現でき、モデルがその文字列を生成できるよう学習されている必要があります。専用のEOSトークンや停止トークンの学習、会話データでの本格的な追加学習は今後の課題です。
+
+
+## Phase 37 — 会話データセットと返答終了の教師信号
+
+複数ターンの会話を `system` / `user` / `assistant` の役割付きJSONLとして検証・保存・読み込みできるようにしました。会話は任意のsystemメッセージから始められ、userとassistantが交互に続き、assistantの返答で終わる必要があります。
+
+- `validate_dialogues`: ロール順序・空メッセージを検証
+- `save_dialogue_dataset` / `load_dialogue_dataset`: UTF-8 JSONL入出力
+- `format_dialogue_prompt`: ロール付きプロンプトを生成
+- `create_dialogue_samples`: assistantの返答部分だけを教師対象にし、user/systemの文章は損失対象から除外
+- 各assistant返答の末尾に `END_TURN_TEXT` を追加し、返答終了の文字列を教師データに含める
+
+```python
+from src.origin import BPETokenizer, TransformerLanguageModel, create_dialogue_samples
+from src.origin.dialogue_data import END_TURN_TEXT
+
+# tokenizer corpusには会話文・ロールラベル・END_TURN_TEXTを含めて構築します。
+# tokenizerの語彙数を確定してからモデルを作成してください。
+```
+
+**重要な制限:** 現段階の終了マーカーは専用の1トークンIDではなく、通常の文字列を既存Tokenizerで符号化したものです。既存モデルの語彙数やチェックポイント形式を変更せず安全性を保つための段階的実装です。専用EOS ID、EOS IDでの生成停止、既存チェックポイントの語彙拡張移行は次段階で行います。終了文字列を学習データに含めただけで、自然な会話能力が得られるわけではありません。
