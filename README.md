@@ -1455,3 +1455,28 @@ Windows PCでORIGINを学習する前に、実行環境とモデル規模を確�
 見積もりは数値配列の理論的な下限です。Pythonオブジェクト、勾配、Activation、データセット、一時バッファのメモリは含まれません。実際の必要メモリや学習速度を保証するものではありません。
 
 **次の大きな工程:** この診断結果を使い、実機に合うPyTorchベースの高速学習バックエンドを別実装として追加し、現行純Python版との数値・品質比較を行います。現行版を壊さず切り替え可能にする方針です。
+
+
+## Phase 47 — Optional PyTorch/CUDA会話学習バックエンド
+
+既存の純Pythonモデルを残したまま、PyTorchによる別系統のDecoder-only Transformerを追加しました。
+
+- 既存ByteBPE Tokenizer、保存済みTrain/Validation/Test分割、assistant-only sample builderを再利用
+- User/Systemメッセージは文脈、Assistant回答とEOSだけを学習ターゲットとして維持
+- PyTorch TransformerEncoder、因果Attention mask、AdamW、勾配クリッピング、ミニバッチ学習
+- `--device auto|cpu|cuda|cuda:0` で実行先を選択
+- Validation lossで最良重みを保存し、Test splitは最後に一度だけ評価
+- Tokenizer/モデル構成が一致する場合のcheckpoint再開、AdamW状態・乱数状態の保存
+- 既存JSON checkpointとは別の `.pt` 形式。元の純Pythonモデルとの互換性はありません
+- PyTorchは任意依存。通常のORIGIN環境へ勝手にインストールされません
+
+### Windows
+
+PyTorchはPCのPython・GPUドライバーに合う公式インストール手順で導入してください。その後：
+
+    python -m pip install -r requirements-torch.txt
+    python -m examples.train_origin_torch_sft --split-dir data/dialogues/processed --checkpoint checkpoints/origin-torch-sft.pt --device auto
+
+詳細：[docs/ORIGIN_TORCH_BACKEND.md](docs/ORIGIN_TORCH_BACKEND.md)
+
+**制限:** 初版はサンプルをホストRAM上のTensorへ展開します。巨大コーパス向けストリーミング、混合精度、分散学習、勾配蓄積、LR schedulerは未実装です。GPU速度・必要VRAMは実機とPyTorchビルドで変わります。学習を実行した事実や日本語品質の向上を示すものではありません。
