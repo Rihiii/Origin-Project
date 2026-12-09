@@ -140,9 +140,6 @@ def train_prepared_dialogues(
             "Only data with appropriate rights, consent and privacy review should be used.",
         ],
     }
-    report_file = Path(report_path)
-    report_file.parent.mkdir(parents=True, exist_ok=True)
-    report_file.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     if audit_log_path is not None:
         audit_result = {
             **training.get("training", {}),
@@ -160,4 +157,7 @@ def train_prepared_dialogues(
             },
             documents=training_texts,
         )
+    report_file = Path(report_path)
+    report_file.parent.mkdir(parents=True, exist_ok=True)
+    report_file.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return report
