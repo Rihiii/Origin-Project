@@ -1010,3 +1010,18 @@ from src.origin.dialogue_data import END_TURN_TEXT
 ```
 
 **重要な制限:** 現段階の終了マーカーは専用の1トークンIDではなく、通常の文字列を既存Tokenizerで符号化したものです。既存モデルの語彙数やチェックポイント形式を変更せず安全性を保つための段階的実装です。専用EOS ID、EOS IDでの生成停止、既存チェックポイントの語彙拡張移行は次段階で行います。終了文字列を学習データに含めただけで、自然な会話能力が得られるわけではありません。
+
+
+## Phase 38 — 専用EOSトークンと返答終了制御
+
+- `<|end_turn|>` をTokenizer語彙の末尾へ専用IDとして追加。既存トークンIDは変わりません。
+- CharacterTokenizer / BPETokenizerの両方でEOS文字列を1トークンとしてencode/decode。
+- TokenizerのJSON形式にspecial_tokensを保存し、旧形式（special_tokensなし）も読み込み可能。
+- 会話学習サンプルではassistant返答の終端をEOS ID 1個で教師データ化。
+- `generate_text` と `ConversationSession.reply` はEOS IDが出た時点で返答を終了。
+- `TransformerLanguageModel.resize_vocabulary(new_size)` で既存モデルにも語彙行を追加可能。既存の埋め込み・出力行は保持し、形状が変わるAdam状態は安全のためリセット。
+- チェックポイント形式をv5へ更新。v1〜v4も読み込み対象として維持。
+
+**既存モデルを会話学習へ移行する手順:** 先にTokenizerへEOSを登録し、`model.resize_vocabulary(tokenizer.vocabulary_size)` を実行してから新しいチェックポイントを保存します。学習済みのEOS出力行はランダム初期化なので、会話データで学習する必要があります。
+
+**制限:** EOSは終了位置を制御する仕組みであり、返答内容の意味や正確さを改善するものではありません。EOSを学習していないモデルが自然に適切な位置でEOSを出すとは限りません。
