@@ -744,3 +744,27 @@ print(scores)
 ```
 
 これは文字列の表層的な重なりを測る指標です。意味が同じ別表現を低く評価することがあり、文章の自然さ・事実性・推論能力を保証しません。評価結果は、同じTokenizer・同じデータ分割・同じ前処理で比較する実験補助として使います。
+
+
+## Phase 29 — 学習データの品質チェック
+
+`filter_training_documents` を追加し、学習データをモデルへ渡す前に、確認可能なルールで選別できるようにしました。
+
+- 短すぎる文書を除外
+- 文字の種類が極端に少ない文書を除外
+- 同じ文字の過剰な繰り返しを検出
+- 大文字・小文字を区別しない重複文書を除外（設定で無効化可能）
+- 採用文書・除外理由・文字数や多様性の指標・集計値を返す
+
+使用例：
+
+```python
+from src.origin import filter_training_documents, split_document_corpus
+
+report = filter_training_documents(documents, min_characters=12)
+train, validation, test = split_document_corpus(report["accepted"])
+print(report["summary"])
+print(report["rejected"])
+```
+
+品質フィルターは明示的なルールベースです。事実誤認、危険な内容、意味の有用性、文法の正しさは判定できません。必ず除外理由を確認し、必要なら閾値を調整してください。重複除去後にTrain / Validation / Testへ分割し、同一文書が複数splitへ入ることを避けます。
