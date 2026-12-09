@@ -22,13 +22,15 @@ model = TransformerLanguageModel(
     num_heads=2,
     learning_rate=0.02,
     seed=42,
+    num_layers=2,
 )
 
 print(f"語彙数: {tokenizer.vocabulary_size}")
+print(f"Transformer Block数: {model.num_layers}")
 print(f"サンプル数 train/validation/test: {len(train_samples)}/{len(validation_samples)}/{len(test_samples)}")
 print("学習前 train:", model.evaluate(train_samples))
 print("学習前 validation:", model.evaluate(validation_samples))
-history = model.train(train_samples, epochs=120)
+history = model.train(train_samples, epochs=30)
 print("学習後 train:", model.evaluate(train_samples))
 print("学習後 validation:", model.evaluate(validation_samples))
 print(f"最終epoch loss: {history[-1]:.4f}")
