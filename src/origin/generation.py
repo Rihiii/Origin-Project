@@ -51,18 +51,48 @@ def generate_text(
 
 
 def evaluate_generation(text: str) -> dict[str, float | int]:
-    """生成品質の簡易診断値を返す（意味・事実の正しさは評価しない）。"""
+    """生成文の反復・置換文字を診断する（意味や事実の正しさは評価しない）。
+
+    distinct_n は異なるn-gramの割合、repetition_rate_n はその補数。
+    U+FFFDはUTF-8等のデコード時に置換が発生した可能性を示す。
+    """
+    from collections import Counter
+
     if not isinstance(text, str):
         raise TypeError("text must be a string")
-    tokens = list(text)
-    count = len(tokens)
-    unique = len(set(tokens))
-    return {
+
+    characters = list(text)
+    count = len(characters)
+    unique = len(set(characters))
+    replacement_count = text.count("\uFFFD")
+    metrics: dict[str, float | int] = {
         "characters": count,
         "unique_characters": unique,
         "distinct_1": unique / count if count else 0.0,
         "repetition_rate": 1.0 - unique / count if count else 0.0,
+        "replacement_characters": replacement_count,
+        "replacement_rate": replacement_count / count if count else 0.0,
     }
+
+    for n in (2, 3):
+        grams = [tuple(characters[index:index + n])
+                 for index in range(max(0, count - n + 1))]
+        total = len(grams)
+        distinct = len(set(grams))
+        metrics[f"distinct_{n}"] = distinct / total if total else 0.0
+        metrics[f"repetition_rate_{n}"] = 1.0 - distinct / total if total else 0.0
+        repeated = sum(amount - 1 for amount in Counter(grams).values() if amount > 1)
+        metrics[f"repeated_{n}gram_count"] = repeated
+
+    longest_run = 0
+    current_run = 0
+    previous = None
+    for character in characters:
+        current_run = current_run + 1 if character == previous else 1
+        longest_run = max(longest_run, current_run)
+        previous = character
+    metrics["longest_repeated_character_run"] = longest_run
+    return metrics
 
 
 def compare_generation_to_references(
