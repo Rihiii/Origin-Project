@@ -835,6 +835,7 @@ class TransformerLanguageModel:
         repetition_window: int = 0,
         utf8_token_bytes: Sequence[bytes | None] | None = None,
         utf8_prefix: bytes = b"",
+        utf8_final: bool = True,
     ) -> list[int]:
         """自己回帰生成。ByteBPEでは任意でUTF-8として有効な出力だけを選択します。"""
         if not isinstance(length, int) or isinstance(length, bool) or length < 0:
@@ -860,6 +861,8 @@ class TransformerLanguageModel:
         if (not isinstance(repetition_window, int)
                 or isinstance(repetition_window, bool) or repetition_window < 0):
             raise ValueError("repetition_window must be a non-negative integer")
+        if not isinstance(utf8_final, bool):
+            raise ValueError("utf8_final must be a boolean")
         if utf8_token_bytes is not None:
             if (not isinstance(utf8_token_bytes, Sequence)
                     or len(utf8_token_bytes) != self.vocabulary_size
@@ -892,7 +895,7 @@ class TransformerLanguageModel:
             candidates = list(range(self.vocabulary_size))
             if decoder is not None:
                 valid_candidates = []
-                final_step = len(generated) == length - 1
+                final_step = utf8_final and len(generated) == length - 1
                 decoder_state = decoder.getstate()
                 for token_id in candidates:
                     piece = utf8_token_bytes[token_id]
@@ -931,7 +934,7 @@ class TransformerLanguageModel:
             if decoder is not None:
                 piece = utf8_token_bytes[next_id]
                 if piece is not None:
-                    decoder.decode(piece, final=(len(generated) == length))
+                    decoder.decode(piece, final=(utf8_final and len(generated) == length))
             context = context[1:] + [next_id]
         return generated
 
