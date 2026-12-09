@@ -349,7 +349,7 @@ struct APISettingsView: View {
                     if !viewModel.connectionMessage.isEmpty {
                         Text(viewModel.connectionMessage)
                             .font(.footnote)
-                            .foregroundStyle(viewModel.connectionMessage.hasPrefix("接続成功") ? .green : .secondary)
+                            .foregroundStyle(viewModel.connectionMessage.hasPrefix("接続成功") ? Color.green : Color.secondary)
                     }
                     Button("接続設定を保存") { viewModel.saveAPISettings() }
                         .frame(maxWidth: .infinity, alignment: .center)
