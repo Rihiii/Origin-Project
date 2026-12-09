@@ -124,19 +124,19 @@ class ConversationSession:
             sections = []
             if memories:
                 sections.append(
-                    "### 参考記憶:\\n"
-                    + "\\n".join(item["content"] for item in memories)
+                    "### 参考記憶:\n"
+                    + "\n".join(item["content"] for item in memories)
                 )
             if history:
                 transcript = []
                 for turn in history:
                     label = "ユーザー" if turn["role"] == "user" else "ORIGIN"
-                    transcript.append(f"### {label}:\\n{turn['content']}")
-                sections.append("### 会話履歴:\\n" + "\\n".join(transcript))
-            context_text = "\\n".join(sections)
+                    transcript.append(f"### {label}:\n{turn['content']}")
+                sections.append("### 会話履歴:\n" + "\n".join(transcript))
+            context_text = "\n".join(sections)
             instruction = "会話の流れを踏まえて、ユーザーの最新の発言に返答してください。"
             prompt_text = format_instruction_prompt(instruction, context_text)
-            return prompt_text + f"### ユーザー:\\n{user_message.strip()}\\n### ORIGIN:\\n"
+            return prompt_text + f"### ユーザー:\n{user_message.strip()}\n### ORIGIN:\n"
 
         # Drop the oldest complete exchanges until the retained prompt fits.
         prompt = compose(selected)
