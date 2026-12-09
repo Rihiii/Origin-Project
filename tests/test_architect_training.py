@@ -1,4 +1,5 @@
 """Tests for the review-gated Origin Architect training orchestrator."""
+import importlib.util
 import json
 import tempfile
 import unittest
@@ -142,7 +143,7 @@ class ArchitectTrainingPipelineTests(unittest.TestCase):
             self.assertEqual(saved["training_configuration"]["context_size"], 64)
             self.assertIsNone(saved["training_configuration"]["resume_from"])
 
-    @unittest.skipUnless(__import__("importlib").util.find_spec("torch"), "PyTorch is optional")
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch is optional")
     def test_real_torch_training_writes_loadable_architect_checkpoint(self):
         from src.origin.torch_backend import load_torch_checkpoint
         with tempfile.TemporaryDirectory() as directory:
@@ -183,7 +184,7 @@ class ArchitectTrainingPipelineTests(unittest.TestCase):
             model, tokenizer = load_torch_checkpoint(checkpoint, device="cpu")
             self.assertEqual(model.context_size, 16)
             self.assertGreater(tokenizer.vocabulary_size, 257)
-            self.assertEqual(result["checkpoint"]["sha256"], result["checkpoint"]["sha256"])
+            self.assertEqual(len(result["checkpoint"]["sha256"]), 64)
 
     def test_invalid_source_path_fails_before_preparation(self):
         with tempfile.TemporaryDirectory() as directory:
