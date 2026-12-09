@@ -624,3 +624,40 @@ python -m examples.train_transformer_model
 ```
 
 SVGはEdgeなどのブラウザで開けます。CSVはExcelで比較・集計できます。
+## Phase 25 — 大規模テキストデータの準備とストリーミング学習
+
+文章を文書単位で整理・分割し、全学習サンプルをメモリへ一括展開せずにミニバッチで学習できるデータパイプラインを追加しました。外部ライブラリは不要です。
+
+### 追加機能
+- `clean_text_documents`: 改行・制御文字の整理、短すぎる文書の除外、重複文書の除去
+- `split_document_corpus`: 文書単位のTrain / Validation / Test分割。文書を分割境界で切断しない
+- `iter_next_character_samples`: 文書境界をまたがない次文字サンプルの遅延生成
+- `TextBatchLoader`: 固定サイズのミニバッチと、メモリ上限を指定できるbounded shuffle
+- `TransformerLanguageModel.train_streaming`: バッチを順番に受け取り、全サンプルを一括保持せずに更新
+
+### Windowsでの実行
+
+```powershell
+python -m unittest discover -s tests -v
+python -m examples.train_transformer_model
+```
+
+### 基本的な使い方
+
+```python
+from src.origin import CharacterTokenizer, TextBatchLoader, clean_text_documents, split_document_corpus
+from src.origin import TransformerLanguageModel
+
+documents = clean_text_documents(raw_documents)
+train_docs, validation_docs, test_docs = split_document_corpus(documents)
+tokenizer = CharacterTokenizer(train_docs)  # 語彙はtrainだけから作る
+loader = TextBatchLoader(train_docs, tokenizer, context_size=8, batch_size=32, shuffle_buffer_size=256)
+model = TransformerLanguageModel(tokenizer.vocabulary_size, context_size=8)
+losses = model.train_streaming(loader, epochs=10, optimizer="adam")
+```
+
+### データ漏洩への注意
+Tokenizerの語彙はTrain文書だけから構築してください。ValidationとTestは評価専用にし、Testデータを学習・ハイパーパラメータ調整に使わないでください。文書単位の分割により、同じ文書の一部がTrainとTestへ分かれる問題を避けます。
+
+### メモリと速度の制約
+`TextBatchLoader` は文書ごとに文字ID列を作り、学習サンプル全体は一括生成しません。`shuffle_buffer_size` がシャッフル時に保持するサンプル数の上限です。ただし、現在の文字単位TokenizerとPython実装は教育・小規模実験向けです。巨大コーパスやGPU学習向けの高速実装ではなく、1文書自体が大きい場合はその文書の文字ID列を一時的に保持します。
