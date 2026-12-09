@@ -40,6 +40,8 @@ jobs:
         run: python -m examples.conversation_demo
       - name: Run dialogue dataset demo
         run: python -m examples.dialogue_data_demo
+      - name: Run dialogue training demo
+        run: python -m examples.dialogue_training_demo
       - name: Run experiment registry demo
         run: python -m examples.experiment_registry_demo
       - name: Run quality-gated training demo
