@@ -379,3 +379,62 @@ def run_architect_torch_checkpoint_benchmark(
         and generation["tasks_without_source"] == 0
     )
     return report
+
+
+def promote_architect_checkpoint(
+    baseline_checkpoint: str | Path,
+    candidate_checkpoint: str | Path,
+    baseline_report: Mapping[str, Any],
+    candidate_report: Mapping[str, Any],
+    destination: str | Path,
+) -> dict[str, Any]:
+    """Promote a candidate only after a regression-free validation benchmark gain.
+
+    The final test split is deliberately forbidden here. It must remain reserved
+    for a frozen candidate's final report, not repeated model-selection decisions.
+    """
+    if baseline_report.get("evaluation_split") != "validation" or candidate_report.get("evaluation_split") != "validation":
+        raise ValueError("checkpoint promotion requires validation-split reports; test is final-only")
+    baseline_hash = _file_hash(baseline_checkpoint)
+    candidate_hash = _file_hash(candidate_checkpoint)
+    if baseline_report.get("checkpoint", {}).get("sha256") != baseline_hash:
+        raise ValueError("baseline report checkpoint hash does not match the supplied checkpoint")
+    if candidate_report.get("checkpoint", {}).get("sha256") != candidate_hash:
+        raise ValueError("candidate report checkpoint hash does not match the supplied checkpoint")
+    comparison = compare_architect_benchmarks(baseline_report, candidate_report)
+    if not comparison["candidate_better"] or not comparison["regression_free"]:
+        raise ValueError(
+            "candidate promotion blocked: it must improve validation pass rate "
+            "without regressing any benchmark task"
+        )
+
+    target = Path(destination)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".candidate.tmp")
+    try:
+        import shutil
+        shutil.copy2(candidate_checkpoint, temporary)
+        copied_hash = _file_hash(temporary)
+        if copied_hash != candidate_hash:
+            raise IOError("copied candidate checkpoint hash mismatch")
+        temporary.replace(target)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+    return {
+        "format": "origin-architect-checkpoint-promotion",
+        "version": 1,
+        "promoted": True,
+        "destination": str(target),
+        "checkpoint_sha256": candidate_hash,
+        "baseline_checkpoint_sha256": baseline_hash,
+        "validation_task_set_sha256": comparison["task_set_sha256"],
+        "baseline_pass_rate": comparison["baseline_pass_rate"],
+        "candidate_pass_rate": comparison["candidate_pass_rate"],
+        "pass_rate_delta_percentage_points": comparison["pass_rate_delta_percentage_points"],
+        "improved_tasks": comparison["improved_tasks"],
+        "regressed_tasks": comparison["regressed_tasks"],
+        "final_test_used_for_promotion": False,
+        "note": "This gate only promotes on the supplied validation benchmark; final held-out testing remains required.",
+    }
