@@ -26,5 +26,7 @@ jobs:
         run: python -m examples.train_transformer_model
       - name: Run BPE tokenizer demo
         run: python -m examples.bpe_tokenizer_demo
+      - name: Run text generation demo
+        run: python -m examples.text_generation_demo
       - name: Benchmark mini-batch training
         run: python -m examples.benchmark_training
