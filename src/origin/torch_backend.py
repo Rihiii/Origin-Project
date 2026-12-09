@@ -157,6 +157,8 @@ def train_torch_sft(
     seed: int = 42,
     device: str = "auto",
     num_workers: int = 0,
+    gradient_accumulation_steps: int = 1,
+    precision: str = "auto",
     resume_from: str | Path | None = None,
     quality_gate: bool = True,
 ) -> dict[str, Any]:
@@ -164,6 +166,10 @@ def train_torch_sft(
     torch, nn, DataLoader, TensorDataset = _torch()
     if epochs <= 0 or batch_size <= 0 or num_workers < 0:
         raise ValueError("epochs/batch_size must be positive and num_workers non-negative")
+    if not isinstance(gradient_accumulation_steps, int) or isinstance(gradient_accumulation_steps, bool) or gradient_accumulation_steps <= 0:
+        raise ValueError("gradient_accumulation_steps must be a positive integer")
+    if precision not in {"auto", "fp32", "fp16", "bf16"}:
+        raise ValueError("precision must be one of: auto, fp32, fp16, bf16")
     if not math.isfinite(learning_rate) or learning_rate <= 0:
         raise ValueError("learning_rate must be a finite positive number")
     if not math.isfinite(weight_decay) or weight_decay < 0:
@@ -175,6 +181,18 @@ def train_torch_sft(
     if device.startswith("cuda") and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is not available in this PyTorch installation")
     target_device = torch.device(device)
+    if target_device.type != "cuda" and precision in {"fp16", "bf16"}:
+        raise ValueError("fp16/bf16 precision is currently supported only on CUDA; use auto or fp32")
+    if precision == "auto":
+        if target_device.type == "cuda":
+            precision = "bf16" if torch.cuda.is_bf16_supported() else "fp16"
+        else:
+            precision = "fp32"
+    if precision == "bf16" and target_device.type == "cuda" and not torch.cuda.is_bf16_supported():
+        raise ValueError("bf16 precision was requested but this CUDA device does not support it")
+    autocast_enabled = target_device.type == "cuda" and precision in {"fp16", "bf16"}
+    autocast_dtype = torch.float16 if precision == "fp16" else torch.bfloat16
+    scaler = torch.amp.GradScaler("cuda", enabled=(autocast_enabled and precision == "fp16"))
     torch.manual_seed(seed)
     random.seed(seed)
     if target_device.type == "cuda":
@@ -263,19 +281,34 @@ def train_torch_sft(
         model.train()
         total_loss = 0.0
         total_count = 0
-        for contexts, targets in train_loader:
+        optimizer.zero_grad(set_to_none=True)
+        for batch_index, (contexts, targets) in enumerate(train_loader):
             contexts = contexts.to(target_device, non_blocking=True)
             targets = targets.to(target_device, non_blocking=True)
-            optimizer.zero_grad(set_to_none=True)
-            logits = model(contexts)
-            loss = nn.functional.cross_entropy(logits, targets)
+            group_start = (batch_index // gradient_accumulation_steps) * gradient_accumulation_steps
+            group_size = min(gradient_accumulation_steps, len(train_loader) - group_start)
+            with torch.autocast(
+                device_type=target_device.type, dtype=autocast_dtype,
+                enabled=autocast_enabled,
+            ):
+                logits = model(contexts)
+                loss = nn.functional.cross_entropy(logits, targets)
             if not torch.isfinite(loss):
                 raise FloatingPointError("non-finite training loss detected")
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), gradient_clip)
-            optimizer.step()
+            scaled_loss = loss / group_size
+            scaler.scale(scaled_loss).backward()
+            should_step = (
+                (batch_index + 1) % gradient_accumulation_steps == 0
+                or batch_index + 1 == len(train_loader)
+            )
+            if should_step:
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), gradient_clip)
+                scaler.step(optimizer)
+                scaler.update()
+                optimizer.zero_grad(set_to_none=True)
             count = int(targets.numel())
-            total_loss += float(loss.item()) * count
+            total_loss += float(loss.detach().float().item()) * count
             total_count += count
         validation = _evaluate(model, validation_loader, target_device, torch)
         row = {
@@ -334,6 +367,9 @@ def train_torch_sft(
     return {
         "backend": "pytorch",
         "device": str(target_device),
+        "precision": precision,
+        "gradient_accumulation_steps": gradient_accumulation_steps,
+        "effective_batch_size": batch_size * gradient_accumulation_steps,
         "cuda_available": torch.cuda.is_available(),
         "cuda_device_name": torch.cuda.get_device_name(target_device) if target_device.type == "cuda" else None,
         "model_config": config,
@@ -353,6 +389,7 @@ def train_torch_sft(
             "The test split is evaluated once after training and is never used for model selection.",
             "Validation next-token loss does not prove factuality, helpfulness, safety or fluent Japanese.",
             "CUDA speed and memory depend on the user's drivers, GPU and PyTorch build.",
+            "Gradient accumulation increases effective batch size but does not reduce the memory needed for one micro-batch.",
         ],
     }
 
