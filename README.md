@@ -456,3 +456,22 @@ model.train(
 
 ### 今回の範囲と残る課題
 この段階はforward計算と中間値の共有化です。`train_sequence()` のprefix分割そのものを、全位置まとめて処理する完全な単一backwardにはまだ置き換えていません。次段階ではAttentionのQ/K/VやLayerNormの勾配を系列全体でまとめて計算し、既存のprefix方式との数値一致を検証してから切り替えます。
+
+
+## Phase 18 — 系列全体の一括逆伝播
+
+Phase 17で用意したForward Cacheを使い、Transformer Blockの系列学習をprefixごとの複製方式から、一度の系列forwardと系列全体のbackwardへ変更しました。
+
+### 実装内容
+- AttentionのQ/K/V射影結果と各headの出力をForward Cacheに保持
+- FFNと2つのLayer Normalizationの勾配を全系列位置で集約
+- Attentionのsoftmax勾配を全query/key位置について計算し、因果マスクを維持
+- Q/K/Vおよび出力射影の勾配を行列演算で集約
+- Block内の全学習パラメータを対象にglobal L2 gradient clipping
+- 入力系列に対する勾配を返し、複数Block間の逆伝播に対応
+
+### 検証
+有限差分法（数値微分）を使い、入力勾配・FFN重み勾配・AttentionのQuery射影勾配が解析的な逆伝播と一致するかを確認します。既存の最終位置のみの勾配テスト、複数位置勾配、クリッピング、学習サンプルも引き続き実行します。
+
+### 制限
+この実装はPython標準ライブラリのみの教育用モデルです。GPU最適化や大規模バッチ処理ではありません。速度改善の実測はCI後に別途行い、単純な理論上の計算削減を実測値として扱いません。
