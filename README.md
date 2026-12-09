@@ -102,3 +102,41 @@ print(tokenizer.decode(ids))
 samples = create_next_character_samples(tokenizer, corpus, context_size=3)
 print("学習サンプル数:", len(samples))
 ```
+
+
+## Phase 4 — 最初のニューラル言語モデル
+
+`CharacterLanguageModel` を追加しました。固定長の文字コンテキストを one-hot 表現にし、隠れ層（tanh）と softmax 出力で次の1文字を予測します。学習には交差エントロピー損失と誤差逆伝播法を使います。
+
+### できること
+- 文字列から作った次文字予測サンプルで学習する
+- コンテキストに続く文字の確率分布を取得する
+- 最尤文字、またはtemperatureを使ったサンプリングで文字列を生成する
+- 乱数seedを指定して初期化・生成を再現する
+
+### 最小サンプル
+
+```python
+from src.origin import CharacterLanguageModel, CharacterTokenizer
+from src.origin import create_next_character_samples
+
+text = "こんにちは。こんにちは。"
+tokenizer = CharacterTokenizer([text])
+context_size = 4
+samples = create_next_character_samples(tokenizer, text, context_size)
+
+model = CharacterLanguageModel(
+    vocabulary_size=tokenizer.vocabulary_size,
+    context_size=context_size,
+    hidden_size=32,
+)
+losses = model.train(samples, epochs=500)
+
+start = tokenizer.encode("こんにちは。")[-context_size:]
+generated_ids = model.generate(start, length=30, temperature=0.8, seed=7)
+print("学習後の損失:", losses[-1])
+print(tokenizer.decode(generated_ids))
+```
+
+### 現時点での重要な制限
+これはORIGINが作る最初の小型実験モデルです。固定長の短い文字列パターンを学ぶ段階であり、意味理解・長文の一貫性・会話能力はありません。Transformer、注意機構、長期記憶もまだ実装していません。次段階では学習と評価を分離し、未知の文章への汎化を測定してから、より強い系列モデルへ進みます。
