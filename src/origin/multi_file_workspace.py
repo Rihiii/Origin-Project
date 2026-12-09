@@ -31,8 +31,8 @@ def validate_workspace_files(files: Mapping[str, str]) -> dict[str, str]:
     for raw_path, source in files.items():
         if not isinstance(raw_path, str) or not raw_path.strip():
             raise ValueError("workspace paths must be non-empty strings")
-        if not isinstance(source, str) or not source.strip():
-            raise ValueError(f"workspace source for {raw_path!r} must be non-empty text")
+        if not isinstance(source, str) or (not source.strip() and not raw_path.endswith("/__init__.py")):
+            raise ValueError(f"workspace source for {raw_path!r} must be non-empty text unless it is a package marker")
         if "\\" in raw_path or "\x00" in raw_path:
             raise ValueError(f"workspace path is not a safe POSIX relative path: {raw_path!r}")
         path = PurePosixPath(raw_path)
