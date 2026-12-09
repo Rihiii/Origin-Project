@@ -8,14 +8,17 @@ It reuses ORIGIN's existing ByteBPE tokenizer, prepared conversation splits, and
 
 ## Install on Windows
 
-First activate the same Python environment used for ORIGIN. Install PyTorch using the official selector at https://pytorch.org/get-started/locally/ so the selected wheel matches your Python version and CUDA setup. Then install the optional dependency file:
+First activate the same Python environment used for ORIGIN. Install PyTorch using the official selector at https://pytorch.org/get-started/locally/ so the selected wheel matches your Python version and CUDA setup. If the selector command already installed PyTorch, do **not** run the requirements file afterward: its generic dependency may replace a CUDA-specific build. The requirements file is only a convenient option when you intentionally want pip's default compatible build.
 
 ```powershell
+# Optional: use this only if you did not install PyTorch with the official selector.
 python -m pip install -r requirements-torch.txt
+
+# Verify the installed build.
 python -c "import torch; print(torch.__version__); print('CUDA:', torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU only')"
 ```
 
-Do not install a CUDA wheel blindly. A CPU-only PyTorch installation is valid and will run the same backend more slowly.
+A CPU-only PyTorch installation is valid and will run the same backend more slowly.
 
 ## Train
 
