@@ -5,6 +5,7 @@ Embedding・Attention・FFN・出力ヘッドを誤差逆伝播で学習しま�
 """
 from __future__ import annotations
 
+import copy
 import json
 import math
 import random
@@ -72,6 +73,7 @@ class TransformerLanguageModel:
         self.position_vectors = positional_encoding(context_size, model_dimension)
         self._optimizer_name: str | None = None
         self._adam_state: dict | None = None
+        self.training_history: list[dict] = []
 
     @property
     def block(self) -> TransformerBlock:
@@ -387,6 +389,145 @@ class TransformerLanguageModel:
 
             history.append(total_loss / len(data))
         return history
+
+    def fit(
+        self,
+        train_samples: Iterable[tuple[Sequence[int], int]],
+        validation_samples: Iterable[tuple[Sequence[int], int]],
+        epochs: int = 100,
+        learning_rate: float | None = None,
+        batch_size: int = 1,
+        optimizer: str = "adam",
+        max_gradient_norm: float | None = 1.0,
+        plateau_patience: int | None = 5,
+        plateau_factor: float = 0.5,
+        min_learning_rate: float = 1e-5,
+        early_stopping_patience: int | None = 10,
+        min_delta: float = 0.0,
+        restore_best: bool = True,
+        history_path: str | Path | None = None,
+    ) -> list[dict]:
+        """Validation Lossを監視しながら学習し、必要に応じてLR低下・早期終了する。"""
+        if epochs <= 0:
+            raise ValueError("epochs must be positive")
+        rate = self.learning_rate if learning_rate is None else learning_rate
+        if rate <= 0:
+            raise ValueError("learning_rate must be positive")
+        if plateau_patience is not None and (
+            not isinstance(plateau_patience, int) or isinstance(plateau_patience, bool)
+            or plateau_patience <= 0
+        ):
+            raise ValueError("plateau_patience must be a positive integer or None")
+        if early_stopping_patience is not None and (
+            not isinstance(early_stopping_patience, int)
+            or isinstance(early_stopping_patience, bool)
+            or early_stopping_patience <= 0
+        ):
+            raise ValueError("early_stopping_patience must be a positive integer or None")
+        if not 0.0 < plateau_factor < 1.0:
+            raise ValueError("plateau_factor must be between 0 and 1")
+        if min_learning_rate <= 0 or min_learning_rate > rate:
+            raise ValueError("min_learning_rate must be positive and no greater than learning_rate")
+        if min_delta < 0:
+            raise ValueError("min_delta must not be negative")
+        if not isinstance(restore_best, bool):
+            raise TypeError("restore_best must be a boolean")
+
+        training_data = [(list(context), target) for context, target in train_samples]
+        validation_data = [(list(context), target) for context, target in validation_samples]
+        if not training_data:
+            raise ValueError("training samples must not be empty")
+        if not validation_data:
+            raise ValueError("validation samples must not be empty")
+        # Validate both datasets before the first parameter update.
+        for context, target in training_data + validation_data:
+            self._validate_context(context)
+            if not isinstance(target, int) or isinstance(target, bool):
+                raise TypeError("target token ID must be an integer")
+            if not 0 <= target < self.vocabulary_size:
+                raise ValueError("target token ID out of range")
+
+        parameter_groups = self._trainable_parameter_groups()
+        current_rate = rate
+        best_loss = math.inf
+        best_parameters = None
+        best_adam_state = None
+        no_improvement = 0
+        no_plateau_improvement = 0
+        self.training_history = []
+
+        for epoch in range(1, epochs + 1):
+            train_losses = self.train(
+                training_data,
+                epochs=1,
+                learning_rate=current_rate,
+                max_gradient_norm=max_gradient_norm,
+                batch_size=batch_size,
+                optimizer=optimizer,
+            )
+            train_loss = train_losses[-1]
+            validation_metrics = self.evaluate(validation_data)
+            validation_loss = float(validation_metrics["loss"])
+            improved = validation_loss < best_loss - min_delta
+
+            if improved:
+                best_loss = validation_loss
+                no_improvement = 0
+                no_plateau_improvement = 0
+                best_parameters = copy.deepcopy(parameter_groups)
+                best_adam_state = copy.deepcopy(self._adam_state)
+            else:
+                no_improvement += 1
+                no_plateau_improvement += 1
+
+            if (
+                plateau_patience is not None
+                and no_plateau_improvement >= plateau_patience
+                and current_rate > min_learning_rate
+            ):
+                current_rate = max(min_learning_rate, current_rate * plateau_factor)
+                no_plateau_improvement = 0
+
+            self.training_history.append({
+                "epoch": epoch,
+                "train_loss": train_loss,
+                "validation_loss": validation_loss,
+                "validation_accuracy": validation_metrics["accuracy"],
+                "learning_rate": current_rate,
+                "optimizer_step": (
+                    self._adam_state["step"] if self._adam_state is not None else None
+                ),
+                "best_validation_loss": best_loss,
+            })
+
+            if (
+                early_stopping_patience is not None
+                and no_improvement >= early_stopping_patience
+            ):
+                break
+
+        if restore_best and best_parameters is not None:
+            def restore_tree(destination, source):
+                if isinstance(destination, list):
+                    for index in range(len(destination)):
+                        if isinstance(destination[index], list):
+                            restore_tree(destination[index], source[index])
+                        else:
+                            destination[index] = source[index]
+
+            for destination, source in zip(parameter_groups, best_parameters):
+                restore_tree(destination, source)
+            if optimizer == "adam":
+                self._adam_state = best_adam_state
+
+        if history_path is not None:
+            destination = Path(history_path)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(
+                json.dumps(self.training_history, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        return copy.deepcopy(self.training_history)
 
     @staticmethod
     def _nested_lists(value):
