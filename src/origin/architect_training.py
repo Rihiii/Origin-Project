@@ -43,6 +43,7 @@ def train_architect_from_reviewed_tasks(
     shuffle_buffer_size: int = 65536,
     gradient_accumulation_steps: int = 1,
     precision: str = "auto",
+    resume_from: str | Path | None = None,
     benchmark_max_new_tokens: int = 256,
     benchmark_timeout_seconds: float = 5.0,
 ) -> dict[str, Any]:
@@ -142,6 +143,7 @@ def train_architect_from_reviewed_tasks(
         shuffle_buffer_size=shuffle_buffer_size,
         gradient_accumulation_steps=gradient_accumulation_steps,
         precision=precision,
+        resume_from=resume_from,
         quality_gate=True,
     )
     checkpoint = Path(checkpoint_path)
@@ -197,6 +199,7 @@ def train_architect_from_reviewed_tasks(
             "sha256": _sha256(checkpoint),
             "accepted": bool(training_report["accepted"]),
             "specialist": "origin-architect",
+            "resumed_from": str(resume_from) if resume_from is not None else None,
         },
         "validation_benchmark": benchmark,
         "warnings": warnings,
