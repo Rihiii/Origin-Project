@@ -22,7 +22,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from src.origin.conversation import ConversationSession\nfrom src.origin.model_family import list_model_profiles
+from src.origin.conversation import ConversationSession
+from src.origin.model_family import list_model_profiles
 from src.origin.transformer_language_model import TransformerLanguageModel
 
 
