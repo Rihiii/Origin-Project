@@ -330,3 +330,25 @@ restored_model, restored_tokenizer = TransformerLanguageModel.load_checkpoint(
 
 ### 制限
 現段階は単一Block・文字単位・固定長コンテキストの小型モデルです。チェックポイントはモデルとTokenizerを保存しますが、学習データそのものは保存しません。validation/testの損失は汎化性能の簡易指標であり、文章理解や会話能力の証明ではありません。
+
+
+## Phase 12 — 評価指標の拡張
+
+次文字予測モデルに `evaluate(samples)` を追加し、損失だけでなくTop-1正解率も測定できるようにしました。
+
+### 評価結果に含まれる値
+- `loss`: 平均交差エントロピー損失
+- `accuracy`: 最も確率が高い文字が正解だった割合
+- `correct`: 正解したサンプル数
+- `samples`: 評価したサンプル数
+
+評価処理はモデルの重みを更新しません。学習例でもtrain / validation / testそれぞれのlossとaccuracyを出力するようにし、損失だけでは見えにくい予測の変化も確認できます。
+
+### 実行方法（Windows）
+```powershell
+python -m unittest discover -s tests -v
+python -m examples.train_transformer_model
+```
+
+### 次の技術課題
+現行の逆伝播は各系列の最終位置に対する損失を対象にしています。複数Transformer Blockを正しくend-to-end学習するには、全系列位置の勾配をBlock間で伝える仕組みが必要です。そのため、複数Block化や本格的なバッチ勾配更新は、勾配経路を拡張してから導入します。現時点の正解率も、小規模な反復コーパス上の測定値であり、未知の文章や意味理解の性能を示すものではありません。
