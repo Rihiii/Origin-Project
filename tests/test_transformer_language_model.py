@@ -106,6 +106,50 @@ class TransformerLanguageModelTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 TransformerLanguageModel.load_checkpoint(checkpoint)
 
+    def test_two_layer_model_updates_every_transformer_block(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.002, seed=47, num_layers=2,
+        )
+        before = [
+            [row[:] for row in block.feed_forward_in]
+            for block in model.blocks
+        ]
+        model.train(self.samples[:4], epochs=1)
+        self.assertEqual(len(model.blocks), 2)
+        for index, block in enumerate(model.blocks):
+            self.assertNotEqual(block.feed_forward_in, before[index])
+        probabilities = model.predict_proba(self.samples[0][0])
+        self.assertAlmostEqual(sum(probabilities), 1.0)
+
+    def test_two_layer_checkpoint_restores_each_block(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.003, seed=53, num_layers=2,
+        )
+        model.train(self.samples[:3], epochs=1)
+        expected = model.predict_proba(self.samples[0][0])
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin_two_layers.json"
+            model.save_checkpoint(checkpoint, self.tokenizer)
+            restored, restored_tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint)
+        self.assertEqual(restored.num_layers, 2)
+        self.assertEqual(restored_tokenizer.vocabulary, self.tokenizer.vocabulary)
+        for left, right in zip(expected, restored.predict_proba(self.samples[0][0])):
+            self.assertAlmostEqual(left, right, places=12)
+        for original, loaded in zip(model.blocks, restored.blocks):
+            self.assertEqual(original.feed_forward_in, loaded.feed_forward_in)
+
+    def test_rejects_non_positive_layer_count(self) -> None:
+        with self.assertRaises(ValueError):
+            TransformerLanguageModel(
+                self.tokenizer.vocabulary_size, context_size=3,
+                model_dimension=4, num_heads=2, num_layers=0,
+            )
+
     def test_generate_returns_requested_number_of_tokens(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
