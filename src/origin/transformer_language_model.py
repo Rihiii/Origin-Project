@@ -916,9 +916,7 @@ class TransformerLanguageModel:
                     candidates, key=lambda token_id: (-adjusted[token_id], token_id)
                 )[:top_k]
             if temperature == 0:
-                next_id = candidates[0] if top_k is not None else max(
-                    range(self.vocabulary_size), key=adjusted.__getitem__
-                )
+                next_id = max(candidates, key=adjusted.__getitem__)
             else:
                 scaled = [
                     math.log(max(adjusted[token_id], 1e-12)) / temperature
