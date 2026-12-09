@@ -36,6 +36,11 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["service"], "origin-api")
 
+    def test_admin_dashboard_is_served(self):
+        response = self.client.get("/admin")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("ORIGIN Developer Console", response.text)
+
     def test_chat_requires_api_key(self):
         response = self.client.post(
             "/v1/chat/completions",
