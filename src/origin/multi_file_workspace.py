@@ -31,7 +31,7 @@ def validate_workspace_files(files: Mapping[str, str]) -> dict[str, str]:
     for raw_path, source in files.items():
         if not isinstance(raw_path, str) or not raw_path.strip():
             raise ValueError("workspace paths must be non-empty strings")
-        if not isinstance(source, str) or (not source.strip() and not raw_path.endswith("/__init__.py")):
+        if not isinstance(source, str) or (not source.strip() and PurePosixPath(raw_path).name != "__init__.py"):
             raise ValueError(f"workspace source for {raw_path!r} must be non-empty text unless it is a package marker")
         if "\\" in raw_path or "\x00" in raw_path:
             raise ValueError(f"workspace path is not a safe POSIX relative path: {raw_path!r}")
@@ -81,6 +81,8 @@ def evaluate_python_workspace_sandboxed(
     if len(tests.encode("utf-8")) > MAX_SOURCE_BYTES:
         raise ValueError(f"tests must be at most {MAX_SOURCE_BYTES} bytes")
     bootstrap = _build_bootstrap(normalized)
+    if len(bootstrap.encode("utf-8")) > MAX_SOURCE_BYTES:
+        raise ValueError(f"serialized workspace bootstrap exceeds sandbox limit of {MAX_SOURCE_BYTES} bytes")
     result = evaluator(bootstrap, tests, timeout_seconds=timeout_seconds)
     return {
         **result,
