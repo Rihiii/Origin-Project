@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,6 +46,9 @@ def run_architect_benchmark(
     """
     if evaluation_split not in {"validation", "test"}:
         raise ValueError("evaluation_split must be 'validation' or 'test'")
+    if (not isinstance(timeout_seconds, (int, float)) or isinstance(timeout_seconds, bool)
+            or not math.isfinite(timeout_seconds) or not 0 < timeout_seconds <= 30):
+        raise ValueError("timeout_seconds must be finite and between 0 and 30")
     if not isinstance(solutions, Mapping) or not all(
         isinstance(key, str) and isinstance(value, str)
         for key, value in solutions.items()
@@ -65,6 +69,10 @@ def run_architect_benchmark(
         }
         for task in records
     ]
+    task_ids = {task["id"] for task in records}
+    unknown_solutions = set(solutions) - task_ids
+    if unknown_solutions:
+        raise ValueError("solutions contain unknown task IDs: " + ", ".join(sorted(unknown_solutions)))
     task_set_hash = _canonical_hash(task_manifest)
     checkpoint_hash = _file_hash(checkpoint_path)
     results = []
