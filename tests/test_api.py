@@ -57,6 +57,18 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertEqual(usage.status_code, 200)
         self.assertEqual(usage.json()["request_count"], 1)
 
+    def test_per_key_rate_limit_returns_429(self):
+        with patch.dict(os.environ, {"ORIGIN_RATE_LIMIT_PER_MINUTE": "1"}):
+            limited_client = TestClient(create_app(engine=FakeEngine(), key_store=self.store))
+        headers = {"Authorization": f"Bearer {self.key}"}
+        payload = {"model": "origin", "messages": [{"role": "user", "content": "test"}]}
+        first = limited_client.post("/v1/chat/completions", headers=headers, json=payload)
+        second = limited_client.post("/v1/chat/completions", headers=headers, json=payload)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 429)
+        self.assertIn("Retry-After", second.headers)
+        limited_client.close()
+
     def test_unknown_key_is_rejected(self):
         response = self.client.get(
             "/v1/models", headers={"Authorization": "Bearer org_live_invalid"}
