@@ -122,7 +122,7 @@ class TransformerLanguageModel:
         epochs: int = 100,
         learning_rate: float | None = None,
     ) -> list[float]:
-        """出力softmaxヘッドをSGDで学習し、epochごとの平均損失を返します。"""
+        """Embedding・Transformer Block・出力ヘッドをSGDでend-to-end学習します。"""
         if epochs <= 0:
             raise ValueError("epochs must be positive")
         rate = self.learning_rate if learning_rate is None else learning_rate
@@ -143,16 +143,31 @@ class TransformerLanguageModel:
             self._rng.shuffle(data)
             total_loss = 0.0
             for context, target in data:
-                features = self._features(context)
+                embedded = [
+                    [self.embeddings[token_id][d] + self.position_vectors[position][d]
+                     for d in range(self.model_dimension)]
+                    for position, token_id in enumerate(context)
+                ]
+                encoded = self.block.forward(embedded, causal=True)
+                features = encoded[-1]
                 probabilities = self._probabilities_from_features(features)
                 total_loss -= math.log(max(probabilities[target], 1e-12))
+
+                # Softmax + cross-entropy derivative.
+                d_features = [0.0] * self.model_dimension
                 for token_id, probability in enumerate(probabilities):
                     delta = probability - (1.0 if token_id == target else 0.0)
-                    for dimension in range(self.model_dimension):
-                        self.output_weights[token_id][dimension] -= (
-                            rate * delta * features[dimension]
-                        )
+                    for d in range(self.model_dimension):
+                        d_features[d] += self.output_weights[token_id][d] * delta
+                        self.output_weights[token_id][d] -= rate * delta * features[d]
                     self.output_biases[token_id] -= rate * delta
+
+                # Backpropagate through the entire block and update token embeddings.
+                input_gradients = self.block.train_last(embedded, d_features, rate, causal=True)
+                for position, token_id in enumerate(context):
+                    for d in range(self.model_dimension):
+                        self.embeddings[token_id][d] -= rate * input_gradients[position][d]
+
             history.append(total_loss / len(data))
         return history
 
