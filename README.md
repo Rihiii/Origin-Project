@@ -269,7 +269,7 @@ Phase 8で完成したのはTransformer Blockのforward計算です。Attention�
 
 ```powershell
 python -m unittest discover -s tests -v
-python examples/train_transformer_model.py
+python -m examples.train_transformer_model
 ```
 
 ### 重要な学習上の制限
