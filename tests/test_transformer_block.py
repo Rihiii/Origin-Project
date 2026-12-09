@@ -66,7 +66,10 @@ class TransformerBlockTests(unittest.TestCase):
         expected = second.train_last(self.inputs, gradient, learning_rate=0.001, causal=True)
         matrix_gradient = [[0.0] * 4 for _ in self.inputs]
         matrix_gradient[-1] = gradient
-        actual = first.train_sequence(self.inputs, matrix_gradient, learning_rate=0.001)
+        actual = first.train_sequence(
+            self.inputs, matrix_gradient, learning_rate=0.001,
+            max_gradient_norm=None,
+        )
         for left_row, right_row in zip(actual, expected):
             for left, right in zip(left_row, right_row):
                 self.assertAlmostEqual(left, right, places=10)
