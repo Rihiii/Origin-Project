@@ -122,15 +122,24 @@ def save_dialogue_dataset(path: str | Path, dialogues: Iterable[Mapping]) -> int
     return len(records)
 
 
-def load_dialogue_dataset(path: str | Path) -> list[dict]:
-    """Load and validate a UTF-8 JSONL dialogue dataset."""
-    records = []
+def iter_dialogue_dataset(path: str | Path):
+    """Yield validated UTF-8 JSONL conversations one at a time."""
+    found = False
     with Path(path).open("r", encoding="utf-8") as handle:
         for line_number, line in enumerate(handle, start=1):
             if not line.strip():
                 continue
             try:
-                records.append(json.loads(line))
+                record = json.loads(line)
             except json.JSONDecodeError as error:
                 raise ValueError(f"invalid JSON on line {line_number}") from error
-    return validate_dialogues(records)
+            validated = validate_dialogues([record])[0]
+            found = True
+            yield validated
+    if not found:
+        raise ValueError("dialogue dataset must not be empty")
+
+
+def load_dialogue_dataset(path: str | Path) -> list[dict]:
+    """Compatibility wrapper that loads a UTF-8 JSONL dataset into a list."""
+    return list(iter_dialogue_dataset(path))
