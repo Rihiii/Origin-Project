@@ -720,3 +720,27 @@ python -m examples.text_generation_demo
 
 ### 重要な制限
 生成品質の簡易診断は文字の多様性・反復傾向を見るだけで、意味の自然さ・事実の正確さ・文脈理解を測るものではありません。生成は学習済みの小型モデルの確率分布に依存し、学習データが少ない場合は不自然な文章になります。BPEでの生成長は文字数ではなくトークン数です。短いpromptのUNK補完は簡易策であり、専用のPADトークンではありません。
+
+
+## Phase 28 — 生成文章の参照ベース評価
+
+生成結果を学習・検証用の参照文章と比較する `compare_generation_to_references` を追加しました。
+
+- 文字単位の1-gram / 2-gram / 3-gram F1（参照側の出現回数でクリップ）
+- 生成文の `distinct_n`（異なるn-gramの割合）
+- `repetition_rate_n`（n-gram反復傾向）
+- 複数の参照文章を指定可能
+
+使い方：
+
+```python
+from src.origin import compare_generation_to_references
+
+scores = compare_generation_to_references(
+    "ORIGINは文章を生成します。",
+    ["ORIGINは文章を予測します。", "AIは文章を生成します。"],
+)
+print(scores)
+```
+
+これは文字列の表層的な重なりを測る指標です。意味が同じ別表現を低く評価することがあり、文章の自然さ・事実性・推論能力を保証しません。評価結果は、同じTokenizer・同じデータ分割・同じ前処理で比較する実験補助として使います。
