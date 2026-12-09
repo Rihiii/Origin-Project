@@ -47,7 +47,7 @@ class PreparedDialogueTests(unittest.TestCase):
             source_records = sample_dialogues(30) + [duplicate, duplicate]
             source = root / "source.jsonl"
             source.write_text(
-                "".join(json.dumps(item, ensure_ascii=False) + "\\n" for item in source_records),
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in source_records),
                 encoding="utf-8",
             )
             first_dir, second_dir = root / "first", root / "second"
