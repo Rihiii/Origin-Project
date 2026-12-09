@@ -40,6 +40,32 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertEqual(audit["splits"]["train"]["dialogues"], len(first["train"]))
             self.assertEqual(sum(map(len, first.values())), 12)
 
+    def test_streaming_split_is_reproducible_and_keeps_exact_duplicates_together(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            duplicate = sample_dialogues(1)[0]
+            source_records = sample_dialogues(30) + [duplicate, duplicate]
+            source = root / "source.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\\n" for item in source_records),
+                encoding="utf-8",
+            )
+            first_dir, second_dir = root / "first", root / "second"
+            first = prepare_dialogue_splits(source, first_dir, seed=123)
+            second = prepare_dialogue_splits(source, second_dir, seed=123)
+            self.assertEqual(first["splits"], second["splits"])
+            self.assertEqual(
+                {name: (first_dir / f"{name}.jsonl").read_text(encoding="utf-8")
+                 for name in ("train", "validation", "test")},
+                {name: (second_dir / f"{name}.jsonl").read_text(encoding="utf-8")
+                 for name in ("train", "validation", "test")},
+            )
+            self.assertTrue(first["ready_for_training_review"])
+            self.assertEqual(
+                sum(item["dialogues"] for item in first["splits"].values()),
+                len(source_records),
+            )
+
     def test_audit_rejects_cross_split_exact_duplicates(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
