@@ -1474,7 +1474,7 @@ Windows PCでORIGINを学習する前に、実行環境とモデル規模を確�
 
 PyTorchはPCのPython・GPUドライバーに合う公式インストール手順で導入してください。その後：
 
-    python -m pip install -r requirements-torch.txt
+    # Install the PyTorch command selected at https://pytorch.org/get-started/locally/
     python -m examples.train_origin_torch_sft --split-dir data/dialogues/processed --checkpoint checkpoints/origin-torch-sft.pt --device auto
 
 詳細：[docs/ORIGIN_TORCH_BACKEND.md](docs/ORIGIN_TORCH_BACKEND.md)
