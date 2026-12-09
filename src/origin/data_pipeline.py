@@ -54,10 +54,11 @@ def split_document_corpus(
         raise ValueError("train_ratio + validation_ratio must be less than 1")
     if len(documents) < 3:
         raise ValueError("at least three documents are required")
-    train_end = max(1, int(len(documents) * train_ratio))
-    validation_end = max(train_end + 1, train_end + int(len(documents) * validation_ratio))
-    if validation_end >= len(documents):
-        validation_end = len(documents) - 1
+    train_end = min(max(1, int(len(documents) * train_ratio)), len(documents) - 2)
+    validation_end = min(
+        max(train_end + 1, train_end + int(len(documents) * validation_ratio)),
+        len(documents) - 1,
+    )
     return (
         list(documents[:train_end]),
         list(documents[train_end:validation_end]),
