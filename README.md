@@ -1271,3 +1271,14 @@ print(report["training"]["test_metrics"])
 これは初期移植です。iOS上の推論実行・Swiftコンパイル・Pythonとの数値一致はGitHub Actionsの結果を確認中です。数値演算の順序や浮動小数点差により完全一致しない可能性があるため、次の作業では固定チェックポイントを使ったPython / Swiftのtokenizer・logit比較テストを追加します。大きなモデルではJSON読み込み時のメモリ消費や生成速度も測定が必要です。
 
 **重要:** iOSアプリがByte BPE以外のチェックポイントを読み込めない場合は、Python側でByteBPETokenizerを使用して学習・保存してください。署名はXcode側で利用者自身のApple Developer設定を行ってください。
+
+
+## Held-out dialogue evaluation
+
+A saved checkpoint can be evaluated against a **separate held-out JSONL dataset**. This reports teacher-forced next-token loss/accuracy and character n-gram overlap diagnostics for generated answers. The lexical metrics are not measures of factuality, semantic correctness, helpfulness, or safety.
+
+```powershell
+python -m examples.evaluate_origin --checkpoint checkpoints/origin_dialogue.json --dialogues data/heldout_dialogues.jsonl --output reports/origin_evaluation.json
+```
+
+Keep the held-out file separate from training and validation data. Do not tune training settings against the held-out test set; use a validation set for model selection and reserve the held-out set for final evaluation. The evaluator does not update model weights.
