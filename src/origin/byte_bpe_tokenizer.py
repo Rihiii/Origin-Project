@@ -9,6 +9,7 @@ from array import array
 from collections import Counter
 from collections.abc import Iterable
 from itertools import islice
+import struct
 import sqlite3
 import sys
 import tempfile
@@ -121,22 +122,35 @@ class ByteBPETokenizer:
                         )
                         counts.clear()
 
+                # Build pair frequencies once. Subsequent merges update only rows
+                # containing the selected pair instead of rescanning the entire corpus.
+                initial_counts: Counter[tuple[int, int]] = Counter()
+                for (blob,) in connection.execute("SELECT tokens FROM sequences ORDER BY id"):
+                    values = array("I")
+                    values.frombytes(blob)
+                    if sys.byteorder != "little":
+                        values.byteswap()
+                    initial_counts.update(zip(values, memoryview(values)[1:]))
+                    if len(initial_counts) >= 20000:
+                        flush_counts(initial_counts)
+                flush_counts(initial_counts)
+                connection.commit()
+
+                def apply_pair_deltas(deltas: Counter[tuple[int, int]]) -> None:
+                    if not deltas:
+                        return
+                    connection.executemany(
+                        "INSERT INTO pair_counts(left_id, right_id, count) VALUES (?, ?, ?) "
+                        "ON CONFLICT(left_id, right_id) DO UPDATE SET count=count+excluded.count",
+                        ((left, right, delta) for (left, right), delta in deltas.items()),
+                    )
+                    connection.execute("DELETE FROM pair_counts WHERE count <= 0")
+                    deltas.clear()
+
                 while len(pieces) < vocab_size:
-                    connection.execute("DELETE FROM pair_counts")
-                    counts = Counter()
-                    for (blob,) in connection.execute("SELECT tokens FROM sequences ORDER BY id"):
-                        values = array("I")
-                        values.frombytes(blob)
-                        if sys.byteorder != "little":
-                            values.byteswap()
-                        # Counter consumes the adjacent-pair iterator directly, avoiding
-                        # one Python-level indexed lookup per token position.
-                        counts.update(zip(values, memoryview(values)[1:]))
-                        if len(counts) >= 20000:
-                            flush_counts(counts)
-                    flush_counts(counts)
                     best = connection.execute(
-                        "SELECT left_id, right_id, count FROM pair_counts ORDER BY count DESC, left_id ASC, right_id ASC LIMIT 1"
+                        "SELECT left_id, right_id, count FROM pair_counts "
+                        "ORDER BY count DESC, left_id ASC, right_id ASC LIMIT 1"
                     ).fetchone()
                     if best is None or best[2] < min_frequency:
                         break
@@ -145,24 +159,36 @@ class ByteBPETokenizer:
                     new_id = len(pieces)
                     pieces.append(pieces[left] + pieces[right])
                     merges.append(pair)
-                    cursor = connection.execute("SELECT id, tokens FROM sequences ORDER BY id")
+
+                    # BLOB matching can produce harmless unaligned false positives;
+                    # each candidate is checked against its decoded token sequence.
+                    pair_blob = struct.pack("<II", left, right)
+                    cursor = connection.execute(
+                        "SELECT id, tokens FROM sequences WHERE instr(tokens, ?) > 0 ORDER BY id",
+                        (pair_blob,),
+                    )
+                    pending_updates = []
+                    pending_deltas: Counter[tuple[int, int]] = Counter()
                     while True:
                         rows = cursor.fetchmany(128)
                         if not rows:
                             break
-                        updates = []
                         for row_id, blob in rows:
                             values = array("I")
                             values.frombytes(blob)
                             if sys.byteorder != "little":
                                 values.byteswap()
-                            # Most rows often do not contain the selected pair. Avoid
-                            # rewriting those rows and keep the merge in compact arrays.
                             if not any(
                                 values[index] == left and values[index + 1] == right
                                 for index in range(len(values) - 1)
                             ):
                                 continue
+
+                            # Remove this row's old adjacent-pair contribution.
+                            pending_deltas.subtract(
+                                Counter(zip(values, memoryview(values)[1:]))
+                            )
+
                             merged = array("I")
                             index = 0
                             while index < len(values):
@@ -174,10 +200,24 @@ class ByteBPETokenizer:
                                 else:
                                     merged.append(values[index])
                                     index += 1
+
+                            # Add the updated row's adjacent-pair contribution.
+                            pending_deltas.update(
+                                zip(merged, memoryview(merged)[1:])
+                            )
                             if sys.byteorder != "little":
                                 merged.byteswap()
-                            updates.append((merged.tobytes(), row_id))
-                        connection.executemany("UPDATE sequences SET tokens=? WHERE id=?", updates)
+                            pending_updates.append((merged.tobytes(), row_id))
+
+                        if pending_updates:
+                            connection.executemany(
+                                "UPDATE sequences SET tokens=? WHERE id=?", pending_updates
+                            )
+                            pending_updates.clear()
+                        if len(pending_deltas) >= 20000:
+                            apply_pair_deltas(pending_deltas)
+
+                    apply_pair_deltas(pending_deltas)
                     connection.commit()
             finally:
                 connection.close()
