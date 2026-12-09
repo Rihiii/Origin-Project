@@ -24,5 +24,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Run transformer training example
         run: python -m examples.train_transformer_model
+      - name: Run BPE tokenizer demo
+        run: python -m examples.bpe_tokenizer_demo
       - name: Benchmark mini-batch training
         run: python -m examples.benchmark_training
