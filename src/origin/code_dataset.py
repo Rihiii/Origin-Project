@@ -1,6 +1,7 @@
 """Leakage-aware preparation and auditing for Origin Architect task datasets."""
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 from collections import Counter
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .code_tasks import validate_code_tasks
+from .dialogue_data import save_dialogue_dataset
 
 _SPLITS = ("train", "validation", "test")
 
@@ -41,10 +43,14 @@ def load_source_code_tasks(path: str | Path) -> list[dict[str, Any]]:
                 raise ValueError(f"duplicate task id: {normalized['id']}")
             seen_ids.add(normalized["id"])
             provenance = raw.get("provenance", {})
-            if "reference_solution" in raw:
-                if not isinstance(raw["reference_solution"], str) or not raw["reference_solution"].strip():
-                    raise ValueError(f"task {normalized['id']} reference_solution must be non-empty text")
-                normalized["reference_solution"] = raw["reference_solution"]
+            reference_solution = raw.get("reference_solution")
+            if not isinstance(reference_solution, str) or not reference_solution.strip():
+                raise ValueError(f"task {normalized['id']} reference_solution must be non-empty text")
+            try:
+                ast.parse(reference_solution)
+            except SyntaxError as error:
+                raise ValueError(f"task {normalized['id']} reference_solution has invalid Python syntax") from error
+            normalized["reference_solution"] = reference_solution
             if not isinstance(provenance, dict):
                 raise ValueError(f"task {normalized['id']} provenance must be an object")
             normalized["provenance"] = {
@@ -130,6 +136,59 @@ def prepare_code_task_splits(
             "train": train_ratio,
             "validation": validation_ratio,
             "test": 1.0 - train_ratio - validation_ratio,
+        },
+    }
+
+
+
+def export_architect_dialogue_splits(
+    split_dir: str | Path,
+    output_dir: str | Path,
+) -> dict[str, Any]:
+    """Convert reviewed task/solution pairs into ORIGIN assistant-only SFT dialogues."""
+    audit = audit_code_task_splits(split_dir)
+    if not audit["ready_for_training_review"]:
+        raise ValueError(
+            "Architect data is not approved for training; resolve all audit warnings "
+            "and errors and mark reviewed tasks explicitly"
+        )
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    exported: dict[str, int] = {}
+    for split_name in _SPLITS:
+        records = load_source_code_tasks(Path(split_dir) / f"{split_name}.jsonl")
+        dialogues = [
+            {
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are Origin Architect, a programming specialist. "
+                            "Solve the user's software task carefully and provide correct, "
+                            "readable code. Do not invent APIs or claim tests were run."
+                        ),
+                    },
+                    {"role": "user", "content": record["prompt"]},
+                    {"role": "assistant", "content": record["reference_solution"]},
+                ]
+            }
+            for record in records
+        ]
+        exported[split_name] = save_dialogue_dataset(
+            destination / f"{split_name}.jsonl", dialogues
+        )
+    return {
+        "format": "origin-architect-sft-export",
+        "version": 1,
+        "source_split_dir": str(split_dir),
+        "output_dir": str(destination),
+        "counts": exported,
+        "source_audit": audit,
+        "training_safety": {
+            "approved": True,
+            "tokenizer_fit_split": "train",
+            "validation_use": "model selection only",
+            "test_use": "final held-out evaluation only",
         },
     }
 
