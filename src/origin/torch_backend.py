@@ -424,10 +424,6 @@ def generate_torch_text(
             logits = model(input_ids)[0].float()
         if temperature > 0:
             logits = logits / temperature
-        if top_k is not None and top_k < logits.numel():
-            threshold = torch.topk(logits, top_k).values[-1]
-            logits = logits.masked_fill(logits < threshold, float("-inf"))
-
         if byte_pieces is not None:
             valid = torch.zeros_like(logits, dtype=torch.bool)
             next_pending = {}
@@ -450,6 +446,10 @@ def generate_torch_text(
             logits = logits.masked_fill(~valid, float("-inf"))
         else:
             next_pending = {}
+
+        if top_k is not None and top_k < logits.numel():
+            threshold = torch.topk(logits, top_k).values[-1]
+            logits = logits.masked_fill(logits < threshold, float("-inf"))
 
         if not torch.isfinite(logits).any():
             break
