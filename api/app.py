@@ -203,6 +203,46 @@ class ORIGINEngine:
         return result["answer"]
 
 
+class TorchORIGINEngine:
+    """Loads and serves a locally trained ORIGIN PyTorch SFT checkpoint."""
+
+    def __init__(self, checkpoint_path: str | Path, device: str = "auto"):
+        from src.origin.torch_backend import load_torch_checkpoint
+
+        if device == "auto":
+            import torch
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.device = device
+        self.model, self.tokenizer = load_torch_checkpoint(checkpoint_path, device=device)
+        self._inference_lock = threading.Lock()
+
+    def reply(self, messages: list[dict], *, max_tokens: int, temperature: float) -> str:
+        from src.origin.dialogue_data import format_dialogue_prompt
+        from src.origin.torch_backend import generate_torch_text
+
+        history = []
+        system_messages = [item["content"] for item in messages if item["role"] == "system"]
+        for item in messages:
+            if item["role"] in {"user", "assistant"}:
+                history.append({"role": item["role"], "content": item["content"]})
+        if not history or history[-1]["role"] != "user":
+            raise ValueError("the last message must have role 'user'")
+        if system_messages:
+            history.insert(0, {"role": "system", "content": "\n\n".join(system_messages)})
+        prompt = format_dialogue_prompt(history, include_final_assistant_prefix=True)
+        with self._inference_lock:
+            generated = generate_torch_text(
+                self.model, self.tokenizer, prompt,
+                max_new_tokens=max_tokens, temperature=temperature, top_k=40,
+            )
+        answer = generated[len(prompt):]
+        # Do not leak a subsequent role marker if the model continues past its answer.
+        for marker in ("\\n### ユーザー:", "\\n### ORIGIN:", "\\n### システム:"):
+            if marker in answer:
+                answer = answer.split(marker, 1)[0]
+        return answer.strip()
+
+
 class ChatMessage(BaseModel):
     role: Literal["system", "user", "assistant"]
     content: str = Field(min_length=1, max_length=16000)
@@ -227,6 +267,10 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
     checkpoint_path = os.getenv("ORIGIN_CHECKPOINT_PATH", "checkpoints/origin.json")
     database_path = os.getenv("ORIGIN_API_KEYS_DB", "data/origin_api_keys.sqlite3")
     rate_limit = int(os.getenv("ORIGIN_RATE_LIMIT_PER_MINUTE", "60"))
+    backend_setting = os.getenv("ORIGIN_BACKEND", "auto").strip().lower()
+    torch_device = os.getenv("ORIGIN_TORCH_DEVICE", "auto").strip()
+    if backend_setting not in {"auto", "native", "pytorch"}:
+        raise ValueError("ORIGIN_BACKEND must be auto, native, or pytorch")
     store = key_store or APIKeyStore(database_path)
     inference_engine = engine
     engine_lock = threading.Lock()
@@ -242,8 +286,14 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
                             detail="ORIGIN checkpoint is not configured. Set ORIGIN_CHECKPOINT_PATH.",
                         )
                     try:
-                        inference_engine = ORIGINEngine(checkpoint_path)
-                    except (OSError, ValueError, KeyError) as error:
+                        use_torch = backend_setting == "pytorch" or (
+                            backend_setting == "auto" and Path(checkpoint_path).suffix.lower() in {".pt", ".pth"}
+                        )
+                        if use_torch:
+                            inference_engine = TorchORIGINEngine(checkpoint_path, device=torch_device)
+                        else:
+                            inference_engine = ORIGINEngine(checkpoint_path)
+                    except (OSError, ValueError, KeyError, RuntimeError, ImportError) as error:
                         raise HTTPException(
                             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail=f"Could not load ORIGIN checkpoint: {error}",
