@@ -122,6 +122,7 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
             "unique_cases": len({item["case_id"] for item in reviews}),
             "candidates": len(candidate_report),
             "reviewers": len(reviewer_counts),
+            "paired_case_count": sum(len(candidates) > 1 for candidates in case_candidates.values()),
             "mean_scores": {dimension: _mean(values) for dimension, values in dimension_values.items()},
         },
         "candidates": candidate_report,
