@@ -1179,3 +1179,67 @@ python -m examples.origin_chat_app --checkpoint checkpoints/origin.json
 - 生成処理はバックグラウンドスレッドで実行し、画面操作の停止を抑制
 
 **注意:** チェックポイントがまだない場合は、先にORIGINを学習して保存する必要があります。Phase 35〜40の小規模デモ用モデルは会話能力の評価に十分な学習をしていないため、返答が文字の羅列や不自然な文章になる可能性があります。このアプリは現在の実力を確認するためのテスト画面であり、会話品質を保証するものではありません。Tkinterの画面表示はWindows上で実際に起動して確認する必要があります。
+
+
+## Phase 42 — 会話データからチェックポイントまでの一括学習
+
+`src/origin/dialogue_workflow.py` の `train_dialogue_file()` を追加しました。ユーザーが用意した会話JSONLから、分割・Tokenizer作成・モデル初期化・学習・評価・チェックポイント保存までを一度に実行できます。
+
+- 会話単位でTrain / Validation / Testへ分割してからTokenizerを構築
+- ByteBPETokenizerはTrain会話だけで学習し、検証・テストの情報漏洩を防止
+- EOS登録、モデル語彙の拡張、assistant返答だけの学習を既存パイプラインに接続
+- Validation Lossの品質ゲートと、最後に一度だけ行うTest評価
+- 学習済みチェックポイントと評価レポートを出力
+
+### Windowsでの実行
+
+```powershell
+python -m examples.dialogue_workflow_demo
+```
+
+実データで使う場合は、各会話を次のJSONL形式で保存してください（1行につき1会話）。
+
+```json
+{"messages":[{"role":"user","content":"こんにちは。"},{"role":"assistant","content":"こんにちは。今日は何を話しましょうか？"}]}
+```
+
+```python
+from src.origin import train_dialogue_file
+
+report = train_dialogue_file(
+    "data/my_dialogues.jsonl",
+    "checkpoints/origin_dialogue.json",
+    vocab_size=512,
+    context_size=128,
+    model_dimension=32,
+    num_heads=4,
+    num_layers=2,
+    epochs=2,
+    batch_size=8,
+)
+print(report["training"]["test_metrics"])
+```
+
+小さな設定から始めてください。会話数・モデルサイズ・学習時間を増やす前に、Validation Lossと生成結果を確認します。データは自分で作成したもの、または学習利用の許諾があるものを使ってください。品質ゲートは次トークン損失の比較であり、返答の正確さ・自然さを保証しません。
+
+
+## ORIGIN iOS ネイティブアプリ（初期段階）
+
+`ios/ORIGIN.xcodeproj` にSwiftUIのネイティブiOSアプリプロジェクトを追加しました。
+
+- iOS 17以降を対象
+- ネイティブのチャット画面、入力欄、会話バブル
+- ファイルアプリからORIGIN JSONチェックポイントを読み込む
+- チェックポイント形式・語彙数・Context長・モデル次元・Tokenizer種別を表示できる基盤
+- WebView・外部AI API・外部の学習済みモデルは使用しない
+- GitHub ActionsでiOS Simulator向けの署名なしビルドを実行
+
+### Xcodeで開く
+
+`ios/ORIGIN.xcodeproj` をXcodeで開き、Team / Signingを自分のApple Developer設定に合わせてください。Bundle Identifierは `com.rihiii.origin` です。署名はこのプロジェクトでは設定していません。
+
+### 現在の重要な制限
+
+**この段階のiOSアプリは、チャットUIとチェックポイント情報の読み込みまでです。iOS上でのTransformer推論はまだ実装されていません。** メッセージを送ると推論エンジン未移植であることを案内します。Python版チェックポイントを読み込めることと、iPhone上で回答生成できることは別です。
+
+次段階では、Python版のTransformer（Embedding / Causal Attention / LayerNorm / FFN / ByteBPE / EOS / sampling）をSwiftとAccelerate等で移植し、Python版との数値一致テストを作ってから実際の回答生成を有効化します。Simulatorビルド成功は実機動作や署名済みIPAの完成を意味しません。
