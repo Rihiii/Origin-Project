@@ -77,6 +77,18 @@ class TransformerBlockTests(unittest.TestCase):
             for left, right in zip(left_row, right_row):
                 self.assertAlmostEqual(left, right, places=10)
 
+    def test_train_sequence_skips_all_zero_gradients(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, seed=53)
+        before = copy.deepcopy(block)
+        input_gradients = block.train_sequence(
+            self.inputs, [[0.0] * 4 for _ in self.inputs],
+        )
+        self.assertEqual(input_gradients, [[0.0] * 4 for _ in self.inputs])
+        self.assertEqual(block.feed_forward_in, before.feed_forward_in)
+        self.assertEqual(
+            block.attention.query_weights, before.attention.query_weights
+        )
+
     def test_train_sequence_clips_large_parameter_gradients(self) -> None:
         block = TransformerBlock(model_dimension=4, num_heads=2, feed_forward_dimension=6, seed=61)
         before = [row[:] for row in block.feed_forward_in]
