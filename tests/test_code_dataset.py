@@ -4,7 +4,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.origin.code_dataset import audit_code_task_splits, prepare_code_task_splits
+from src.origin.code_dataset import (
+    audit_code_task_splits,
+    export_architect_dialogue_splits,
+    prepare_code_task_splits,
+)
+from src.origin.dialogue_data import load_dialogue_dataset
 
 
 class CodeDatasetPreparationTests(unittest.TestCase):
@@ -14,6 +19,7 @@ class CodeDatasetPreparationTests(unittest.TestCase):
             "language": "python",
             "prompt": prompt,
             "starter_code": "def solve():\n    pass\n",
+            "reference_solution": "def solve():\n    return 1\n",
             "tests": (
                 "class CandidateTests(unittest.TestCase):\n"
                 "    def test_result(self):\n"
@@ -45,6 +51,9 @@ class CodeDatasetPreparationTests(unittest.TestCase):
             prepare_code_task_splits(source, output, seed=7)
             second = {name: (output / f"{name}.jsonl").read_text(encoding="utf-8") for name in first}
             self.assertEqual(first, second)
+            export_report = export_architect_dialogue_splits(output, root / "sft")
+            self.assertTrue(export_report["training_safety"]["approved"])
+            self.assertEqual(len(load_dialogue_dataset(root / "sft" / "train.jsonl")), 8)
 
     def test_duplicate_content_with_different_ids_is_removed(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -72,6 +81,27 @@ class CodeDatasetPreparationTests(unittest.TestCase):
             report = prepare_code_task_splits(source, root / "splits")
             self.assertFalse(report["ready_for_training_review"])
             self.assertTrue(any("contains_tasks_not_marked_reviewed" in warning for warning in report["warnings"]))
+
+    def test_export_refuses_unreviewed_data(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.jsonl"
+            tasks = [self._task(f"task-{index}", f"Implement operation {index}.") for index in range(3)]
+            tasks[0]["provenance"]["review_status"] = "draft"
+            source.write_text("".join(json.dumps(task) + "\\n" for task in tasks), encoding="utf-8")
+            prepare_code_task_splits(source, root / "splits")
+            with self.assertRaisesRegex(ValueError, "not approved for training"):
+                export_architect_dialogue_splits(root / "splits", root / "sft")
+
+    def test_rejects_invalid_reference_solution_syntax(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.jsonl"
+            tasks = [self._task(f"task-{index}", f"Implement operation {index}.") for index in range(3)]
+            tasks[0]["reference_solution"] = "def broken(:\\n    pass"
+            source.write_text("".join(json.dumps(task) + "\\n" for task in tasks), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid Python syntax"):
+                prepare_code_task_splits(source, root / "splits")
 
     def test_duplicate_ids_are_rejected_in_source_file(self):
         with tempfile.TemporaryDirectory() as temporary:
