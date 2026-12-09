@@ -1306,3 +1306,16 @@ python -m examples.analyze_origin_tokenizer --corpus-dir data/corpus --vocab-siz
 The JSON report includes tokens per character, UTF-8 bytes per token, token reduction versus raw UTF-8 bytes, unknown-token rate, and exact round-trip rate. The default output is `reports/tokenizer_analysis.json`; use `--output -` to print JSON only.
 
 This is a tokenizer diagnostic, not model training or a language-quality benchmark. It does not change weights or checkpoints. A good compression score does not prove better Japanese understanding; use the held-out result alongside model loss and human review of generated answers.
+
+
+## Dialogue context-window coverage report
+
+The end-to-end dialogue trainer now includes `training_context_analysis` in its returned report. It measures the latest user prompt's token count (mean / p50 / p90 / p95 / max) and how much of that prompt remains visible after earlier conversation history is truncated to the configured `context_size`.
+
+Use the report to choose a context window based on your actual training conversations instead of guessing. If `fully_visible_rate` is low, increase `context_size` (while accounting for the extra CPU and memory cost) or review unusually long prompts. This is a visibility diagnostic only; it does not measure comprehension or answer quality.
+
+The standalone function is also available:
+
+```python
+from src.origin import analyze_dialogue_context_coverage
+```
