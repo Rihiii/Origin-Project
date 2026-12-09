@@ -23,7 +23,7 @@ class ConversationSessionTests(unittest.TestCase):
         ]
         self.tokenizer = CharacterTokenizer(corpus)
         self.model = TransformerLanguageModel(
-            self.tokenizer.vocabulary_size, context_size=32,
+            self.tokenizer.vocabulary_size, context_size=256,
             model_dimension=4, num_heads=2, seed=36,
         )
 
@@ -58,8 +58,8 @@ class ConversationSessionTests(unittest.TestCase):
     def test_history_is_bounded_and_prompt_reports_truncation(self):
         session = ConversationSession(self.model, self.tokenizer, max_history_turns=1)
         session.turns = [
-            {"role": "user", "content": "古い質問" * 10, "created_at": "t1"},
-            {"role": "assistant", "content": "古い回答" * 10, "created_at": "t2"},
+            {"role": "user", "content": "古い質問" * 50, "created_at": "t1"},
+            {"role": "assistant", "content": "古い回答" * 50, "created_at": "t2"},
         ]
         result = session.reply(
             "新しい質問", max_new_tokens=1, temperature=0, seed=3,
