@@ -204,7 +204,7 @@ class ArchitectBenchmarkTests(unittest.TestCase):
             checkpoint = Path(directory) / "checkpoint.pt"
             checkpoint.write_bytes(b"test checkpoint")
             with patch.object(torch_backend, "load_torch_checkpoint", return_value=(FakeModel(), FakeTokenizer())):
-                with patch.object(torch_backend, "iter_generate_torch_text", return_value=iter(["def solve():\n    return 1\n"])):
+                with patch.object(torch_backend, "iter_generate_torch_text", side_effect=lambda model, tokenizer, prompt, **kwargs: iter(["task-a: pass" if "task A" in prompt else "task-b: pass"])):
                     report = run_architect_torch_checkpoint_benchmark(
                         self.tasks,
                         checkpoint,
