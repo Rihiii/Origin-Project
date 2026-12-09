@@ -36,6 +36,8 @@ jobs:
         run: python -m py_compile examples/analyze_origin_tokenizer.py src/origin/tokenizer_analysis.py src/origin/context_analysis.py
       - name: Check ORIGIN dialogue SFT CLI syntax
         run: python -m py_compile examples/prepare_origin_dialogues.py examples/train_origin_sft.py examples/benchmark_origin_generation.py src/origin/prepared_dialogues.py src/origin/dialogue_sft.py src/origin/generation_benchmark.py
+      - name: Smoke-test ORIGIN hardware diagnostics CLI
+        run: python -m examples.inspect_origin_hardware --vocab-size 257 --context-size 8 --model-dimension 4 --heads 2 --layers 1 --batch-size 1 > /tmp/origin-hardware.json && python -c "import json; report=json.load(open('/tmp/origin-hardware.json', encoding='utf-8')); assert report['origin_backend']['gpu_training_supported'] is False; assert report['model_estimate']['parameter_count'] > 0" 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Run transformer training example
