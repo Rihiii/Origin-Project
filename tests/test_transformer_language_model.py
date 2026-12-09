@@ -152,6 +152,19 @@ class TransformerLanguageModelTests(unittest.TestCase):
         )
         self.assertEqual(generated, [])
 
+    def test_utf8_generation_avoids_starting_character_that_cannot_finish_in_budget(self):
+        model = TransformerLanguageModel(
+            vocabulary_size=3, context_size=2, model_dimension=4,
+            num_heads=2, seed=173,
+        )
+        model.predict_proba = lambda context: [0.0, 0.9, 0.8]
+        generated = model.generate(
+            [1, 1], length=1, temperature=0,
+            utf8_token_bytes=(None, b"\\xe3", b"A"),
+        )
+        self.assertEqual(generated, [2])
+        self.assertEqual(b"A".decode("utf-8"), "A")
+
     def test_repetition_penalty_arguments_are_validated(self):
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
