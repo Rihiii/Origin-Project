@@ -18,11 +18,20 @@ class ModelFamilyTests(unittest.TestCase):
         self.assertIn("multi_file_projects", profile.strengths)
         self.assertIn("unit-test pass rate", profile.evaluation_focus)
 
+    def test_oracle_is_second_specialist(self):
+        profile = get_model_profile("origin-oracle")
+        self.assertEqual(profile.display_name, "Origin Oracle")
+        self.assertEqual(profile.status, "second_specialist")
+        self.assertIn("long_form_writing", profile.strengths)
+        self.assertIn("deep_analysis", profile.strengths)
+        self.assertIn("natural_multi_turn_conversation", profile.strengths)
+
     def test_proposed_models_are_not_marked_available(self):
         profiles = list_model_profiles()
-        self.assertEqual(len(profiles), 6)
+        self.assertEqual(len(profiles), 7)
         self.assertTrue(all(item["status"] != "available" for item in profiles))
         self.assertEqual(profiles[0]["id"], "origin-architect")
+        self.assertEqual(profiles[1]["id"], "origin-oracle")
 
     def test_unknown_profile_is_rejected(self):
         with self.assertRaises(KeyError):
