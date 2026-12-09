@@ -26,6 +26,18 @@ class TextGenerationTests(unittest.TestCase):
         self.assertTrue(result.startswith("AB"))
         self.assertEqual(len(result), 6)
 
+    def test_byte_bpe_generation_always_returns_valid_utf8(self):
+        from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
+
+        tokenizer = ByteBPETokenizer(["今日はORIGINです。今日は学習です。"], vocab_size=280)
+        model = self._model(tokenizer, context_size=8)
+        result = generate_text(
+            model, tokenizer, "日本語", max_new_tokens=25,
+            temperature=0.9, seed=29,
+        )
+        self.assertNotIn("\\uFFFD", result)
+        self.assertEqual(tokenizer.decode(tokenizer.encode(result)), result)
+
     def test_generation_is_reproducible_with_seed(self):
         tokenizer = CharacterTokenizer(["ABCDABCD"])
         model = self._model(tokenizer)
