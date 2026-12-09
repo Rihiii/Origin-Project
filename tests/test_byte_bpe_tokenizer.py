@@ -24,6 +24,26 @@ class ByteBPETokenizerTests(unittest.TestCase):
         self.assertEqual(pieces[256], bytes([255]))
         self.assertTrue(all(isinstance(piece, bytes) for piece in pieces[1:len(pieces) - 0]))
 
+    def test_disk_backed_stream_fit_matches_in_memory_fit(self):
+        corpus = ["日本語の文章。", "日本語の文章。ORIGIN", "🌸と未知の文字𠮷"]
+        expected = ByteBPETokenizer(corpus, vocab_size=290, min_frequency=2)
+        consumed = []
+        def one_pass():
+            for item in corpus:
+                consumed.append(item)
+                yield item
+        actual = ByteBPETokenizer.from_stream(one_pass(), vocab_size=290, min_frequency=2)
+        self.assertEqual(consumed, corpus)
+        self.assertEqual(actual.to_dict(), expected.to_dict())
+        sample = "学習後も未知の絵文字🧠を復元できる"
+        self.assertEqual(actual.decode(actual.encode(sample)), sample)
+
+    def test_disk_backed_stream_fit_rejects_empty_or_invalid_stream(self):
+        with self.assertRaises(ValueError):
+            ByteBPETokenizer.from_stream(iter(["", ""]), vocab_size=270)
+        with self.assertRaises(TypeError):
+            ByteBPETokenizer.from_stream(iter(["valid", 123]), vocab_size=270)
+
     def test_repeated_utf8_patterns_are_merged(self):
         text = "日本語の文章。日本語の文章。日本語の文章。"
         tokenizer = ByteBPETokenizer([text], vocab_size=320, min_frequency=2)
