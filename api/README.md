@@ -59,6 +59,7 @@ Endpoints:
 - `GET /health` — public service health and checkpoint configuration status.
 - `GET /v1/models` — authenticated model list.
 - `GET /v1/usage` — request count and last-request time for the calling key.
+- `POST /v1/chat/completions` is rate-limited per API key. Configure `ORIGIN_RATE_LIMIT_PER_MINUTE` (default: 60); a rejected request returns HTTP 429 and a `Retry-After` header.
 - `POST /v1/chat/completions` — authenticated text generation.
 - `POST /admin/v1/api-keys` — admin-only API key creation (raw key shown once).
 - `GET /admin/v1/api-keys` — admin-only key inventory and request counts.
@@ -68,7 +69,7 @@ Endpoints:
 
 - This is the first API foundation, not a public production launch.
 - The API is synchronous and serializes inference through one model lock; one model instance is loaded per process.
-- API keys can be created, listed, and revoked. Request counts are tracked per key; token-accurate billing, quotas, distributed rate limits, streaming responses, and user accounts are not implemented yet.
+- API keys can be created, listed, and revoked. Request counts are tracked per key; token-accurate billing, daily/monthly quotas, distributed multi-host rate limiting, streaming responses, and user accounts are not implemented yet. The current fixed-minute request limit is coordinated by the shared SQLite database and is suitable for a single-host deployment, not a multi-region service.
 - Conversation history is supplied by the client on each request; the server does not yet persist user conversations.
 - The API requires a trained ORIGIN checkpoint. An untrained model will not produce useful conversations.
 - Add HTTPS, deployment secrets, monitoring, backups, and abuse controls before public exposure.
