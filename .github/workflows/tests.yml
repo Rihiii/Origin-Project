@@ -30,6 +30,8 @@ jobs:
         run: python -m examples.data_quality_demo
       - name: Run self-improvement demo
         run: python -m examples.self_improvement_demo
+      - name: Run memory demo
+        run: python -m examples.memory_demo
       - name: Run experiment registry demo
         run: python -m examples.experiment_registry_demo
       - name: Run quality-gated training demo
