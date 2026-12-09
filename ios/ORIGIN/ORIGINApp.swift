@@ -225,7 +225,8 @@ struct ContentView: View {
                         }
                     }
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 20)
+                    .padding(.top, 20)
+                    .padding(.bottom, 124)
                 }
                 .onChange(of: viewModel.messages.count) { _, _ in
                     if let last = viewModel.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
@@ -234,7 +235,12 @@ struct ContentView: View {
                     if let last = viewModel.messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
                 }
             }
+        }
+        .overlay(alignment: .bottom) {
             inputBar
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+                .zIndex(10)
         }
         .background(Color(red: 0.035, green: 0.04, blue: 0.055).ignoresSafeArea())
         .fileImporter(isPresented: $viewModel.showImporter, allowedContentTypes: [.json], allowsMultipleSelection: false) {
@@ -302,31 +308,77 @@ struct ContentView: View {
         }
     }
 
+    @State private var composerExpanded = false
+
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 10) {
+            Button {
+                viewModel.showImporter = true
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 38, height: 42)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("ファイルを追加")
+
             TextField("ORIGINにメッセージを送る", text: $viewModel.draft, axis: .vertical)
-                .lineLimit(1...5)
+                .lineLimit(1...6)
                 .focused($inputFocused)
-                .padding(.horizontal, 15)
-                .padding(.vertical, 11)
-                .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 22))
+                .font(.body)
+                .padding(.vertical, composerExpanded ? 13 : 10)
+                .frame(minHeight: 42)
+
             Button {
                 viewModel.send()
                 inputFocused = false
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                    composerExpanded = false
+                }
             } label: {
                 Image(systemName: "arrow.up")
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.black)
-                    .frame(width: 42, height: 42)
+                    .frame(width: 36, height: 36)
                     .background(Color.green, in: Circle())
             }
             .disabled(viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isGenerating)
-            .opacity(viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isGenerating ? 0.45 : 1)
+            .opacity(viewModel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || viewModel.isGenerating ? 0.42 : 1)
+            .padding(.bottom, 3)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
-        .background(.ultraThinMaterial)
+        .padding(.horizontal, 10)
+        .padding(.vertical, composerExpanded ? 9 : 6)
+        .background {
+            RoundedRectangle(cornerRadius: composerExpanded ? 27 : 25, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    RoundedRectangle(cornerRadius: composerExpanded ? 27 : 25, style: .continuous)
+                        .strokeBorder(.white.opacity(0.13), lineWidth: 0.8)
+                }
+                .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 7)
+        }
+        .scaleEffect(composerExpanded ? 1.015 : 1)
+        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: composerExpanded)
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.16)
+                .onEnded { _ in
+                    composerExpanded = true
+                    inputFocused = true
+                }
+        )
+        .onTapGesture {
+            composerExpanded = true
+            inputFocused = true
+        }
+        .onChange(of: inputFocused) { _, focused in
+            if focused {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                    composerExpanded = true
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 
