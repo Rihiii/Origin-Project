@@ -286,7 +286,11 @@ def train_torch_sft(
             contexts = contexts.to(target_device, non_blocking=True)
             targets = targets.to(target_device, non_blocking=True)
             group_start = (batch_index // gradient_accumulation_steps) * gradient_accumulation_steps
-            group_size = min(gradient_accumulation_steps, len(train_loader) - group_start)
+            group_end = min(group_start + gradient_accumulation_steps, len(train_loader))
+            group_sample_count = sum(
+                min(batch_size, len(train_samples) - index * batch_size)
+                for index in range(group_start, group_end)
+            )
             with torch.autocast(
                 device_type=target_device.type, dtype=autocast_dtype,
                 enabled=autocast_enabled,
@@ -295,7 +299,9 @@ def train_torch_sft(
                 loss = nn.functional.cross_entropy(logits, targets)
             if not torch.isfinite(loss):
                 raise FloatingPointError("non-finite training loss detected")
-            scaled_loss = loss / group_size
+            # Cross-entropy is a per-microbatch mean. Weight it by the actual
+            # number of samples so a short final batch cannot dominate a group.
+            scaled_loss = loss * (targets.numel() / group_sample_count)
             scaler.scale(scaled_loss).backward()
             should_step = (
                 (batch_index + 1) % gradient_accumulation_steps == 0
