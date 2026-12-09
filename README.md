@@ -1341,3 +1341,15 @@ answer = generate_text(
 ```
 
 The same `repetition_penalty` and `repetition_window` options are available on `TransformerLanguageModel.generate` and `ConversationSession.reply`. A penalty of 1.0 disables the adjustment; the window counts generated tokens, not characters. Excessive penalties can make answers unnatural or prevent useful repeated words. This is a decoding control, not a substitute for better training data or model quality.
+
+
+## UTF-8-safe ByteBPE generation
+
+`ByteBPETokenizer` now exposes the byte sequence represented by each ordinary token. `generate_text()` and `ConversationSession.reply()` detect this metadata and enable UTF-8-constrained decoding automatically when the tokenizer is ByteBPE.
+
+- Candidate tokens that would create an invalid UTF-8 sequence are filtered before greedy or sampled selection.
+- EOS is allowed only at a UTF-8 character boundary.
+- The final generated token must leave a complete UTF-8 sequence; incomplete trailing characters are not returned.
+- CharacterTokenizer and Unicode BPETokenizer keep their existing generation path.
+
+This prevents malformed byte sequences from being emitted by the ByteBPE decoder. It does **not** make the generated Japanese meaningful or grammatically correct, and it does not improve model weights. UTF-8 safety is a decoding-integrity guarantee, not a language-quality guarantee.
