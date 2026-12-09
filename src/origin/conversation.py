@@ -1,7 +1,7 @@
 """Persistent multi-turn chat sessions for ORIGIN's causal language model.
 
-This is a lightweight conversation wrapper. It does not add semantic memory,
-role-specific attention, or a trained end-of-turn token to the underlying LM.
+This is a lightweight conversation wrapper. It supports tokenizer-registered EOS IDs,
+but does not add semantic memory or role-specific attention to the underlying LM.
 """
 from __future__ import annotations
 
