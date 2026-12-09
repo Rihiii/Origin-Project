@@ -30,10 +30,24 @@ print(f"Transformer Block数: {model.num_layers}")
 print(f"サンプル数 train/validation/test: {len(train_samples)}/{len(validation_samples)}/{len(test_samples)}")
 print("学習前 train:", model.evaluate(train_samples))
 print("学習前 validation:", model.evaluate(validation_samples))
-history = model.train(train_samples, epochs=5)
+history = model.fit(
+    train_samples,
+    validation_samples,
+    epochs=30,
+    batch_size=4,
+    optimizer="adam",
+    learning_rate=0.001,
+    plateau_patience=3,
+    plateau_factor=0.5,
+    min_learning_rate=0.0001,
+    early_stopping_patience=6,
+    history_path="origin_training_history.json",
+)
 print("学習後 train:", model.evaluate(train_samples))
 print("学習後 validation:", model.evaluate(validation_samples))
-print(f"最終epoch loss: {history[-1]:.4f}")
+print(f"実行epoch数: {len(history)}")
+print(f"最終epoch train loss: {history[-1]['train_loss']:.4f}")
+print("学習履歴: origin_training_history.json")
 
 # Test set is held out from training and is evaluated only after training.
 print("test:", model.evaluate(test_samples))
