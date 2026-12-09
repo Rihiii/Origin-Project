@@ -1,0 +1,153 @@
+import Foundation
+import Security
+
+enum ORIGINAPIError: LocalizedError {
+    case invalidBaseURL
+    case insecureTransport
+    case missingAPIKey
+    case invalidResponse
+    case server(status: Int, message: String)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidBaseURL: return "APIサーバーURLが正しくありません。"
+        case .insecureTransport: return "API接続にはHTTPSが必要です（localhostでの開発接続を除く）。"
+        case .missingAPIKey: return "ORIGIN APIキーを設定してください。"
+        case .invalidResponse: return "ORIGIN APIから読み取れない応答が返されました。"
+        case .server(let status, let message): return "ORIGIN APIエラー (\(status)): \(message)"
+        }
+    }
+}
+
+struct ORIGINAPIMessage: Encodable {
+    let role: String
+    let content: String
+}
+
+private struct ORIGINChatRequest: Encodable {
+    let model = "origin"
+    let messages: [ORIGINAPIMessage]
+    let max_tokens: Int
+    let temperature: Double
+}
+
+private struct ORIGINChatResponse: Decodable {
+    struct Choice: Decodable {
+        struct Message: Decodable {
+            let role: String
+            let content: String
+        }
+        let message: Message
+    }
+    let choices: [Choice]
+}
+
+private struct ORIGINAPIErrorBody: Decodable {
+    let detail: String?
+}
+
+struct ORIGINAPIClient {
+    func send(
+        baseURL: String,
+        apiKey: String,
+        messages: [ORIGINAPIMessage],
+        maxTokens: Int = 128,
+        temperature: Double = 0.7
+    ) async throws -> String {
+        let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: trimmedURL),
+              let scheme = components.scheme?.lowercased(),
+              let host = components.host,
+              !host.isEmpty else {
+            throw ORIGINAPIError.invalidBaseURL
+        }
+        let isLocalDevelopmentHost = ["localhost", "127.0.0.1"].contains(host)
+        guard scheme == "https" || (scheme == "http" && isLocalDevelopmentHost) else {
+            throw ORIGINAPIError.insecureTransport
+        }
+        guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw ORIGINAPIError.missingAPIKey
+        }
+
+        components.path = components.path
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        components.path = (components.path.isEmpty ? "" : "/" + components.path)
+            + "/v1/chat/completions"
+        guard let endpoint = components.url else {
+            throw ORIGINAPIError.invalidBaseURL
+        }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 180
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(
+            ORIGINChatRequest(messages: messages, max_tokens: maxTokens, temperature: temperature)
+        )
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw ORIGINAPIError.invalidResponse
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let body = try? JSONDecoder().decode(ORIGINAPIErrorBody.self, from: data)
+            let fallback = String(data: data, encoding: .utf8) ?? "Unknown server error"
+            throw ORIGINAPIError.server(status: http.statusCode, message: body?.detail ?? fallback)
+        }
+        guard let decoded = try? JSONDecoder().decode(ORIGINChatResponse.self, from: data),
+              let answer = decoded.choices.first?.message.content else {
+            throw ORIGINAPIError.invalidResponse
+        }
+        return answer
+    }
+}
+
+enum ORIGINAPIKeychain {
+    private static let service = "com.rihiii.origin.api"
+    private static let account = "production-api-key"
+
+    static func load() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func save(_ key: String) throws {
+        let data = Data(key.utf8)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        let attributes: [String: Any] = [kSecValueData as String: data]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var insert = query
+            attributes.forEach { insert[$0.key] = $0.value }
+            let addStatus = SecItemAdd(insert as CFDictionary, nil)
+            guard addStatus == errSecSuccess else {
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus))
+            }
+        } else if status != errSecSuccess {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+        }
+    }
+
+    static func delete() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+}
