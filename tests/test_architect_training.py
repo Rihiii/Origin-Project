@@ -48,7 +48,7 @@ class ArchitectTrainingPipelineTests(unittest.TestCase):
             root = Path(directory)
             source = root / "source.jsonl"
             write_tasks(source, make_tasks(review_status="draft"))
-            with self.assertRaisesRegex(ValueError, "human review"):
+            with self.assertRaisesRegex(ValueError, "source review/provenance audit"):
                 train_architect_from_reviewed_tasks(
                     source, root / "work", root / "model.pt",
                     report_path=root / "report.json",
@@ -133,7 +133,7 @@ class ArchitectTrainingPipelineTests(unittest.TestCase):
             self.assertTrue(checkpoint.is_file())
             self.assertTrue(report_path.is_file())
             self.assertEqual(result["checkpoint"]["specialist"], "origin-architect")
-            self.assertEqual(result["checkpoint"]["sha256"], result["checkpoint"]["sha256"])
+            self.assertEqual(len(result["checkpoint"]["sha256"]), 64)
             self.assertTrue(result["splits"]["audit"]["ready_for_training_review"])
             self.assertEqual(result["limitations"][2].split(".")[0], "The PyTorch trainer computes teacher-forced test loss once after training")
             saved = json.loads(report_path.read_text(encoding="utf-8"))
