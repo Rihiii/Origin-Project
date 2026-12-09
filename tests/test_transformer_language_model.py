@@ -77,17 +77,15 @@ class TransformerLanguageModelTests(unittest.TestCase):
         for left, right in zip(expected, actual):
             self.assertAlmostEqual(left, right, places=12)
 
-    def test_checkpoint_rejects_wrong_vocabulary(self) -> None:
+    def test_checkpoint_rejects_unknown_format(self) -> None:
         import tempfile
         from pathlib import Path
 
-        model = TransformerLanguageModel(
-            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
-        )
-        other_tokenizer = CharacterTokenizer(["XYZ"])
         with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "invalid.json"
+            checkpoint.write_text('{"format": "unknown", "version": 99}', encoding="utf-8")
             with self.assertRaises(ValueError):
-                model.save_checkpoint(Path(directory) / "bad.json", other_tokenizer)
+                TransformerLanguageModel.load_checkpoint(checkpoint)
 
     def test_generate_returns_requested_number_of_tokens(self) -> None:
         model = TransformerLanguageModel(
