@@ -233,6 +233,88 @@ class TransformerLanguageModelTests(unittest.TestCase):
         self.assertEqual(len(history), 4)
         self.assertLess(model.evaluate_loss(self.samples), initial_loss)
 
+    def test_fit_records_validation_history_and_saves_json(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.01, seed=307,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            history_file = Path(directory) / "history" / "training.json"
+            history = model.fit(
+                self.samples[:8],
+                self.samples[8:],
+                epochs=4,
+                batch_size=2,
+                optimizer="adam",
+                plateau_patience=None,
+                early_stopping_patience=None,
+                history_path=history_file,
+            )
+            saved = json.loads(history_file.read_text(encoding="utf-8"))
+        self.assertEqual(len(history), 4)
+        self.assertEqual(saved, history)
+        self.assertEqual(history[0]["epoch"], 1)
+        self.assertIsNotNone(history[0]["validation_loss"])
+        self.assertIn("validation_accuracy", history[0])
+
+    def test_fit_reduces_learning_rate_and_stops_early(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.01, seed=311,
+        )
+        history = model.fit(
+            self.samples[:8],
+            self.samples[8:],
+            epochs=10,
+            batch_size=2,
+            optimizer="adam",
+            plateau_patience=1,
+            plateau_factor=0.5,
+            min_learning_rate=0.0001,
+            early_stopping_patience=2,
+            min_delta=1e6,
+        )
+        self.assertEqual(len(history), 3)
+        self.assertLess(history[1]["learning_rate"], history[0]["learning_rate"])
+        self.assertGreater(history[-1]["optimizer_step"], 0)
+
+    def test_fit_restores_best_validation_parameters(self) -> None:
+        import copy
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.01, seed=313,
+        )
+        model.fit(
+            self.samples[:8],
+            self.samples[8:],
+            epochs=5,
+            batch_size=2,
+            optimizer="adam",
+            plateau_patience=None,
+            early_stopping_patience=None,
+            min_delta=0.0,
+            restore_best=True,
+        )
+        best_loss = min(row["validation_loss"] for row in model.training_history)
+        self.assertAlmostEqual(model.evaluate_loss(self.samples[8:]), best_loss, places=12)
+
+    def test_fit_requires_valid_validation_data_and_patience(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2,
+        )
+        with self.assertRaises(ValueError):
+            model.fit(self.samples, [], epochs=1)
+        with self.assertRaises(ValueError):
+            model.fit(self.samples, self.samples, epochs=1, plateau_patience=0)
+        with self.assertRaises(ValueError):
+            model.fit(self.samples, self.samples, epochs=1, early_stopping_patience=0)
+
     def test_training_rejects_invalid_optimizer_and_schedule(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
