@@ -1,6 +1,9 @@
 """Tests for lossless UTF-8 byte-level BPE."""
+import tempfile
 import unittest
+from pathlib import Path
 
+from src.origin import TransformerLanguageModel
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
 from src.origin.tokenizer import EOS_TOKEN
 
@@ -34,6 +37,23 @@ class ByteBPETokenizerTests(unittest.TestCase):
         self.assertEqual(restored.encode(text), tokenizer.encode(text))
         self.assertEqual(restored.decode(restored.encode(text)), text)
         self.assertEqual(restored.vocabulary, tokenizer.vocabulary)
+
+    def test_transformer_checkpoint_round_trip(self):
+        tokenizer = ByteBPETokenizer(["日本語とORIGIN"], vocab_size=270)
+        tokenizer.add_special_tokens([EOS_TOKEN])
+        model = TransformerLanguageModel(
+            tokenizer.vocabulary_size, context_size=8,
+            model_dimension=4, num_heads=2,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "byte-origin.json"
+            model.save_checkpoint(path, tokenizer)
+            restored_model, restored_tokenizer = TransformerLanguageModel.load_checkpoint(path)
+        self.assertEqual(restored_model.vocabulary_size, tokenizer.vocabulary_size)
+        self.assertEqual(restored_tokenizer.encode("未学習🧠" + EOS_TOKEN),
+                         tokenizer.encode("未学習🧠" + EOS_TOKEN))
+        self.assertEqual(restored_tokenizer.decode(restored_tokenizer.encode("𠮷文字")),
+                         "𠮷文字")
 
     def test_invalid_configuration_and_payload_rejected(self):
         with self.assertRaises(ValueError):
