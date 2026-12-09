@@ -157,6 +157,8 @@ class ConversationSession:
         temperature: float = 0.7,
         top_k: int | None = None,
         seed: int | None = None,
+        repetition_penalty: float = 1.0,
+        repetition_window: int = 0,
         stop_sequences: tuple[str, ...] = ("\n### ユーザー:", "\n### 会話終了###"),
     ) -> dict:
         """Append a user turn, generate one assistant turn, and persist both.
@@ -208,6 +210,8 @@ class ConversationSession:
                 context, length=1, temperature=temperature,
                 seed=None if seed is None else seed + index,
                 top_k=top_k,
+                repetition_penalty=repetition_penalty,
+                repetition_window=repetition_window,
             )[0]
             eos_token_id = getattr(self.tokenizer, "eos_token_id", None)
             if eos_token_id is not None and token == eos_token_id:
