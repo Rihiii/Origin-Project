@@ -1367,3 +1367,17 @@ python -m examples.benchmark_origin_generation --checkpoint checkpoints/origin_d
 The report stores each prompt, reference answer, generated answer, per-example metrics, profile averages, and elapsed generation time. It records output length, distinct-1/2/3, repetition rates, replacement-character rate, longest repeated character run, and character n-gram F1 against the reference. Use the same checkpoint, held-out dataset, and machine when comparing profiles.
 
 The benchmark does not train or modify model weights. Character n-gram F1 is only a surface-overlap diagnostic; the other automatic metrics are also proxies. They cannot reliably judge semantic relevance, factuality, grammar, helpfulness, or safety. Review the generated examples manually before choosing a profile. Keep the held-out dataset separate from training and validation data.
+
+
+## Prepare and audit a Japanese text corpus
+
+Place UTF-8 `.txt` or `.jsonl` files whose usage rights have been checked under `data/corpus/` (see `data/corpus/README.md`). Prepare deduplicated splits:
+
+```powershell
+python -m examples.prepare_origin_corpus data/corpus --output-dir data/processed --seed 42
+python -m examples.audit_origin_corpus --split-dir data/processed --report reports/corpus_audit.json
+```
+
+The preparation step writes `train.jsonl`, `validation.jsonl`, `test.jsonl`, and a corpus report. The audit checks missing/empty splits, malformed records, invalid characters, exact duplicate documents across splits, and descriptive Japanese-script counts. A clean audit is only a technical preflight: it does not establish licensing, consent, privacy, factual accuracy, safety, Japanese fluency, or absence of paraphrase/source leakage. Human review and source records remain required.
+
+**Data separation:** fit the tokenizer and train model weights using `train.jsonl` only. Use `validation.jsonl` for model selection. Do not train on `test.jsonl`; reserve it for the final evaluation.
