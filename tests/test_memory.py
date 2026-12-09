@@ -1,0 +1,91 @@
+"""Tests for ORIGIN's persistent lexical memory store."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from src.origin.memory import MemoryStore
+
+
+class MemoryStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "memory.json"
+        self.store = MemoryStore(self.path)
+
+    def test_add_and_reload_persists_japanese_memory(self):
+        saved = self.store.add(
+            "ユーザーはWindowsでORIGINを開発している",
+            category="preferences",
+            tags=["Windows", "開発環境"],
+            importance=5,
+            metadata={"source": "conversation"},
+        )
+        loaded = MemoryStore(self.path)
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded.get(saved["id"])["content"], saved["content"])
+        self.assertEqual(loaded.get(saved["id"])["importance"], 5)
+
+    def test_search_matches_japanese_and_english_terms(self):
+        self.store.add("ORIGINはWindows上でPythonを使って開発する", tags=["環境"])
+        self.store.add("週末の料理レシピを保存する", category="hobby")
+        results = self.store.search("Windows Python")
+        self.assertEqual(len(results), 1)
+        self.assertIn("Windows", results[0]["content"])
+        japanese = self.store.search("料理レシピ")
+        self.assertEqual(len(japanese), 1)
+
+    def test_search_supports_category_and_limit(self):
+        self.store.add("Pythonの学習", category="study", importance=2)
+        self.store.add("Pythonのアプリ開発", category="project", importance=5)
+        self.assertEqual(len(self.store.search("Python", limit=1)), 1)
+        results = self.store.search("Python", category="study")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["category"], "study")
+
+    def test_duplicate_content_updates_instead_of_adding(self):
+        first = self.store.add("同じ情報", tags=["a"], importance=2)
+        second = self.store.add("同じ情報", tags=["b"], importance=5)
+        self.assertEqual(first["id"], second["id"])
+        self.assertEqual(len(self.store), 1)
+        self.assertEqual(second["tags"], ["a", "b"])
+        self.assertEqual(second["importance"], 5)
+
+    def test_capacity_evicts_lowest_importance_oldest(self):
+        store = MemoryStore(self.path, max_entries=2)
+        low = store.add("low priority", importance=1)
+        store.add("medium priority", importance=3)
+        high = store.add("high priority", importance=5)
+        self.assertEqual(len(store), 2)
+        self.assertIsNone(store.get(low["id"]))
+        self.assertIsNotNone(store.get(high["id"]))
+
+    def test_delete_and_list(self):
+        one = self.store.add("記憶A", category="a")
+        self.store.add("記憶B", category="b")
+        self.assertEqual(len(self.store.list_memories(category="a")), 1)
+        self.assertTrue(self.store.delete(one["id"]))
+        self.assertFalse(self.store.delete(one["id"]))
+        self.assertEqual(len(self.store), 1)
+
+    def test_rejects_invalid_inputs_and_corrupt_file(self):
+        with self.assertRaises(ValueError):
+            MemoryStore(self.path, max_entries=0)
+        with self.assertRaises(ValueError):
+            self.store.add("   ")
+        with self.assertRaises(ValueError):
+            self.store.add("valid", importance=6)
+        with self.assertRaises(ValueError):
+            self.store.search("")
+        self.path.write_text("{broken", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            MemoryStore(self.path)
+
+    def test_metadata_must_be_json_serializable(self):
+        with self.assertRaises(TypeError):
+            self.store.add("memory", metadata={"bad": object()})
+
+
+if __name__ == "__main__":
+    unittest.main()
