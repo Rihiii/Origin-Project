@@ -277,7 +277,7 @@ class TransformerBlock:
 
     def train_sequence(
         self, inputs: Matrix, output_gradients: Matrix, learning_rate: float = 0.01,
-        causal: bool = True,
+        causal: bool = True, max_gradient_norm: float | None = 1.0,
     ) -> list[list[float]]:
         """全系列位置の出力勾配をBlockへ逆伝播し、パラメータを更新する。
 
@@ -292,6 +292,8 @@ class TransformerBlock:
             raise ValueError("output_gradients must match the input sequence length")
         if learning_rate <= 0:
             raise ValueError("learning_rate must be positive")
+        if max_gradient_norm is not None and max_gradient_norm <= 0:
+            raise ValueError("max_gradient_norm must be positive or None")
         if not causal:
             raise ValueError("train_sequence currently requires causal=True")
 
@@ -340,8 +342,44 @@ class TransformerBlock:
                 base_value - trained for trained in trained_values
             )
 
+        # Calculate the global L2 norm of the summed parameter gradients.
+        squared_norm = 0.0
+        def accumulate_squared_norm(base_value, trained_values):
+            nonlocal squared_norm
+            if isinstance(base_value, list):
+                for index in range(len(base_value)):
+                    accumulate_squared_norm(
+                        base_value[index],
+                        [trained[index] for trained in trained_values],
+                    )
+            else:
+                gradient = sum(base_value - trained for trained in trained_values)
+                squared_norm += gradient * gradient
+
         for path in parameter_paths:
-            update_parameter_tree(
+            accumulate_squared_norm(
+                get_path(baseline, path),
+                [get_path(clone, path) for clone in updated_clones],
+            )
+        gradient_norm = math.sqrt(squared_norm)
+        clip_scale = 1.0
+        if max_gradient_norm is not None and gradient_norm > max_gradient_norm:
+            clip_scale = max_gradient_norm / (gradient_norm + 1e-12)
+
+        def apply_clipped_gradient(destination, base_value, trained_values):
+            if isinstance(destination, list):
+                for index in range(len(destination)):
+                    destination[index] = apply_clipped_gradient(
+                        destination[index],
+                        base_value[index],
+                        [trained[index] for trained in trained_values],
+                    )
+                return destination
+            gradient = sum(base_value - trained for trained in trained_values)
+            return base_value - learning_rate * clip_scale * gradient
+
+        for path in parameter_paths:
+            apply_clipped_gradient(
                 get_path(self, path),
                 get_path(baseline, path),
                 [get_path(clone, path) for clone in updated_clones],
