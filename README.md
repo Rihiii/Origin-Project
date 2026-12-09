@@ -588,3 +588,39 @@ Validationデータは評価にのみ使い、勾配計算には使用しませ�
 - Early Stoppingや学習率低下の判定はepoch単位です。
 - 最良状態の復元は既定で有効です。`restore_best=False` で無効化できます。
 - 学習履歴のJSONは `history_path` を指定した場合のみ保存されます。
+## Phase 24 — 学習の可視化・過学習診断・実験比較
+
+学習履歴をグラフや実験ファイルに変換し、学習結果を比較できるようにしました。追加依存ライブラリはなく、WindowsのPython標準ライブラリだけで動作します。
+
+### 学習例で自動生成されるファイル
+- `origin_training_reports/loss.svg`：Train LossとValidation Lossの推移
+- `origin_training_reports/learning_rate.svg`：学習率の推移
+- `origin_training_reports/history.csv`：Excelなどで開ける学習履歴
+- `origin_training_reports/experiment.json`：モデル設定・学習履歴・診断結果を含む実験記録
+
+### 過学習診断
+`analyze_overfitting(history)` は、最良Validation Lossのepoch以降にTrain Lossが下がる一方、Validation Lossが上昇した場合に過学習の兆候を報告します。これは学習曲線に基づく簡易診断であり、モデルの意味理解や汎化性能を完全に判定するものではありません。Validation Lossがない場合は診断不能として返します。
+
+### 複数実験の比較
+
+```python
+from src.origin.training_analysis import compare_experiments
+
+results = compare_experiments([
+    "experiments/baseline.json",
+    "experiments/adam.json",
+    "experiments/two_layers.json",
+])
+for result in results:
+    print(result)
+```
+
+`save_experiment(history, path, metadata)` で実験を保存し、`load_experiment(path)` で再読込できます。`compare_experiments()` はBest Validation Lossの小さい順に比較結果を返します。
+
+### 実行
+
+```powershell
+python -m examples.train_transformer_model
+```
+
+SVGはEdgeなどのブラウザで開けます。CSVはExcelで比較・集計できます。
