@@ -143,8 +143,6 @@ class BPETokenizer:
                 or vocabulary[0] != UNKNOWN_TOKEN
                 or any(not isinstance(token, str) or not token for token in vocabulary)):
             raise ValueError("invalid BPE vocabulary")
-        if len(set(vocabulary[1:])) != len(vocabulary[1:]):
-            raise ValueError("BPE vocabulary tokens must be unique")
         base_size = 1
         while base_size < len(vocabulary) and len(vocabulary[base_size]) == 1:
             base_size += 1
@@ -165,7 +163,5 @@ class BPETokenizer:
         instance = cls.__new__(cls)
         instance._id_to_token = list(vocabulary)
         instance._merges = parsed
-        instance._token_to_id = {
-            token: token_id for token_id, token in enumerate(vocabulary)
-        }
+        instance._token_to_id = {}
         return instance
