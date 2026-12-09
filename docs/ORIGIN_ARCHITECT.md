@@ -38,12 +38,19 @@ remain compatible: missing labels default to fundamentals/easy/implementation.
 - Deterministic train/validation/test task splitting: implemented.
 - Exact duplicate and cross-split leakage audit: implemented (does not detect paraphrases).
 - Per-task provenance and review-status tracking: implemented.
+- Initial eight-task original-draft benchmark source: added; requires human review before training.
 - Large, independently reviewed benchmark: not yet prepared.
 - Multi-file isolated-workspace benchmark: not yet implemented.
 - Swift and JavaScript execution evaluators: not yet implemented.
 - Secure sandbox for generated code: not yet implemented.
 
 ## Dataset preparation commands
+
+The initial task source is `data/architect_tasks/source.jsonl`. It contains
+eight original draft tasks across fundamentals, algorithms, data structures,
+debugging, and refactoring. Their provenance status is deliberately `draft`,
+not `reviewed`; do not use them for production training until a human has
+checked the prompts, reference solutions, tests, and licensing metadata.
 
 Prepare task-level splits from a source JSONL file:
 
@@ -70,9 +77,9 @@ leakage.
 
 ## Next milestones
 
-1. Expand a reviewed Python benchmark across all categories and difficulties.
-2. Add static quality checks and stronger edge-case/regression evaluation.
-3. Build debugging tasks with a deliberately faulty starting implementation.
+1. Human-review the eight initial tasks and correct any issues before changing their review status.
+2. Expand a reviewed Python benchmark across all categories and difficulties.
+3. Add static quality checks and stronger edge-case/regression evaluation.
 4. Add repository-level multi-file tasks in disposable isolated workspaces.
 5. Prepare Architect-specific supervised examples and train/validation/test splits.
 6. Train a checkpoint and measure held-out performance before exposing it as an
