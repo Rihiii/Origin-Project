@@ -1,10 +1,11 @@
-"""Tests for the real-corpus ORIGIN training entry point."""
+"""Tests for prepared corpus loading and the real-corpus ORIGIN trainer."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from examples.train_origin import build_training_data, load_corpus
-
+from examples.train_origin import build_training_data, build_training_data_from_splits, load_corpus
+from src.origin.prepared_corpus import load_prepared_corpus_splits, read_jsonl_documents
 
 class TrainOriginTests(unittest.TestCase):
     def test_load_corpus_reads_and_deduplicates_utf8_documents(self):
@@ -20,10 +21,7 @@ class TrainOriginTests(unittest.TestCase):
         self.assertTrue(any("ORIGIN" in item for item in documents))
 
     def test_training_data_uses_byte_bpe_and_separate_splits(self):
-        documents = [
-            f"Document number {index} contains distinct information for ORIGIN training."
-            for index in range(10)
-        ]
+        documents = [f"Document number {index} contains distinct information for ORIGIN training." for index in range(10)]
         tokenizer, loader, validation, test, counts = build_training_data(
             documents, seed=7, vocab_size=270, context_size=4, batch_size=2
         )
@@ -33,6 +31,56 @@ class TrainOriginTests(unittest.TestCase):
         self.assertTrue(test)
         self.assertTrue(next(iter(loader)))
 
+    def test_prepared_jsonl_splits_are_loaded_without_resplitting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            expected = {
+                "train": ["train-only Japanese corpus document number one.", "train-only Japanese corpus document number two."],
+                "validation": ["validation-only Japanese corpus document."],
+                "test": ["test-only Japanese corpus document."],
+            }
+            for split, documents in expected.items():
+                (root / f"{split}.jsonl").write_text(
+                    "".join(json.dumps({"text": item, "source": split}, ensure_ascii=False) + "\n" for item in documents),
+                    encoding="utf-8",
+                )
+            splits, audit = load_prepared_corpus_splits(root)
+            self.assertTrue(audit["ready_for_training_review"])
+            self.assertEqual(splits, expected)
+            tokenizer, loader, validation, test, counts = build_training_data_from_splits(
+                splits, seed=3, vocab_size=270, context_size=4, batch_size=2
+            )
+            self.assertEqual(counts["train_documents"], 2)
+            self.assertEqual(counts["validation_documents"], 1)
+            self.assertEqual(counts["test_documents"], 1)
+            self.assertTrue(next(iter(loader)))
+            self.assertTrue(validation)
+            self.assertTrue(test)
+            self.assertEqual(tokenizer.to_dict()["type"], "byte_bpe")
+
+    def test_prepared_split_audit_rejects_cross_split_duplicates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            duplicate = "the exact same sufficiently long corpus document"
+            for split in ("train", "validation", "test"):
+                text = duplicate if split != "test" else "a different held out document for testing"
+                (root / f"{split}.jsonl").write_text(json.dumps({"text": text}) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "cross_split_exact_duplicates"):
+                load_prepared_corpus_splits(root)
+
+    def test_jsonl_reader_reports_malformed_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bad.jsonl"
+            path.write_text('{"text":"valid enough"}\n42\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "line 2"):
+                read_jsonl_documents(path)
+
+    def test_builder_requires_nonempty_validation_and_test(self):
+        with self.assertRaisesRegex(ValueError, "all contain documents"):
+            build_training_data_from_splits(
+                {"train": ["a sufficiently long training document"], "validation": [], "test": ["held out test document"]},
+                seed=1, vocab_size=270, context_size=4, batch_size=2,
+            )
 
 if __name__ == "__main__":
     unittest.main()
