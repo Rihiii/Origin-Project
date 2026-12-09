@@ -460,7 +460,7 @@ def iter_generate_torch_text(
 
     for step in range(max_new_tokens):
         input_ids = torch.tensor([context], dtype=torch.long, device=device)
-        with torch.no_grad():
+        with torch.inference_mode():
             logits = model(input_ids)[0].float()
         if temperature > 0:
             logits = logits / temperature
@@ -547,3 +547,75 @@ def generate_torch_text(
         seed=seed,
     ))
     return prompt + continuation
+
+
+def benchmark_torch_generation(
+    model,
+    tokenizer,
+    prompt: str,
+    *,
+    max_new_tokens: int = 80,
+    temperature: float = 0.0,
+    top_k: int | None = 40,
+    warmup: int = 1,
+    repeats: int = 3,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Measure first-chunk latency and throughput for the PyTorch generator.
+
+    This is a local diagnostic, not a quality score. Run it on the same device
+    and checkpoint when comparing changes.
+    """
+    import statistics
+    from time import perf_counter
+
+    if not isinstance(warmup, int) or isinstance(warmup, bool) or warmup < 0:
+        raise ValueError("warmup must be a non-negative integer")
+    if not isinstance(repeats, int) or isinstance(repeats, bool) or repeats <= 0:
+        raise ValueError("repeats must be a positive integer")
+
+    for index in range(warmup):
+        for _ in iter_generate_torch_text(
+            model, tokenizer, prompt, max_new_tokens=max_new_tokens,
+            temperature=temperature, top_k=top_k, seed=seed + index,
+        ):
+            pass
+
+    elapsed_rows = []
+    first_chunk_rows = []
+    character_counts = []
+    for index in range(repeats):
+        started = perf_counter()
+        first_chunk = None
+        chunks = []
+        for piece in iter_generate_torch_text(
+            model, tokenizer, prompt, max_new_tokens=max_new_tokens,
+            temperature=temperature, top_k=top_k, seed=seed + warmup + index,
+        ):
+            if first_chunk is None:
+                first_chunk = perf_counter() - started
+            chunks.append(piece)
+        elapsed = perf_counter() - started
+        elapsed_rows.append(elapsed)
+        first_chunk_rows.append(first_chunk)
+        character_counts.append(len("".join(chunks)))
+
+    total_chars = sum(character_counts)
+    total_seconds = sum(elapsed_rows)
+    return {
+        "format": "origin-torch-generation-benchmark",
+        "version": 1,
+        "device": str(next(model.parameters()).device),
+        "warmup_runs": warmup,
+        "measured_runs": repeats,
+        "max_new_tokens": max_new_tokens,
+        "generated_characters_per_run": character_counts,
+        "mean_seconds": statistics.mean(elapsed_rows),
+        "median_seconds": statistics.median(elapsed_rows),
+        "mean_time_to_first_chunk_seconds": (
+            statistics.mean(value for value in first_chunk_rows if value is not None)
+            if any(value is not None for value in first_chunk_rows) else None
+        ),
+        "characters_per_second": total_chars / total_seconds if total_seconds > 0 else 0.0,
+        "note": "Speed diagnostics only; this benchmark does not measure response quality.",
+    }

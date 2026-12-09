@@ -100,6 +100,76 @@ class TorchBackendTests(unittest.TestCase):
         self.assertEqual(pieces, ["x", "x", "x"])
         self.assertEqual("".join(pieces), "xxx")
 
+
+    def test_torch_generation_benchmark_reports_latency_and_throughput(self):
+        import torch
+        from src.origin.torch_backend import benchmark_torch_generation
+
+        class PlainTokenizer:
+            vocabulary_size = 3
+            eos_token_id = 2
+
+            def encode(self, text):
+                return [0]
+
+            def decode(self, token_ids):
+                return "".join("x" for token_id in token_ids if token_id == 1)
+
+        class TinyModel(torch.nn.Module):
+            vocabulary_size = 3
+            context_size = 2
+
+            def __init__(self):
+                super().__init__()
+                self.anchor = torch.nn.Parameter(torch.zeros(()))
+
+            def forward(self, token_ids):
+                logits = torch.zeros((1, 3), device=token_ids.device)
+                logits[0, 1] = 10.0
+                return logits
+
+        report = benchmark_torch_generation(
+            TinyModel(), PlainTokenizer(), "prompt",
+            max_new_tokens=2, temperature=0, top_k=None,
+            warmup=0, repeats=2,
+        )
+        self.assertEqual(report["format"], "origin-torch-generation-benchmark")
+        self.assertEqual(report["measured_runs"], 2)
+        self.assertEqual(report["generated_characters_per_run"], [2, 2])
+        self.assertGreater(report["characters_per_second"], 0)
+        self.assertGreaterEqual(report["mean_seconds"], 0)
+        self.assertIsNotNone(report["mean_time_to_first_chunk_seconds"])
+
+    def test_torch_generation_benchmark_validates_repeat_counts(self):
+        import torch
+        from src.origin.torch_backend import benchmark_torch_generation
+
+        class PlainTokenizer:
+            vocabulary_size = 2
+            eos_token_id = 1
+
+            def encode(self, text):
+                return [0]
+
+            def decode(self, token_ids):
+                return ""
+
+        class TinyModel(torch.nn.Module):
+            vocabulary_size = 2
+            context_size = 1
+
+            def __init__(self):
+                super().__init__()
+                self.anchor = torch.nn.Parameter(torch.zeros(()))
+
+            def forward(self, token_ids):
+                return torch.zeros((1, 2), device=token_ids.device)
+
+        with self.assertRaises(ValueError):
+            benchmark_torch_generation(
+                TinyModel(), PlainTokenizer(), "x", warmup=-1
+            )
+
     def test_quality_gate_keeps_baseline_when_no_improvement(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "baseline.pt"
