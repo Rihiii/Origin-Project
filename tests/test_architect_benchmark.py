@@ -180,6 +180,81 @@ class ArchitectBenchmarkTests(unittest.TestCase):
                 load_benchmark_report(path)
 
 
+    def test_promotion_requires_validation_gain_without_regressions(self):
+        from src.origin.architect_benchmark import promote_architect_checkpoint
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline_checkpoint = root / "baseline.pt"
+            candidate_checkpoint = root / "candidate.pt"
+            destination = root / "promoted" / "architect.pt"
+            baseline_checkpoint.write_bytes(b"baseline-weights")
+            candidate_checkpoint.write_bytes(b"candidate-weights")
+            baseline = run_architect_benchmark(
+                self.tasks, {"task-a": "task-a: pass", "task-b": "task-b: pass"},
+                evaluation_split="validation", checkpoint_path=baseline_checkpoint,
+                evaluator=fake_evaluator({"task-a"}),
+            )
+            candidate = run_architect_benchmark(
+                self.tasks, {"task-a": "task-a: pass", "task-b": "task-b: pass"},
+                evaluation_split="validation", checkpoint_path=candidate_checkpoint,
+                evaluator=fake_evaluator({"task-a", "task-b"}),
+            )
+            result = promote_architect_checkpoint(
+                baseline_checkpoint, candidate_checkpoint,
+                baseline, candidate, destination,
+            )
+            self.assertTrue(result["promoted"])
+            self.assertEqual(destination.read_bytes(), b"candidate-weights")
+            self.assertFalse(result["final_test_used_for_promotion"])
+
+    def test_promotion_blocks_any_task_regression(self):
+        from src.origin.architect_benchmark import promote_architect_checkpoint
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline_checkpoint = root / "baseline.pt"
+            candidate_checkpoint = root / "candidate.pt"
+            baseline_checkpoint.write_bytes(b"baseline")
+            candidate_checkpoint.write_bytes(b"candidate")
+            baseline = run_architect_benchmark(
+                self.tasks, {"task-a": "task-a: pass", "task-b": "task-b: pass"},
+                evaluation_split="validation", checkpoint_path=baseline_checkpoint,
+                evaluator=fake_evaluator({"task-a"}),
+            )
+            candidate = run_architect_benchmark(
+                self.tasks, {"task-a": "task-a: pass", "task-b": "task-b: pass"},
+                evaluation_split="validation", checkpoint_path=candidate_checkpoint,
+                evaluator=fake_evaluator({"task-b"}),
+            )
+            with self.assertRaisesRegex(ValueError, "without regressing"):
+                promote_architect_checkpoint(
+                    baseline_checkpoint, candidate_checkpoint,
+                    baseline, candidate, root / "promoted.pt",
+                )
+
+    def test_promotion_forbids_final_test_split(self):
+        from src.origin.architect_benchmark import promote_architect_checkpoint
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baseline_checkpoint = root / "baseline.pt"
+            candidate_checkpoint = root / "candidate.pt"
+            baseline_checkpoint.write_bytes(b"baseline")
+            candidate_checkpoint.write_bytes(b"candidate")
+            baseline = run_architect_benchmark(
+                self.tasks, {"task-a": "task-a: pass", "task-b": "task-b: pass"},
+                evaluation_split="test", checkpoint_path=baseline_checkpoint,
+                evaluator=fake_evaluator({"task-a"}),
+            )
+            candidate = run_architect_benchmark(
+                self.tasks, {"task-a": "task-a: pass", "task-b": "task-b: pass"},
+                evaluation_split="test", checkpoint_path=candidate_checkpoint,
+                evaluator=fake_evaluator({"task-a", "task-b"}),
+            )
+            with self.assertRaisesRegex(ValueError, "validation-split"):
+                promote_architect_checkpoint(
+                    baseline_checkpoint, candidate_checkpoint,
+                    baseline, candidate, root / "promoted.pt",
+                )
+
     def test_extract_python_code_prefers_fenced_block(self):
         from src.origin.architect_benchmark import extract_python_code
         response = "Explanation first.\n```python\ndef add(a, b):\n    return a + b\n```\nDone."
