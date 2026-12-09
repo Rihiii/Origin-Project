@@ -5,8 +5,13 @@ string can be encoded because the initial vocabulary covers all 256 UTF-8 bytes.
 """
 from __future__ import annotations
 
+from array import array
 from collections import Counter
 from collections.abc import Iterable
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
 
 
 UNKNOWN_TOKEN = "<UNK>"
@@ -60,6 +65,100 @@ class ByteBPETokenizer:
 
         self._special_tokens: list[str] = []
         self._special_ids: dict[str, int] = {}
+
+    @classmethod
+    def from_stream(cls, texts: Iterable[str], vocab_size: int = 1000,
+                    min_frequency: int = 2) -> "ByteBPETokenizer":
+        """Fit BPE from a one-pass iterator using disk-backed intermediate sequences."""
+        if not isinstance(vocab_size, int) or isinstance(vocab_size, bool) or vocab_size < 257:
+            raise ValueError("vocab_size must be an integer of at least 257")
+        if not isinstance(min_frequency, int) or isinstance(min_frequency, bool) or min_frequency < 1:
+            raise ValueError("min_frequency must be a positive integer")
+        pieces: list[str | None] = [None] + [f"{value:02x}" for value in range(256)]
+        merges: list[tuple[int, int]] = []
+        found_nonempty = False
+        with tempfile.TemporaryDirectory(prefix="origin-byte-bpe-") as directory:
+            connection = sqlite3.connect(Path(directory) / "tokenizer.sqlite3")
+            try:
+                connection.execute("PRAGMA journal_mode=OFF")
+                connection.execute("PRAGMA synchronous=OFF")
+                connection.execute("PRAGMA temp_store=FILE")
+                connection.execute("CREATE TABLE sequences (id INTEGER PRIMARY KEY, tokens BLOB NOT NULL)")
+                connection.execute("CREATE TABLE pair_counts (left_id INTEGER NOT NULL, right_id INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(left_id, right_id))")
+                for text in texts:
+                    if not isinstance(text, str):
+                        raise TypeError("texts must contain only strings")
+                    if not text:
+                        continue
+                    found_nonempty = True
+                    encoded = array("I", (value + 1 for value in text.encode("utf-8")))
+                    if encoded.itemsize != 4:
+                        raise RuntimeError("this platform does not provide 32-bit unsigned array items")
+                    if sys.byteorder != "little":
+                        encoded.byteswap()
+                    connection.execute("INSERT INTO sequences(tokens) VALUES (?)", (encoded.tobytes(),))
+                if not found_nonempty:
+                    raise ValueError("at least one non-empty training text is required")
+                connection.commit()
+
+                def flush_counts(counts: Counter) -> None:
+                    if counts:
+                        connection.executemany(
+                            "INSERT INTO pair_counts(left_id, right_id, count) VALUES (?, ?, ?) "
+                            "ON CONFLICT(left_id, right_id) DO UPDATE SET count=count+excluded.count",
+                            ((left, right, count) for (left, right), count in counts.items()),
+                        )
+                        counts.clear()
+
+                while len(pieces) < vocab_size:
+                    connection.execute("DELETE FROM pair_counts")
+                    for (blob,) in connection.execute("SELECT tokens FROM sequences ORDER BY id"):
+                        values = array("I")
+                        values.frombytes(blob)
+                        if sys.byteorder != "little":
+                            values.byteswap()
+                        counts = Counter()
+                        for index in range(len(values) - 1):
+                            counts[(values[index], values[index + 1])] += 1
+                            if len(counts) >= 20000:
+                                flush_counts(counts)
+                        flush_counts(counts)
+                    best = connection.execute(
+                        "SELECT left_id, right_id, count FROM pair_counts ORDER BY count DESC, left_id ASC, right_id ASC LIMIT 1"
+                    ).fetchone()
+                    if best is None or best[2] < min_frequency:
+                        break
+                    left, right, _ = best
+                    pair = (left, right)
+                    new_id = len(pieces)
+                    pieces.append(pieces[left] + pieces[right])
+                    merges.append(pair)
+                    cursor = connection.execute("SELECT id, tokens FROM sequences ORDER BY id")
+                    while True:
+                        rows = cursor.fetchmany(128)
+                        if not rows:
+                            break
+                        updates = []
+                        for row_id, blob in rows:
+                            values = array("I")
+                            values.frombytes(blob)
+                            if sys.byteorder != "little":
+                                values.byteswap()
+                            merged = cls._merge_sequence(list(values), pair, new_id)
+                            packed = array("I", merged)
+                            if sys.byteorder != "little":
+                                packed.byteswap()
+                            updates.append((packed.tobytes(), row_id))
+                        connection.executemany("UPDATE sequences SET tokens=? WHERE id=?", updates)
+                    connection.commit()
+            finally:
+                connection.close()
+        instance = cls.__new__(cls)
+        instance._pieces = pieces
+        instance._merges = merges
+        instance._special_tokens = []
+        instance._special_ids = {}
+        return instance
 
     @staticmethod
     def _merge_sequence(sequence: list[int], pair: tuple[int, int], new_id: int) -> list[int]:
