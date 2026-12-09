@@ -1,0 +1,132 @@
+"""Audit prepared ORIGIN text-corpus splits before tokenizer fitting or training."""
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+_SPLITS = ("train", "validation", "test")
+
+
+def _script_counts(text: str) -> dict[str, int]:
+    counts = Counter()
+    for char in text:
+        code = ord(char)
+        if 0x3040 <= code <= 0x309F:
+            counts["hiragana"] += 1
+        elif 0x30A0 <= code <= 0x30FF or 0x31F0 <= code <= 0x31FF:
+            counts["katakana"] += 1
+        elif 0x4E00 <= code <= 0x9FFF:
+            counts["kanji"] += 1
+        elif char.isascii() and char.isalpha():
+            counts["ascii_letters"] += 1
+        elif char.isspace():
+            counts["whitespace"] += 1
+        else:
+            counts["other"] += 1
+    return dict(counts)
+
+
+def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
+    """Check split presence, JSONL shape, exact cross-split leakage and basic text stats.
+
+    This audit does not assess factuality, copyright, privacy, safety, or meaning.
+    """
+    root = Path(split_dir)
+    if not root.is_dir():
+        raise FileNotFoundError(f"corpus split directory not found: {root}")
+
+    per_split: dict[str, dict[str, Any]] = {}
+    fingerprints: dict[str, set[str]] = {}
+    source_counts: dict[str, dict[str, int]] = {}
+    all_fingerprints: dict[str, set[str]] = {}
+    errors: list[str] = []
+
+    for split in _SPLITS:
+        path = root / f"{split}.jsonl"
+        if not path.is_file():
+            errors.append(f"missing_{split}_file")
+            per_split[split] = {"documents": 0, "characters": 0, "script_counts": {}}
+            fingerprints[split] = set()
+            source_counts[split] = {}
+            continue
+
+        docs = 0
+        characters = 0
+        script_counts: Counter = Counter()
+        sources: Counter = Counter()
+        hashes: set[str] = set()
+        try:
+            with path.open("r", encoding="utf-8") as handle:
+                for line_number, line in enumerate(handle, 1):
+                    if not line.strip():
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError as error:
+                        errors.append(f"invalid_json:{split}:{line_number}")
+                        continue
+                    if not isinstance(record, dict) or not isinstance(record.get("text"), str):
+                        errors.append(f"invalid_record:{split}:{line_number}")
+                        continue
+                    text = record["text"].strip()
+                    if not text:
+                        errors.append(f"empty_text:{split}:{line_number}")
+                        continue
+                    if "\ufffd" in text or "\x00" in text:
+                        errors.append(f"invalid_characters:{split}:{line_number}")
+                    digest = hashlib.sha256(text.casefold().encode("utf-8")).hexdigest()
+                    hashes.add(digest)
+                    docs += 1
+                    characters += len(text)
+                    script_counts.update(_script_counts(text))
+                    source = record.get("source")
+                    if isinstance(source, str) and source:
+                        sources[source] += 1
+        except UnicodeDecodeError:
+            errors.append(f"invalid_utf8:{split}")
+        per_split[split] = {
+            "documents": docs,
+            "characters": characters,
+            "average_characters": characters / docs if docs else 0.0,
+            "script_counts": dict(script_counts),
+            "source_counts": dict(sources),
+            "unique_documents": len(hashes),
+        }
+        fingerprints[split] = hashes
+        source_counts[split] = dict(sources)
+
+    leakage = []
+    for index, left in enumerate(_SPLITS):
+        for right in _SPLITS[index + 1:]:
+            overlap = fingerprints[left] & fingerprints[right]
+            if overlap:
+                leakage.append({
+                    "splits": [left, right],
+                    "duplicate_documents": len(overlap),
+                })
+
+    empty_splits = [name for name in _SPLITS if per_split[name]["documents"] == 0]
+    if empty_splits:
+        errors.append("empty_splits:" + ",".join(empty_splits))
+    if leakage:
+        errors.append("cross_split_exact_duplicates")
+
+    return {
+        "format": "origin-corpus-audit",
+        "version": 1,
+        "directory": str(root),
+        "ready_for_training_review": not errors,
+        "splits": per_split,
+        "cross_split_exact_duplicates": leakage,
+        "errors": errors,
+        "guidance": [
+            "Fit the tokenizer on train.jsonl only.",
+            "Use validation.jsonl for model selection and test.jsonl only for final evaluation.",
+            "Check source licenses, attribution, consent, personal information, factual quality, and safety separately.",
+            "Exact duplicate checks do not detect paraphrases or topic/source leakage.",
+            "Japanese script counts are descriptive and do not prove that text is well-formed Japanese.",
+        ],
+    }
