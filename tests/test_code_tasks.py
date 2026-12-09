@@ -29,6 +29,19 @@ class CodeTaskEvaluationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_code_tasks([self.task, self.task])
 
+    def test_accepts_and_normalizes_skill_metadata(self):
+        task = {**self.task, "category": "debugging", "difficulty": "hard", "task_type": "debugging"}
+        normalized = validate_code_tasks([task])[0]
+        self.assertEqual(normalized["category"], "debugging")
+        self.assertEqual(normalized["difficulty"], "hard")
+        self.assertEqual(normalized["task_type"], "debugging")
+
+    def test_rejects_unknown_skill_metadata(self):
+        for field, value in (("category", "vibes"), ("difficulty", "impossible"), ("task_type", "chat")):
+            with self.subTest(field=field):
+                with self.assertRaises(ValueError):
+                    validate_code_tasks([{**self.task, field: value}])
+
     def test_rejects_unsupported_language(self):
         task = {**self.task, "language": "swift"}
         with self.assertRaises(ValueError):
@@ -68,6 +81,9 @@ class CodeTaskEvaluationTests(unittest.TestCase):
         self.assertEqual(report["summary"]["passed"], 1)
         self.assertEqual(report["summary"]["failed"], 1)
         self.assertEqual(report["summary"]["pass_rate"], 0.5)
+        self.assertEqual(report["breakdown"]["category"]["fundamentals"]["tasks"], 2)
+        self.assertEqual(report["breakdown"]["category"]["fundamentals"]["passed"], 1)
+        self.assertEqual(report["breakdown"]["difficulty"]["easy"]["pass_rate"], 0.5)
 
 
 if __name__ == "__main__":
