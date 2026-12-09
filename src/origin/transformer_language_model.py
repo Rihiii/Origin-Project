@@ -5,7 +5,6 @@ Embedding・Attention・FFN・出力ヘッドを誤差逆伝播で学習しま�
 """
 from __future__ import annotations
 
-import copy
 import json
 import math
 import random
@@ -271,14 +270,38 @@ class TransformerLanguageModel:
                 batch = data[batch_start:batch_start + batch_size]
                 base_groups = self._trainable_parameter_groups()
                 accumulated = [zero_tree(group) for group in base_groups]
+                def clone_tree(value):
+                    if isinstance(value, list):
+                        return [clone_tree(item) for item in value]
+                    return value
+
+                def restore_tree(destination, source):
+                    if isinstance(destination, list):
+                        for index in range(len(destination)):
+                            restore_tree(destination[index], source[index])
+                    else:
+                        # The parent list owns scalar replacement.
+                        return
+
+                def restore_parameters(destination, source):
+                    for index in range(len(destination)):
+                        if isinstance(destination[index], list):
+                            restore_parameters(destination[index], source[index])
+                        else:
+                            destination[index] = source[index]
+
                 for context, target in batch:
-                    sample_model = copy.deepcopy(self)
-                    total_loss += sample_model._train_one_sample(context, target, rate)
-                    sample_groups = sample_model._trainable_parameter_groups()
+                    # Snapshot only trainable arrays; do not clone the model,
+                    # its blocks, RNG, or other Python object graph.
+                    snapshot = clone_tree(base_groups)
+                    total_loss += self._train_one_sample(context, target, rate)
+                    sample_groups = self._trainable_parameter_groups()
                     for base, candidate, total in zip(
-                        base_groups, sample_groups, accumulated
+                        snapshot, sample_groups, accumulated
                     ):
                         accumulate(base, candidate, total)
+                    for destination, source in zip(base_groups, snapshot):
+                        restore_parameters(destination, source)
 
                 divisor = float(len(batch))
                 for group in accumulated:
