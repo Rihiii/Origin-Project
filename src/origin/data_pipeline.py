@@ -119,27 +119,25 @@ class TextBatchLoader:
             self.tokenizer, self.documents, self.context_size
         )
 
-    def __iter__(self) -> Iterator[list[Sample]]:
-        samples = self.iter_samples()
-        if self.shuffle_buffer_size:
-            rng = random.Random(self.seed)
-            buffer: list[Sample] = []
-            for sample in samples:
-                if len(buffer) < self.shuffle_buffer_size:
-                    buffer.append(sample)
-                    continue
-                index = rng.randrange(len(buffer))
-                yield_batch = buffer[index]
-                buffer[index] = sample
-                # Keep the bounded buffer and emit one item at a time.
-                if not hasattr(self, "_pending"):
-                    pass
-                yield [yield_batch]
-            rng.shuffle(buffer)
-            for sample in buffer:
-                yield [sample]
-            return
+    def _iter_shuffled_samples(self) -> Iterator[Sample]:
+        rng = random.Random(self.seed)
+        buffer: list[Sample] = []
+        for sample in self.iter_samples():
+            if len(buffer) < self.shuffle_buffer_size:
+                buffer.append(sample)
+                continue
+            index = rng.randrange(len(buffer))
+            selected = buffer[index]
+            buffer[index] = sample
+            yield selected
+        rng.shuffle(buffer)
+        yield from buffer
 
+    def __iter__(self) -> Iterator[list[Sample]]:
+        samples = (
+            self._iter_shuffled_samples()
+            if self.shuffle_buffer_size else self.iter_samples()
+        )
         batch: list[Sample] = []
         for sample in samples:
             batch.append(sample)
@@ -150,12 +148,5 @@ class TextBatchLoader:
             yield batch
 
     def batches(self) -> Iterator[list[Sample]]:
-        """bounded shuffle時もbatch_size単位でまとめて返す。"""
-        pending: list[Sample] = []
-        for group in self:
-            pending.extend(group)
-            while len(pending) >= self.batch_size:
-                yield pending[:self.batch_size]
-                pending = pending[self.batch_size:]
-        if pending:
-            yield pending
+        """後方互換のため、__iter__と同じバッチ列を返す。"""
+        yield from self
