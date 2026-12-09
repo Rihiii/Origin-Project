@@ -18,3 +18,5 @@ jobs:
           python-version: "3.11"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+      - name: Run transformer training example
+        run: python examples/train_transformer_model.py
