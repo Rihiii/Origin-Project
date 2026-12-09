@@ -267,8 +267,6 @@ class TransformerBlock:
                 self.feed_forward_in[i][j] -= learning_rate * d_w1[i][j]
         for j in range(self.feed_forward_dimension):
             self.feed_forward_in_bias[j] -= learning_rate * d_b1[j]
-            for i in range(dimension):
-                self.feed_forward_out[i][j] -= learning_rate * d_w2[i][j] if False else 0.0
         for i in range(self.feed_forward_dimension):
             for j in range(dimension):
                 self.feed_forward_out[i][j] -= learning_rate * d_w2[i][j]
