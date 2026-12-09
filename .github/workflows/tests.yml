@@ -36,6 +36,8 @@ jobs:
         run: python -m examples.memory_generation_demo
       - name: Run instruction tuning demo
         run: python -m examples.instruction_tuning_demo
+      - name: Run multi-turn conversation demo
+        run: python -m examples.conversation_demo
       - name: Run experiment registry demo
         run: python -m examples.experiment_registry_demo
       - name: Run quality-gated training demo
