@@ -47,6 +47,13 @@ A best-validation checkpoint is retained. The test split is evaluated only after
 - Validation loss and token accuracy do not establish factuality, safety, helpfulness, or fluent Japanese. Review held-out generations manually.
 
 
+
+## Experimental KV-cache architecture
+
+The repository also contains an experimental cache-capable causal Transformer implementation in `src/origin/torch_backend.py`, created by `_build_cached_model_class()`. Its `forward_with_cache(token_ids, past_key_values)` method returns logits and one Key/Value cache per layer. It supports token-by-token incremental inference while the sequence remains within `context_size`.
+
+This architecture is currently isolated from the default trainer, checkpoint loader, and API engine. Existing checkpoints continue to use the original `TransformerEncoder` architecture. The cache implementation is covered by a numerical equivalence test that compares full-sequence logits with token-by-token cached logits. It must not be treated as a production generation speedup until it is integrated into checkpoint creation/loading and measured on the same trained checkpoint.
+
 ## Interactive chat
 
 After training, start a terminal conversation:
