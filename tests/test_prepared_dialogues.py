@@ -119,5 +119,71 @@ class PreparedDialogueTests(unittest.TestCase):
                 )
 
 
+    def test_sft_resumes_checkpoint_and_appends_provenance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in sample_dialogues(12)),
+                encoding="utf-8",
+            )
+            split_dir = root / "splits"
+            prepare_dialogue_splits(source, split_dir, seed=23)
+            checkpoint = root / "model.json"
+            audit_log = root / "audit.jsonl"
+            common = dict(
+                report_path=root / "run.json",
+                seed=23,
+                vocab_size=270,
+                context_size=12,
+                model_dimension=4,
+                num_heads=2,
+                num_layers=1,
+                epochs=1,
+                batch_size=4,
+                learning_rate=0.001,
+                quality_gate=False,
+                audit_log_path=audit_log,
+            )
+            first = train_prepared_dialogues(split_dir, checkpoint, **common)
+            self.assertTrue(checkpoint.is_file())
+            self.assertIn("adam_state", json.loads(checkpoint.read_text(encoding="utf-8"))["training_state"])
+            second = train_prepared_dialogues(
+                split_dir, checkpoint, resume_from=checkpoint, **common
+            )
+            self.assertEqual(second["resume_from"], str(checkpoint))
+            self.assertEqual(second["checkpoint_kind"], "candidate")
+            rows = [json.loads(line) for line in audit_log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rows), 2)
+            self.assertIn("document_fingerprints", rows[1])
+            self.assertIn("split_sha256", rows[1]["metadata"])
+            self.assertEqual(first["split_sha256"], second["split_sha256"])
+
+    def test_sft_resume_rejects_tokenizer_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in sample_dialogues(12)),
+                encoding="utf-8",
+            )
+            split_dir = root / "splits"
+            prepare_dialogue_splits(source, split_dir, seed=29)
+            checkpoint = root / "model.json"
+            train_prepared_dialogues(
+                split_dir, checkpoint,
+                vocab_size=270, context_size=12, model_dimension=4,
+                num_heads=2, num_layers=1, epochs=1, batch_size=4,
+                quality_gate=False, audit_log_path=None,
+            )
+            with self.assertRaisesRegex(ValueError, "tokenizer does not match"):
+                train_prepared_dialogues(
+                    split_dir, root / "other.json",
+                    vocab_size=271, context_size=12, model_dimension=4,
+                    num_heads=2, num_layers=1, epochs=1, batch_size=4,
+                    resume_from=checkpoint, audit_log_path=None,
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
