@@ -1,0 +1,123 @@
+"""Tests for persisted dialogue splits and the prepared SFT workflow."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from src.origin.dialogue_sft import train_prepared_dialogues
+from src.origin.prepared_dialogues import (
+    audit_prepared_dialogues,
+    load_prepared_dialogue_splits,
+    prepare_dialogue_splits,
+)
+
+
+def sample_dialogues(count=12):
+    return [
+        {"messages": [
+            {"role": "user", "content": f"日本語の質問番号{index}について説明してください。"},
+            {"role": "assistant", "content": f"これは回答番号{index}です。理由も含めて説明します。"},
+        ]}
+        for index in range(count)
+    ]
+
+
+class PreparedDialogueTests(unittest.TestCase):
+    def test_prepare_persist_and_reload_without_reshuffling(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in sample_dialogues()),
+                encoding="utf-8",
+            )
+            output = root / "splits"
+            report = prepare_dialogue_splits(source, output, seed=17)
+            self.assertTrue(report["ready_for_training_review"])
+            first, audit = load_prepared_dialogue_splits(output)
+            second, _ = load_prepared_dialogue_splits(output)
+            self.assertEqual(first, second)
+            self.assertEqual(audit["splits"]["train"]["dialogues"], len(first["train"]))
+            self.assertEqual(sum(map(len, first.values())), 12)
+
+    def test_audit_rejects_cross_split_exact_duplicates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            duplicate = sample_dialogues(1)[0]
+            for name in ("train", "validation", "test"):
+                record = duplicate if name != "test" else sample_dialogues(2)[1]
+                (root / f"{name}.jsonl").write_text(
+                    json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8"
+                )
+            audit = audit_prepared_dialogues(root)
+            self.assertFalse(audit["ready_for_training_review"])
+            self.assertIn("cross_split_exact_duplicates", audit["errors"])
+
+    def test_missing_split_is_not_treated_as_empty_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "train.jsonl").write_text(
+                json.dumps(sample_dialogues(1)[0], ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+            audit = audit_prepared_dialogues(root)
+            self.assertFalse(audit["ready_for_training_review"])
+            self.assertIn("missing_validation_file", audit["errors"])
+            with self.assertRaises(ValueError):
+                load_prepared_dialogue_splits(root)
+
+    def test_prepared_sft_trains_only_assistant_targets_and_writes_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in sample_dialogues(12)),
+                encoding="utf-8",
+            )
+            split_dir = root / "splits"
+            prepare_dialogue_splits(source, split_dir, seed=9)
+            checkpoint = root / "model.json"
+            report_path = root / "run.json"
+            report = train_prepared_dialogues(
+                split_dir,
+                checkpoint,
+                report_path=report_path,
+                seed=9,
+                vocab_size=270,
+                context_size=12,
+                model_dimension=4,
+                num_heads=2,
+                num_layers=1,
+                epochs=1,
+                batch_size=4,
+                learning_rate=0.001,
+                quality_gate=False,
+            )
+            self.assertTrue(report["assistant_targets_only"])
+            self.assertEqual(report["tokenizer_fit_split"], "train")
+            self.assertGreater(report["training"]["train_target_tokens"], 0)
+            self.assertGreater(report["training"]["test_target_tokens"], 0)
+            self.assertTrue(checkpoint.is_file())
+            self.assertTrue(report_path.is_file())
+            self.assertIn("test_metrics", report["training"])
+            stored = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(stored["checkpoint_kind"], "candidate")
+
+    def test_training_refuses_invalid_model_dimensions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in sample_dialogues()),
+                encoding="utf-8",
+            )
+            split_dir = root / "splits"
+            prepare_dialogue_splits(source, split_dir)
+            with self.assertRaisesRegex(ValueError, "divisible"):
+                train_prepared_dialogues(
+                    split_dir, root / "model.json",
+                    model_dimension=5, num_heads=2,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
