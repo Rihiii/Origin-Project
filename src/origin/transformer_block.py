@@ -29,6 +29,10 @@ class _TransformerForwardCache:
     hidden_activated: list[list[float]]
     residual_ffn: list[list[float]]
     output: list[list[float]]
+    queries: list[list[list[float]]]
+    keys: list[list[list[float]]]
+    values: list[list[list[float]]]
+    head_outputs: list[list[list[float]]]
 
 
 def layer_normalize(
@@ -292,15 +296,12 @@ class TransformerBlock:
         self, inputs: Matrix, output_gradients: Matrix, learning_rate: float = 0.01,
         causal: bool = True, max_gradient_norm: float | None = 1.0,
     ) -> list[list[float]]:
-        """全系列位置の出力勾配をBlockへ逆伝播し、パラメータを更新する。
-
-        因果Attentionでは位置tの出力は0..tの入力だけに依存するため、
-        各位置の勾配を対応するprefix上のtrain_lastへ分解して計算し、
-        更新前パラメータを基準に勾配を合算する。戻り値は全入力位置の勾配。
-        """
+        """全系列を一度forwardし、全位置をまとめて逆伝播する。"""
         self._validate(inputs)
         self._validate(output_gradients)
         length = len(inputs)
+        dimension = self.model_dimension
+        hidden = self.feed_forward_dimension
         if len(output_gradients) != length:
             raise ValueError("output_gradients must match the input sequence length")
         if learning_rate <= 0:
@@ -310,99 +311,221 @@ class TransformerBlock:
         if not causal:
             raise ValueError("train_sequence currently requires causal=True")
 
-        original = copy.deepcopy(self)
-        accumulated_inputs = [[0.0] * self.model_dimension for _ in range(length)]
-        updated_clones = []
+        cache = self._forward_with_cache(inputs, causal=True)
+        attention = self.attention
+        heads = attention.num_heads
+        head_dim = attention.head_dimension
+        scale = math.sqrt(head_dim)
+
+        def zeros(rows, columns):
+            return [[0.0] * columns for _ in range(rows)]
+
+        def transpose(matrix):
+            return [list(column) for column in zip(*matrix)]
+
+        def matmul(left, right):
+            right_t = transpose(right)
+            return [[sum(float(a) * float(b) for a, b in zip(row, column))
+                     for column in right_t] for row in left]
+
+        def layer_norm_backward(rows, gamma, upstream):
+            dx = zeros(length, dimension)
+            dgamma = [0.0] * dimension
+            dbeta = [0.0] * dimension
+            for position, row in enumerate(rows):
+                mean = sum(row) / dimension
+                variance = sum((value - mean) ** 2 for value in row) / dimension
+                inverse_std = 1.0 / math.sqrt(variance + self.epsilon)
+                normalized = [(value - mean) * inverse_std for value in row]
+                scaled = [upstream[position][d] * gamma[d] for d in range(dimension)]
+                mean_scaled = sum(scaled) / dimension
+                mean_scaled_normalized = sum(
+                    scaled[d] * normalized[d] for d in range(dimension)
+                ) / dimension
+                for d in range(dimension):
+                    dgamma[d] += upstream[position][d] * normalized[d]
+                    dbeta[d] += upstream[position][d]
+                    dx[position][d] = inverse_std * (
+                        scaled[d] - mean_scaled
+                        - normalized[d] * mean_scaled_normalized
+                    )
+            return dx, dgamma, dbeta
+
+        # LayerNorm 2 and residual branch.
+        d_residual2, d_ffn_gamma, d_ffn_beta = layer_norm_backward(
+            cache.residual_ffn, self.ffn_gamma,
+            [[float(value) for value in row] for row in output_gradients],
+        )
+        d_norm1 = [row[:] for row in d_residual2]
+        d_ffn_out = d_residual2
+
+        # FFN output projection, summed over every sequence position.
+        d_w2 = zeros(hidden, dimension)
+        d_b2 = [0.0] * dimension
+        d_hidden_pre = zeros(length, hidden)
         for position in range(length):
-            prefix_gradient = [float(value) for value in output_gradients[position]]
-            # A zero output gradient contributes neither parameter nor input
-            # gradients. Skipping it avoids a full prefix forward/backward pass.
-            if not any(value != 0.0 for value in prefix_gradient):
-                continue
-            clone = copy.deepcopy(original)
-            prefix = [list(row) for row in inputs[:position + 1]]
-            input_gradient = clone.train_last(
-                prefix, prefix_gradient, learning_rate=1.0, causal=True
-            )
-            for source_position, row in enumerate(input_gradient):
-                for dimension, value in enumerate(row):
-                    accumulated_inputs[source_position][dimension] += value
-            updated_clones.append(clone)
+            for i in range(hidden):
+                for j in range(dimension):
+                    d_w2[i][j] += cache.hidden_activated[position][i] * d_ffn_out[position][j]
+            for j in range(dimension):
+                d_b2[j] += d_ffn_out[position][j]
+            for i in range(hidden):
+                d_hidden = sum(
+                    self.feed_forward_out[i][j] * d_ffn_out[position][j]
+                    for j in range(dimension)
+                )
+                d_hidden_pre[position][i] = (
+                    d_hidden if cache.hidden_pre[position][i] > 0.0 else 0.0
+                )
 
-        # Sum per-position parameter gradients, all measured from identical weights.
-        baseline = original
+        d_w1 = zeros(dimension, hidden)
+        d_b1 = [0.0] * hidden
+        for position in range(length):
+            for i in range(dimension):
+                for j in range(hidden):
+                    d_w1[i][j] += cache.normalized_attention[position][i] * d_hidden_pre[position][j]
+                d_norm1[position][i] += sum(
+                    self.feed_forward_in[i][j] * d_hidden_pre[position][j]
+                    for j in range(hidden)
+                )
+            for j in range(hidden):
+                d_b1[j] += d_hidden_pre[position][j]
 
-        def get_path(root, path):
-            value = root
-            for part in path.split("."):
-                value = getattr(value, part)
-            return value
+        # LayerNorm 1 and its residual branch.
+        d_residual1, d_attn_gamma, d_attn_beta = layer_norm_backward(
+            cache.residual_attention, self.attention_gamma, d_norm1
+        )
+        d_inputs = [row[:] for row in d_residual1]
+        d_attention_output = d_residual1
 
-        parameter_paths = (
-            "attention.query_weights", "attention.key_weights",
-            "attention.value_weights", "attention.output_weights",
-            "feed_forward_in", "feed_forward_in_bias",
-            "feed_forward_out", "feed_forward_out_bias",
-            "attention_gamma", "attention_beta", "ffn_gamma", "ffn_beta",
+        # Output projection of concatenated attention heads.
+        concatenated = [
+            [cache.head_outputs[h][position][d]
+             for h in range(heads) for d in range(head_dim)]
+            for position in range(length)
+        ]
+        d_output_weights = matmul(transpose(concatenated), d_attention_output)
+        d_concatenated = matmul(
+            d_attention_output, transpose(attention.output_weights)
         )
 
-        def update_parameter_tree(destination, base_value, trained_values):
-            if isinstance(destination, list):
-                for index in range(len(destination)):
-                    destination[index] = update_parameter_tree(
-                        destination[index],
-                        base_value[index],
-                        [trained[index] for trained in trained_values],
-                    )
-                return destination
-            return base_value - learning_rate * sum(
-                base_value - trained for trained in trained_values
-            )
+        d_query_weights = []
+        d_key_weights = []
+        d_value_weights = []
+        input_matrix = [[float(value) for value in row] for row in inputs]
+        input_transpose = transpose(input_matrix)
 
-        # Calculate the global L2 norm of the summed parameter gradients.
+        for head in range(heads):
+            query = cache.queries[head]
+            key = cache.keys[head]
+            value = cache.values[head]
+            weights = cache.attention_weights[head]
+            offset = head * head_dim
+            d_head_output = [
+                row[offset:offset + head_dim] for row in d_concatenated
+            ]
+            d_query = zeros(length, head_dim)
+            d_key = zeros(length, head_dim)
+            d_value = zeros(length, head_dim)
+
+            # Backpropagate through weighted sum and row-wise softmax.
+            for query_position in range(length):
+                d_attention_weights = [
+                    sum(d_head_output[query_position][d] * value[key_position][d]
+                        for d in range(head_dim))
+                    for key_position in range(length)
+                ]
+                weighted_mean = sum(
+                    weights[query_position][key_position]
+                    * d_attention_weights[key_position]
+                    for key_position in range(length)
+                )
+                for key_position in range(query_position + 1):
+                    score_gradient = weights[query_position][key_position] * (
+                        d_attention_weights[key_position] - weighted_mean
+                    )
+                    for d in range(head_dim):
+                        d_query[query_position][d] += (
+                            score_gradient * key[key_position][d] / scale
+                        )
+                        d_key[key_position][d] += (
+                            score_gradient * query[query_position][d] / scale
+                        )
+                        d_value[key_position][d] += (
+                            weights[query_position][key_position]
+                            * d_head_output[query_position][d]
+                        )
+
+            d_query_weights.append(matmul(input_transpose, d_query))
+            d_key_weights.append(matmul(input_transpose, d_key))
+            d_value_weights.append(matmul(input_transpose, d_value))
+
+            query_input_gradient = matmul(d_query, transpose(attention.query_weights[head]))
+            key_input_gradient = matmul(d_key, transpose(attention.key_weights[head]))
+            value_input_gradient = matmul(d_value, transpose(attention.value_weights[head]))
+            for position in range(length):
+                for d in range(dimension):
+                    d_inputs[position][d] += (
+                        query_input_gradient[position][d]
+                        + key_input_gradient[position][d]
+                        + value_input_gradient[position][d]
+                    )
+
+        # Global L2 clipping across every trainable parameter in this block.
+        gradient_trees = [
+            d_query_weights, d_key_weights, d_value_weights, d_output_weights,
+            d_w1, d_b1, d_w2, d_b2,
+            d_attn_gamma, d_attn_beta, d_ffn_gamma, d_ffn_beta,
+        ]
         squared_norm = 0.0
-        def accumulate_squared_norm(base_value, trained_values):
+        def sum_squares(value):
             nonlocal squared_norm
-            if isinstance(base_value, list):
-                for index in range(len(base_value)):
-                    accumulate_squared_norm(
-                        base_value[index],
-                        [trained[index] for trained in trained_values],
-                    )
+            if isinstance(value, list):
+                for item in value:
+                    sum_squares(item)
             else:
-                gradient = sum(base_value - trained for trained in trained_values)
-                squared_norm += gradient * gradient
-
-        for path in parameter_paths:
-            accumulate_squared_norm(
-                get_path(baseline, path),
-                [get_path(clone, path) for clone in updated_clones],
-            )
+                squared_norm += value * value
+        for tree in gradient_trees:
+            sum_squares(tree)
         gradient_norm = math.sqrt(squared_norm)
         clip_scale = 1.0
         if max_gradient_norm is not None and gradient_norm > max_gradient_norm:
             clip_scale = max_gradient_norm / (gradient_norm + 1e-12)
 
-        def apply_clipped_gradient(destination, base_value, trained_values):
-            if isinstance(destination, list):
-                for index in range(len(destination)):
-                    destination[index] = apply_clipped_gradient(
-                        destination[index],
-                        base_value[index],
-                        [trained[index] for trained in trained_values],
-                    )
-                return destination
-            gradient = sum(base_value - trained for trained in trained_values)
-            return base_value - learning_rate * clip_scale * gradient
+        def apply_tree(parameters, gradients):
+            if isinstance(parameters, list):
+                for index in range(len(parameters)):
+                    apply_tree(parameters[index], gradients[index])
+            else:
+                # Scalar leaves are updated by their parent list below.
+                return
+        def update_nested(parameters, gradients):
+            if isinstance(parameters, list):
+                for index in range(len(parameters)):
+                    if isinstance(parameters[index], list):
+                        update_nested(parameters[index], gradients[index])
+                    else:
+                        parameters[index] -= learning_rate * clip_scale * gradients[index]
 
-        for path in parameter_paths:
-            apply_clipped_gradient(
-                get_path(self, path),
-                get_path(baseline, path),
-                [get_path(clone, path) for clone in updated_clones],
-            )
+        for head in range(heads):
+            update_nested(attention.query_weights[head], d_query_weights[head])
+            update_nested(attention.key_weights[head], d_key_weights[head])
+            update_nested(attention.value_weights[head], d_value_weights[head])
+        update_nested(attention.output_weights, d_output_weights)
+        update_nested(self.feed_forward_in, d_w1)
+        update_nested(self.feed_forward_out, d_w2)
+        for parameters, gradients in (
+            (self.feed_forward_in_bias, d_b1),
+            (self.feed_forward_out_bias, d_b2),
+            (self.attention_gamma, d_attn_gamma),
+            (self.attention_beta, d_attn_beta),
+            (self.ffn_gamma, d_ffn_gamma),
+            (self.ffn_beta, d_ffn_beta),
+        ):
+            for index in range(len(parameters)):
+                parameters[index] -= learning_rate * clip_scale * gradients[index]
 
-        return accumulated_inputs
+        return d_inputs
 
     def _forward_with_cache(
         self, inputs: Matrix, causal: bool = False
@@ -410,6 +533,17 @@ class TransformerBlock:
         """系列を一度だけforwardし、逆伝播で必要な中間値を保持する。"""
         self._validate(inputs)
         attention_output, attention_weights = self.attention.forward(inputs, causal=causal)
+        from .multi_head_attention import _linear
+        queries = [_linear(inputs, self.attention.query_weights[h]) for h in range(self.attention.num_heads)]
+        keys = [_linear(inputs, self.attention.key_weights[h]) for h in range(self.attention.num_heads)]
+        values = [_linear(inputs, self.attention.value_weights[h]) for h in range(self.attention.num_heads)]
+        head_outputs = [
+            [[sum(attention_weights[h][i][j] * values[h][j][d]
+                  for j in range(len(inputs)))
+              for d in range(self.attention.head_dimension)]
+             for i in range(len(inputs))]
+            for h in range(self.attention.num_heads)
+        ]
         residual_attention = [
             [float(inputs[i][j]) + attention_output[i][j] for j in range(self.model_dimension)]
             for i in range(len(inputs))
@@ -440,6 +574,10 @@ class TransformerBlock:
             hidden_activated=hidden_activated,
             residual_ffn=residual_ffn,
             output=output,
+            queries=queries,
+            keys=keys,
+            values=values,
+            head_outputs=head_outputs,
         )
 
     def forward(
