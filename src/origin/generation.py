@@ -12,7 +12,7 @@ def generate_text(
     prompt: str,
     max_new_tokens: int = 40,
     temperature: float = 0.8,
-    top_k: int | None = 20,
+    top_k: int | None = None,
     seed: int | None = None,
 ) -> str:
     """文字列promptの続き最大max_new_tokens個を生成し、promptと結合して返す。
