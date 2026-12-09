@@ -190,15 +190,15 @@ class PreparedDialogueTests(unittest.TestCase):
             root = Path(directory)
             repeated = sample_dialogues(1)[0]
             (root / "train.jsonl").write_text(
-                "".join(json.dumps(repeated, ensure_ascii=False) + "\\n" for _ in range(2)),
+                "".join(json.dumps(repeated, ensure_ascii=False) + "\n" for _ in range(2)),
                 encoding="utf-8",
             )
             (root / "validation.jsonl").write_text(
-                json.dumps(sample_dialogues(2)[0], ensure_ascii=False) + "\\n",
+                json.dumps(sample_dialogues(2)[0], ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
             (root / "test.jsonl").write_text(
-                json.dumps(sample_dialogues(3)[0], ensure_ascii=False) + "\\n",
+                json.dumps(sample_dialogues(3)[0], ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
             audit = audit_prepared_dialogues(root)
