@@ -151,6 +151,23 @@ class TransformerBlockTests(unittest.TestCase):
             expected_parameters["query"], delta=2e-4,
         )
 
+    def test_train_sequence_can_return_gradients_without_mutating_weights(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, feed_forward_dimension=6, seed=107)
+        before = copy.deepcopy(block)
+        result = block.train_sequence(
+            self.inputs,
+            [[0.1, -0.2, 0.3, -0.1] for _ in self.inputs],
+            max_gradient_norm=None,
+            apply_updates=False,
+        )
+        input_gradients, parameter_gradients = result
+        self.assertEqual(len(input_gradients), len(self.inputs))
+        self.assertIn("attention_query", parameter_gradients)
+        self.assertIn("feed_forward_in", parameter_gradients)
+        self.assertEqual(block.feed_forward_in, before.feed_forward_in)
+        self.assertEqual(block.attention.query_weights, before.attention.query_weights)
+        self.assertEqual(block.ffn_gamma, before.ffn_gamma)
+
     def test_train_sequence_skips_all_zero_gradients(self) -> None:
         block = TransformerBlock(model_dimension=4, num_heads=2, seed=53)
         before = copy.deepcopy(block)
