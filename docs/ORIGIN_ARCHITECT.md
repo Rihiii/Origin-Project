@@ -35,10 +35,38 @@ remain compatible: missing labels default to fundamentals/easy/implementation.
 - JSONL task validation: implemented.
 - Category/difficulty/task-type labels: implemented.
 - Score breakdown by all three dimensions: implemented.
+- Deterministic train/validation/test task splitting: implemented.
+- Exact duplicate and cross-split leakage audit: implemented (does not detect paraphrases).
+- Per-task provenance and review-status tracking: implemented.
 - Large, independently reviewed benchmark: not yet prepared.
 - Multi-file isolated-workspace benchmark: not yet implemented.
 - Swift and JavaScript execution evaluators: not yet implemented.
 - Secure sandbox for generated code: not yet implemented.
+
+## Dataset preparation commands
+
+Prepare task-level splits from a source JSONL file:
+
+```bash
+python -m examples.prepare_origin_code_tasks prepare \
+  --input data/architect_tasks/source.jsonl \
+  --output-dir data/architect_tasks/splits \
+  --seed 42
+```
+
+Audit an existing split directory:
+
+```bash
+python -m examples.prepare_origin_code_tasks audit \
+  --split-dir data/architect_tasks/splits
+```
+
+Each task may include a `provenance` object with `source`, `license`,
+`authoring_method`, and `review_status`. Missing fields are explicitly marked
+as unspecified or unreviewed. The audit blocks the ready-for-training signal
+when provenance is incomplete or tasks are unreviewed. It also detects exact
+duplicates independent of task IDs, but cannot detect paraphrase or semantic
+leakage.
 
 ## Next milestones
 
