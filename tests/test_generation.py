@@ -59,7 +59,17 @@ class TextGenerationTests(unittest.TestCase):
         self.assertEqual(metrics["unique_characters"], 2)
         self.assertAlmostEqual(metrics["distinct_1"], 0.5)
         self.assertAlmostEqual(metrics["repetition_rate"], 0.5)
-        self.assertEqual(evaluate_generation("")["distinct_1"], 0.0)
+        self.assertEqual(metrics["distinct_2"], 2 / 3)
+        self.assertEqual(metrics["repeated_2gram_count"], 1)
+        self.assertEqual(metrics["longest_repeated_character_run"], 1)
+        corrupted = evaluate_generation("日本語\uFFFD日本語")
+        self.assertEqual(corrupted["replacement_characters"], 1)
+        self.assertGreater(corrupted["replacement_rate"], 0.0)
+        empty = evaluate_generation("")
+        self.assertEqual(empty["distinct_1"], 0.0)
+        self.assertEqual(empty["distinct_2"], 0.0)
+        self.assertEqual(empty["distinct_3"], 0.0)
+        self.assertEqual(empty["longest_repeated_character_run"], 0)
 
 
 if __name__ == "__main__":
