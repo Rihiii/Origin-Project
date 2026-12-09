@@ -5,9 +5,8 @@ import argparse
 import json
 
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
-from src.origin.dialogue_data import EOS_TOKEN, iter_dialogue_samples
-from src.origin.dialogue_workflow import _build_training_texts
-from src.origin.prepared_dialogues import load_prepared_dialogue_splits
+from src.origin.dialogue_data import EOS_TOKEN, ROLE_PREFIX, iter_dialogue_dataset, iter_dialogue_samples
+from src.origin.prepared_dialogues import audit_prepared_dialogues
 from src.origin.torch_backend import train_torch_sft
 
 
@@ -37,13 +36,32 @@ def main() -> None:
     parser.add_argument("--no-quality-gate", action="store_true")
     args = parser.parse_args()
 
-    splits, audit = load_prepared_dialogue_splits(args.split_dir)
-    train_texts = _build_training_texts(splits["train"])
-    tokenizer = ByteBPETokenizer(train_texts, vocab_size=args.vocab_size, min_frequency=2)
+    from pathlib import Path
+    split_dir = Path(args.split_dir)
+    audit = audit_prepared_dialogues(split_dir)
+    if not audit["ready_for_training_review"]:
+        raise ValueError("prepared dialogue split audit failed: " + ", ".join(audit["errors"]))
+
+    def training_text_stream():
+        for dialogue in iter_dialogue_dataset(split_dir / "train.jsonl"):
+            for message in dialogue["messages"]:
+                yield ROLE_PREFIX[message["role"]] + message["content"] + (
+                    "\\n" if message["role"] != "assistant" else ""
+                )
+
+    tokenizer = ByteBPETokenizer.from_stream(
+        training_text_stream(), vocab_size=args.vocab_size, min_frequency=2
+    )
     tokenizer.add_special_tokens([EOS_TOKEN])
-    train_samples = iter_dialogue_samples(tokenizer, splits["train"], args.context_size)
-    validation_samples = iter_dialogue_samples(tokenizer, splits["validation"], args.context_size)
-    test_samples = iter_dialogue_samples(tokenizer, splits["test"], args.context_size)
+    train_samples = iter_dialogue_samples(
+        tokenizer, iter_dialogue_dataset(split_dir / "train.jsonl"), args.context_size
+    )
+    validation_samples = iter_dialogue_samples(
+        tokenizer, iter_dialogue_dataset(split_dir / "validation.jsonl"), args.context_size
+    )
+    test_samples = iter_dialogue_samples(
+        tokenizer, iter_dialogue_dataset(split_dir / "test.jsonl"), args.context_size
+    )
     result = train_torch_sft(
         train_samples, validation_samples, test_samples, tokenizer, args.checkpoint,
         context_size=args.context_size, model_dimension=args.model_dimension,
@@ -58,7 +76,7 @@ def main() -> None:
         quality_gate=not args.no_quality_gate,
     )
     result["split_audit"] = audit
-    result["split_counts"] = {name: len(records) for name, records in splits.items()}
+    result["split_counts"] = {name: values["dialogues"] for name, values in audit["splits"].items()}
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     print(rendered)
     from pathlib import Path
