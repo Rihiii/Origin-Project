@@ -5,6 +5,7 @@ Embedding・Attention・FFN・出力ヘッドを誤差逆伝播で学習しま�
 """
 from __future__ import annotations
 
+import codecs
 import copy
 import json
 import math
@@ -832,8 +833,10 @@ class TransformerLanguageModel:
         eos_token_id: int | None = None,
         repetition_penalty: float = 1.0,
         repetition_window: int = 0,
+        utf8_token_bytes: Sequence[bytes | None] | None = None,
+        utf8_prefix: bytes = b"",
     ) -> list[int]:
-        """自己回帰生成。必要に応じて直近の生成トークンへの反復ペナルティを適用します。"""
+        """自己回帰生成。ByteBPEでは任意でUTF-8として有効な出力だけを選択します。"""
         if not isinstance(length, int) or isinstance(length, bool) or length < 0:
             raise ValueError("length must be a non-negative integer")
         if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
@@ -857,6 +860,24 @@ class TransformerLanguageModel:
         if (not isinstance(repetition_window, int)
                 or isinstance(repetition_window, bool) or repetition_window < 0):
             raise ValueError("repetition_window must be a non-negative integer")
+        if utf8_token_bytes is not None:
+            if (not isinstance(utf8_token_bytes, Sequence)
+                    or len(utf8_token_bytes) != self.vocabulary_size
+                    or any(item is not None and not isinstance(item, bytes)
+                           for item in utf8_token_bytes)):
+                raise ValueError("utf8_token_bytes must match the vocabulary and contain bytes or None")
+            if not isinstance(utf8_prefix, bytes):
+                raise TypeError("utf8_prefix must be bytes")
+            decoder = codecs.getincrementaldecoder("utf-8")("strict")
+            try:
+                decoder.decode(utf8_prefix, final=False)
+            except UnicodeDecodeError as error:
+                raise ValueError("utf8_prefix is not a valid UTF-8 prefix") from error
+        else:
+            if utf8_prefix:
+                raise ValueError("utf8_prefix requires utf8_token_bytes")
+            decoder = None
+
         context = list(seed_context)
         self._validate_context(context)
         rng = random.Random(seed)
@@ -869,6 +890,27 @@ class TransformerLanguageModel:
                 for token_id in repeated:
                     adjusted[token_id] /= repetition_penalty
             candidates = list(range(self.vocabulary_size))
+            if decoder is not None:
+                valid_candidates = []
+                final_step = len(generated) == length - 1
+                decoder_state = decoder.getstate()
+                for token_id in candidates:
+                    piece = utf8_token_bytes[token_id]
+                    if piece is None:
+                        # Only EOS may end a UTF-8 stream, and only at a character boundary.
+                        if token_id == eos_token_id and not decoder_state[0]:
+                            valid_candidates.append(token_id)
+                        continue
+                    trial = codecs.getincrementaldecoder("utf-8")("strict")
+                    trial.setstate(decoder_state)
+                    try:
+                        trial.decode(piece, final=final_step)
+                    except UnicodeDecodeError:
+                        continue
+                    valid_candidates.append(token_id)
+                candidates = valid_candidates
+                if not candidates:
+                    break
             if top_k is not None:
                 candidates = sorted(
                     candidates, key=lambda token_id: (-adjusted[token_id], token_id)
@@ -888,6 +930,10 @@ class TransformerLanguageModel:
             generated.append(next_id)
             if eos_token_id is not None and next_id == eos_token_id:
                 break
+            if decoder is not None:
+                piece = utf8_token_bytes[next_id]
+                if piece is not None:
+                    decoder.decode(piece, final=(len(generated) == length))
             context = context[1:] + [next_id]
         return generated
 
