@@ -260,23 +260,44 @@ class TorchORIGINEngine:
         self.model, self.tokenizer = load_torch_checkpoint(checkpoint_path, device=device)
         self._inference_lock = threading.Lock()
 
-    def reply(self, messages: list[dict], *, max_tokens: int, temperature: float) -> str:
-        from src.origin.torch_backend import generate_torch_text
+    def stream_reply(self, messages: list[dict], *, max_tokens: int, temperature: float):
+        from src.origin.torch_backend import iter_generate_torch_text
 
         prompt, _history_truncated = _fit_torch_dialogue_prompt(
             self.tokenizer, self.model.context_size, messages
         )
+        markers = ("### ユーザー:", "### ORIGIN:", "### システム:")
+        holdback = max(len(marker) for marker in markers) - 1
+        pending = ""
+        started = False
         with self._inference_lock:
-            generated = generate_torch_text(
+            for piece in iter_generate_torch_text(
                 self.model, self.tokenizer, prompt,
                 max_new_tokens=max_tokens, temperature=temperature, top_k=40,
-            )
-        answer = generated[len(prompt):]
-        # Do not leak a subsequent role marker if the model continues past its answer.
-        for marker in ("### ユーザー:", "### ORIGIN:", "### システム:"):
-            if marker in answer:
-                answer = answer.split(marker, 1)[0]
-        return answer.strip()
+            ):
+                pending += piece
+                marker_positions = [pending.find(marker) for marker in markers if marker in pending]
+                if marker_positions:
+                    pending = pending[:min(marker_positions)]
+                    if pending:
+                        yield pending.lstrip() if not started else pending
+                    return
+                if len(pending) > holdback:
+                    safe, pending = pending[:-holdback], pending[-holdback:]
+                    if safe:
+                        if not started:
+                            safe = safe.lstrip()
+                            started = True
+                        if safe:
+                            yield safe
+            tail = pending.strip()
+            if tail:
+                yield tail
+
+    def reply(self, messages: list[dict], *, max_tokens: int, temperature: float) -> str:
+        return "".join(self.stream_reply(
+            messages, max_tokens=max_tokens, temperature=temperature
+        )).strip()
 
 
 class ChatMessage(BaseModel):
@@ -407,16 +428,27 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
         messages = [item.model_dump() for item in request.messages]
         if messages[-1]["role"] != "user":
             raise HTTPException(status_code=422, detail="The last message must be from the user.")
-        try:
-            answer = active_engine.reply(
-                messages, max_tokens=request.max_tokens, temperature=request.temperature
-            )
-        except ValueError as error:
-            raise HTTPException(status_code=422, detail=str(error)) from error
-        store.record_request(api_key)
         completion_id = "chatcmpl-" + uuid.uuid4().hex
         created_at = int(time.time())
         if request.stream:
+            stream_method = getattr(active_engine, "stream_reply", None)
+            if stream_method is None:
+                try:
+                    answer = active_engine.reply(
+                        messages, max_tokens=request.max_tokens, temperature=request.temperature
+                    )
+                except ValueError as error:
+                    raise HTTPException(status_code=422, detail=str(error)) from error
+                pieces = (answer[offset:offset + 12] for offset in range(0, len(answer), 12))
+            else:
+                try:
+                    pieces = stream_method(
+                        messages, max_tokens=request.max_tokens, temperature=request.temperature
+                    )
+                except ValueError as error:
+                    raise HTTPException(status_code=422, detail=str(error)) from error
+            store.record_request(api_key)
+
             def event_stream():
                 base = {
                     "id": completion_id,
@@ -429,14 +461,14 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
                     "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}],
                 }
                 yield "data: " + json.dumps(role_event, ensure_ascii=False) + "\n\n"
-                # Inference currently completes before transport streaming. The response is
-                # then emitted as small SSE deltas so clients can render incrementally.
-                for offset in range(0, len(answer), 12):
+                for piece in pieces:
+                    if not piece:
+                        continue
                     chunk = {
                         **base,
                         "choices": [{
                             "index": 0,
-                            "delta": {"content": answer[offset:offset + 12]},
+                            "delta": {"content": piece},
                             "finish_reason": None,
                         }],
                     }
@@ -453,6 +485,13 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
                 media_type="text/event-stream",
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
             )
+        try:
+            answer = active_engine.reply(
+                messages, max_tokens=request.max_tokens, temperature=request.temperature
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        store.record_request(api_key)
         return {
             "id": completion_id,
             "object": "chat.completion",

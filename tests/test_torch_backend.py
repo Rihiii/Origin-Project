@@ -6,7 +6,7 @@ from pathlib import Path
 
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
 from src.origin.dialogue_data import EOS_TOKEN, create_dialogue_samples
-from src.origin.torch_backend import train_torch_sft, load_torch_checkpoint
+from src.origin.torch_backend import train_torch_sft, load_torch_checkpoint, generate_torch_text, iter_generate_torch_text
 
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "optional PyTorch dependency is not installed")
@@ -50,6 +50,15 @@ class TorchBackendTests(unittest.TestCase):
             from src.origin.torch_backend import generate_torch_text
             generated = generate_torch_text(model, tokenizer, "### ユーザー:\nこんにちは\n### ORIGIN:\n", max_new_tokens=4, temperature=0)
             self.assertTrue(generated.startswith("### ユーザー:\nこんにちは\n### ORIGIN:\n"))
+            prompt = "### ユーザー:\nこんにちは\n### ORIGIN:\n"
+            incremental = "".join(iter_generate_torch_text(
+                model, tokenizer, prompt, max_new_tokens=4, temperature=0
+            ))
+            self.assertEqual(incremental, generated[len(prompt):])
+            self.assertEqual(
+                generate_torch_text(model, tokenizer, prompt, max_new_tokens=4, temperature=0),
+                prompt + incremental,
+            )
             resumed = train_torch_sft(
                 self.samples, self.samples, self.samples, self.tokenizer, checkpoint,
                 context_size=8, model_dimension=8, num_heads=2, num_layers=1,

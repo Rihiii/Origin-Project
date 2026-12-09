@@ -416,7 +416,7 @@ def load_torch_checkpoint(path: str | Path, device: str = "cpu"):
     return model, tokenizer
 
 
-def generate_torch_text(
+def iter_generate_torch_text(
     model,
     tokenizer,
     prompt: str,
@@ -425,12 +425,8 @@ def generate_torch_text(
     temperature: float = 0.8,
     top_k: int | None = 40,
     seed: int | None = None,
-) -> str:
-    """Generate a continuation from a loaded PyTorch checkpoint.
-
-    ByteBPE candidates are filtered to keep generated UTF-8 valid, matching the
-    integrity guarantee of ORIGIN's standard-library generation path.
-    """
+):
+    """Yield decoded text as soon as complete UTF-8 token pieces are generated."""
     torch, _, _, _ = _torch()
     import codecs
 
@@ -457,7 +453,7 @@ def generate_torch_text(
         generator.manual_seed(seed)
     eos_id = getattr(tokenizer, "eos_token_id", None)
     byte_pieces = getattr(tokenizer, "generation_byte_pieces", None)
-    pending = b""
+    decoder = codecs.getincrementaldecoder("utf-8")("strict") if byte_pieces is not None else None
     generated = []
     model.eval()
 
@@ -470,16 +466,17 @@ def generate_torch_text(
         if byte_pieces is not None:
             valid = torch.zeros_like(logits, dtype=torch.bool)
             next_pending = {}
+            pending = decoder.getstate()[0]
             for token_id, piece in enumerate(byte_pieces):
                 if piece is None:
                     if token_id == eos_id and not pending:
                         valid[token_id] = True
                     continue
-                decoder = codecs.getincrementaldecoder("utf-8")("strict")
-                decoder.setstate((pending, 0))
+                candidate_decoder = codecs.getincrementaldecoder("utf-8")("strict")
+                candidate_decoder.setstate((pending, 0))
                 try:
-                    decoder.decode(piece, final=False)
-                    remaining = decoder.getstate()[0]
+                    candidate_decoder.decode(piece, final=False)
+                    remaining = candidate_decoder.getstate()[0]
                 except UnicodeDecodeError:
                     continue
                 if step == max_new_tokens - 1 and remaining:
@@ -493,7 +490,6 @@ def generate_torch_text(
         if top_k is not None and top_k < logits.numel():
             threshold = torch.topk(logits, top_k).values[-1]
             logits = logits.masked_fill(logits < threshold, float("-inf"))
-
         if not torch.isfinite(logits).any():
             break
         if temperature == 0:
@@ -503,8 +499,36 @@ def generate_torch_text(
             next_id = int(torch.multinomial(probabilities, 1, generator=generator).item())
         if next_id == eos_id:
             break
+
         generated.append(next_id)
         context = (context + [next_id])[-context_size:]
         if byte_pieces is not None:
-            pending = next_pending.get(next_id, pending)
-    return prompt + tokenizer.decode(generated)
+            piece = byte_pieces[next_id]
+            if piece is not None:
+                text_piece = decoder.decode(piece, final=False)
+                if text_piece:
+                    yield text_piece
+        else:
+            decoded = tokenizer.decode(generated)
+            if decoded:
+                yield decoded
+
+
+def generate_torch_text(
+    model,
+    tokenizer,
+    prompt: str,
+    *,
+    max_new_tokens: int = 80,
+    temperature: float = 0.8,
+    top_k: int | None = 40,
+    seed: int | None = None,
+) -> str:
+    """Generate a full continuation using the incremental token generator."""
+    return "".join(iter_generate_torch_text(
+        model, tokenizer, prompt,
+        max_new_tokens=max_new_tokens,
+        temperature=temperature,
+        top_k=top_k,
+        seed=seed,
+    ))

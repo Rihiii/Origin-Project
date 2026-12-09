@@ -17,6 +17,12 @@ class FakeEngine:
     def reply(self, messages, *, max_tokens, temperature):
         return f"ORIGIN received: {messages[-1]['content']}"
 
+class StreamingFakeEngine(FakeEngine):
+    def stream_reply(self, messages, *, max_tokens, temperature):
+        answer = self.reply(messages, max_tokens=max_tokens, temperature=temperature)
+        for offset in range(0, len(answer), 4):
+            yield answer[offset:offset + 4]
+
 
 class ORIGINAPITests(unittest.TestCase):
     def setUp(self):
@@ -90,6 +96,29 @@ class ORIGINAPITests(unittest.TestCase):
             item["choices"][0].get("finish_reason") == "stop"
             for item in payloads
         ))
+
+    def test_streaming_uses_engine_token_iterator_before_response_finishes(self):
+        client = TestClient(create_app(engine=StreamingFakeEngine(), key_store=self.store))
+        try:
+            response = client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {self.key}"},
+                json={
+                    "model": "origin",
+                    "stream": True,
+                    "messages": [{"role": "user", "content": "stream test"}],
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+            deltas = [
+                json.loads(line[6:])["choices"][0]["delta"].get("content", "")
+                for line in response.text.splitlines()
+                if line.startswith("data: ") and line != "data: [DONE]"
+            ]
+            self.assertGreater(len([part for part in deltas if part]), 1)
+            self.assertEqual("".join(deltas), "ORIGIN received: stream test")
+        finally:
+            client.close()
 
     def test_per_key_rate_limit_returns_429(self):
         with patch.dict(os.environ, {"ORIGIN_RATE_LIMIT_PER_MINUTE": "1"}):
