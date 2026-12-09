@@ -245,11 +245,11 @@ class TransformerLanguageModel:
                 total[0] += (base - candidate) / rate
 
         def add_scaled(parameters, gradients, scale):
-            if isinstance(parameters, list):
-                for index in range(len(parameters)):
+            for index in range(len(parameters)):
+                if isinstance(parameters[index], list):
                     add_scaled(parameters[index], gradients[index], scale)
-            else:
-                parameters[0] -= rate * scale * gradients[0]
+                else:
+                    parameters[index] -= rate * scale * gradients[index][0]
 
         def squared_norm(value):
             if isinstance(value, list):
