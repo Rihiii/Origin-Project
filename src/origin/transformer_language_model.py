@@ -28,6 +28,7 @@ class TransformerLanguageModel:
         feed_forward_dimension: int | None = None,
         learning_rate: float = 0.05,
         seed: int = 42,
+        num_layers: int = 1,
     ) -> None:
         if vocabulary_size < 2:
             raise ValueError("vocabulary_size must be at least 2")
@@ -37,11 +38,14 @@ class TransformerLanguageModel:
             raise ValueError("model_dimension must be divisible by num_heads")
         if learning_rate <= 0:
             raise ValueError("learning_rate must be positive")
+        if num_layers <= 0:
+            raise ValueError("num_layers must be positive")
 
         self.vocabulary_size = vocabulary_size
         self.context_size = context_size
         self.model_dimension = model_dimension
         self.learning_rate = learning_rate
+        self.num_layers = num_layers
         self._rng = random.Random(seed)
 
         embedding_scale = 1.0 / math.sqrt(model_dimension)
@@ -49,12 +53,15 @@ class TransformerLanguageModel:
             [self._rng.uniform(-embedding_scale, embedding_scale) for _ in range(model_dimension)]
             for _ in range(vocabulary_size)
         ]
-        self.block = TransformerBlock(
-            model_dimension=model_dimension,
-            num_heads=num_heads,
-            feed_forward_dimension=feed_forward_dimension,
-            seed=seed + 1,
-        )
+        self.blocks = [
+            TransformerBlock(
+                model_dimension=model_dimension,
+                num_heads=num_heads,
+                feed_forward_dimension=feed_forward_dimension,
+                seed=seed + 1 + layer_index * 1009,
+            )
+            for layer_index in range(num_layers)
+        ]
 
         output_scale = 1.0 / math.sqrt(model_dimension)
         self.output_weights = [
@@ -63,6 +70,11 @@ class TransformerLanguageModel:
         ]
         self.output_biases = [0.0] * vocabulary_size
         self.position_vectors = positional_encoding(context_size, model_dimension)
+
+    @property
+    def block(self) -> TransformerBlock:
+        """後方互換用。従来の単一Block APIでは先頭Blockを返します。"""
+        return self.blocks[0]
 
     def _validate_context(self, context: Sequence[int]) -> None:
         if len(context) != self.context_size:
@@ -80,7 +92,9 @@ class TransformerLanguageModel:
              for d in range(self.model_dimension)]
             for position, token_id in enumerate(context)
         ]
-        encoded = self.block.forward(embedded, causal=True)
+        encoded = embedded
+        for block in self.blocks:
+            encoded = block.forward(encoded, causal=True)
         return encoded[-1]
 
     def _probabilities_from_features(self, features: Sequence[float]) -> list[float]:
@@ -174,7 +188,11 @@ class TransformerLanguageModel:
                      for d in range(self.model_dimension)]
                     for position, token_id in enumerate(context)
                 ]
-                encoded = self.block.forward(embedded, causal=True)
+                layer_inputs = [embedded]
+                encoded = embedded
+                for block in self.blocks:
+                    encoded = block.forward(encoded, causal=True)
+                    layer_inputs.append(encoded)
                 features = encoded[-1]
                 probabilities = self._probabilities_from_features(features)
                 total_loss -= math.log(max(probabilities[target], 1e-12))
@@ -188,8 +206,19 @@ class TransformerLanguageModel:
                         self.output_weights[token_id][d] -= rate * delta * features[d]
                     self.output_biases[token_id] -= rate * delta
 
-                # Backpropagate through the entire block and update token embeddings.
-                input_gradients = self.block.train_last(embedded, d_features, rate, causal=True)
+                # 逆順に全Blockへ系列全位置の勾配を伝播する。
+                sequence_gradients = [
+                    [0.0] * self.model_dimension for _ in range(self.context_size)
+                ]
+                sequence_gradients[-1] = d_features
+                for block_index in reversed(range(self.num_layers)):
+                    sequence_gradients = self.blocks[block_index].train_sequence(
+                        layer_inputs[block_index],
+                        sequence_gradients,
+                        learning_rate=rate,
+                        causal=True,
+                    )
+                input_gradients = sequence_gradients
                 for position, token_id in enumerate(context):
                     for d in range(self.model_dimension):
                         self.embeddings[token_id][d] -= rate * input_gradients[position][d]
