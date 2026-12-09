@@ -40,6 +40,8 @@ jobs:
         run: python -m examples.instruction_tuning_demo
       - name: Run multi-turn conversation demo
         run: python -m examples.conversation_demo
+      - name: Run corpus ingestion demo
+        run: python -m examples.corpus_ingestion_demo
       - name: Run dialogue dataset demo
         run: python -m examples.dialogue_data_demo
       - name: Run dialogue training demo
