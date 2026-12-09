@@ -802,25 +802,42 @@ class TransformerLanguageModel:
         length: int = 40,
         temperature: float = 0.0,
         seed: int | None = None,
+        top_k: int | None = None,
     ) -> list[int]:
-        """自己回帰的に次文字を生成します。"""
-        if length < 0:
-            raise ValueError("length must not be negative")
-        if temperature < 0:
-            raise ValueError("temperature must not be negative")
+        """自己回帰的に次トークンを生成します。top_kで候補を上位K件に制限できます。"""
+        if not isinstance(length, int) or isinstance(length, bool) or length < 0:
+            raise ValueError("length must be a non-negative integer")
+        if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
+                or not math.isfinite(temperature) or temperature < 0):
+            raise ValueError("temperature must be a finite non-negative number")
+        if top_k is not None and (
+            not isinstance(top_k, int) or isinstance(top_k, bool)
+            or top_k <= 0 or top_k > self.vocabulary_size
+        ):
+            raise ValueError("top_k must be between 1 and vocabulary_size")
         context = list(seed_context)
         self._validate_context(context)
         rng = random.Random(seed)
         generated: list[int] = []
         for _ in range(length):
             probabilities = self.predict_proba(context)
+            candidates = list(range(self.vocabulary_size))
+            if top_k is not None:
+                candidates = sorted(
+                    candidates, key=lambda token_id: (-probabilities[token_id], token_id)
+                )[:top_k]
             if temperature == 0:
-                next_id = max(range(self.vocabulary_size), key=probabilities.__getitem__)
+                next_id = candidates[0] if top_k is not None else max(
+                    range(self.vocabulary_size), key=probabilities.__getitem__
+                )
             else:
-                scaled = [math.log(max(p, 1e-12)) / temperature for p in probabilities]
+                scaled = [
+                    math.log(max(probabilities[token_id], 1e-12)) / temperature
+                    for token_id in candidates
+                ]
                 maximum = max(scaled)
                 weights = [math.exp(value - maximum) for value in scaled]
-                next_id = rng.choices(range(self.vocabulary_size), weights=weights, k=1)[0]
+                next_id = rng.choices(candidates, weights=weights, k=1)[0]
             generated.append(next_id)
             context = context[1:] + [next_id]
         return generated
