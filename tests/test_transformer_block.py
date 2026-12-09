@@ -48,5 +48,37 @@ class TransformerBlockTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             block.forward([[1.0, 2.0]])
 
+
+    def test_train_sequence_accepts_gradients_for_every_position(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, feed_forward_dimension=6, seed=17)
+        gradients = [[0.2, -0.1, 0.3, 0.05], [-0.2, 0.4, 0.1, -0.3], [0.1, 0.2, -0.4, 0.3]]
+        before = [row[:] for row in block.feed_forward_in]
+        input_gradients = block.train_sequence(self.inputs, gradients, learning_rate=0.001)
+        self.assertEqual(len(input_gradients), len(self.inputs))
+        self.assertTrue(all(len(row) == 4 for row in input_gradients))
+        self.assertNotEqual(block.feed_forward_in, before)
+
+    def test_train_sequence_matches_train_last_for_final_position_loss(self) -> None:
+        import copy
+        first = TransformerBlock(model_dimension=4, num_heads=2, feed_forward_dimension=6, seed=23)
+        second = copy.deepcopy(first)
+        gradient = [0.2, -0.1, 0.3, 0.05]
+        expected = second.train_last(self.inputs, gradient, learning_rate=0.001, causal=True)
+        matrix_gradient = [[0.0] * 4 for _ in self.inputs]
+        matrix_gradient[-1] = gradient
+        actual = first.train_sequence(self.inputs, matrix_gradient, learning_rate=0.001)
+        for left_row, right_row in zip(actual, expected):
+            for left, right in zip(left_row, right_row):
+                self.assertAlmostEqual(left, right, places=10)
+        for left_row, right_row in zip(first.feed_forward_in, second.feed_forward_in):
+            for left, right in zip(left_row, right_row):
+                self.assertAlmostEqual(left, right, places=10)
+
+    def test_train_sequence_rejects_mismatched_gradient_shape(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2)
+        with self.assertRaises(ValueError):
+            block.train_sequence(self.inputs, [[0.0] * 4], learning_rate=0.01)
+
+
 if __name__ == "__main__":
     unittest.main()
