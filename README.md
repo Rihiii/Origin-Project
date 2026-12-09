@@ -699,3 +699,24 @@ model.save_checkpoint("origin_bpe.json", tokenizer)
 - 今回はUnicode文字を基礎単位とする簡易BPEです。標準的なbyte-level BPEとは異なり、未知のUnicode文字はUNKになります。
 - トークン数が減るかどうかは文章と学習済み語彙によります。短い文章や未知の文章で必ず圧縮されるわけではありません。
 - BPEは表現を圧縮する仕組みであり、それ自体が意味理解を実現するわけではありません。
+
+
+## Phase 27 — BPE対応の文章生成
+
+Phase 26で追加したBPE Tokenizerを使い、文字列のpromptから続きの文章を自己回帰生成できるようにしました。
+
+### 追加機能
+- `generate_text(model, tokenizer, prompt, ...)`：入力文をTokenizerで符号化し、モデルの続きのトークンを生成してpromptに連結
+- CharacterTokenizer / BPETokenizerの両方に対応
+- 短いpromptは左側をUNK IDで補完し、長いpromptは末尾のcontext_sizeトークンを使用
+- Temperature samplingとTop-k sampling。seed指定で再現可能
+- `evaluate_generation`：文字数、ユニーク文字数、distinct-1、簡易反復率を算出
+
+### 実行方法
+```powershell
+python -m unittest discover -s tests -v
+python -m examples.text_generation_demo
+```
+
+### 重要な制限
+生成品質の簡易診断は文字の多様性・反復傾向を見るだけで、意味の自然さ・事実の正確さ・文脈理解を測るものではありません。生成は学習済みの小型モデルの確率分布に依存し、学習データが少ない場合は不自然な文章になります。BPEでの生成長は文字数ではなくトークン数です。短いpromptのUNK補完は簡易策であり、専用のPADトークンではありません。
