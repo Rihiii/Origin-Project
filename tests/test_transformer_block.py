@@ -21,6 +21,19 @@ class TransformerBlockTests(unittest.TestCase):
         self.assertEqual((len(output), len(output[0])), (3, 4))
         self.assertTrue(all(abs(value) < 1e6 for row in output for value in row))
 
+    def test_forward_cache_matches_public_forward(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, seed=19)
+        cache = block._forward_with_cache(self.inputs, causal=True)
+        output, weights = block.forward(
+            self.inputs, causal=True, return_attention=True
+        )
+        self.assertEqual(cache.output, output)
+        self.assertEqual(cache.attention_weights, weights)
+        self.assertEqual(len(cache.normalized_attention), len(self.inputs))
+        self.assertEqual(len(cache.hidden_pre), len(self.inputs))
+        self.assertEqual(len(cache.hidden_activated), len(self.inputs))
+        self.assertEqual(len(cache.residual_ffn), len(self.inputs))
+
     def test_returns_attention_weights_when_requested(self) -> None:
         block = TransformerBlock(model_dimension=4, num_heads=2, seed=8)
         output, weights = block.forward(self.inputs, return_attention=True)
