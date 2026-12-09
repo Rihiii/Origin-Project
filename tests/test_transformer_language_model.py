@@ -183,6 +183,68 @@ class TransformerLanguageModelTests(unittest.TestCase):
         self.assertEqual(first.embeddings, second.embeddings)
         self.assertEqual(first.output_weights, second.output_weights)
 
+    def test_adam_training_updates_moments_and_reduces_loss(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.01, seed=211,
+        )
+        initial_loss = model.evaluate_loss(self.samples)
+        model.train(self.samples, epochs=60, batch_size=2, optimizer="adam")
+        self.assertEqual(model._optimizer_name, "adam")
+        self.assertGreater(model._adam_state["step"], 0)
+        self.assertTrue(any(
+            value != 0.0
+            for group in model._adam_state["first_moments"]
+            for row in group
+            for value in (row if isinstance(row, list) else [row])
+        ))
+        self.assertLess(model.evaluate_loss(self.samples), initial_loss)
+
+    def test_checkpoint_restores_adam_state_and_training_continuation(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.01, seed=223,
+        )
+        model.train(self.samples, epochs=2, optimizer="adam", batch_size=2)
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin_adam.json"
+            model.save_checkpoint(checkpoint, self.tokenizer)
+            restored, _ = TransformerLanguageModel.load_checkpoint(checkpoint)
+        self.assertEqual(restored._optimizer_name, "adam")
+        self.assertEqual(restored._adam_state, model._adam_state)
+        model.train(self.samples, epochs=1, optimizer="adam", batch_size=2)
+        restored.train(self.samples, epochs=1, optimizer="adam", batch_size=2)
+        self.assertEqual(restored.output_weights, model.output_weights)
+        self.assertEqual(restored._adam_state, model._adam_state)
+
+    def test_linear_learning_rate_schedule_runs_with_warmup(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.02, seed=227,
+        )
+        initial_loss = model.evaluate_loss(self.samples)
+        history = model.train(
+            self.samples, epochs=4, batch_size=2,
+            optimizer="adam", lr_schedule="linear", warmup_steps=2,
+        )
+        self.assertEqual(len(history), 4)
+        self.assertLess(model.evaluate_loss(self.samples), initial_loss)
+
+    def test_training_rejects_invalid_optimizer_and_schedule(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2,
+        )
+        with self.assertRaises(ValueError):
+            model.train(self.samples, epochs=1, optimizer="rmsprop")
+        with self.assertRaises(ValueError):
+            model.train(self.samples, epochs=1, lr_schedule="cosine")
+        with self.assertRaises(ValueError):
+            model.train(self.samples, epochs=1, warmup_steps=1)
+
     def test_training_rejects_invalid_batch_size(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
