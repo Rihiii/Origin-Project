@@ -1,0 +1,59 @@
+"""Tests for streaming corpus ingestion."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from src.origin.corpus_ingestion import discover_corpus_files, ingest_corpus
+
+
+class CorpusIngestionTests(unittest.TestCase):
+    def test_ingests_text_and_jsonl_deduplicates_and_splits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "input"
+            root.mkdir()
+            (root / "a.txt").write_text(
+                "これは十分に長い日本語の文章です。\n\n別の文章として学習に使います。\n",
+                encoding="utf-8",
+            )
+            (root / "b.jsonl").write_text(
+                json.dumps({"text": "これは十分に長い日本語の文章です。"}, ensure_ascii=False)
+                + "\n" + json.dumps({"text": "三つ目となる別の日本語文章です。"}, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(len(discover_corpus_files([root])), 2)
+            report = ingest_corpus([root], Path(folder) / "out", min_characters=5, seed=7)
+            self.assertEqual(report["counts"]["documents_seen"], 3)
+            self.assertEqual(report["counts"]["duplicates"], 1)
+            total = sum(report["counts"].get(key, 0) for key in ("train", "validation", "test"))
+            self.assertEqual(total, 2)
+            self.assertTrue((Path(folder) / "out" / "corpus_report.json").exists())
+
+    def test_rejects_short_and_long_documents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.txt"
+            source.write_text("短い\n\n" + "長" * 30, encoding="utf-8")
+            report = ingest_corpus([source], Path(folder) / "out",
+                                   min_characters=5, max_characters=20)
+            self.assertEqual(report["counts"]["too_short"], 1)
+            self.assertEqual(report["counts"]["too_long"], 1)
+
+    def test_invalid_ratios_and_missing_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(ValueError):
+                ingest_corpus([], folder, train_ratio=0.9, validation_ratio=0.2)
+            with self.assertRaises(FileNotFoundError):
+                ingest_corpus([Path(folder) / "missing.txt"], folder)
+
+    def test_jsonl_invalid_rows_are_reported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.jsonl"
+            source.write_text("{bad json}\n42\n" + json.dumps({"text": "これは十分な長さのテスト用文章です。"}) + "\n",
+                              encoding="utf-8")
+            report = ingest_corpus([source], Path(folder) / "out", min_characters=5)
+            self.assertEqual(report["counts"]["invalid_json"], 1)
+            self.assertEqual(report["counts"]["invalid_record"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
