@@ -816,3 +816,31 @@ result = train_with_quality_gate(
 ```
 
 文書本文は保存せず、SHA-256指紋のみを記録します。チェックポイントの復元は元ファイルを上書きせず、別の保存先へコピーします。モデル比較には同じToken IDの意味を保つため、Tokenizer語彙が一致するチェックポイントだけを使用します。
+
+
+## Phase 32 — 自己診断と重点再学習
+
+`src/origin/self_improvement.py` を追加しました。
+
+- `analyze_model_weaknesses`: 学習サンプルをトークン別に評価し、正解率・平均損失・誤予測先を分析
+- `build_targeted_training_samples`: 苦手と判定した正解トークンを含む学習例だけを上限付きで追加
+- `run_self_improvement_cycle`: 診断→重点学習データ作成→Phase 30品質ゲート→Validation再評価を実行
+
+使用例:
+
+```python
+from src.origin.self_improvement import run_self_improvement_cycle
+
+result = run_self_improvement_cycle(
+    model, train_samples, validation_samples,
+    tokenizer=tokenizer,
+    epochs=1,
+    max_repeats=2,
+    max_extra_samples=200,
+    audit_log_path="origin_self_improvement_runs.jsonl",
+)
+print(result["diagnosis"]["weak_tokens"])
+print(result["improvement_accepted"])
+```
+
+診断にはTrainデータを使い、Validationは採否判断だけに使用します。Testデータは最終評価用に分離してください。重点再学習は既存サンプルの再重み付けに相当し、新しい知識や意味理解を自動発見するものではありません。品質ゲートが改善を確認できなければモデル状態をロールバックします。
