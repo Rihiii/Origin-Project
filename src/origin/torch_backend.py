@@ -455,6 +455,7 @@ def iter_generate_torch_text(
     byte_pieces = getattr(tokenizer, "generation_byte_pieces", None)
     decoder = codecs.getincrementaldecoder("utf-8")("strict") if byte_pieces is not None else None
     generated = []
+    previous_decoded = ""
     model.eval()
 
     for step in range(max_new_tokens):
@@ -509,9 +510,18 @@ def iter_generate_torch_text(
                 if text_piece:
                     yield text_piece
         else:
+            # Some tokenizers expose only a full-sequence decoder. Emit only
+            # the newly decoded suffix rather than repeating the entire prefix.
             decoded = tokenizer.decode(generated)
-            if decoded:
-                yield decoded
+            if decoded.startswith(previous_decoded):
+                text_piece = decoded[len(previous_decoded):]
+            else:
+                # Decoders may revise a trailing token as context grows. In
+                # that uncommon case, emit the revised full text explicitly.
+                text_piece = decoded
+            previous_decoded = decoded
+            if text_piece:
+                yield text_piece
 
 
 def generate_torch_text(
@@ -524,11 +534,16 @@ def generate_torch_text(
     top_k: int | None = 40,
     seed: int | None = None,
 ) -> str:
-    """Generate a full continuation using the incremental token generator."""
-    return "".join(iter_generate_torch_text(
+    """Return the original prompt followed by its generated continuation.
+
+    The iterator is intentionally continuation-only for streaming API use;
+    this wrapper preserves the historical full-text helper contract.
+    """
+    continuation = "".join(iter_generate_torch_text(
         model, tokenizer, prompt,
         max_new_tokens=max_new_tokens,
         temperature=temperature,
         top_k=top_k,
         seed=seed,
     ))
+    return prompt + continuation

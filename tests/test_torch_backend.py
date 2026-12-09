@@ -67,6 +67,39 @@ class TorchBackendTests(unittest.TestCase):
             )
             self.assertEqual(resumed["resume_from"], str(checkpoint))
 
+    def test_fallback_decoder_emits_only_new_suffix(self):
+        import torch
+
+        class PlainTokenizer:
+            vocabulary_size = 3
+            eos_token_id = 2
+
+            def encode(self, text):
+                return [0]
+
+            def decode(self, token_ids):
+                return "".join("x" for token_id in token_ids if token_id == 1)
+
+        class TinyModel(torch.nn.Module):
+            vocabulary_size = 3
+            context_size = 2
+
+            def __init__(self):
+                super().__init__()
+                self.anchor = torch.nn.Parameter(torch.zeros(()))
+
+            def forward(self, token_ids):
+                logits = torch.zeros((1, 3), device=token_ids.device)
+                logits[0, 1] = 10.0
+                return logits
+
+        pieces = list(iter_generate_torch_text(
+            TinyModel(), PlainTokenizer(), "prompt",
+            max_new_tokens=3, temperature=0, top_k=None,
+        ))
+        self.assertEqual(pieces, ["x", "x", "x"])
+        self.assertEqual("".join(pieces), "xxx")
+
     def test_quality_gate_keeps_baseline_when_no_improvement(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "baseline.pt"
