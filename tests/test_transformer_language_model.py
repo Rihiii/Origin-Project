@@ -143,6 +143,23 @@ class TransformerLanguageModelTests(unittest.TestCase):
         for original, loaded in zip(model.blocks, restored.blocks):
             self.assertEqual(original.feed_forward_in, loaded.feed_forward_in)
 
+    def test_sample_gradient_computation_does_not_mutate_model(self) -> None:
+        import copy
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, seed=109, num_layers=2,
+        )
+        before = copy.deepcopy(model._trainable_parameter_groups())
+        loss, gradients = model._compute_one_sample_gradients(*self.samples[0])
+        self.assertGreater(loss, 0.0)
+        self.assertEqual(len(gradients), len(before))
+        self.assertEqual(model._trainable_parameter_groups(), before)
+        self.assertTrue(any(
+            abs(value) > 0.0
+            for value in gradients[1][0]
+        ))
+
     def test_minibatch_training_updates_model_and_returns_epoch_loss(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
