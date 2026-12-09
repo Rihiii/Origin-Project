@@ -367,3 +367,38 @@ Transformer Blockに `train_sequence` を追加し、系列内の各位置から
 
 ### 現在の制限
 この段階ではBlock単体の全系列勾配伝播を追加したところです。言語モデルへの複数Block積層と、Block間の逆伝播統合はまだ未実装です。次段階でこのAPIを使い、複数Blockを正しくend-to-end学習できる構造へ拡張します。
+
+
+## Phase 14 — 複数Transformer Blockのend-to-end学習
+
+ORIGINの言語モデルを複数のTransformer Blockで構成できるようにしました。
+
+### 変更点
+- `TransformerLanguageModel(..., num_layers=N)` でBlock数を指定（既定値は1）
+- 推論時は全Blockを順番に通過
+- 学習時は各Blockの入力系列を保持し、最終Blockから先頭Blockへ逆順に勾配を伝播
+- 各Blockで `train_sequence` を使用し、系列内すべての位置の勾配を扱う
+- Embeddingまで勾配を戻して更新
+- checkpoint version 2で全Blockのパラメータを保存・復元
+- version 1の単一Block checkpointも読み込み可能
+- 学習サンプルを2層モデルで動かすよう更新
+
+### 使い方
+```python
+model = TransformerLanguageModel(
+    vocabulary_size=tokenizer.vocabulary_size,
+    context_size=6,
+    model_dimension=8,
+    num_heads=2,
+    num_layers=2,
+)
+model.train(train_samples, epochs=30)
+```
+
+### 検証
+- 2つのBlock両方のFFN重みが学習で更新されること
+- 2層モデルの予測がcheckpoint復元後に一致すること
+- 不正なBlock数を拒否すること
+- 既存の単一Block APIとの互換性を維持すること
+
+注意：現段階の系列勾配計算は、因果Attentionを利用して各位置のprefixを個別に計算する正確性優先の実装です。系列長が長い場合は計算コストが高くなるため、今後キャッシュを共有する通常の逆伝播へ最適化します。
