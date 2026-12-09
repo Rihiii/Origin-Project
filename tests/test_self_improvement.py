@@ -89,15 +89,7 @@ class SelfImprovementTests(unittest.TestCase):
             self.assertEqual(kwargs["audit_log_path"], log)
 
     def test_rejected_cycle_reports_restored_model_validation(self):
-        with patch("src.origin.training_gate.train_with_quality_gate") as gate:
-            gate.return_value = {
-                "accepted": False,
-                "baseline_validation_loss": 2.0,
-                "candidate_validation_loss": 2.2,
-                "improvement": -0.2,
-                "training_losses": [1.4],
-                "checkpoint_saved": False,
-            }
+        with patch.object(self.model, "train", return_value=[1.4]):
             result = run_self_improvement_cycle(
                 self.model, self.samples, self.samples,
             )
