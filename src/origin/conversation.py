@@ -118,23 +118,32 @@ class ConversationSession:
         return memory_store.add(content, category=category, importance=importance)
 
     def _build_prompt(self, user_message: str, memories: list[dict]) -> str:
-        selected = self.turns[-self.max_history_turns * 2:]
-        sections = []
-        if memories:
-            sections.append(
-                "### 参考記憶:\n"
-                + "\n".join(item["content"] for item in memories)
-            )
-        if selected:
-            transcript = []
-            for turn in selected:
-                label = "ユーザー" if turn["role"] == "user" else "ORIGIN"
-                transcript.append(f"### {label}:\n{turn['content']}")
-            sections.append("### 会話履歴:\n" + "\n".join(transcript))
-        context = "\n".join(sections)
-        instruction = "会話の流れを踏まえて、ユーザーの最新の発言に返答してください。"
-        prompt = format_instruction_prompt(instruction, context)
-        return prompt + f"### ユーザー:\n{user_message.strip()}\n### ORIGIN:\n"
+        selected = list(self.turns[-self.max_history_turns * 2:])
+
+        def compose(history):
+            sections = []
+            if memories:
+                sections.append(
+                    "### 参考記憶:\\n"
+                    + "\\n".join(item["content"] for item in memories)
+                )
+            if history:
+                transcript = []
+                for turn in history:
+                    label = "ユーザー" if turn["role"] == "user" else "ORIGIN"
+                    transcript.append(f"### {label}:\\n{turn['content']}")
+                sections.append("### 会話履歴:\\n" + "\\n".join(transcript))
+            context_text = "\\n".join(sections)
+            instruction = "会話の流れを踏まえて、ユーザーの最新の発言に返答してください。"
+            prompt_text = format_instruction_prompt(instruction, context_text)
+            return prompt_text + f"### ユーザー:\\n{user_message.strip()}\\n### ORIGIN:\\n"
+
+        # Drop the oldest complete exchanges until the retained prompt fits.
+        prompt = compose(selected)
+        while selected and len(self.tokenizer.encode(prompt)) > self.model.context_size:
+            selected = selected[2:]
+            prompt = compose(selected)
+        return prompt
 
     def reply(
         self,
