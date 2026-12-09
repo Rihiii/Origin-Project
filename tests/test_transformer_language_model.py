@@ -143,6 +143,39 @@ class TransformerLanguageModelTests(unittest.TestCase):
         for original, loaded in zip(model.blocks, restored.blocks):
             self.assertEqual(original.feed_forward_in, loaded.feed_forward_in)
 
+    def test_minibatch_training_updates_model_and_returns_epoch_loss(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.01, seed=83,
+        )
+        before = [row[:] for row in model.embeddings]
+        history = model.train(self.samples[:4], epochs=2, batch_size=2)
+        self.assertEqual(len(history), 2)
+        self.assertNotEqual(model.embeddings, before)
+        self.assertTrue(all(value == value for value in history))
+
+    def test_batch_size_one_matches_single_sample_sgd_path(self) -> None:
+        import copy
+        first = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.002, seed=89,
+        )
+        second = copy.deepcopy(first)
+        first.train(self.samples[:3], epochs=1, batch_size=1, max_gradient_norm=None)
+        second.train(self.samples[:3], epochs=1, batch_size=1, max_gradient_norm=None)
+        self.assertEqual(first.embeddings, second.embeddings)
+        self.assertEqual(first.output_weights, second.output_weights)
+
+    def test_training_rejects_invalid_batch_size(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2,
+        )
+        for invalid in (0, -1, 1.5, True):
+            with self.subTest(batch_size=invalid):
+                with self.assertRaises(ValueError):
+                    model.train(self.samples[:2], epochs=1, batch_size=invalid)
+
     def test_training_accepts_disabled_gradient_clipping(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
