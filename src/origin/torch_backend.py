@@ -10,6 +10,7 @@ import math
 import os
 import random
 import tempfile
+from array import array
 from pathlib import Path
 from typing import Any
 
@@ -242,52 +243,37 @@ def _make_samples_tensor(samples, context_size, vocabulary_size, torch):
 
 
 def _make_samples_mmap_dataset(samples, context_size, vocabulary_size, torch, *, chunk_size=4096):
-    """Store validated fixed-width samples in a disk-backed tensor dataset.
-
-    This avoids constructing a second full-size pair of context/target tensors
-    in RAM. Input samples may be any sized sequence; training still shuffles
-    indices through the standard map-style DataLoader.
-    """
-    if not hasattr(samples, "__len__"):
-        raise TypeError("samples must be a sized collection for shuffled training")
-    sample_count = len(samples)
-    if sample_count <= 0:
-        raise ValueError("sample collection must not be empty")
+    """Stream validated samples into a disk-backed fixed-width tensor dataset."""
+    if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
+        raise ValueError("context_size must be a positive integer")
     if not isinstance(chunk_size, int) or isinstance(chunk_size, bool) or chunk_size <= 0:
         raise ValueError("chunk_size must be a positive integer")
-
     descriptor, path = tempfile.mkstemp(prefix="origin-samples-", suffix=".bin")
-    os.close(descriptor)
-    mapped = None
+    sample_count = 0
+    width = context_size + 1
+    pending = array("q")
     try:
-        width = context_size + 1
-        mapped = torch.from_file(
-            path, shared=True, size=sample_count * width, dtype=torch.long
-        ).view(sample_count, width)
-        pending = []
-        offset = 0
-        for index, (context, target) in enumerate(samples):
-            if len(context) != context_size:
-                raise ValueError(f"sample {index} context must contain exactly {context_size} token IDs")
-            if any(not isinstance(token, int) or isinstance(token, bool)
-                   or token < 0 or token >= vocabulary_size for token in context):
-                raise ValueError(f"sample {index} context contains an invalid token ID")
-            if not isinstance(target, int) or isinstance(target, bool) or not 0 <= target < vocabulary_size:
-                raise ValueError(f"sample {index} target contains an invalid token ID")
-            pending.append([*context, target])
-            if len(pending) >= chunk_size:
-                end = offset + len(pending)
-                mapped[offset:end].copy_(torch.tensor(pending, dtype=torch.long))
-                offset = end
-                pending.clear()
-        if pending:
-            end = offset + len(pending)
-            mapped[offset:end].copy_(torch.tensor(pending, dtype=torch.long))
-            offset = end
-        if offset != sample_count:
-            raise ValueError("sample collection length changed during dataset preparation")
+        with os.fdopen(descriptor, "wb") as handle:
+            for index, (context, target) in enumerate(samples):
+                if len(context) != context_size:
+                    raise ValueError(f"sample {index} context must contain exactly {context_size} token IDs")
+                if any(not isinstance(token, int) or isinstance(token, bool) or token < 0 or token >= vocabulary_size for token in context):
+                    raise ValueError(f"sample {index} context contains an invalid token ID")
+                if not isinstance(target, int) or isinstance(target, bool) or not 0 <= target < vocabulary_size:
+                    raise ValueError(f"sample {index} target contains an invalid token ID")
+                pending.extend((*context, target))
+                sample_count += 1
+                if sample_count % chunk_size == 0:
+                    pending.tofile(handle)
+                    pending = array("q")
+        if sample_count == 0:
+            raise ValueError("sample collection must not be empty")
+        mapped = torch.from_file(path, shared=True, size=sample_count * width, dtype=torch.long).view(sample_count, width)
     except Exception:
-        mapped = None
+        try:
+            os.close(descriptor)
+        except OSError:
+            pass
         try:
             os.unlink(path)
         except OSError:
@@ -295,28 +281,21 @@ def _make_samples_mmap_dataset(samples, context_size, vocabulary_size, torch, *,
         raise
 
     class MemoryMappedSamples(torch.utils.data.Dataset):
-        def __init__(self, storage, file_path, sequence_width):
+        def __init__(self, storage, file_path):
             self.storage = storage
             self.file_path = file_path
-            self.sequence_width = sequence_width
-
         def __len__(self):
             return self.storage.shape[0]
-
         def __getitem__(self, index):
             row = self.storage[index]
             return row[:-1], row[-1]
-
         def __del__(self):
-            # Drop the mapped storage before unlinking (important on Windows).
             self.storage = None
             try:
                 os.unlink(self.file_path)
             except (OSError, AttributeError):
                 pass
-
-    return MemoryMappedSamples(mapped, path, context_size)
-
+    return MemoryMappedSamples(mapped, path)
 
 def _evaluate(model, loader, device, torch):
     model.eval()
@@ -509,7 +488,7 @@ def train_torch_sft(
             group_start = (batch_index // gradient_accumulation_steps) * gradient_accumulation_steps
             group_end = min(group_start + gradient_accumulation_steps, len(train_loader))
             group_sample_count = sum(
-                min(batch_size, len(train_samples) - index * batch_size)
+                min(batch_size, len(train_dataset) - index * batch_size)
                 for index in range(group_start, group_end)
             )
             with torch.autocast(
@@ -602,7 +581,7 @@ def train_torch_sft(
         "cuda_device_name": torch.cuda.get_device_name(target_device) if target_device.type == "cuda" else None,
         "model_config": config,
         "sample_counts": {
-            "train": len(train_samples), "validation": len(validation_samples), "test": len(test_samples),
+            "train": len(train_dataset), "validation": len(validation_dataset), "test": len(test_dataset),
         },
         "baseline_validation": baseline,
         "final_validation": final_validation,

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from src.origin.dialogue_data import (
-    END_TURN_TEXT, create_dialogue_samples, format_dialogue_prompt,
+    END_TURN_TEXT, create_dialogue_samples, iter_dialogue_samples, format_dialogue_prompt,
     load_dialogue_dataset, save_dialogue_dataset, validate_dialogues,
 )
 from src.origin.tokenizer import CharacterTokenizer
@@ -58,6 +58,10 @@ class DialogueDataTests(unittest.TestCase):
         )
         self.assertTrue(all(len(context) == 12 for context, _ in samples))
 
+    def test_streaming_sample_iterator_matches_list_builder(self):
+        expected = create_dialogue_samples(self.tokenizer, self.dialogues, 12)
+        actual = list(iter_dialogue_samples(self.tokenizer, iter(self.dialogues), 12))
+        self.assertEqual(actual, expected)
     def test_jsonl_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "dialogues.jsonl"

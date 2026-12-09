@@ -5,7 +5,7 @@ import argparse
 import json
 
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
-from src.origin.dialogue_data import EOS_TOKEN, create_dialogue_samples
+from src.origin.dialogue_data import EOS_TOKEN, iter_dialogue_samples
 from src.origin.dialogue_workflow import _build_training_texts
 from src.origin.prepared_dialogues import load_prepared_dialogue_splits
 from src.origin.torch_backend import train_torch_sft
@@ -41,9 +41,9 @@ def main() -> None:
     train_texts = _build_training_texts(splits["train"])
     tokenizer = ByteBPETokenizer(train_texts, vocab_size=args.vocab_size, min_frequency=2)
     tokenizer.add_special_tokens([EOS_TOKEN])
-    train_samples = create_dialogue_samples(tokenizer, splits["train"], args.context_size)
-    validation_samples = create_dialogue_samples(tokenizer, splits["validation"], args.context_size)
-    test_samples = create_dialogue_samples(tokenizer, splits["test"], args.context_size)
+    train_samples = iter_dialogue_samples(tokenizer, splits["train"], args.context_size)
+    validation_samples = iter_dialogue_samples(tokenizer, splits["validation"], args.context_size)
+    test_samples = iter_dialogue_samples(tokenizer, splits["test"], args.context_size)
     result = train_torch_sft(
         train_samples, validation_samples, test_samples, tokenizer, args.checkpoint,
         context_size=args.context_size, model_dimension=args.model_dimension,

@@ -41,7 +41,7 @@ A best-validation checkpoint is retained. The test split is evaluated only after
 ## Current limitations
 
 - This first PyTorch implementation preserves the existing fixed-context next-token objective and assistant-only targets; it is not yet a full production LLM training stack.
-- Training converts validated fixed-width samples into disk-backed memory-mapped tensors in bounded chunks, avoiding a second full-size copy of contexts and targets in host RAM. The upstream dialogue/sample preparation still currently materializes its sample collection; truly streaming corpus-to-sample generation and distributed/sharded training remain future work.
+- Training now yields assistant-only next-token samples one at a time and writes them to a disk-backed fixed-width tensor file in bounded chunks. The DataLoader shuffles indices over the mapped file, avoiding a full in-memory sample list and a second tensor copy. The prepared-split audit and tokenizer fitting still load dialogue text into memory; streaming raw-source ingestion and distributed training remain future work.
 - Mixed precision supports CUDA FP16/BF16 and CPU FP32. Distributed training and a learning-rate scheduler are not implemented yet.
 - The checkpoint format is separate from the pure-Python backend.
 - Validation loss and token accuracy do not establish factuality, safety, helpfulness, or fluent Japanese. Review held-out generations manually.

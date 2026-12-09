@@ -60,18 +60,11 @@ def format_dialogue_prompt(messages: Iterable[Mapping], *, include_final_assista
     return "".join(records)
 
 
-def create_dialogue_samples(
-    tokenizer: TokenizerProtocol,
-    dialogues: Iterable[Mapping],
-    context_size: int,
-    *,
-    end_turn_text: str = END_TURN_TEXT,
-) -> list[tuple[list[int], int]]:
-    """Create next-token samples for assistant messages only, including a learned end marker.
-
-    A dedicated EOS token is appended to the tokenizer vocabulary when needed.
-    Construct or resize the model after this function has registered EOS.
-    """
+def iter_dialogue_samples(
+    tokenizer: TokenizerProtocol, dialogues: Iterable[Mapping], context_size: int,
+    *, end_turn_text: str = END_TURN_TEXT,
+):
+    """Yield assistant-only next-token samples without building a full sample list."""
     if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
         raise ValueError("context_size must be a positive integer")
     if end_turn_text != EOS_TOKEN:
@@ -83,28 +76,38 @@ def create_dialogue_samples(
     eos_id = getattr(tokenizer, "eos_token_id", None)
     if eos_id is None:
         raise ValueError("tokenizer did not register the EOS token")
-    samples = []
-    for dialogue in validate_dialogues(dialogues):
+    found_dialogue = False
+    found_target = False
+    for raw_dialogue in dialogues:
+        dialogue = validate_dialogues([raw_dialogue])[0]
+        found_dialogue = True
         history = []
         for message in dialogue["messages"]:
-            role_prefix = ROLE_PREFIX[message["role"]]
-            role_ids = tokenizer.encode(role_prefix)
-            history.extend(role_ids)
-            content_ids = tokenizer.encode(message["content"] + ("\n" if message["role"] != "assistant" else ""))
+            history.extend(tokenizer.encode(ROLE_PREFIX[message["role"]]))
+            content_ids = tokenizer.encode(message["content"] + ("\\n" if message["role"] != "assistant" else ""))
             if message["role"] == "assistant":
                 content_ids.append(eos_id)
                 for target in content_ids:
                     context = history[-context_size:]
                     if len(context) < context_size:
                         context = [0] * (context_size - len(context)) + context
-                    samples.append((context, target))
+                    found_target = True
+                    yield context, target
                     history.append(target)
             else:
                 history.extend(content_ids)
-    if not samples:
+    if not found_dialogue:
+        raise ValueError("dialogue dataset must not be empty")
+    if not found_target:
         raise ValueError("dialogues contain no assistant targets")
-    return samples
 
+
+def create_dialogue_samples(
+    tokenizer: TokenizerProtocol, dialogues: Iterable[Mapping], context_size: int,
+    *, end_turn_text: str = END_TURN_TEXT,
+) -> list[tuple[list[int], int]]:
+    """Compatibility wrapper returning all generated samples as a list."""
+    return list(iter_dialogue_samples(tokenizer, dialogues, context_size, end_turn_text=end_turn_text))
 
 def save_dialogue_dataset(path: str | Path, dialogues: Iterable[Mapping]) -> int:
     """Save validated conversations as UTF-8 JSONL."""

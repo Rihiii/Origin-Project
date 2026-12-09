@@ -53,10 +53,12 @@ class TorchBackendTests(unittest.TestCase):
             _make_samples_mmap_dataset(
                 [([1, 2], 3)], context_size=4, vocabulary_size=20, torch=torch,
             )
-        with self.assertRaises(TypeError):
-            _make_samples_mmap_dataset(
-                iter(samples), context_size=4, vocabulary_size=20, torch=torch,
-            )
+        streamed = _make_samples_mmap_dataset(
+            (sample for sample in samples), context_size=4, vocabulary_size=20,
+            torch=torch, chunk_size=2,
+        )
+        self.assertEqual(len(streamed), 3)
+        self.assertEqual(streamed[1][0].tolist(), [6, 7, 8, 9])
 
     def test_cpu_training_saves_loadable_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
