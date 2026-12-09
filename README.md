@@ -140,3 +140,42 @@ print(tokenizer.decode(generated_ids))
 
 ### 現時点での重要な制限
 これはORIGINが作る最初の小型実験モデルです。固定長の短い文字列パターンを学ぶ段階であり、意味理解・長文の一貫性・会話能力はありません。Transformer、注意機構、長期記憶もまだ実装していません。次段階では学習と評価を分離し、未知の文章への汎化を測定してから、より強い系列モデルへ進みます。
+
+
+## Phase 5 — 学習可能なEmbeddingと汎化評価
+
+次文字モデルを一段進め、文字IDごとに学習可能なベクトルを持つ
+`EmbeddingLanguageModel` を追加しました。
+
+### 追加した仕組み
+- 文字IDをone-hotではなく、学習可能な低次元Embeddingへ変換
+- Embedding → 全結合隠れ層（tanh） → softmaxで次文字を予測
+- 交差エントロピー損失を使った誤差逆伝播でEmbedding自体も更新
+- `evaluate_loss` で重みを変更せず平均損失を測定
+- 自己回帰生成に対応
+
+### データ分割
+`split_text_corpus` は元の文章順を保ったまま、学習・検証・テストに分けます。
+分割後に、**学習テキストだけ**でTokenizerを作成してください。
+検証・テストにしか登場しない文字は未知文字IDへ変換されます。
+分割境界をまたぐサンプルは作らないため、境界をまたいだ正解文字の漏洩を防ぎます。
+
+### 実行方法
+
+```powershell
+python -m unittest discover -s tests -v
+python examples/train_embedding_model.py
+```
+
+### 評価の見方
+- train loss: 学習データへの適合度
+- validation loss: 学習に使っていない検証データへの予測性能
+- test loss: 最終確認用データへの予測性能
+
+train lossだけが下がりvalidation lossが改善しない場合、丸暗記や過学習の可能性があります。
+testデータはモデルや設定の調整に使わず、最後の比較に残します。
+
+### 現時点の限界
+これはEmbeddingを学習する小型MLPです。まだAttention、Transformer、長期文脈、意味理解はありません。
+文字単位の固定長モデルなので、長い文章や未知の話題に強いとは限りません。
+次は位置情報とAttentionを小さな行列演算から実装し、短い系列の依存関係を学べるモデルへ進みます。
