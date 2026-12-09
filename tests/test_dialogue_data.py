@@ -21,7 +21,7 @@ class DialogueDataTests(unittest.TestCase):
         ]}]
         self.tokenizer = CharacterTokenizer(
             ["".join(message["content"] for message in self.dialogues[0]["messages"])
-             + END_TURN_TEXT + "### システム:\\n### ユーザー:\\n### ORIGIN:\\n"]
+             + END_TURN_TEXT + "### システム:\n### ユーザー:\n### ORIGIN:\n"]
         )
 
     def test_validates_and_normalizes_dialogue(self):
