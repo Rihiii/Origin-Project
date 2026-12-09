@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import random
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -239,6 +241,83 @@ def _make_samples_tensor(samples, context_size, vocabulary_size, torch):
     )
 
 
+def _make_samples_mmap_dataset(samples, context_size, vocabulary_size, torch, *, chunk_size=4096):
+    """Store validated fixed-width samples in a disk-backed tensor dataset.
+
+    This avoids constructing a second full-size pair of context/target tensors
+    in RAM. Input samples may be any sized sequence; training still shuffles
+    indices through the standard map-style DataLoader.
+    """
+    if not hasattr(samples, "__len__"):
+        raise TypeError("samples must be a sized collection for shuffled training")
+    sample_count = len(samples)
+    if sample_count <= 0:
+        raise ValueError("sample collection must not be empty")
+    if not isinstance(chunk_size, int) or isinstance(chunk_size, bool) or chunk_size <= 0:
+        raise ValueError("chunk_size must be a positive integer")
+
+    descriptor, path = tempfile.mkstemp(prefix="origin-samples-", suffix=".bin")
+    os.close(descriptor)
+    mapped = None
+    try:
+        width = context_size + 1
+        mapped = torch.from_file(
+            path, shared=True, size=sample_count * width, dtype=torch.long
+        ).view(sample_count, width)
+        pending = []
+        offset = 0
+        for index, (context, target) in enumerate(samples):
+            if len(context) != context_size:
+                raise ValueError(f"sample {index} context must contain exactly {context_size} token IDs")
+            if any(not isinstance(token, int) or isinstance(token, bool)
+                   or token < 0 or token >= vocabulary_size for token in context):
+                raise ValueError(f"sample {index} context contains an invalid token ID")
+            if not isinstance(target, int) or isinstance(target, bool) or not 0 <= target < vocabulary_size:
+                raise ValueError(f"sample {index} target contains an invalid token ID")
+            pending.append([*context, target])
+            if len(pending) >= chunk_size:
+                end = offset + len(pending)
+                mapped[offset:end].copy_(torch.tensor(pending, dtype=torch.long))
+                offset = end
+                pending.clear()
+        if pending:
+            end = offset + len(pending)
+            mapped[offset:end].copy_(torch.tensor(pending, dtype=torch.long))
+            offset = end
+        if offset != sample_count:
+            raise ValueError("sample collection length changed during dataset preparation")
+    except Exception:
+        mapped = None
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        raise
+
+    class MemoryMappedSamples(torch.utils.data.Dataset):
+        def __init__(self, storage, file_path, sequence_width):
+            self.storage = storage
+            self.file_path = file_path
+            self.sequence_width = sequence_width
+
+        def __len__(self):
+            return self.storage.shape[0]
+
+        def __getitem__(self, index):
+            row = self.storage[index]
+            return row[:-1], row[-1]
+
+        def __del__(self):
+            # Drop the mapped storage before unlinking (important on Windows).
+            self.storage = None
+            try:
+                os.unlink(self.file_path)
+            except (OSError, AttributeError):
+                pass
+
+    return MemoryMappedSamples(mapped, path, context_size)
+
+
 def _evaluate(model, loader, device, torch):
     model.eval()
     total_loss = 0.0
@@ -329,22 +408,22 @@ def train_torch_sft(
         torch.cuda.manual_seed_all(seed)
 
     vocabulary_size = tokenizer.vocabulary_size
-    train_x, train_y = _make_samples_tensor(train_samples, context_size, vocabulary_size, torch)
-    valid_x, valid_y = _make_samples_tensor(validation_samples, context_size, vocabulary_size, torch)
-    test_x, test_y = _make_samples_tensor(test_samples, context_size, vocabulary_size, torch)
+    train_dataset = _make_samples_mmap_dataset(train_samples, context_size, vocabulary_size, torch)
+    validation_dataset = _make_samples_mmap_dataset(validation_samples, context_size, vocabulary_size, torch)
+    test_dataset = _make_samples_mmap_dataset(test_samples, context_size, vocabulary_size, torch)
     train_loader_generator = torch.Generator()
     train_loader_generator.manual_seed(seed)
     train_loader = DataLoader(
-        TensorDataset(train_x, train_y), batch_size=batch_size, shuffle=True,
+        train_dataset, batch_size=batch_size, shuffle=True,
         generator=train_loader_generator, num_workers=num_workers,
         pin_memory=target_device.type == "cuda",
     )
     validation_loader = DataLoader(
-        TensorDataset(valid_x, valid_y), batch_size=batch_size, shuffle=False,
+        validation_dataset, batch_size=batch_size, shuffle=False,
         num_workers=num_workers, pin_memory=target_device.type == "cuda",
     )
     test_loader = DataLoader(
-        TensorDataset(test_x, test_y), batch_size=batch_size, shuffle=False,
+        test_dataset, batch_size=batch_size, shuffle=False,
         num_workers=num_workers, pin_memory=target_device.type == "cuda",
     )
 

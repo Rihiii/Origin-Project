@@ -7,7 +7,8 @@ from pathlib import Path
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
 from src.origin.dialogue_data import EOS_TOKEN, create_dialogue_samples
 from src.origin.torch_backend import (train_torch_sft, load_torch_checkpoint,
-    generate_torch_text, iter_generate_torch_text, benchmark_torch_kv_cache)
+    generate_torch_text, iter_generate_torch_text, benchmark_torch_kv_cache,
+    _make_samples_mmap_dataset)
 
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "optional PyTorch dependency is not installed")
@@ -33,6 +34,29 @@ class TorchBackendTests(unittest.TestCase):
         )
         self.tokenizer.add_special_tokens([EOS_TOKEN])
         self.samples = create_dialogue_samples(self.tokenizer, self.dialogues, 8)
+
+    def test_memory_mapped_sample_dataset_preserves_samples_and_validates(self):
+        import torch
+        samples = [
+            ([1, 2, 3, 4], 5),
+            ([6, 7, 8, 9], 10),
+            ([11, 12, 13, 14], 15),
+        ]
+        dataset = _make_samples_mmap_dataset(
+            samples, context_size=4, vocabulary_size=20, torch=torch, chunk_size=2,
+        )
+        self.assertEqual(len(dataset), 3)
+        self.assertEqual(dataset[0][0].tolist(), [1, 2, 3, 4])
+        self.assertEqual(int(dataset[0][1]), 5)
+        self.assertEqual(dataset[2][0].tolist(), [11, 12, 13, 14])
+        with self.assertRaises(ValueError):
+            _make_samples_mmap_dataset(
+                [([1, 2], 3)], context_size=4, vocabulary_size=20, torch=torch,
+            )
+        with self.assertRaises(TypeError):
+            _make_samples_mmap_dataset(
+                iter(samples), context_size=4, vocabulary_size=20, torch=torch,
+            )
 
     def test_cpu_training_saves_loadable_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
