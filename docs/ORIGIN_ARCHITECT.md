@@ -124,6 +124,26 @@ python -m examples.benchmark_origin_architect \
   --output reports/architect-validation.json
 ```
 
+The benchmark can also generate candidate code directly from an ORIGIN PyTorch
+checkpoint. This is the preferred end-to-end path once an Architect checkpoint
+has actually been trained:
+
+```bash
+python -m examples.benchmark_origin_architect \
+  --tasks data/architect_tasks/splits/validation.jsonl \
+  --split validation \
+  --checkpoint checkpoints/origin-architect.pt \
+  --device cpu \
+  --max-new-tokens 256 \
+  --generated-solutions-output reports/architect-generated.json \
+  --output reports/architect-validation.json
+```
+
+This direct mode uses deterministic greedy generation and stores the generated
+source mapping separately. It currently supports the ORIGIN PyTorch checkpoint
+format. If the checkpoint is untrained or undertrained, the generated code may
+be unusable; a benchmark report is still a measurement, not proof of capability.
+
 After the candidate is frozen, evaluate the held-out test tasks once:
 
 ```bash
