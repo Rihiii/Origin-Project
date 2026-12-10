@@ -1,0 +1,77 @@
+"""Tests for evidence-gated Architect repair lessons."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from src.origin.architect_lessons import ArchitectLessonStore, classify_failure
+
+
+class ArchitectLessonStoreTests(unittest.TestCase):
+    def test_only_passing_evaluator_results_can_be_saved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            with self.assertRaisesRegex(ValueError, "only evaluator-passing"):
+                store.add_verified_lesson(
+                    language="python", category="fundamentals",
+                    diagnostic="SyntaxError: invalid syntax",
+                    evaluator_result={"passed": False, "status": "compile_or_test_failed"},
+                )
+            self.assertFalse(store.path.exists())
+
+    def test_verified_lesson_is_retrieved_for_same_language_and_failure_class(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            lesson = store.add_verified_lesson(
+                language="python", category="fundamentals",
+                diagnostic="solution.py:12: SyntaxError: invalid syntax",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+            )
+            self.assertTrue(lesson["verified"])
+            found = store.retrieve(
+                language="python", category="fundamentals",
+                diagnostic="SyntaxError: invalid syntax near token",
+            )
+            self.assertEqual(len(found), 1)
+            self.assertIn("smallest syntax correction", found[0]["repair_strategy"])
+            self.assertEqual(store.retrieve(
+                language="java", category="fundamentals",
+                diagnostic="SyntaxError: invalid syntax",
+            ), [])
+
+    def test_store_never_persists_source_code_or_raw_test_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            store.add_verified_lesson(
+                language="cpp", category="fundamentals",
+                diagnostic="solution.cpp:1: assertion failed SECRET_ASSERTION",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+            )
+            raw = store.path.read_text(encoding="utf-8")
+            self.assertNotIn("SECRET_ASSERTION", raw)
+            self.assertNotIn("solution.cpp", raw)
+            self.assertNotIn("int add", raw)
+
+    def test_duplicate_lesson_is_deduplicated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            args = dict(
+                language="java", category="fundamentals",
+                diagnostic="cannot find symbol method calculate",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+            )
+            store.add_verified_lesson(**args)
+            store.add_verified_lesson(**args)
+            payload = json.loads(store.path.read_text(encoding="utf-8"))
+            self.assertEqual(len(payload["lessons"]), 1)
+
+    def test_failure_classifier_covers_common_classes(self):
+        self.assertEqual(classify_failure("SyntaxError: invalid syntax"), "syntax")
+        self.assertEqual(classify_failure("cannot find symbol"), "missing_symbol")
+        self.assertEqual(classify_failure("TypeError: incompatible types"), "type_mismatch")
+        self.assertEqual(classify_failure("AssertionError: expected 4 actual 5"), "behavior_mismatch")
+        self.assertEqual(classify_failure("IndexError: out of range"), "runtime_error")
+
+
+if __name__ == "__main__":
+    unittest.main()
