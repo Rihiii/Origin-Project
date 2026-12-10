@@ -54,6 +54,7 @@ def build_architect_repair_prompt(
     evaluation_result: Mapping[str, Any],
     *,
     attempt: int,
+    lessons=None,
 ) -> str:
     """Build a repair prompt that excludes all evaluator-owned test files."""
     language = task.get("language")
@@ -79,6 +80,8 @@ def build_architect_repair_prompt(
         + "\n\n".join(rendered_files)
         + "\n\nSafe compiler diagnostics:\n"
         + json.dumps(diagnostic, ensure_ascii=False, indent=2)
+        + "\n\nVerified reusable repair lessons (advisory):\n"
+        + json.dumps(lessons or [], ensure_ascii=False, indent=2)
         + "\n\nReturn only a JSON object mapping every required relative source file path "
         "to its complete source text. You may add, update, or remove source files as needed. "
         "Do not include tests, test harnesses, markdown fences, shell commands, or explanations. "
@@ -117,6 +120,7 @@ def repair_architect_project(
     evaluate: Callable[..., Mapping[str, Any]],
     max_attempts: int = 2,
     timeout_seconds: float = 20.0,
+    lesson_store=None,
 ) -> dict[str, Any]:
     """Run an initial evaluation and up to three bounded compiler-feedback repairs.
 
@@ -131,6 +135,8 @@ def repair_architect_project(
     records = validate_code_tasks([dict(task)])
     normalized_task = records[0]
     language = normalized_task["language"]
+    if lesson_store is not None and not all(callable(getattr(lesson_store, name, None)) for name in ("retrieve", "add_verified_lesson")):
+        raise TypeError("lesson_store must provide retrieve and add_verified_lesson")
     if not isinstance(project_files, Mapping):
         raise TypeError("project_files must map relative paths to source text")
     current = validate_polyglot_project(language, dict(project_files))
@@ -156,9 +162,11 @@ def repair_architect_project(
     for attempt in range(1, max_attempts + 1):
         if result.get("status") != "compile_or_test_failed":
             break
-        prompt = build_architect_repair_prompt(
-            normalized_task, current, result, attempt=attempt
-        )
+        previous_failure = result
+        lessons = []
+        if lesson_store is not None:
+            lessons = lesson_store.retrieve(language=language, category=normalized_task.get("category", "general"), diagnostic=_safe_diagnostics(previous_failure).get("stderr", ""), limit=3)
+        prompt = build_architect_repair_prompt(normalized_task, current, previous_failure, attempt=attempt, lessons=lessons)
         try:
             response = generate(prompt)
             source_files = _parse_repair_files(response)
@@ -184,6 +192,8 @@ def repair_architect_project(
         stop_reason = str(result.get("status", "unknown"))
         if result.get("passed"):
             stop_reason = "repaired_and_passed"
+            if lesson_store is not None:
+                lesson_store.add_verified_lesson(language=language, category=normalized_task.get("category", "general"), diagnostic=_safe_diagnostics(previous_failure).get("stderr", ""), evaluator_result=result)
             break
         if result.get("status") != "compile_or_test_failed":
             break
