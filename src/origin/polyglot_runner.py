@@ -108,7 +108,7 @@ class StringRunner:
     @staticmethod
     def script(language: str) -> str:
         return (
-            "import json, pathlib, subprocess, sys, tempfile, unittest\n"
+            "import json, os, pathlib, subprocess, sys, tempfile, unittest\n"
             "data = json.loads(sys.stdin.read())\n"
             "root = pathlib.Path('/tmp/origin-project')\n"
             "root.mkdir(parents=True, exist_ok=True)\n"
