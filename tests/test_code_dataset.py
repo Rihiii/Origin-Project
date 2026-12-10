@@ -121,6 +121,18 @@ class CodeDatasetPreparationTests(unittest.TestCase):
         self.assertTrue(all(item["provenance"]["review_status"] == "draft" for item in records))
         self.assertEqual(sum(item["category"] == "multi_file" for item in records), 4)
 
+    def test_multilingual_seed_splits_are_created_but_training_export_is_blocked(self):
+        repository_root = Path(__file__).resolve().parents[1]
+        source = repository_root / "data/architect_tasks/polyglot_source.jsonl"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            report = prepare_code_task_splits(source, root / "splits", seed=42)
+            self.assertEqual(report["source_tasks"], 12)
+            self.assertFalse(report["ready_for_training_review"])
+            self.assertTrue(any("not_reviewed" in warning for warning in report["warnings"]))
+            with self.assertRaisesRegex(ValueError, "not approved for training"):
+                export_architect_dialogue_splits(root / "splits", root / "sft")
+
     def test_java_csharp_cpp_tasks_are_accepted_for_multilingual_training(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
