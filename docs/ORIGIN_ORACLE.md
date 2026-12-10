@@ -74,3 +74,41 @@ unlicensed source material without an appropriate basis and permission.
 No Origin Oracle checkpoint is claimed to exist or be trained by adding this
 rubric. Model training, API routing, and the Swift client integration remain
 separate future milestones.
+
+
+## Oracle training-data preparation
+
+The repository includes `data/oracle/source.jsonl` as a small starter set.
+Every included example is explicitly marked `draft`; it is not approved for
+training. Review each conversation, its source/license and Japanese quality
+before changing its review status through a deliberate human review process.
+
+Prepare deterministic conversation-level splits:
+
+```bash
+python -m examples.prepare_origin_oracle prepare \
+  --input data/oracle/source.jsonl \
+  --output-dir data/oracle/splits \
+  --seed 42
+```
+
+Audit the resulting train/validation/test partitions:
+
+```bash
+python -m examples.prepare_origin_oracle audit --split-dir data/oracle/splits
+```
+
+Export assistant-only SFT dialogues only after **every** record has complete
+provenance and `review_status: "reviewed"`:
+
+```bash
+python -m examples.prepare_origin_oracle export-sft \
+  --split-dir data/oracle/splits \
+  --output-dir data/oracle/sft
+```
+
+The splitter groups exact duplicate conversations and uses a deterministic
+content hash. The audit checks missing files, empty partitions, duplicate
+content, cross-split leakage, provenance fields, and review status. It cannot
+detect paraphrases or independently verify a reviewer's rights/quality
+assertions. Do not mark records reviewed merely to bypass the gate.
