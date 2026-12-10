@@ -123,8 +123,10 @@ def create_verified_architect_handler(
     timeout_seconds: float = 20.0,
     generator: Callable[..., str] = generate_text,
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
+    improvement_candidates: int = 0,
+    lesson_store=None,
 ) -> Callable[..., dict[str, Any]]:
-    """Create an Architect handler that generates, compiles, tests, and repairs projects.
+    """Create an Architect handler that generates, improves, compiles, tests, and repairs projects.
 
     The host must provide a trusted task_provider returning task metadata and a
     language-specific test harness. Model-generated tests are deliberately not
@@ -133,6 +135,7 @@ def create_verified_architect_handler(
     """
     import json
     from .architect_repair import repair_architect_project
+    from .architect_improvement import run_architect_improvement_cycle
     from .code_tasks import validate_code_tasks
     from .polyglot_runner import (
         TEST_PREFIX,
@@ -239,6 +242,79 @@ def create_verified_architect_handler(
         project_files[harness_path] = harness_source
         project_files = validate_polyglot_project(language_id, project_files)
 
+        improvement_report = None
+        if improvement_candidates:
+            def improvement_planner(improvement_task, baseline_result):
+                lessons = []
+                if lesson_store is not None:
+                    lessons = lesson_store.retrieve(
+                        language=language_id,
+                        category=normalized_task.get("category", "general"),
+                        diagnostic=str(baseline_result.get("diagnostic", "")),
+                        limit=3,
+                    )
+                planner_prompt = (
+                    "You are ORIGIN Architect Improvement Planner. Analyze the existing project and "
+                    "propose distinct, testable improvements. Do not write code or claim success.\n"
+                    f"Language: {language_id}\nRequirements: {normalized_task['prompt']}\n"
+                    f"Baseline evaluation: {json.dumps(dict(baseline_result), ensure_ascii=False)}\n"
+                    f"Prior verified lessons (advisory only): {json.dumps(lessons, ensure_ascii=False)}\n"
+                    f"Conversation context: {json.dumps(history[-8:], ensure_ascii=False)}\n"
+                    f"Source files: {json.dumps({k:v for k,v in project_files.items() if not k.startswith(TEST_PREFIX)}, ensure_ascii=False)}\n"
+                    f"Return ONLY a JSON array of 1 to {improvement_candidates} plans. Each plan must contain "
+                    "title, hypothesis, change, expected_benefit, risk, validation_focus. "
+                    "Use materially different approaches and preserve required interfaces."
+                )
+                raw = run_generation(planner_prompt)
+                try:
+                    return json.loads(raw)
+                except json.JSONDecodeError as error:
+                    raise ValueError("Improvement Planner must return a JSON array") from error
+
+            def improvement_implementer(plan, baseline_files, baseline_result, index):
+                source_files = {
+                    path: source for path, source in baseline_files.items()
+                    if not path.startswith(TEST_PREFIX)
+                }
+                implementation_prompt = (
+                    "You are ORIGIN Architect Improvement Implementer. Implement exactly this plan.\n"
+                    f"Language: {language_id}\nRequirements: {normalized_task['prompt']}\n"
+                    f"Plan: {json.dumps(dict(plan), ensure_ascii=False)}\n"
+                    f"Baseline diagnostics: {json.dumps(dict(baseline_result), ensure_ascii=False)}\n"
+                    f"Current source files: {json.dumps(source_files, ensure_ascii=False)}\n"
+                    "Return ONLY a JSON object mapping relative source paths to complete source text. "
+                    "Do not include tests, test harnesses, shell commands, markdown, or explanations. "
+                    "Preserve required public interfaces."
+                )
+                return parse_project(run_generation(implementation_prompt))
+
+            improvement_report = run_architect_improvement_cycle(
+                normalized_task,
+                project_files,
+                planner=improvement_planner,
+                implementer=improvement_implementer,
+                evaluator=evaluator,
+                max_candidates=improvement_candidates,
+                timeout_seconds=timeout_seconds,
+            )
+            if improvement_report["accepted"]:
+                project_files = dict(improvement_report["project_files"])
+                if lesson_store is not None and not improvement_report["baseline"]["passed"]:
+                    try:
+                        selected = improvement_report["selected_candidate"]["evaluation"]
+                        lesson_store.add_verified_lesson(
+                            language=language_id,
+                            category=normalized_task.get("category", "general"),
+                            diagnostic=improvement_report["baseline"].get("diagnostic", ""),
+                            evaluator_result={
+                                "passed": selected["passed"],
+                                "status": selected["status"],
+                                "return_code": selected.get("return_code"),
+                            },
+                        )
+                    except Exception as error:
+                        improvement_report["lesson_memory_warning"] = f"{type(error).__name__}: {error}"[:1000]
+
         report = repair_architect_project(
             normalized_task,
             project_files,
@@ -246,6 +322,7 @@ def create_verified_architect_handler(
             evaluate=evaluator,
             max_attempts=max_repair_attempts,
             timeout_seconds=timeout_seconds,
+            lesson_store=lesson_store,
         )
         final_files = report["project_files"]
         status = report["attempts"][-1]["result"]["status"]
@@ -267,6 +344,8 @@ def create_verified_architect_handler(
             "verified": bool(report["passed"]),
             "repair_attempts": report["repair_attempts"],
             "verification_report": report,
+            "improvement_report": improvement_report,
+            "improvement_enabled": bool(improvement_candidates),
             "project_files": {
                 path: source for path, source in final_files.items()
                 if not path.startswith(TEST_PREFIX)
@@ -278,6 +357,33 @@ def create_verified_architect_handler(
         }
 
     return handle
+
+
+def create_improving_verified_architect_handler(
+    model,
+    tokenizer,
+    *,
+    task_provider: Callable[..., Mapping[str, Any]],
+    max_candidates: int = 3,
+    lesson_store=None,
+    **options,
+) -> Callable[..., dict[str, Any]]:
+    """Create the recommended Architect handler with multi-candidate improvement enabled.
+
+    The returned callable follows the OriginAssistant architect_handler contract,
+    so it can be injected directly into OriginAssistant.
+    """
+    if isinstance(max_candidates, bool) or not isinstance(max_candidates, int) or not 1 <= max_candidates <= 5:
+        raise ValueError("max_candidates must be between 1 and 5")
+    return create_verified_architect_handler(
+        model,
+        tokenizer,
+        task_provider=task_provider,
+        improvement_candidates=max_candidates,
+        lesson_store=lesson_store,
+        **options,
+    )
+
 
 class OriginAssistant:
     """Route messages to a conversation model or an injected Architect handler.
