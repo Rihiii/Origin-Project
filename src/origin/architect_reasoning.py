@@ -30,6 +30,7 @@ def create_reasoning_architect_handler(
     generator: Callable[..., str] = generate_text,
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
     lesson_store: Any = None,
+    memory_store: Any = None,
 ) -> Callable[..., dict[str, Any]]:
     """Create an Architect handler that plans, compares, tests, and revises.
 
@@ -288,6 +289,7 @@ def create_reasoning_architect_handler(
             max_attempts=max_attempts,
             candidate_count=candidate_count,
             minimum_score=minimum_score,
+            memory_store=memory_store,
         )
         result = engine.solve(
             normalized["prompt"],
