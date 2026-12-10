@@ -293,3 +293,43 @@ python -m examples.evaluate_origin_multi_file \
 ```
 
 The evaluator creates an ephemeral workspace inside the existing Docker resource-limited runner and makes its root importable, so tests can import across package files. The current design is intended for controlled benchmark candidates: candidate code and tests share the same runtime and the tests are not tamper-proof hidden tests. Do not interpret this as a hostile-code VM or proof of general software-engineering ability. The original single-file benchmark remains unchanged and backwards compatible.
+
+## Multilingual Architect projects
+
+Architect task records may declare `language` as `python`, `java`, `csharp`, or `cpp`.
+The task prompt and SFT export include the requested language, category, difficulty,
+starter code, and task requirements.
+
+The isolated project evaluator is available through:
+
+```python
+from src.origin.polyglot_runner import evaluate_polyglot_project_sandboxed
+
+result = evaluate_polyglot_project_sandboxed(
+    "java",
+    {
+        "Calculator.java": "public class Calculator { public static int add(int a, int b) { return a + b; } }",
+        "__origin_tests__/OriginTests.java": (
+            "public class OriginTests { public static void main(String[] args) { "
+            "if (Calculator.add(2, 3) != 5) throw new AssertionError(); } }"
+        ),
+    },
+)
+```
+
+Test harness conventions:
+- Python: `__origin_tests__/test_project.py` using `unittest`.
+- Java: `__origin_tests__/OriginTests.java` with `public class OriginTests` and `main`.
+- C#: `__origin_tests__/OriginTests.cs` with `OriginTests.Main`.
+- C++: `__origin_tests__/origin_tests.cpp` with a test `main`.
+
+The evaluator uses language-specific Docker compiler images, no network, a read-only
+container root, bounded CPU/memory/processes, and a time limit. Docker images must be
+available or pullable by the Docker daemon. CI unit tests mock Docker and do not prove
+that all images successfully build/run on every host. Candidate and test code share the
+container, so this is defense in depth, not a formal hidden-test or hostile multi-tenant
+security boundary.
+
+The training corpus may contain reviewed Java/C#/C++ reference solutions; their
+compiler-backed correctness should be verified with the matching language evaluator
+before approval. The existing legacy single-file evaluator remains Python-specific.
