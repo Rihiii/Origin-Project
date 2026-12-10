@@ -282,6 +282,32 @@ class ArchitectBenchmarkTests(unittest.TestCase):
         self.assertEqual(calls[0][1]["top_k"], 1)
         self.assertEqual(calls[1][1]["seed"], 12)
         self.assertIn("Origin Architect", calls[0][0])
+        self.assertIn("def solve", calls[0][0])
+        self.assertIn("Category: fundamentals", calls[0][0])
+        self.assertIn("Difficulty: easy", calls[0][0])
+        self.assertIn("Task type: implementation", calls[0][0])
+        self.assertIn("Starter code", calls[0][0])
+
+    def test_architect_prompt_requires_starter_code_and_python(self):
+        from src.origin.architect_benchmark import build_architect_task_prompt
+        task = {
+            "id": "starter-task",
+            "language": "python",
+            "category": "debugging",
+            "difficulty": "medium",
+            "task_type": "debugging",
+            "prompt": "Fix the off-by-one bug.",
+            "starter_code": "def solve():\n    return 0\n",
+        }
+        prompt = build_architect_task_prompt(task)
+        self.assertIn("Fix the off-by-one bug.", prompt)
+        self.assertIn("def solve():", prompt)
+        self.assertIn("Category: debugging", prompt)
+        with self.assertRaisesRegex(ValueError, "missing fields"):
+            build_architect_task_prompt({"id": "incomplete"})
+        task["language"] = "javascript"
+        with self.assertRaisesRegex(ValueError, "unsupported"):
+            build_architect_task_prompt(task)
 
     def test_torch_checkpoint_pipeline_generates_and_evaluates(self):
         from unittest.mock import patch
