@@ -282,6 +282,18 @@ def build_architect_task_prompt(task: Mapping[str, Any]) -> str:
     starter = task["starter_code"]
     if not isinstance(starter, str):
         raise TypeError("starter_code must be text")
+    if task["category"] == "multi_file":
+        output_instruction = (
+            "Return only a JSON object mapping safe relative source file paths to complete "
+            "source strings. Include every required project file, imports, and definitions. "
+            "Do not include tests; the evaluator injects a separate test harness. "
+            "Do not use absolute paths, parent traversal, markdown fences, or explanations."
+        )
+    else:
+        output_instruction = (
+            f"Return the {output_kind}. Include every required import and preserve public "
+            "interfaces unless requirements explicitly change them."
+        )
     return (
         f"Task ID: {task['id']}\n"
         f"Language: {display}\n"
@@ -294,10 +306,10 @@ def build_architect_task_prompt(task: Mapping[str, Any]) -> str:
         f"\x60\x60\x60{fence}\n"
         f"{starter}\n"
         "\x60\x60\x60\n\n"
-        f"Return the {output_kind}. Include every required import and preserve public "
-        "interfaces unless requirements explicitly change them. Do not return a diff, "
-        "explanation, or claim that tests were executed. Handle specified edge cases."
+        f"{output_instruction} Do not claim that tests were executed. "
+        "Handle specified edge cases."
     )
+
 
 
 def generate_architect_solutions(
