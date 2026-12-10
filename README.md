@@ -1869,3 +1869,25 @@ python examples/benchmark_origin_reasoning.py --checkpoint checkpoints/origin-ca
 ```
 
 **運用ルール:** Testセットを見て学習データやハイパーパラメータを調整してはいけません。調整した場合、そのTestセットは以後、独立した最終評価として扱えません。現時点の30問ずつは初期ベンチマークであり、広い推論能力を代表する統計的に十分な規模ではありません。問題の正解は独立した人間レビューを経て継続的に拡充する必要があります。
+
+## Phase 34 — ベースラインと候補モデルの実測比較
+
+`examples/compare_origin_reasoning.py` を追加しました。既存のチェックポイントと追加学習後の候補チェックポイントを、同じValidation問題・同じ決定的デコード条件で順番に実行し、以下を一括で出力します。
+
+- ベースラインの問題別回答と正答率
+- 候補モデルの問題別回答と正答率
+- 改善した問題・悪化した問題・変化なしの問題
+- 分野別・難易度別の比較元データ
+- チェックポイントSHA-256と問題セットSHA-256
+- Phase 29の昇格ゲートによる判定
+- 人間による最終確認が必要な理由と評価上の限界
+
+### 実行例（Windows PowerShell）
+
+```powershell
+python examples/compare_origin_reasoning.py --baseline checkpoints/origin.pt --candidate checkpoints/origin-candidate.pt --tasks data/reasoning_tasks/validation.jsonl --output-dir reports/reasoning-experiment
+```
+
+出力先には `baseline.json`、`candidate.json`、`experiment.json` が作成されます。昇格ゲートが通っても自動デプロイは行いません。候補は最後に独立Testセットで確認する必要があります。
+
+**現在の実行状況:** このリポジトリのGitHub上には、比較に使える実チェックポイントがまだ確認できていません。そのため、比較CLIとテストは追加しましたが、実モデル同士のスコア比較は未実施です。実行時にはベースラインと候補のチェックポイントが必要です。
