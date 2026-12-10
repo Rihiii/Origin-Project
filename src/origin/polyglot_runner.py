@@ -137,6 +137,8 @@ class StringRunner:
             "    if compile_result.returncode: raise SystemExit(compile_result.returncode)\n"
             "    raise SystemExit(subprocess.run([str(binary)], cwd=root).returncode)\n"
             "if language == 'csharp':\n"
+            "    for directory in ('/tmp/dotnet', '/tmp/nuget', '/tmp/.dotnet/shm'): pathlib.Path(directory).mkdir(parents=True, exist_ok=True)\n"
+            "    os.environ['HOME'] = '/tmp/dotnet'; os.environ['DOTNET_CLI_HOME'] = '/tmp/dotnet'; os.environ['TMPDIR'] = '/tmp'\n"
             "    project = root / 'Origin.csproj'\n"
             "    project.write_text('<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><StartupObject>OriginTests</StartupObject><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>', encoding='utf-8')\n"
             "    build = subprocess.run(['dotnet', 'build', str(project), '--configuration', 'Release', '--verbosity', 'minimal', '--disable-build-servers', '-m:1', '-p:RestoreIgnoreFailedSources=true'], cwd=root, capture_output=True, text=True)\n"
@@ -191,6 +193,9 @@ def evaluate_polyglot_project_sandboxed(
             "--ulimit=core=0:0",
             "--tmpfs=/tmp:rw,exec,nosuid,nodev,size=256m",
             "--env=DOTNET_CLI_HOME=/tmp/dotnet",
+            "--env=HOME=/tmp/dotnet",
+            "--env=TMPDIR=/tmp",
+            "--env=DOTNET_CLI_TELEMETRY_OPTOUT=1",
             "--env=DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
             "--env=DOTNET_NOLOGO=1",
             "--env=NUGET_PACKAGES=/tmp/nuget",
