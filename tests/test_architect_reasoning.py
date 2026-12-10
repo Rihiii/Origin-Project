@@ -117,7 +117,7 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
         result = handler("Pythonでコードを作って", language="python", history=[])
         self.assertFalse(result["verified"])
         self.assertEqual(result["execution_status"], "sandbox_unavailable")
-        self.assertEqual(len(generated), 2)  # one plan + one candidate, then stop
+        self.assertEqual(len(generated), 3)  # plan + candidate + advisory review
 
 
 if __name__ == "__main__":
