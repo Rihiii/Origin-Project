@@ -351,3 +351,24 @@ python -m examples.evaluate_origin_polyglot `
 
 Canonical language IDs are `python`, `java`, `csharp`, and `cpp`; `C#` and `C++`
 labels are normalized to `csharp` and `cpp`.
+### Initial multilingual task set
+
+`data/architect_tasks/polyglot_source.jsonl` contains 12 original starter tasks:
+three each for Python, Java, C#, and C++, including one multi-file project per language.
+All 12 records are intentionally marked `draft`. They can be split and audited, but
+the SFT export and Architect training pipeline refuse to proceed until a human reviewer
+checks the task contract, reference implementation, tests, provenance, and language
+compiler result, then explicitly approves the record. Do not bulk-change draft statuses.
+
+Prepare and audit the initial set:
+
+```powershell
+python -m examples.prepare_origin_code_tasks prepare `
+  --input data/architect_tasks/polyglot_source.jsonl `
+  --output-dir data/architect_training/polyglot-splits
+
+python -m examples.prepare_origin_code_tasks audit `
+  --split-dir data/architect_training/polyglot-splits
+```
+
+Training remains blocked until all source tasks have passed the required human review.
