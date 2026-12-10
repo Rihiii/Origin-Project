@@ -1985,3 +1985,59 @@ result = handler(
 - 既に合格しているBaselineを改善するには、評価器が安定した `quality_score` を返す必要があります。スコアがない場合はBaselineを維持します。
 - 合格は提供されたテストと評価器の範囲内だけを意味します。セキュリティ、性能、仕様網羅性を自動保証するものではありません。
 - この機能はコードプロジェクトを反復改善する推論時の仕組みです。モデルの重みを直接更新する学習ではありません。重みの改善はPhase 32の人手承認データ学習と、Phase 28〜34の独立ベンチマーク・品質ゲートで別途検証します。
+
+
+## Phase 37 — ORIGIN本体へのArchitect改善機構の統合
+
+Phase 36で作成した改善サイクルを、通常の OriginAssistant に接続できる検証付きArchitectハンドラーへ統合しました。
+
+### 新しい推奨エントリーポイント
+
+create_improving_verified_architect_handler(...) を追加しました。返される関数は OriginAssistant の architect_handler としてそのまま接続できます。
+
+```python
+from src.origin import (
+    OriginAssistant,
+    ArchitectLessonStore,
+    create_improving_verified_architect_handler,
+)
+
+lessons = ArchitectLessonStore("data/architect_lessons.json")
+architect = create_improving_verified_architect_handler(
+    model,
+    tokenizer,
+    task_provider=trusted_task_provider,
+    lesson_store=lessons,
+    max_candidates=3,
+)
+assistant = OriginAssistant(
+    conversation_session,
+    architect_handler=architect,
+)
+result = assistant.handle("Pythonでこの機能を実装してください")
+```
+
+### 統合された処理
+1. OriginAssistantが従来どおり会話依頼とプログラミング依頼を振り分け
+2. Architectがホスト提供の課題定義・テストを受け取り、初期プロジェクトを生成
+3. Plannerが複数の改善仮説を作成
+4. Implementerが各候補を同一Baselineから独立生成
+5. ホスト評価器が候補を検証し、採用条件を満たす場合のみ選択
+6. 採用後に既存の修正ループで最終確認
+7. 検証済みの失敗パターンをArchitectLessonStoreに保存し、次回の計画へ参考情報として渡す
+
+### 後方互換性
+- create_verified_architect_handler(...) は既定で従来どおりの修正ループを維持します。
+- improvement_candidates=1..5 を指定すると、同じハンドラーに改善サイクルを追加できます。
+- create_improving_verified_architect_handler(...) は改善サイクルを既定で有効にする簡易ファクトリーです。
+- 通常会話のルーティング、会話履歴、4言語の言語別テストハーネスは維持します。
+
+### 安全策
+- テストハーネスはホスト側が提供し、モデルが追加・変更できません。
+- 改善候補はホスト評価器で確認した後に限り、既存修正ループへ渡されます。
+- 既存の検証済みBaselineを上書きする改善には、信頼できる品質スコアによる厳密な改善判定が必要です。
+- 記憶の読み書きに失敗しても、コード生成・検証処理そのものを不必要に失敗させません。
+- プロンプトがモデルのコンテキスト長を超える場合は、明示的なエラーで停止します。
+
+### 制限
+この統合は推論時のコード改善ワークフローです。モデルの重みは更新しません。モデル自身の改善能力を主張するには、実チェックポイントでの固定ベンチマーク比較と、人手承認済みデータによる学習・品質ゲートが別途必要です。
