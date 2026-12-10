@@ -7,6 +7,7 @@ from src.origin import (
     CharacterTokenizer,
     ConversationSession,
     OriginAssistant,
+    create_architect_handler,
     TransformerLanguageModel,
 )
 
@@ -85,6 +86,32 @@ class OriginAssistantTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             assistant.handle("Pythonで関数を作って", max_new_tokens=10)
         self.assertEqual(self.session.turns, [])
+
+    def test_model_backed_architect_factory_generates_in_requested_language(self):
+        seen = {}
+
+        def fake_generator(model, tokenizer, prompt, **settings):
+            seen["prompt"] = prompt
+            seen["settings"] = settings
+            return prompt + "public class Demo {}"
+
+        handler = create_architect_handler(
+            self.model, self.tokenizer, generator=fake_generator,
+            max_new_tokens=24, temperature=0.0, top_k=1, seed=9,
+        )
+        assistant = OriginAssistant(self.session, architect_handler=handler)
+        result = assistant.handle("C#でクラスを作って")
+
+        self.assertEqual(result["mode"], "architect")
+        self.assertEqual(result["language"], "csharp")
+        self.assertEqual(result["execution_status"], "not_run")
+        self.assertIn("C#", seen["prompt"])
+        self.assertEqual(seen["settings"]["max_new_tokens"], 24)
+        self.assertIn("自動コンパイル・実行・テストされていません", result["verification_note"])
+
+    def test_model_backed_architect_factory_validates_generation_limits(self):
+        with self.assertRaises(ValueError):
+            create_architect_handler(self.model, self.tokenizer, max_new_tokens=0)
 
     def test_invalid_constructor_arguments_are_rejected(self):
         with self.assertRaises(TypeError):
