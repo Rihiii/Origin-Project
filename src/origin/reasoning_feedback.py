@@ -53,6 +53,7 @@ def build_reasoning_review_queue(
             continue
         task = task_by_id[task_id]
         queue_items.append({
+            "source_task_set_sha256": task_hash,
             "feedback_id": hashlib.sha256(
                 f'{task_hash}:{benchmark_report.get("checkpoint_sha256")}:{task_id}'.encode("utf-8")
             ).hexdigest(),
