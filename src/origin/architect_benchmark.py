@@ -333,11 +333,13 @@ def generate_architect_solutions(
     solutions: dict[str, str] = {}
     generation_rows = []
     system_prompt = (
-        "You are Origin Architect, a programming specialist. "
-        "Follow the task metadata and requirements. Treat starter code as the "
-        "starting project, not as optional context. Preserve public interfaces "
-        "unless the requirements explicitly change them. Return the complete "
-        "Python source file only. Never claim tests were run."
+        "You are Origin Architect, a programming specialist for Python, Java, C#, and C++. "
+        "Follow the task language, category, difficulty, task type, and requirements exactly. "
+        "Treat starter code as the starting project, not as optional context. "
+        "Preserve public interfaces unless the requirements explicitly change them. "
+        "For single-file tasks, return the complete source file in the requested language. "
+        "For multi-file tasks, return only the JSON path-to-source mapping requested by the user prompt. "
+        "Never output evaluator tests, claim tests were run, or substitute another programming language."
     )
     for index, task in enumerate(records):
         user_prompt = build_architect_task_prompt(task)
