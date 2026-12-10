@@ -391,3 +391,13 @@ manually with `workflow_dispatch`. Unlike unit tests that mock Docker, this work
 pulls/runs the language images, compiles the project, executes its test harness, and
 fails unless the compiler-backed result passes. It is a smoke test, not a full language
 conformance suite or proof of production-grade coding ability.
+Local Docker setup before running the compiler-backed evaluator:
+
+```powershell
+python -m examples.build_origin_polyglot_images --languages python java csharp cpp
+```
+
+The builder creates local tags used by `LANGUAGE_IMAGES`. Each image includes the
+Python JSON/file runner plus the requested compiler; the official Java/.NET/GCC images
+alone do not include that Python runner. The evaluator does not silently fall back to
+unverified host execution when an image is missing.
