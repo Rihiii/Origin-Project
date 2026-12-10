@@ -1,0 +1,259 @@
+"""Model-backed Architect integration for ORIGIN's reasoning engine.
+
+The host supplies trusted task metadata and tests. Candidate source is always
+validated and evaluated by the configured evaluator; model-written tests are
+never treated as independent evidence.
+"""
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Mapping
+from typing import Any
+
+from .generation import generate_text
+from .reasoning import ReasoningEngine
+
+
+def create_reasoning_architect_handler(
+    model,
+    tokenizer,
+    *,
+    task_provider: Callable[..., Mapping[str, Any]],
+    max_new_tokens: int = 2048,
+    temperature: float = 0.2,
+    top_k: int | None = 1,
+    seed: int | None = 42,
+    max_attempts: int = 2,
+    candidate_count: int = 2,
+    minimum_score: float = 0.7,
+    timeout_seconds: float = 20.0,
+    generator: Callable[..., str] = generate_text,
+    evaluator: Callable[..., Mapping[str, Any]] | None = None,
+) -> Callable[..., dict[str, Any]]:
+    """Create an Architect handler that plans, compares, tests, and revises.
+
+    task_provider(message, language=..., history=...) must return a task record
+    with trusted tests. The default evaluator is the Docker-isolated polyglot
+    runner. An injected evaluator is intended for tests or controlled hosts.
+    """
+    from .code_tasks import validate_code_tasks
+    from .polyglot_runner import (
+        TEST_PREFIX,
+        evaluate_polyglot_project_sandboxed,
+        validate_polyglot_project,
+    )
+
+    if not callable(task_provider) or not callable(generator):
+        raise TypeError("task_provider and generator must be callable")
+    if evaluator is None:
+        evaluator = evaluate_polyglot_project_sandboxed
+    if not callable(evaluator):
+        raise TypeError("evaluator must be callable")
+    if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
+        raise ValueError("max_new_tokens must be between 1 and 8192")
+    if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or temperature < 0:
+        raise ValueError("temperature must be non-negative")
+    if top_k is not None and (
+        isinstance(top_k, bool) or not isinstance(top_k, int)
+        or top_k < 1 or top_k > model.vocabulary_size
+    ):
+        raise ValueError("top_k must be between 1 and model vocabulary size")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
+        raise TypeError("seed must be an integer or None")
+    if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or timeout_seconds <= 0:
+        raise ValueError("timeout_seconds must be positive")
+
+    harness_names = {
+        "python": TEST_PREFIX + "test_project.py",
+        "java": TEST_PREFIX + "OriginTests.java",
+        "csharp": TEST_PREFIX + "OriginTests.cs",
+        "cpp": TEST_PREFIX + "origin_tests.cpp",
+    }
+
+    def complete(prompt: str) -> str:
+        if len(tokenizer.encode(prompt)) > model.context_size:
+            raise ValueError(
+                "Reasoning prompt exceeds the model context window; shorten the task or increase context_size."
+            )
+        generated = generator(
+            model, tokenizer, prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_k=top_k,
+            seed=seed,
+        )
+        if not isinstance(generated, str):
+            raise TypeError("Architect generator must return text")
+        return generated[len(prompt):].strip() if generated.startswith(prompt) else generated.strip()
+
+    def parse_json_object(raw: str, label: str) -> dict[str, Any]:
+        candidate = raw.strip()
+        fence = chr(96) * 3
+        if candidate.startswith(fence) and candidate.endswith(fence):
+            newline = candidate.find("\n")
+            if newline < 0:
+                raise ValueError(f"{label} returned an empty code fence")
+            candidate = candidate[newline + 1:-len(fence)].strip()
+        try:
+            value = json.loads(candidate)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"{label} must return a JSON object") from error
+        if not isinstance(value, dict):
+            raise ValueError(f"{label} must return a JSON object")
+        return value
+
+    def handle(message: str, *, language: str | None, history: list[dict[str, str]]):
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("message must be a non-empty string")
+        if language not in {None, "python", "java", "csharp", "cpp"}:
+            raise ValueError("unsupported Architect language")
+        if not isinstance(history, list):
+            raise TypeError("history must be a list")
+
+        supplied = task_provider(message, language=language, history=list(history))
+        if not isinstance(supplied, Mapping):
+            raise TypeError("task_provider must return a task mapping")
+        task = dict(supplied)
+        if language is not None and task.get("language", language) != language:
+            raise ValueError("task_provider language does not match requested language")
+        task.setdefault("id", "interactive-reasoning-architect")
+        task.setdefault("language", language or "python")
+        task.setdefault("prompt", message.strip())
+        normalized = validate_code_tasks([task])[0]
+        language_id = normalized["language"]
+        harness_path = harness_names[language_id]
+
+        def planner(problem: str, context: Mapping[str, Any]) -> Mapping[str, Any]:
+            prompt = (
+                "You are ORIGIN Reasoning Planner. Analyze the programming task before coding.\n"
+                "Return ONLY JSON with keys: objective, constraints (array), unknowns (array), "
+                "acceptance_criteria (array), steps (array). Do not write source code.\n"
+                f"Language: {language_id}\nTask: {problem}\n"
+                f"Starter code:\n{normalized['starter_code']}\n"
+                f"Trusted test harness summary: {len(normalized['tests'])} characters; "
+                "the harness is host-supplied and must not be modified.\n"
+            )
+            plan = parse_json_object(complete(prompt), "Reasoning Planner")
+            return plan
+
+        def solver(
+            problem: str,
+            plan: Mapping[str, Any],
+            approach_index: int,
+            attempt: int,
+            feedback: str,
+        ) -> Mapping[str, Any]:
+            approach = (
+                "straightforward implementation with minimal moving parts"
+                if approach_index % 2 == 0
+                else "modular implementation emphasizing edge cases and maintainability"
+            )
+            prompt = (
+                "You are ORIGIN Architect. Produce a complete candidate project.\n"
+                f"Task: {problem}\nLanguage: {language_id}\n"
+                f"Plan:\n{json.dumps(dict(plan), ensure_ascii=False)}\n"
+                f"Attempt: {attempt}; candidate: {approach_index + 1}\n"
+                f"Approach to explore: {approach}\n"
+                f"Previous evaluator feedback (if any):\n{feedback or 'None'}\n"
+                f"Starter code:\n{normalized['starter_code']}\n"
+                "Return ONLY a JSON object mapping relative source file paths to complete source text. "
+                "Do not include markdown, explanations, commands, or any file under "
+                f"{TEST_PREFIX}. Preserve the requirements and public interfaces.\n"
+            )
+            raw = complete(prompt)
+            return {
+                "approach": approach,
+                "answer": raw,
+            }
+
+        def assess(problem: str, plan: Mapping[str, Any], candidate: Mapping[str, Any]) -> Mapping[str, Any]:
+            try:
+                source_files = parse_json_object(candidate["answer"], "Architect")
+                if not source_files or not all(
+                    isinstance(path, str) and isinstance(source, str)
+                    for path, source in source_files.items()
+                ):
+                    raise ValueError("project must map relative paths to source strings")
+                if any(path.startswith(TEST_PREFIX) for path in source_files):
+                    raise ValueError("candidate must not include or replace trusted test files")
+                files = dict(source_files)
+                files[harness_path] = normalized["tests"]
+                checked = validate_polyglot_project(language_id, files)
+            except (ValueError, TypeError) as error:
+                return {
+                    "passed": False, "score": 0.0,
+                    "issues": [f"invalid_candidate: {error}"],
+                    "status": "invalid_candidate", "retryable": True,
+                }
+
+            result = evaluator(language_id, checked, timeout_seconds=timeout_seconds)
+            if not isinstance(result, Mapping):
+                raise TypeError("evaluator must return a mapping")
+            status = str(result.get("status", "unknown"))
+            passed = result.get("passed") is True
+            evidence = [
+                f"evaluator_status={status}",
+                f"return_code={result.get('return_code')}",
+            ]
+            if result.get("duration_seconds") is not None:
+                evidence.append(f"duration_seconds={result.get('duration_seconds')}")
+            stderr = result.get("stderr", "")
+            issues = [str(stderr)[:3000]] if isinstance(stderr, str) and stderr.strip() else []
+            retryable = status not in {
+                "sandbox_unavailable", "resource_limit_or_timeout", "timeout",
+            }
+            return {
+                "passed": passed,
+                "score": 1.0 if passed else 0.0,
+                "evidence": evidence,
+                "issues": issues,
+                "feedback": "" if passed else f"Compilation/test evaluation status: {status}",
+                "status": status,
+                "retryable": retryable,
+            }
+
+        engine = ReasoningEngine(
+            planner, solver, assess,
+            max_attempts=max_attempts,
+            candidate_count=candidate_count,
+            minimum_score=minimum_score,
+        )
+        result = engine.solve(
+            normalized["prompt"],
+            context={"history": history[-8:], "language": language_id},
+        )
+        try:
+            source_files = parse_json_object(result["answer"], "selected Architect candidate")
+            final_files = validate_polyglot_project(
+                language_id, {**source_files, harness_path: normalized["tests"]}
+            )
+            visible_files = {
+                path: source for path, source in final_files.items()
+                if not path.startswith(TEST_PREFIX)
+            }
+        except (ValueError, TypeError):
+            visible_files = {}
+
+        accepted = result["status"] == "accepted"
+        status = result["evaluation"].get("status", "unknown")
+        answer = (
+            "Reasoning Engineが候補を比較し、ホスト提供テストに合格しました。"
+            if accepted else
+            "Reasoning Engineは候補を比較しましたが、検証合格には至りませんでした。"
+        )
+        if visible_files:
+            answer += "\n\n生成ファイル:\n" + "\n".join(f"- {p}" for p in visible_files)
+        return {
+            "answer": answer,
+            "engine": "origin_architect_reasoning",
+            "language": language_id,
+            "verified": accepted,
+            "execution_status": status,
+            "reasoning": result,
+            "project_files": visible_files,
+            "verification_note": (
+                "ホスト提供テストに対する結果です。テスト範囲外の正しさや安全性を保証しません。"
+            ),
+        }
+
+    return handle
