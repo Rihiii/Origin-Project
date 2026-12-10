@@ -261,6 +261,37 @@ def extract_python_code(response: str) -> str:
     return response.strip()
 
 
+def build_architect_task_prompt(task: Mapping[str, Any]) -> str:
+    """Build a complete, metadata-aware coding prompt including starter code."""
+    required = ("id", "language", "category", "difficulty", "task_type", "prompt", "starter_code")
+    missing = [key for key in required if key not in task]
+    if missing:
+        raise ValueError("Architect task is missing fields: " + ", ".join(missing))
+    language = str(task["language"]).strip().lower()
+    if language != "python":
+        raise ValueError(f"unsupported Architect generation language: {language}")
+    starter = task["starter_code"]
+    if not isinstance(starter, str):
+        raise TypeError("starter_code must be text")
+    return (
+        f"Task ID: {task['id']}\n"
+        f"Language: {language}\n"
+        f"Category: {task['category']}\n"
+        f"Difficulty: {task['difficulty']}\n"
+        f"Task type: {task['task_type']}\n\n"
+        "Requirements:\n"
+        f"{task['prompt']}\n\n"
+        "Starter code (complete or correct this code while preserving required public interfaces):\n"
+        "\x60\x60\x60python\n"
+        f"{starter}\n"
+        "\x60\x60\x60\n\n"
+        "Return the complete, self-contained Python source file. Include every required "
+        "function and import. Do not return a diff, explanation, markdown outside the "
+        "code block, or claim that tests were executed. Handle edge cases described "
+        "in the requirements."
+    )
+
+
 def generate_architect_solutions(
     tasks,
     generator,
@@ -282,15 +313,18 @@ def generate_architect_solutions(
     solutions: dict[str, str] = {}
     generation_rows = []
     system_prompt = (
-        "You are Origin Architect, a programming specialist. Solve the task. "
-        "Return the complete Python source code only. Do not claim tests were run. "
-        "Follow the required function names and interfaces exactly."
+        "You are Origin Architect, a programming specialist. "
+        "Follow the task metadata and requirements. Treat starter code as the "
+        "starting project, not as optional context. Preserve public interfaces "
+        "unless the requirements explicitly change them. Return the complete "
+        "Python source file only. Never claim tests were run."
     )
     for index, task in enumerate(records):
+        user_prompt = build_architect_task_prompt(task)
         prompt = format_dialogue_prompt(
             [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": task["prompt"]},
+                {"role": "user", "content": user_prompt},
             ],
             include_final_assistant_prefix=True,
         )
