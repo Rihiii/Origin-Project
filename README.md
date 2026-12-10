@@ -1697,3 +1697,32 @@ python -m examples.benchmark_origin_reasoning --checkpoint checkpoints/origin.pt
 - 最終回答の採点であり、内部の思考過程や証明の正当性を直接評価するものではありません。
 - このベンチマークは推論能力を測る道具であり、実行するだけでモデルの重みや能力が向上するわけではありません。
 - 最終testセットはモデル選定に使わず、候補を固定してから一度だけ評価する運用を推奨します。
+
+
+## Phase 29 — 推論チェックポイントの品質ゲート
+
+Phase 28の推論ベンチマークを、学習候補の採用判断へ接続する品質ゲートを追加しました。
+
+- Baseline / Candidateの両方が同一の凍結タスクセット・Validation splitで完走していることを要求
+- チェックポイントのSHA-256が両方に記録され、異なることを要求
+- 最低評価タスク数（既定20問）を満たさない小規模セットでは採用不可
+- 正答率の最低改善幅（既定1ポイント）と、許容する回帰タスク数（既定0問）を設定可能
+- 改善・回帰したタスクIDと却下理由をJSON互換の判定レポートへ出力
+- Test splitをモデル選定へ流用しないよう、Testでの採用判定を拒否
+
+### 使用例
+
+```python
+from src.origin import evaluate_reasoning_checkpoint_promotion
+
+decision = evaluate_reasoning_checkpoint_promotion(
+    baseline_report,
+    candidate_report,
+    minimum_improvement=0.01,
+    maximum_regressions=0,
+    minimum_tasks=20,
+)
+print(decision["decision"], decision["reasons"])
+```
+
+このゲートはチェックポイントを自動配備・上書きしません。採用候補として適格かを判定するだけです。実際のリリース前には、候補を固定した後の独立Test評価、人手レビュー、モデルが記録されたチェックポイントを実際にロードしたことの確認が必要です。現在のベンチマークは最終回答の完全一致採点であり、証明の妥当性や一般的な推論能力を保証しません。
