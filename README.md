@@ -1549,21 +1549,20 @@ print(route_request("Pythonで電卓を作って"))
 
 ## ORIGIN統合ディスパッチャー — 会話とArchitectの共有履歴
 
-`OriginAssistant` は通常会話とプログラミング依頼を振り分け、同じ `ConversationSession` の履歴を共有します。Architectのモデル・サンドボックス構成はホスト側からハンドラーとして注入します。
+`OriginAssistant` は通常会話とプログラミング依頼を振り分け、同じ `ConversationSession` の履歴を共有します。Architectのモデル生成は `create_architect_handler` で既存モデルへ接続し、必要に応じてホスト側から独自ハンドラーも注入できます。
 
 ```python
-from src.origin import ConversationSession, OriginAssistant
+from src.origin import (
+    ConversationSession, OriginAssistant, create_architect_handler,
+)
 
 chat = ConversationSession(model, tokenizer, history_path="data/chat/history.json")
+architect = create_architect_handler(model, tokenizer, max_new_tokens=512)
+assistant = OriginAssistant(chat, architect_handler=architect)
 
-def architect_handler(message, *, language, history):
-    # ここでArchitectの生成・検証・修正パイプラインを呼び出す
-    # 戻り値は回答文字列、または {"answer": "...", ...}
-    return {"answer": "Architectの実装結果"}
-
-assistant = OriginAssistant(chat, architect_handler=architect_handler)
 result = assistant.handle("Pythonで関数を作って")
 print(result["mode"], result["answer"])
+print(result["execution_status"])  # "not_run"
 ```
 
 - 通常会話は既存の `ConversationSession.reply` を利用
@@ -1572,4 +1571,4 @@ print(result["mode"], result["answer"])
 - ハンドラー未接続時は未接続状態を明示し、架空のコード回答を作らない
 - 会話履歴の消去は `assistant.clear_history()` で両方に共通して反映
 
-**接続上の境界:** この統合クラスはルーティングと履歴共有を実装します。Architectの実際のモデル生成、コンパイル、テスト、修正ループは注入するハンドラーの責務です。ハンドラーが実行テストを行ったと報告する場合は、実際のサンドボックス結果に基づく必要があります。
+**接続上の境界:** 標準ハンドラーは既存モデルでコードを生成しますが、生成コードを自動コンパイル・実行・テストするものではありません。実行検証には `polyglot_runner` のDockerサンドボックスと、テストハーネスを用意した `architect_repair` を別途接続する必要があります。結果には `execution_status: not_run` を明示します。
