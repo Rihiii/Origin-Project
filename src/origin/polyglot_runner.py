@@ -187,7 +187,7 @@ def evaluate_polyglot_project_sandboxed(
         command = [
             docker_executable, "run", "--rm", "--pull=missing", "--cidfile", str(cidfile),
             "--network=none", "--read-only", "--cap-drop=ALL",
-            "--security-opt=no-new-privileges", "--pids-limit=64",
+            "--security-opt=no-new-privileges", "--pids-limit=128",
             "--memory=1024m", "--memory-swap=1024m", "--cpus=1.0",
             "--user=65534:65534", "--ulimit=nofile=128:128",
             "--ulimit=core=0:0",
@@ -197,6 +197,8 @@ def evaluate_polyglot_project_sandboxed(
             "--env=TMPDIR=/tmp",
             "--env=XDG_RUNTIME_DIR=/tmp/runtime",
             "--env=DOTNET_CLI_TELEMETRY_OPTOUT=1",
+            "--env=DOTNET_PROCESSOR_COUNT=1",
+            "--env=DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1",
             "--env=DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
             "--env=DOTNET_NOLOGO=1",
             "--env=NUGET_PACKAGES=/tmp/nuget",
