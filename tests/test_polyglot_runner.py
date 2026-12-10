@@ -40,6 +40,11 @@ class PolyglotProjectTests(unittest.TestCase):
                 self.assertEqual(set(normalized), set(files))
                 self.assertIn(language, LANGUAGE_IMAGES)
 
+    def test_accepts_csharp_and_cpp_aliases(self):
+        fixtures = self.fixtures()
+        self.assertIn("Calculator.cs", validate_polyglot_project("C#", fixtures["csharp"]))
+        self.assertIn("calculator.cpp", validate_polyglot_project("C++", fixtures["cpp"]))
+
     def test_rejects_unsafe_paths_and_missing_harness(self):
         with self.assertRaisesRegex(ValueError, "escapes"):
             validate_polyglot_project("java", {
