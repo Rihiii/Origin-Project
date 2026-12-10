@@ -46,10 +46,13 @@ def load_source_code_tasks(path: str | Path) -> list[dict[str, Any]]:
             reference_solution = raw.get("reference_solution")
             if not isinstance(reference_solution, str) or not reference_solution.strip():
                 raise ValueError(f"task {normalized['id']} reference_solution must be non-empty text")
-            try:
-                ast.parse(reference_solution)
-            except SyntaxError as error:
-                raise ValueError(f"task {normalized['id']} reference_solution has invalid Python syntax") from error
+            if normalized["language"] == "python":
+                try:
+                    ast.parse(reference_solution)
+                except SyntaxError as error:
+                    raise ValueError(f"task {normalized['id']} reference_solution has invalid Python syntax") from error
+            # Java/C#/C++ syntax is checked by the corresponding compiler-backed
+            # project evaluator; Python's AST parser must not reject those languages.
             normalized["reference_solution"] = reference_solution
             if not isinstance(provenance, dict):
                 raise ValueError(f"task {normalized['id']} provenance must be an object")
