@@ -441,6 +441,7 @@ def run_architect_torch_checkpoint_benchmark(
     timeout_seconds: float = 5.0,
     evaluator=evaluate_python_solution_sandboxed,
     polyglot_evaluator=None,
+    polyglot_timeout_seconds: float = 20.0,
 ) -> dict[str, Any]:
     """Generate and evaluate code from a checkpoint in Python/Java/C#/C++."""
     from .torch_backend import iter_generate_torch_text, load_torch_checkpoint
@@ -483,7 +484,7 @@ def run_architect_torch_checkpoint_benchmark(
         report = evaluate_polyglot_tasks(
             records,
             projects,
-            timeout_seconds=max(0.1, min(float(timeout_seconds), 30.0)),
+            timeout_seconds=max(0.1, min(float(polyglot_timeout_seconds), 30.0)),
             evaluator=polyglot_evaluator or evaluate_polyglot_project_sandboxed,
         )
         manifest = [
