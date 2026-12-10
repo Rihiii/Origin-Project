@@ -40,7 +40,14 @@ class ReasoningIntegrationTests(unittest.TestCase):
 
         def generator(model, tokenizer, prompt, **settings):
             prompts.append(prompt)
-            if "Reasoning Planner" in prompt:
+            if "Adversarial Reviewer" in prompt:
+                response = {
+                    "strengths": ["Readable implementation"],
+                    "concerns": ["Check edge cases"],
+                    "assumptions": ["Inputs are integers"],
+                    "suggested_checks": ["Test negative values"],
+                }
+            elif "Reasoning Planner" in prompt:
                 response = {
                     "objective": "Implement integer addition",
                     "constraints": ["Keep the add(a, b) interface"],
