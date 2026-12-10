@@ -372,3 +372,14 @@ python -m examples.prepare_origin_code_tasks audit `
 ```
 
 Training remains blocked until all source tasks have passed the required human review.
+### Bounded compiler-feedback repair
+
+`src/origin/architect_repair.py` provides `repair_architect_project()` for interactive
+multi-language coding workflows. It evaluates a project, sends safe compiler diagnostics
+and current source files back to a generator, then validates and re-runs the repaired
+project. Retries are bounded (maximum three), and sandbox-unavailable/resource-limit
+states stop immediately.
+
+The model is never given the evaluator-owned test harness or test source. This repair
+loop is intended for interactive development, not held-out benchmark optimization;
+keep final test data separate and do not repeatedly tune against it.
