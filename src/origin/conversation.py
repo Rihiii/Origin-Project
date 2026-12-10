@@ -260,6 +260,26 @@ class ConversationSession:
             ),
         }
 
+    def record_exchange(self, user_message: str, assistant_message: str) -> None:
+        """Persist an externally generated assistant exchange in this shared history."""
+        if not isinstance(user_message, str) or not user_message.strip():
+            raise ValueError("user_message must be a non-empty string")
+        if not isinstance(assistant_message, str) or not assistant_message.strip():
+            raise ValueError("assistant_message must be a non-empty string")
+        self.turns.extend([
+            {
+                "role": "user", "content": user_message.strip(),
+                "created_at": _timestamp(),
+            },
+            {
+                "role": "assistant", "content": assistant_message.strip(),
+                "created_at": _timestamp(),
+            },
+        ])
+        # Keep the same bounded-history contract used when building model prompts.
+        self.turns = self.turns[-self.max_history_turns * 2:]
+        self._save()
+
     def export_history(self) -> list[dict[str, str]]:
         """Return a copy of the conversation turns."""
         return [dict(turn) for turn in self.turns]
