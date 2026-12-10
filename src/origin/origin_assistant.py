@@ -109,6 +109,176 @@ def create_architect_handler(
 
     return handle
 
+
+def create_verified_architect_handler(
+    model,
+    tokenizer,
+    *,
+    task_provider: Callable[..., Mapping[str, Any]],
+    max_new_tokens: int = 1024,
+    temperature: float = 0.2,
+    top_k: int | None = 1,
+    seed: int | None = 42,
+    max_repair_attempts: int = 2,
+    timeout_seconds: float = 20.0,
+    generator: Callable[..., str] = generate_text,
+    evaluator: Callable[..., Mapping[str, Any]] | None = None,
+) -> Callable[..., dict[str, Any]]:
+    """Create an Architect handler that generates, compiles, tests, and repairs projects.
+
+    The host must provide a trusted task_provider returning task metadata and a
+    language-specific test harness. Model-generated tests are deliberately not
+    accepted as proof of correctness. All project execution is delegated to the
+    Docker-isolated polyglot runner unless an evaluator is explicitly injected.
+    """
+    import json
+    from .architect_repair import repair_architect_project
+    from .code_tasks import validate_code_tasks
+    from .polyglot_runner import (
+        TEST_PREFIX,
+        evaluate_polyglot_project_sandboxed,
+        validate_polyglot_project,
+    )
+
+    if not callable(task_provider):
+        raise TypeError("task_provider must be callable")
+    if not callable(generator):
+        raise TypeError("generator must be callable")
+    if evaluator is None:
+        evaluator = evaluate_polyglot_project_sandboxed
+    if not callable(evaluator):
+        raise TypeError("evaluator must be callable")
+    if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
+        raise ValueError("max_new_tokens must be an integer between 1 and 8192")
+    if not isinstance(temperature, (int, float)) or isinstance(temperature, bool) or temperature < 0:
+        raise ValueError("temperature must be a non-negative number")
+    if top_k is not None and (
+        isinstance(top_k, bool) or not isinstance(top_k, int)
+        or top_k <= 0 or top_k > model.vocabulary_size
+    ):
+        raise ValueError("top_k must be between 1 and model vocabulary size")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
+        raise TypeError("seed must be an integer or None")
+
+    harness_names = {
+        "python": TEST_PREFIX + "test_project.py",
+        "java": TEST_PREFIX + "OriginTests.java",
+        "csharp": TEST_PREFIX + "OriginTests.cs",
+        "cpp": TEST_PREFIX + "origin_tests.cpp",
+    }
+
+    def run_generation(prompt: str) -> str:
+        result = generator(
+            model, tokenizer, prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_k=top_k,
+            seed=seed,
+        )
+        if not isinstance(result, str):
+            raise TypeError("Architect generator must return text")
+        return result[len(prompt):].strip() if result.startswith(prompt) else result.strip()
+
+    def parse_project(response: str) -> dict[str, str]:
+        candidate = response.strip()
+        fence = chr(96) * 3
+        if candidate.startswith(fence) and candidate.endswith(fence):
+            newline = candidate.find("\n")
+            if newline < 0:
+                raise ValueError("Architect project response contains an empty code fence")
+            candidate = candidate[newline + 1:-len(fence)].strip()
+        try:
+            value = json.loads(candidate)
+        except json.JSONDecodeError as error:
+            raise ValueError("Architect must return a JSON object mapping relative paths to source text") from error
+        if not isinstance(value, dict) or not value:
+            raise ValueError("Architect project must contain at least one source file")
+        if not all(isinstance(path, str) and isinstance(source, str) for path, source in value.items()):
+            raise ValueError("Architect project must map string paths to string source")
+        if any(path.startswith(TEST_PREFIX) for path in value):
+            raise ValueError("Architect must not generate or replace trusted test harness files")
+        return value
+
+    def handle(message: str, *, language: str | None, history: list[dict[str, str]]):
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("message must be a non-empty string")
+        if language not in {None, "python", "java", "csharp", "cpp"}:
+            raise ValueError("unsupported Architect language")
+        if not isinstance(history, list):
+            raise TypeError("history must be a list")
+
+        task = task_provider(message, language=language, history=list(history))
+        if not isinstance(task, Mapping):
+            raise TypeError("task_provider must return a task mapping")
+        task_record = dict(task)
+        if language is not None and task_record.get("language", language) != language:
+            raise ValueError("task_provider language does not match the requested language")
+        task_record.setdefault("language", language or "python")
+        task_record.setdefault("id", "interactive-architect")
+        task_record.setdefault("prompt", message.strip())
+        # This validation requires host-supplied tests. A generated self-test is not
+        # an independent correctness check and is therefore never accepted here.
+        normalized_task = validate_code_tasks([task_record])[0]
+        language_id = normalized_task["language"]
+        harness_path = harness_names[language_id]
+        harness_source = normalized_task["tests"]
+
+        context_lines = []
+        for turn in history[-8:]:
+            role = "ユーザー" if turn.get("role") == "user" else "ORIGIN"
+            context_lines.append(f"### {role}:\n{turn.get('content', '')}")
+        prompt = (
+            "You are ORIGIN Architect, producing a complete multi-file software project.\n"
+            f"Language: {language_id}\nRequirements:\n{normalized_task['prompt']}\n"
+            + ("\nShared conversation:\n" + "\n".join(context_lines) if context_lines else "")
+            + "\nReturn ONLY a JSON object mapping every relative source file path to its complete source text. "
+            "Do not include markdown fences, explanations, shell commands, or test files. "
+            "Use multiple source files when appropriate. Preserve public interfaces and satisfy all requirements."
+        )
+        project_files = parse_project(run_generation(prompt))
+        project_files[harness_path] = harness_source
+        project_files = validate_polyglot_project(language_id, project_files)
+
+        report = repair_architect_project(
+            normalized_task,
+            project_files,
+            generate=run_generation,
+            evaluate=evaluator,
+            max_attempts=max_repair_attempts,
+            timeout_seconds=timeout_seconds,
+        )
+        final_files = report["project_files"]
+        status = report["attempts"][-1]["result"]["status"]
+        if report["passed"]:
+            answer = "プロジェクトを生成し、指定されたテストに合格しました。\n\n" + "\n".join(
+                f"- {path}" for path in final_files if not path.startswith(TEST_PREFIX)
+            )
+        else:
+            answer = (
+                "プロジェクトは生成しましたが、検証を完了できませんでした。"
+                f" 状態: {status}\n\n"
+                + "\n".join(f"- {path}" for path in final_files if not path.startswith(TEST_PREFIX))
+            )
+        return {
+            "answer": answer,
+            "engine": "origin_architect_verified",
+            "language": language_id,
+            "execution_status": status,
+            "verified": bool(report["passed"]),
+            "repair_attempts": report["repair_attempts"],
+            "verification_report": report,
+            "project_files": {
+                path: source for path, source in final_files.items()
+                if not path.startswith(TEST_PREFIX)
+            },
+            "verification_note": (
+                "検証はホスト側が提供したテストハーネスで行いました。"
+                "テストの範囲外の正しさやセキュリティを保証するものではありません。"
+            ),
+        }
+
+    return handle
+
 class OriginAssistant:
     """Route messages to a conversation model or an injected Architect handler.
 
