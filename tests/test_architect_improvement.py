@@ -159,8 +159,8 @@ class ArchitectImprovementTests(unittest.TestCase):
             task_provider=lambda message, **kwargs: self.task(),
             generator=generator,
             evaluator=lambda language, files, **kwargs: {
-                "passed": "return a + b" in files["solution.cpp"],
-                "status": "passed" if "return a + b" in files["solution.cpp"] else "compile_or_test_failed",
+                "passed": "return a + b" in files.get("solution.cpp", ""),
+                "status": "passed" if "return a + b" in files.get("solution.cpp", "") else "compile_or_test_failed",
             },
             max_candidates=1,
         )
