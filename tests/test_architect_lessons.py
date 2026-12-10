@@ -65,6 +65,30 @@ class ArchitectLessonStoreTests(unittest.TestCase):
             payload = json.loads(store.path.read_text(encoding="utf-8"))
             self.assertEqual(len(payload["lessons"]), 1)
 
+    def test_task_retrieval_prefers_exact_category_and_only_verified_lessons(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            store.add_verified_lesson(
+                language="python", category="fundamentals",
+                diagnostic="SyntaxError: invalid syntax",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+            )
+            store.add_verified_lesson(
+                language="python", category="algorithms",
+                diagnostic="AssertionError: expected 4 actual 5",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+            )
+            found = store.retrieve_for_task(
+                language="python", category="fundamentals", limit=5
+            )
+            self.assertEqual(len(found), 2)
+            self.assertTrue(found[0]["category_match"])
+            self.assertFalse(found[1]["category_match"])
+            self.assertTrue(all("repair_strategy" in item for item in found))
+            self.assertEqual(store.retrieve_for_task(
+                language="java", category="fundamentals"
+            ), [])
+
     def test_failure_classifier_covers_common_classes(self):
         self.assertEqual(classify_failure("SyntaxError: invalid syntax"), "syntax")
         self.assertEqual(classify_failure("cannot find symbol"), "missing_symbol")
