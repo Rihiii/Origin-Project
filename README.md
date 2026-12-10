@@ -1572,3 +1572,44 @@ print(result["execution_status"])  # "not_run"
 - 会話履歴の消去は `assistant.clear_history()` で両方に共通して反映
 
 **接続上の境界:** 標準ハンドラーは既存モデルでコードを生成しますが、生成コードを自動コンパイル・実行・テストするものではありません。実行検証には `polyglot_runner` のDockerサンドボックスと、テストハーネスを用意した `architect_repair` を別途接続する必要があります。結果には `execution_status: not_run` を明示します。
+
+
+## Architectの複数ファイル生成・自動検証・修正ループ
+
+\`create_verified_architect_handler\` を追加し、Architectを既存のDocker実行基盤と修正ループへ接続しました。
+
+```python
+from src.origin import (
+    ConversationSession,
+    OriginAssistant,
+    create_verified_architect_handler,
+)
+
+def trusted_task_provider(message, *, language, history):
+    # ホスト側が管理するテストを返す。モデルにテストを作らせない。
+    return {
+        "id": "user-task-001",
+        "language": language or "python",
+        "prompt": message,
+        "tests": TRUSTED_TEST_HARNESS,
+    }
+
+verified_architect = create_verified_architect_handler(
+    model,
+    tokenizer,
+    task_provider=trusted_task_provider,
+    max_repair_attempts=2,
+)
+assistant = OriginAssistant(chat, architect_handler=verified_architect)
+result = assistant.handle("Pythonで計算モジュールを作って")
+print(result["execution_status"], result["verified"])
+```
+
+- Python / Java / C# / C++ の複数ファイルプロジェクトをJSON形式で生成
+- テストハーネスはホスト側のtask_providerからのみ受け取り、モデル生成物による自己採点を防止
+- 既存のDockerサンドボックスでコンパイル・実行・テスト（ネットワーク無効、read-only root filesystem、CPU/メモリ制限）
+- 通常のコンパイル・テスト失敗に限り、テストソースを見せず安全な診断情報をArchitectへ返して最大指定回数まで修正
+- Docker未導入、タイムアウト、リソース制限では修正を停止し、未検証状態を明示
+- 結果には生成ファイル、検証状態、修正回数、試行履歴を含める
+
+**重要:** 検証の信頼性はホストが用意するテストの品質に依存します。テスト合格は、そのテスト範囲での動作確認であり、全要件・セキュリティ・未知の入力に対する正しさを保証しません。実際のDocker実行はDockerが利用できるホストで行う必要があります。GitHub Actionsのテストでは、サンドボックス処理をモックして統合経路を検証します。
