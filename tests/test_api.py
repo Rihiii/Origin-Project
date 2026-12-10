@@ -74,6 +74,40 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual([item["id"] for item in response.json()["data"]], ["origin-architect"])
 
+    def test_oracle_routes_to_its_configured_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "oracle.json"
+            checkpoint.write_text("configured", encoding="utf-8")
+            with patch.dict(os.environ, {"ORIGIN_ORACLE_CHECKPOINT_PATH": str(checkpoint)}):
+                with patch("api.app.ORIGINEngine") as oracle_engine:
+                    oracle_engine.return_value.reply.return_value = "Oracle response"
+                    client = TestClient(create_app(engine=FakeEngine(), key_store=self.store))
+                    try:
+                        models = client.get(
+                            "/v1/models", headers={"Authorization": f"Bearer {self.key}"}
+                        )
+                        self.assertEqual(
+                            [item["id"] for item in models.json()["data"]],
+                            ["origin-architect", "origin-oracle"],
+                        )
+                        response = client.post(
+                            "/v1/chat/completions",
+                            headers={"Authorization": f"Bearer {self.key}"},
+                            json={
+                                "model": "origin-oracle",
+                                "messages": [{"role": "user", "content": "深く考えて"}],
+                            },
+                        )
+                    finally:
+                        client.close()
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.json()["model"], "origin-oracle")
+                    self.assertEqual(
+                        response.json()["choices"][0]["message"]["content"],
+                        "Oracle response",
+                    )
+                    oracle_engine.assert_called_once_with(str(checkpoint))
+
     def test_oracle_model_requires_its_own_checkpoint(self):
         response = self.client.post(
             "/v1/chat/completions",
