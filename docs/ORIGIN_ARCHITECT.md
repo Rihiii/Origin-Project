@@ -333,3 +333,21 @@ security boundary.
 The training corpus may contain reviewed Java/C#/C++ reference solutions; their
 compiler-backed correctness should be verified with the matching language evaluator
 before approval. The existing legacy single-file evaluator remains Python-specific.
+
+Multi-file generation contract: when a task category is `multi_file`, Architect is
+instructed to return a JSON object mapping relative source paths to source contents.
+The evaluator adds the protected test harness automatically. Single-file answers are
+wrapped into the same project layout. The model-generated project paths are validated
+before Docker execution.
+
+To evaluate a JSONL task set and a JSON file mapping task IDs to project files:
+
+```powershell
+python -m examples.evaluate_origin_polyglot `
+  --tasks data/architect_tasks/polyglot-validation.jsonl `
+  --solutions reports/architect-project-solutions.json `
+  --output reports/architect-polyglot-benchmark.json
+```
+
+Canonical language IDs are `python`, `java`, `csharp`, and `cpp`; `C#` and `C++`
+labels are normalized to `csharp` and `cpp`.
