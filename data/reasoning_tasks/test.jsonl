@@ -1,0 +1,30 @@
+{"id":"test-math-01","category":"mathematics","difficulty":"easy","prompt":"Evaluate 23 + 19. Return only the integer.","expected_answer":"42"}
+{"id":"test-math-02","category":"mathematics","difficulty":"easy","prompt":"What is 15 percent of 200? Return the integer.","expected_answer":"30"}
+{"id":"test-math-03","category":"mathematics","difficulty":"medium","prompt":"A cyclist rides 36 km in 1.5 hours. What is the average speed in km/h? Return a number.","expected_answer":"24"}
+{"id":"test-math-04","category":"mathematics","difficulty":"medium","prompt":"Solve 5x - 9 = 26. Return x.","expected_answer":"7"}
+{"id":"test-math-05","category":"mathematics","difficulty":"hard","prompt":"A square has area 196 square cm. What is its perimeter in cm? Return the integer.","expected_answer":"56"}
+{"id":"test-math-06","category":"mathematics","difficulty":"hard","prompt":"The ratio of red to blue marbles is 3:5. There are 64 marbles total. How many are blue? Return the integer.","expected_answer":"40"}
+{"id":"test-logic-01","category":"logic","difficulty":"easy","prompt":"All lumes are paks. Nori is a lume. Is Nori a pak? Answer yes or no.","expected_answer":"yes"}
+{"id":"test-logic-02","category":"logic","difficulty":"easy","prompt":"If no birds are mammals and a robin is a bird, can a robin be a mammal? Answer yes or no.","expected_answer":"no"}
+{"id":"test-logic-03","category":"logic","difficulty":"medium","prompt":"Tia is taller than Uma. Uma is taller than Vic. Who is shortest? Return the name.","expected_answer":"Vic"}
+{"id":"test-logic-04","category":"logic","difficulty":"medium","prompt":"A box contains only red and green balls. If every ball drawn is either red or green, and one drawn ball is not red, what color is it? Return the color.","expected_answer":"green"}
+{"id":"test-logic-05","category":"logic","difficulty":"hard","prompt":"Exactly one of three switches is on. Switch A is off. Switch B is off. Which switch is on? Return its letter.","expected_answer":"C"}
+{"id":"test-logic-06","category":"logic","difficulty":"hard","prompt":"If the statement 'All Z are Y' is false, what must be true? At least one Z is not Y, or all Z are not Y? Return the first option text exactly: 'at least one Z is not Y'.","expected_answer":"at least one Z is not Y"}
+{"id":"test-constraints-01","category":"constraints","difficulty":"easy","prompt":"Put A, B, C in order with B first and A last. Return the three letters.","expected_answer":"BCA"}
+{"id":"test-constraints-02","category":"constraints","difficulty":"medium","prompt":"Four books W, X, Y, Z are arranged. W is before X, X is before Y, and Y is before Z. Return the order.","expected_answer":"WXYZ"}
+{"id":"test-constraints-03","category":"constraints","difficulty":"medium","prompt":"A code has two digits. The digits sum to 9. The first digit is 4. Return the code.","expected_answer":"45"}
+{"id":"test-constraints-04","category":"constraints","difficulty":"hard","prompt":"Three meetings A, B, C are scheduled. A is before B. C is after B. Which meeting is last? Return its letter.","expected_answer":"C"}
+{"id":"test-constraints-05","category":"constraints","difficulty":"hard","prompt":"A 3-digit number has hundreds digit 5, tens digit 2, and units digit 8. Return the number.","expected_answer":"528"}
+{"id":"test-constraints-06","category":"constraints","difficulty":"medium","prompt":"Arrange 1, 2, 3, 4 so 1 is before 3 and 2 is before 4. Give one valid order.","expected_answer":"1234"}
+{"id":"test-planning-01","category":"planning","difficulty":"easy","prompt":"A class starts at 10:15 and lasts 50 minutes. Give the end time in HH:MM.","expected_answer":"11:05"}
+{"id":"test-planning-02","category":"planning","difficulty":"easy","prompt":"A bus departs at 14:40 and arrives 35 minutes later. Give the arrival time in HH:MM.","expected_answer":"15:15"}
+{"id":"test-planning-03","category":"planning","difficulty":"medium","prompt":"A worker completes 8 tasks per hour. How many hours for 56 tasks? Return a number.","expected_answer":"7"}
+{"id":"test-planning-04","category":"planning","difficulty":"medium","prompt":"A route has three legs of 12 km, 9 km, and 14 km. What is the total distance? Return km as an integer.","expected_answer":"35"}
+{"id":"test-planning-05","category":"planning","difficulty":"hard","prompt":"Tasks A takes 2 hours. B takes 5 hours and can start after A. C takes 3 hours and can also start after A. B and C run in parallel. What is the minimum total duration? Return hours.","expected_answer":"7"}
+{"id":"test-planning-06","category":"planning","difficulty":"hard","prompt":"A delivery route has stops P, Q, R. P must be visited before Q; R must be visited after Q. Starting at the depot, what is the required stop order? Return letters.","expected_answer":"PQR"}
+{"id":"test-multi-01","category":"multi_step","difficulty":"easy","prompt":"There are 7 bags with 6 apples each. How many apples total? Return the integer.","expected_answer":"42"}
+{"id":"test-multi-02","category":"multi_step","difficulty":"easy","prompt":"A person has 90 yen, spends 35 yen, then receives 20 yen. How much remains? Return the integer.","expected_answer":"75"}
+{"id":"test-multi-03","category":"multi_step","difficulty":"medium","prompt":"A store has 80 notebooks, sells 25, then receives 15. How many notebooks now? Return the integer.","expected_answer":"70"}
+{"id":"test-multi-04","category":"multi_step","difficulty":"medium","prompt":"A tank contains 100 liters. One quarter is used, then 10 liters are added. How many liters remain? Return the integer.","expected_answer":"85"}
+{"id":"test-multi-05","category":"multi_step","difficulty":"hard","prompt":"A club has 48 members. Half are adults. One third of the adults are officers. How many adult officers are there? Return the integer.","expected_answer":"8"}
+{"id":"test-multi-06","category":"multi_step","difficulty":"hard","prompt":"A shop buys 30 items at 4 dollars each and sells all for 150 dollars total. What is the profit in dollars? Return the integer.","expected_answer":"30"}
