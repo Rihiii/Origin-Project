@@ -11,7 +11,7 @@ FROM base AS python
 
 FROM base AS java
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openjdk-21-jdk-headless \
+    && apt-get install -y --no-install-recommends openjdk-17-jdk-headless \
     && rm -rf /var/lib/apt/lists/*
 
 FROM base AS cpp
