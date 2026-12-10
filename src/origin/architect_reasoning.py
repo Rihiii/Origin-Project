@@ -137,7 +137,7 @@ def create_reasoning_architect_handler(
             )
             if lesson_store is not None else []
         )
-        lesson_guidance = "\\n".join(
+        lesson_guidance = "\n".join(
             f"- [{item['failure_class']}] {item['repair_strategy']}"
             for item in prior_lessons
         ) or "No verified repair lessons are stored for this task yet."
@@ -151,6 +151,8 @@ def create_reasoning_architect_handler(
                 f"Starter code:\n{normalized['starter_code']}\n"
                 f"Trusted test harness summary: {len(normalized['tests'])} characters; "
                 "the harness is host-supplied and must not be modified.\n"
+                "Verified historical repair lessons (guidance only; re-test every suggestion):\n"
+                f"{lesson_guidance}\n"
             )
             plan = parse_json_object(complete(prompt), "Reasoning Planner")
             return plan
@@ -189,13 +191,13 @@ def create_reasoning_architect_handler(
             problem: str, plan: Mapping[str, Any], candidate: Mapping[str, Any]
         ) -> Mapping[str, Any]:
             prompt = (
-                "You are ORIGIN Adversarial Reviewer. Critically inspect this candidate.\\n"
+                "You are ORIGIN Adversarial Reviewer. Critically inspect this candidate.\n"
                 "Do not rewrite code and do not claim tests passed. Identify concrete risks, "
-                "hidden assumptions, edge cases, and additional checks. Be specific and concise.\\n"
+                "hidden assumptions, edge cases, and additional checks. Be specific and concise.\n"
                 "Return ONLY JSON with string-array keys: strengths, concerns, assumptions, "
-                "suggested_checks. Empty arrays are allowed.\\n"
-                f"Task: {problem}\\nPlan: {json.dumps(dict(plan), ensure_ascii=False)}\\n"
-                f"Candidate project JSON: {candidate['answer']}\\n"
+                "suggested_checks. Empty arrays are allowed.\n"
+                f"Task: {problem}\nPlan: {json.dumps(dict(plan), ensure_ascii=False)}\n"
+                f"Candidate project JSON: {candidate['answer']}\n"
             )
             return parse_json_object(complete(prompt), "Architect Adversarial Reviewer")
 
@@ -263,7 +265,7 @@ def create_reasoning_architect_handler(
                     "" if passed else
                     f"Compilation/test evaluation status: {status}"
                     + (
-                        "\\nVerified repair guidance: "
+                        "\nVerified repair guidance: "
                         + " ".join(
                             item["repair_strategy"]
                             for item in lesson_store.retrieve(
