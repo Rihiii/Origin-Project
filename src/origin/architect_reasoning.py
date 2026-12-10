@@ -29,6 +29,7 @@ def create_reasoning_architect_handler(
     timeout_seconds: float = 20.0,
     generator: Callable[..., str] = generate_text,
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
+    lesson_store: Any = None,
 ) -> Callable[..., dict[str, Any]]:
     """Create an Architect handler that plans, compares, tests, and revises.
 
@@ -36,6 +37,8 @@ def create_reasoning_architect_handler(
     with trusted tests. The default evaluator is the Docker-isolated polyglot
     runner. An injected evaluator is intended for tests or controlled hosts.
     """
+    from pathlib import Path
+    from .architect_lessons import ArchitectLessonStore
     from .code_tasks import validate_code_tasks
     from .polyglot_runner import (
         TEST_PREFIX,
@@ -49,6 +52,10 @@ def create_reasoning_architect_handler(
         evaluator = evaluate_polyglot_project_sandboxed
     if not callable(evaluator):
         raise TypeError("evaluator must be callable")
+    if isinstance(lesson_store, (str, Path)):
+        lesson_store = ArchitectLessonStore(lesson_store)
+    elif lesson_store is not None and not isinstance(lesson_store, ArchitectLessonStore):
+        raise TypeError("lesson_store must be an ArchitectLessonStore, path, or None")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be between 1 and 8192")
     if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or temperature < 0:
@@ -122,6 +129,18 @@ def create_reasoning_architect_handler(
         normalized = validate_code_tasks([task])[0]
         language_id = normalized["language"]
         harness_path = harness_names[language_id]
+        last_failure_diagnostic = ""
+
+        prior_lessons = (
+            lesson_store.retrieve_for_task(
+                language=language_id, category=normalized["category"], limit=5
+            )
+            if lesson_store is not None else []
+        )
+        lesson_guidance = "\\n".join(
+            f"- [{item['failure_class']}] {item['repair_strategy']}"
+            for item in prior_lessons
+        ) or "No verified repair lessons are stored for this task yet."
 
         def planner(problem: str, context: Mapping[str, Any]) -> Mapping[str, Any]:
             prompt = (
@@ -181,6 +200,7 @@ def create_reasoning_architect_handler(
             return parse_json_object(complete(prompt), "Architect Adversarial Reviewer")
 
         def assess(problem: str, plan: Mapping[str, Any], candidate: Mapping[str, Any]) -> Mapping[str, Any]:
+            nonlocal last_failure_diagnostic
             try:
                 source_files = parse_json_object(candidate["answer"], "Architect")
                 if not source_files or not all(
@@ -194,9 +214,10 @@ def create_reasoning_architect_handler(
                 files[harness_path] = normalized["tests"]
                 checked = validate_polyglot_project(language_id, files)
             except (ValueError, TypeError) as error:
+                last_failure_diagnostic = f"invalid_candidate: {error}"[:1200]
                 return {
                     "passed": False, "score": 0.0,
-                    "issues": [f"invalid_candidate: {error}"],
+                    "issues": [last_failure_diagnostic],
                     "status": "invalid_candidate", "retryable": True,
                 }
 
@@ -221,7 +242,23 @@ def create_reasoning_architect_handler(
                 "score": 1.0 if passed else 0.0,
                 "evidence": evidence,
                 "issues": issues,
-                "feedback": "" if passed else f"Compilation/test evaluation status: {status}",
+                "feedback": (
+                    "" if passed else
+                    f"Compilation/test evaluation status: {status}"
+                    + (
+                        "\\nVerified repair guidance: "
+                        + " ".join(
+                            item["repair_strategy"]
+                            for item in lesson_store.retrieve(
+                                language=language_id,
+                                category=normalized["category"],
+                                diagnostic=last_failure_diagnostic,
+                                limit=3,
+                            )
+                        )
+                        if lesson_store is not None and last_failure_diagnostic else ""
+                    )
+                ),
                 "status": status,
                 "retryable": retryable,
             }
