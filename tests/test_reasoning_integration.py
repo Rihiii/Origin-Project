@@ -6,6 +6,7 @@ from pathlib import Path
 from src.origin import (
     CharacterTokenizer,
     ConversationSession,
+    MemoryStore,
     TransformerLanguageModel,
     create_reasoning_origin_assistant,
 )
@@ -82,6 +83,7 @@ class ReasoningIntegrationTests(unittest.TestCase):
                 "stderr": "" if passed else "addition behavior is incorrect",
             }
 
+        persistent_memory = MemoryStore(Path(self.temp.name) / "origin-memory.json")
         assistant = create_reasoning_origin_assistant(
             self.session,
             self.model,
@@ -89,6 +91,7 @@ class ReasoningIntegrationTests(unittest.TestCase):
             task_provider=task_provider,
             generator=generator,
             evaluator=evaluator,
+            memory_store=persistent_memory,
             candidate_count=2,
             max_attempts=2,
         )
@@ -98,6 +101,8 @@ class ReasoningIntegrationTests(unittest.TestCase):
         self.assertEqual(result["engine"], "origin_architect_reasoning")
         self.assertTrue(result["verified"])
         self.assertEqual(result["reasoning"]["status"], "accepted")
+        self.assertTrue(result["reasoning"]["memory"]["saved_verified_experience"])
+        self.assertEqual(len(persistent_memory.list_memories(category="reasoning_verified")), 1)
         self.assertEqual(len(evaluations), 2)
         self.assertIn("main.py", result["project_files"])
         self.assertTrue(any("Reasoning Planner" in prompt for prompt in prompts))
