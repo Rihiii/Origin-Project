@@ -105,6 +105,7 @@ class StringRunner:
             "    target.write_text(source, encoding='utf-8')\n"
             f"language = {language!r}\n"
             "if language == 'python':\n"
+            "    test_dir = root / '__origin_tests__'; (test_dir / '__init__.py').write_text('', encoding='utf-8')\n"
             "    sys.path.insert(0, str(root))\n"
             "    suite = unittest.defaultTestLoader.discover(str(root / '__origin_tests__'), pattern='test_project.py', top_level_dir=str(root))\n"
             "    result = unittest.TextTestRunner(verbosity=2).run(suite)\n"
@@ -156,7 +157,7 @@ def evaluate_polyglot_project_sandboxed(
     runner = _runner_script(language)
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="origin-polyglot-") as directory:
-        root = pathlib = __import__("pathlib").Path(directory)
+        root = __import__("pathlib").Path(directory)
         cidfile = root / "container.id"
         stdout_path = root / "stdout.log"
         stderr_path = root / "stderr.log"
