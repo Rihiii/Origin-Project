@@ -125,7 +125,7 @@ class StringRunner:
             "    raise SystemExit(subprocess.run([str(binary)], cwd=root).returncode)\n"
             "if language == 'csharp':\n"
             "    project = root / 'Origin.csproj'\n"
-            "    project.write_text('<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>', encoding='utf-8')\n"
+            "    project.write_text('<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><StartupObject>OriginTests</StartupObject><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>', encoding='utf-8')\n"
             "    raise SystemExit(subprocess.run(['dotnet', 'run', '--project', str(project), '--configuration', 'Release', '-p:RestoreIgnoreFailedSources=true'], cwd=root).returncode)\n"
             "raise SystemExit(2)\n"
         )
