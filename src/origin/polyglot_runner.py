@@ -138,8 +138,7 @@ class StringRunner:
             "    raise SystemExit(subprocess.run([str(binary)], cwd=root).returncode)\n"
             "if language == 'csharp':\n"
             "    for directory in ('/tmp/dotnet', '/tmp/nuget', '/tmp/.dotnet/shm', '/tmp/runtime'): pathlib.Path(directory).mkdir(parents=True, exist_ok=True)\n"
-            "    os.environ['HOME'] = '/tmp/dotnet'; os.environ['DOTNET_CLI_HOME'] = '/tmp/dotnet'; os.environ['TMPDIR'] = '/tmp'; os.environ['XDG_RUNTIME_DIR'] = '/tmp/runtime'
-            "    pathlib.Path('/tmp/runtime').chmod(0o700)\n"\n"
+            "    os.environ['HOME'] = '/tmp/dotnet'; os.environ['DOTNET_CLI_HOME'] = '/tmp/dotnet'; os.environ['TMPDIR'] = '/tmp'; os.environ['XDG_RUNTIME_DIR'] = '/tmp/runtime'; pathlib.Path('/tmp/runtime').chmod(0o700)\n"
             "    project = root / 'Origin.csproj'\n"
             "    project.write_text('<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><StartupObject>OriginTests</StartupObject><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>', encoding='utf-8')\n"
             "    build = subprocess.run(['dotnet', 'build', str(project), '--configuration', 'Release', '--verbosity', 'minimal', '--disable-build-servers', '-m:1', '-p:RestoreIgnoreFailedSources=true'], cwd=root, capture_output=True, text=True)\n"
