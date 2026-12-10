@@ -113,6 +113,14 @@ class CodeDatasetPreparationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid Python syntax"):
                 prepare_code_task_splits(source, root / "splits")
 
+    def test_polyglot_seed_dataset_contains_all_languages_as_unreviewed_drafts(self):
+        repository_root = Path(__file__).resolve().parents[1]
+        records = load_source_code_tasks(repository_root / "data/architect_tasks/polyglot_source.jsonl")
+        self.assertEqual(len(records), 12)
+        self.assertEqual({item["language"] for item in records}, {"python", "java", "csharp", "cpp"})
+        self.assertTrue(all(item["provenance"]["review_status"] == "draft" for item in records))
+        self.assertEqual(sum(item["category"] == "multi_file" for item in records), 4)
+
     def test_java_csharp_cpp_tasks_are_accepted_for_multilingual_training(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
