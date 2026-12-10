@@ -139,7 +139,13 @@ class StringRunner:
             "if language == 'csharp':\n"
             "    project = root / 'Origin.csproj'\n"
             "    project.write_text('<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><StartupObject>OriginTests</StartupObject><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>', encoding='utf-8')\n"
-            "    raise SystemExit(subprocess.run(['dotnet', 'run', '--project', str(project), '--configuration', 'Release', '-p:RestoreIgnoreFailedSources=true'], cwd=root).returncode)\n"
+            "    build = subprocess.run(['dotnet', 'build', str(project), '--configuration', 'Release', '--verbosity', 'minimal', '--disable-build-servers', '-m:1', '-p:RestoreIgnoreFailedSources=true'], cwd=root, capture_output=True, text=True)\n"
+            "    sys.stdout.write(build.stdout); sys.stderr.write(build.stderr)\n"
+            "    if build.returncode: raise SystemExit(build.returncode)\n"
+            "    assembly = root / 'bin' / 'Release' / 'net8.0' / 'Origin.dll'\n"
+            "    run = subprocess.run(['dotnet', str(assembly)], cwd=root, capture_output=True, text=True)\n"
+            "    sys.stdout.write(run.stdout); sys.stderr.write(run.stderr)\n"
+            "    raise SystemExit(run.returncode)\n"
             "raise SystemExit(2)\n"
         )
 
@@ -180,7 +186,8 @@ def evaluate_polyglot_project_sandboxed(
             "--security-opt=no-new-privileges", "--pids-limit=64",
             "--memory=1024m", "--memory-swap=1024m", "--cpus=1.0",
             "--user=65534:65534", "--ulimit=nofile=128:128",
-            "--ulimit=fsize=67108864:67108864",
+            "--ulimit=fsize=268435456:268435456",
+            "--ulimit=core=0:0",
             "--tmpfs=/tmp:rw,exec,nosuid,nodev,size=256m",
             "--env=DOTNET_CLI_HOME=/tmp/dotnet",
             "--env=DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
