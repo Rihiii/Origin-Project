@@ -233,6 +233,23 @@ def create_reasoning_architect_handler(
             if result.get("duration_seconds") is not None:
                 evidence.append(f"duration_seconds={result.get('duration_seconds')}")
             stderr = result.get("stderr", "")
+            if not passed:
+                last_failure_diagnostic = (
+                    f"{status}: {stderr}" if isinstance(stderr, str) and stderr.strip()
+                    else str(status)
+                )[:1200]
+            elif lesson_store is not None and last_failure_diagnostic:
+                lesson_store.add_verified_lesson(
+                    language=language_id,
+                    category=normalized["category"],
+                    diagnostic=last_failure_diagnostic,
+                    evaluator_result={
+                        "passed": True,
+                        "status": status,
+                        "return_code": result.get("return_code"),
+                    },
+                )
+                last_failure_diagnostic = ""
             issues = [str(stderr)[:3000]] if isinstance(stderr, str) and stderr.strip() else []
             retryable = status not in {
                 "sandbox_unavailable", "resource_limit_or_timeout", "timeout",
