@@ -83,6 +83,8 @@ def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
         "evidence": evidence,
         "issues": issues,
         "feedback": feedback.strip(),
+        "status": str(evaluation.get("status", "unknown")),
+        "retryable": evaluation.get("retryable", True) is True,
     }
 
 
@@ -190,6 +192,9 @@ class ReasoningEngine:
             ]
             if accepted:
                 stop_reason = "verified_candidate_found"
+                break
+            if any(not row["evaluation"]["retryable"] for row in evaluated):
+                stop_reason = "evaluation_not_retryable"
                 break
 
             feedback_items = []
