@@ -241,6 +241,7 @@ def create_model_backed_improvement_handler(
     the configured host evaluator remains the sole verification authority.
     """
     import json
+    from math import isfinite
     from .generation import generate_text
     from .polyglot_runner import evaluate_polyglot_project_sandboxed
 
@@ -252,7 +253,7 @@ def create_model_backed_improvement_handler(
         raise TypeError("generator and evaluator must be callable")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be between 1 and 8192")
-    if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or temperature < 0:
+    if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not isfinite(temperature) or temperature < 0:
         raise ValueError("temperature must be non-negative")
     if top_k is not None and (
         isinstance(top_k, bool) or not isinstance(top_k, int)
@@ -323,6 +324,7 @@ def create_model_backed_improvement_handler(
         supplied.setdefault("language", language or "python")
         supplied.setdefault("prompt", message.strip())
         task = validate_code_tasks([supplied])[0]
+        if language is not None and task["language"] != language:\n            raise ValueError("task_provider language does not match requested language")
         language_id = task["language"]
         raw_starters = supplied.get("starter_files")
         if raw_starters is None:
