@@ -88,16 +88,31 @@ def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
     }
 
 
+def _validate_review(review: Any) -> dict[str, Any]:
+    """Normalize advisory critique; it is never proof of correctness."""
+    if not isinstance(review, Mapping):
+        raise TypeError("reviewer must return a mapping")
+    return {
+        "strengths": _string_list(review.get("strengths", []), "review.strengths"),
+        "concerns": _string_list(review.get("concerns", []), "review.concerns"),
+        "assumptions": _string_list(review.get("assumptions", []), "review.assumptions"),
+        "suggested_checks": _string_list(
+            review.get("suggested_checks", []), "review.suggested_checks"
+        ),
+    }
+
+
 class ReasoningEngine:
-    """Run a bounded plan -> candidates -> evaluate -> revise workflow.
+    """Run a bounded plan -> critique -> candidates -> evaluate -> revise workflow.
 
     Callbacks are deliberately injected:
       planner(problem, context) -> structured plan
       solver(problem, plan, approach_index, attempt, feedback) -> candidate
+      reviewer(problem, plan, candidate) -> advisory critique (optional)
       evaluator(problem, plan, candidate) -> evidence-backed evaluation
 
-    The evaluator should use deterministic tools or trusted tests where
-    possible. An evaluator's pass result is only as strong as its evidence.
+    Reviewer output is untrusted advice, never verification. The evaluator
+    remains the sole acceptance gate and should use trusted tests or tools.
     """
 
     def __init__(
@@ -109,6 +124,7 @@ class ReasoningEngine:
         max_attempts: int = 2,
         candidate_count: int = 2,
         minimum_score: float = 0.7,
+        reviewer: Callable[..., Mapping[str, Any]] | None = None,
     ) -> None:
         for name, callback in (
             ("planner", planner), ("solver", solver), ("evaluator", evaluator)
@@ -131,6 +147,9 @@ class ReasoningEngine:
         self.evaluator = evaluator
         self.max_attempts = max_attempts
         self.candidate_count = candidate_count
+        if reviewer is not None and not callable(reviewer):
+            raise TypeError("reviewer must be callable or None")
+        self.reviewer = reviewer
         self.minimum_score = float(minimum_score)
 
     def solve(
@@ -159,10 +178,27 @@ class ReasoningEngine:
                     problem, dict(plan), index, attempt, feedback
                 )
                 candidate = _validate_candidate(raw_candidate, attempt, index)
+                review: dict[str, Any] = {
+                    "strengths": [], "concerns": [], "assumptions": [],
+                    "suggested_checks": [], "status": "not_configured",
+                }
+                if self.reviewer is not None:
+                    try:
+                        review = {
+                            **_validate_review(
+                                self.reviewer(problem, dict(plan), dict(candidate))
+                            ),
+                            "status": "completed",
+                        }
+                    except Exception as error:
+                        # Critique is advisory. A reviewer outage must not
+                        # bypass or replace the trusted evaluator.
+                        review["status"] = "unavailable"
+                        review["error"] = f"{type(error).__name__}: {error}"[:500]
                 evaluation = _validate_evaluation(
                     self.evaluator(problem, dict(plan), dict(candidate))
                 )
-                row = {**candidate, "evaluation": evaluation}
+                row = {**candidate, "review": review, "evaluation": evaluation}
                 evaluated.append(row)
                 if best is None or (
                     evaluation["passed"], evaluation["score"]
@@ -187,6 +223,7 @@ class ReasoningEngine:
                         "score": row["evaluation"]["score"],
                         "issues": row["evaluation"]["issues"],
                         "evidence": row["evaluation"]["evidence"],
+                        "review": row["review"],
                     }
                     for row in evaluated
                 ],
@@ -210,6 +247,14 @@ class ReasoningEngine:
                     feedback_items.extend(issues)
                 elif row["evaluation"]["feedback"]:
                     feedback_items.append(row["evaluation"]["feedback"])
+                feedback_items.extend(
+                    "Reviewer concern: " + item
+                    for item in row["review"]["concerns"]
+                )
+                feedback_items.extend(
+                    "Reviewer suggested check: " + item
+                    for item in row["review"]["suggested_checks"]
+                )
             feedback = "\n".join(dict.fromkeys(feedback_items))[:4000]
             if not feedback:
                 feedback = (
@@ -234,6 +279,7 @@ class ReasoningEngine:
             },
             "plan": plan,
             "evaluation": best["evaluation"],
+            "review": best["review"],
             "attempts_used": len(rounds),
             "candidate_count_per_attempt": self.candidate_count,
             "stop_reason": stop_reason,
