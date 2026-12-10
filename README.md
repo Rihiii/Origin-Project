@@ -1924,3 +1924,64 @@ report = repair_architect_project(
 知識ストアは修正ループに任意で接続します。未接続時は従来どおり動作します。知識は修正方針の参考情報であり、正しさの根拠は毎回ホスト側のテスト評価です。保存された修正パターンが新しい課題にも必ず有効とは限らないため、必ず再コンパイル・再テストします。
 
 **限界:** 現段階は検証済み修正パターンの蓄積であり、モデルの重みを更新する学習ではありません。実際の推論能力の向上は、独立したベンチマークで別途測定します。
+
+
+## Phase 36 — Architectの複数改善案・独立検証・安全な採用
+
+Architectが一つの修正案だけに依存せず、複数の改善仮説を立て、候補を独立に実装・評価し、条件を満たしたものだけを選択する仕組みを追加しました。
+
+### 実装内容
+- `src/origin/architect_improvement.py` に `run_architect_improvement_cycle` を追加
+- 改善プランは「仮説・変更内容・期待効果・リスク・検証観点」を必須化
+- 候補数は最大5件。重複プランや長すぎる計画を拒否
+- 全候補は同じ不変Baselineから作成し、候補同士の変更が混ざらないよう分離
+- ホスト提供テストハーネスはBaselineからコピーし、モデル側が追加・差し替えできない
+- パス逸脱、予約テスト領域、言語別拡張子、プロジェクトサイズなど既存の検証を再利用
+- Docker等の評価基盤が利用不能・タイムアウト・リソース制限の場合は、候補生成を止める
+- Baselineが失敗している場合は、ホスト評価器に合格した候補のみ採用
+- Baselineが既に合格している場合は、ホスト評価器が返す信頼済み `quality_score` がBaselineを厳密に上回る候補だけ採用
+- 合格候補がなければ元のBaselineを維持
+- `create_model_backed_improvement_handler` により、実際のORIGINモデルをPlanner / Implementerとして接続可能
+- Architect修正ループで知識メモリの保存に失敗しても、検証済み修正そのものを失敗扱いにしないよう改善
+
+### 使用例
+
+モデルを使わず、Planner / Implementerをホスト側で指定する場合:
+
+~~~python
+from src.origin import run_architect_improvement_cycle
+
+report = run_architect_improvement_cycle(
+    task,
+    baseline_project,
+    planner=host_planner,
+    implementer=host_implementer,
+    evaluator=trusted_evaluator,
+    max_candidates=3,
+)
+print(report["accepted"], report["stop_reason"])
+~~~
+
+ORIGINのモデルに改善案と実装候補を生成させる場合:
+
+~~~python
+from src.origin import create_model_backed_improvement_handler
+
+handler = create_model_backed_improvement_handler(
+    model,
+    tokenizer,
+    task_provider=trusted_task_provider,
+    max_candidates=3,
+)
+result = handler(
+    "このプログラムの正しさと保守性を改善してください",
+    language="python",
+    history=[],
+)
+~~~
+
+### 重要な制限
+- モデルが出す改善案の自己評価は採用判断に使いません。採否はホスト側評価器の結果で決まります。
+- 既に合格しているBaselineを改善するには、評価器が安定した `quality_score` を返す必要があります。スコアがない場合はBaselineを維持します。
+- 合格は提供されたテストと評価器の範囲内だけを意味します。セキュリティ、性能、仕様網羅性を自動保証するものではありません。
+- この機能はコードプロジェクトを反復改善する推論時の仕組みです。モデルの重みを直接更新する学習ではありません。重みの改善はPhase 32の人手承認データ学習と、Phase 28〜34の独立ベンチマーク・品質ゲートで別途検証します。
