@@ -23,6 +23,7 @@ TASK_CATEGORIES = {
 TASK_DIFFICULTIES = {"easy", "medium", "hard"}
 TASK_TYPES = {"implementation", "debugging", "testing", "refactoring"}
 SUPPORTED_LANGUAGES = {"python", "java", "csharp", "cpp"}
+LANGUAGE_ALIASES = {"c#": "csharp", "c++": "cpp", "c-sharp": "csharp"}
 
 
 def validate_code_tasks(tasks: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -44,9 +45,11 @@ def validate_code_tasks(tasks: Iterable[Mapping[str, Any]]) -> list[dict[str, An
         seen_ids.add(task_id)
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError(f"task {task_id} prompt must be a non-empty string")
-        if not isinstance(language, str) or language.lower() not in SUPPORTED_LANGUAGES:
+        if not isinstance(language, str):
             raise ValueError(f"unsupported executable language for {task_id}: {language}")
-        language = language.lower()
+        language = LANGUAGE_ALIASES.get(language.strip().lower(), language.strip().lower())
+        if language not in SUPPORTED_LANGUAGES:
+            raise ValueError(f"unsupported executable language for {task_id}: {language}")
         if not isinstance(tests, str) or not tests.strip():
             raise ValueError(f"task {task_id} tests must be a non-empty Python unittest source")
         starter = task.get("starter_code", "")
