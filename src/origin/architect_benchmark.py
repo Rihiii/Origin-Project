@@ -369,6 +369,40 @@ def generate_architect_solutions(
     }
 
 
+def _single_file_project(task: Mapping[str, Any], source: str) -> dict[str, str]:
+    """Wrap a generated single-source answer and supplied test harness as a project."""
+    import re
+
+    language = task["language"]
+    test_paths = {
+        "python": "__origin_tests__/test_project.py",
+        "java": "__origin_tests__/OriginTests.java",
+        "csharp": "__origin_tests__/OriginTests.cs",
+        "cpp": "__origin_tests__/origin_tests.cpp",
+    }
+    if language == "python":
+        source_path = "solution.py"
+    elif language == "java":
+        class_match = re.search(r"\bpublic\s+(?:final\s+)?class\s+([A-Za-z_$][\w$]*)", source)
+        if class_match is None:
+            class_match = re.search(r"\bclass\s+([A-Za-z_$][\w$]*)", source)
+        if class_match is None:
+            raise ValueError(f"generated Java source for task {task['id']} has no class declaration")
+        package_match = re.search(r"^\s*package\s+([A-Za-z0-9_.]+)\s*;", source, re.MULTILINE)
+        package_path = package_match.group(1).replace(".", "/") + "/" if package_match else ""
+        source_path = package_path + class_match.group(1) + ".java"
+    elif language == "csharp":
+        source_path = "Solution.cs"
+    elif language == "cpp":
+        source_path = "solution.cpp"
+    else:
+        raise ValueError(f"unsupported Architect language: {language}")
+    return {
+        source_path: source,
+        test_paths[language]: task["tests"],
+    }
+
+
 def run_architect_torch_checkpoint_benchmark(
     tasks,
     checkpoint_path: str | Path,
@@ -379,8 +413,9 @@ def run_architect_torch_checkpoint_benchmark(
     seed: int = 42,
     timeout_seconds: float = 5.0,
     evaluator=evaluate_python_solution_sandboxed,
+    polyglot_evaluator=None,
 ) -> dict[str, Any]:
-    """Generate and evaluate code directly from an ORIGIN PyTorch checkpoint."""
+    """Generate and evaluate code from a checkpoint in Python/Java/C#/C++."""
     from .torch_backend import iter_generate_torch_text, load_torch_checkpoint
 
     records = validate_code_tasks(tasks)
@@ -400,14 +435,46 @@ def run_architect_torch_checkpoint_benchmark(
     solutions, generation = generate_architect_solutions(
         records, generator, max_new_tokens=max_new_tokens, seed=seed
     )
-    report = run_architect_benchmark(
-        records,
-        solutions,
-        evaluation_split=evaluation_split,
-        checkpoint_path=checkpoint_path,
-        timeout_seconds=timeout_seconds,
-        evaluator=evaluator,
-    )
+    if all(task["language"] == "python" for task in records):
+        report = run_architect_benchmark(
+            records,
+            solutions,
+            evaluation_split=evaluation_split,
+            checkpoint_path=checkpoint_path,
+            timeout_seconds=timeout_seconds,
+            evaluator=evaluator,
+        )
+    else:
+        if evaluation_split not in {"validation", "test"}:
+            raise ValueError("evaluation_split must be 'validation' or 'test'")
+        from .polyglot_runner import evaluate_polyglot_tasks, evaluate_polyglot_project_sandboxed
+
+        projects = {
+            task["id"]: _single_file_project(task, solutions[task["id"]])
+            for task in records if task["id"] in solutions
+        }
+        report = evaluate_polyglot_tasks(
+            records,
+            projects,
+            timeout_seconds=max(0.1, min(float(timeout_seconds), 30.0)),
+            evaluator=polyglot_evaluator or evaluate_polyglot_project_sandboxed,
+        )
+        manifest = [
+            {
+                "id": task["id"], "language": task["language"],
+                "category": task["category"], "difficulty": task["difficulty"],
+                "task_type": task["task_type"], "prompt": task["prompt"],
+                "starter_code": task["starter_code"], "tests": task["tests"],
+            }
+            for task in records
+        ]
+        report["evaluation_split"] = evaluation_split
+        report["task_set_sha256"] = _canonical_hash(manifest)
+        report["checkpoint"] = {
+            "path": str(checkpoint_path),
+            "sha256": _file_hash(checkpoint_path),
+        }
+        report["generated_solutions"] = solutions
     report["generation"] = generation | {
         "backend": "origin_pytorch",
         "device": device,
