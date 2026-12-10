@@ -1,7 +1,7 @@
 """Tests for controlled Architect improvement planning and selection."""
 import unittest
 
-from src.origin.architect_improvement import run_architect_improvement_cycle
+from src.origin.architect_improvement import (run_architect_improvement_cycle, create_model_backed_improvement_handler)
 
 
 class ArchitectImprovementTests(unittest.TestCase):
@@ -62,7 +62,7 @@ class ArchitectImprovementTests(unittest.TestCase):
 
     def test_already_passing_baseline_requires_strictly_better_host_score(self):
         def evaluate(language, files, **kwargs):
-            better = "return a + b" in files["solution.cpp"]
+            better = "return b + a" in files["solution.cpp"]
             return {
                 "passed": True, "status": "passed",
                 "quality_score": 0.9 if better else 0.7,
@@ -70,7 +70,7 @@ class ArchitectImprovementTests(unittest.TestCase):
         report = run_architect_improvement_cycle(
             self.task(), self.files("int add(int a, int b) { return a + b; }"),
             planner=lambda task, baseline: self.plans(1),
-            implementer=lambda *args: {"solution.cpp": "int add(int a, int b) { return a + b; }"},
+            implementer=lambda *args: {"solution.cpp": "int add(int a, int b) { return b + a; }"},
             evaluator=evaluate,
         )
         self.assertTrue(report["accepted"])
@@ -140,6 +140,34 @@ class ArchitectImprovementTests(unittest.TestCase):
                 implementer=lambda *args: self.files(),
                 evaluator=lambda *args, **kwargs: {"passed": False, "status": "compile_or_test_failed"},
             )
+
+
+    def test_model_backed_handler_runs_planning_and_implementation(self):
+        class FakeTokenizer:
+            def encode(self, prompt):
+                return list(prompt)
+        class FakeModel:
+            context_size = 100000
+            vocabulary_size = 512
+        def generator(model, tokenizer, prompt, **kwargs):
+            import json
+            if "Improvement Planner" in prompt:
+                return json.dumps(self.plans(1))
+            return json.dumps({"solution.cpp": "int add(int a, int b) { return a + b; }"})
+        handler = create_model_backed_improvement_handler(
+            FakeModel(), FakeTokenizer(),
+            task_provider=lambda message, **kwargs: self.task(),
+            generator=generator,
+            evaluator=lambda language, files, **kwargs: {
+                "passed": "return a + b" in files["solution.cpp"],
+                "status": "passed" if "return a + b" in files["solution.cpp"] else "compile_or_test_failed",
+            },
+            max_candidates=1,
+        )
+        result = handler("Implement add", language="cpp", history=[])
+        self.assertTrue(result["improvement"]["accepted"])
+        self.assertTrue(result["verified"])
+        self.assertNotIn("__origin_tests__", result["project_files"])
 
     def test_model_claim_of_pass_without_pass_status_is_not_accepted(self):
         report = run_architect_improvement_cycle(
