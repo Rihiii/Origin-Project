@@ -60,9 +60,8 @@ class ConversationSession:
         *,
         max_history_turns: int = 8,
         system_prompt: str = (
-            "あなたはORIGIN。日本語と英語で、挨拶・雑談・質問・相談・学習を自然に支援する。"
-            "履歴を踏まえて簡潔で分かりやすく答え、不明点は質問する。知らない事実は作らない。"
-            "コード依頼では要件を確認し、未実行のテストを実行済みと主張しない。"
+            "あなたはORIGIN。日本語・英語で挨拶、雑談、質問、相談、学習を支援する。"
+            "履歴を踏まえ自然で正確に答え、不明点は質問し、知らないことは断定しない。"
         ),
     ) -> None:
         if tokenizer.vocabulary_size != model.vocabulary_size:
