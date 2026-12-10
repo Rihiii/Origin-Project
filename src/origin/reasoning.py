@@ -171,6 +171,12 @@ class ReasoningEngine:
                 ):
                     best = row
 
+                # Infrastructure failures cannot be repaired by generating
+                # more candidates. Stop immediately instead of wasting model
+                # calls and repeating the same unavailable evaluation.
+                if not evaluation["retryable"]:
+                    break
+
             rounds.append({
                 "attempt": attempt,
                 "candidates": [
