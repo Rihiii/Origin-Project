@@ -174,12 +174,12 @@ def export_architect_dialogue_splits(
                     {
                         "role": "user",
                         "content": (
-                            f"Required language: {record['language']}\\n"
-                            f"Category: {record['category']}\\n"
-                            f"Difficulty: {record['difficulty']}\\n"
-                            f"Task type: {record['task_type']}\\n\\n"
-                            f"{record['prompt']}\\n\\n"
-                            "Starter code:\\n" + record["starter_code"]
+                            f"Required language: {record['language']}\n"
+                            f"Category: {record['category']}\n"
+                            f"Difficulty: {record['difficulty']}\n"
+                            f"Task type: {record['task_type']}\n\n"
+                            f"{record['prompt']}\n\n"
+                            "Starter code:\n" + record["starter_code"]
                         ),
                     },
                     {"role": "assistant", "content": record["reference_solution"]},
