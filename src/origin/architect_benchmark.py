@@ -248,7 +248,7 @@ def load_benchmark_report(path: str | Path) -> dict[str, Any]:
 
 
 def extract_python_code(response: str) -> str:
-    """Extract the largest fenced Python block, or return plain source text."""
+    """Extract the largest fenced source block for any supported language."""
     import re
 
     if not isinstance(response, str):
