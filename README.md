@@ -1726,3 +1726,44 @@ print(decision["decision"], decision["reasons"])
 ```
 
 このゲートはチェックポイントを自動配備・上書きしません。採用候補として適格かを判定するだけです。実際のリリース前には、候補を固定した後の独立Test評価、人手レビュー、モデルが記録されたチェックポイントを実際にロードしたことの確認が必要です。現在のベンチマークは最終回答の完全一致採点であり、証明の妥当性や一般的な推論能力を保証しません。
+
+
+## Phase 30 — 推論失敗の人手レビュー付き改善データ化
+
+ベンチマークで失敗した問題を、学習に使う前のレビューキューへ変換する仕組みを追加しました。
+
+### データの流れ
+1. 完走した推論ベンチマークと、同じハッシュのタスクデータを入力する。
+2. 不正解タスクだけを `pending_review` として抽出する。
+3. モデルの誤答は原因調査用の記録に限定し、学習ターゲットには採用しない。
+4. 人間のレビュアーが正解と根拠を確認して承認する。
+5. 承認済みの記録だけをJSONLへ書き出す。
+
+### 使用例
+```python
+from src.origin import (
+    build_reasoning_review_queue,
+    approve_reasoning_feedback_item,
+    write_approved_reasoning_feedback,
+)
+
+queue = build_reasoning_review_queue(benchmark_report, frozen_tasks)
+approved = approve_reasoning_feedback_item(
+    queue["items"][0],
+    reviewer="human-reviewer",
+    verified_answer="42",
+    evidence="Independently recalculated and checked against the source.",
+)
+write_approved_reasoning_feedback(
+    [*queue["items"][1:], approved],
+    "data/reasoning_tasks/reviewed_feedback.jsonl",
+)
+```
+
+### 安全上の制約
+- ベンチマークが不完全な場合、レビューキューを作成しません。
+- 問題セットのハッシュが一致しない場合、作成を拒否します。
+- レビュアー名・十分な長さの根拠・信頼済み参照回答との一致がなければ承認できません。
+- 未承認アイテムは学習用JSONLに出力されません。
+- 出力データにはモデルの誤答を正解ターゲットとして含めません。
+- この段階では学習処理を自動実行しません。承認済みデータを既存の学習パイプラインへ接続する前に、重複・分割漏洩・データ品質の追加監査が必要です。
