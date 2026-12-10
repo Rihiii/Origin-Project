@@ -187,11 +187,11 @@ def evaluate_polyglot_project_sandboxed(
         command = [
             docker_executable, "run", "--rm", "--pull=missing", "--cidfile", str(cidfile),
             "--network=none", "--read-only", "--cap-drop=ALL",
-            "--security-opt=no-new-privileges", "--pids-limit=128",
-            "--memory=1024m", "--memory-swap=1024m", "--cpus=1.0",
-            "--user=65534:65534", "--ulimit=nofile=128:128",
+            "--security-opt=no-new-privileges", "--pids-limit=256",
+            "--memory=2048m", "--memory-swap=2048m", "--cpus=1.0",
+            "--user=65534:65534", "--ulimit=nofile=512:512",
             "--ulimit=core=0:0",
-            "--tmpfs=/tmp:rw,exec,nosuid,nodev,size=256m",
+            "--tmpfs=/tmp:rw,exec,nosuid,nodev,size=512m",
             "--env=DOTNET_CLI_HOME=/tmp/dotnet",
             "--env=HOME=/tmp/dotnet",
             "--env=TMPDIR=/tmp",
@@ -229,7 +229,7 @@ def evaluate_polyglot_project_sandboxed(
                 },
                 "sandbox": {
                     "runtime": "docker", "network": "disabled",
-                    "root_filesystem": "read_only", "memory_limit": "1024m",
+                    "root_filesystem": "read_only", "memory_limit": "2048m",
                     "cpu_limit": 1.0, "host_mounts": 0,
                 },
             }
