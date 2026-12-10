@@ -1841,3 +1841,31 @@ print(report["checkpoint"]["accepted"])
 ### 重要な制限
 
 この処理は実際に重みを更新する学習を実行できるようにしますが、Validation lossの改善は推論能力や論理的正しさの改善を保証しません。小規模データでは過学習の可能性があります。採用判断には、学習データとは独立した推論ベンチマーク、Architectのコード実行テスト、回帰テストを別途通す必要があります。Test splitは学習中の調整に使用しないでください。
+
+## Phase 33 — 推論能力の測定基盤を拡充
+
+推論能力を学習前後で比較するため、検証用と最終テスト用の問題セットを分離しました。
+
+- `data/reasoning_tasks/validation.jsonl`: 30問。モデル選択・改善判断用
+- `data/reasoning_tasks/test.jsonl`: 30問。最終確認まで未使用に保つ独立テスト用
+- 両セットは数学、論理、制約充足、計画、複数段階推論を含み、easy / medium / hardを網羅
+- データセット整合性テストで件数、カテゴリ、難易度、ID・問題文の重複を検査
+- ベンチマーク比較時に結果行、重複ID、成功数、失敗数、正答率、タスクセットSHA-256の形式と整合性を再検証
+- 不正なカテゴリ・難易度型や改ざんされたレポートを拒否
+- ベンチマークCLIの乱数seedを問題IDの文字数ではなく、問題ごとの一意な連番から決定
+
+### 実行例
+
+検証セットでモデル候補を比較します。
+
+```powershell
+python examples/benchmark_origin_reasoning.py --checkpoint checkpoints/origin.pt --tasks data/reasoning_tasks/validation.jsonl --split validation --output reports/validation.json
+```
+
+モデル選択を終えた後、最終テストを一度実施します。
+
+```powershell
+python examples/benchmark_origin_reasoning.py --checkpoint checkpoints/origin-candidate.pt --tasks data/reasoning_tasks/test.jsonl --split test --output reports/final-test.json
+```
+
+**運用ルール:** Testセットを見て学習データやハイパーパラメータを調整してはいけません。調整した場合、そのTestセットは以後、独立した最終評価として扱えません。現時点の30問ずつは初期ベンチマークであり、広い推論能力を代表する統計的に十分な規模ではありません。問題の正解は独立した人間レビューを経て継続的に拡充する必要があります。
