@@ -77,9 +77,9 @@ class ReasoningExperimentTests(unittest.TestCase):
     def _write_tasks(self, root):
         import json
         path = root / "tasks.jsonl"
-        path.write_text("\\n".join(json.dumps({
+        path.write_text("\n".join(json.dumps({
             **task, "expected_answer": "2" if task["id"] == "one" else "4"
-        }) for task in self.tasks) + "\\n", encoding="utf-8")
+        }) for task in self.tasks) + "\n", encoding="utf-8")
         return path
 
 
