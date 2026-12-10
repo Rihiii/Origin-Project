@@ -1647,3 +1647,27 @@ print(result["status"], result["answer"])
 - 評価が弱い場合、acceptedもその評価器の範囲内での合格にすぎません。
 - decision_traceは候補・評価・証拠・問題点の要約であり、内部思考の逐語記録ではありません。
 - 試行回数と候補数には上限を設け、無制限ループを防止します。
+
+
+## Phase 27 — Reasoning Engine × Architect
+
+`create_reasoning_architect_handler` connects the model-backed Architect to the bounded Reasoning Engine.
+
+- The model first returns a structured plan: objective, constraints, unknowns, acceptance criteria, and steps.
+- Architect generates multiple candidates using different implementation approaches.
+- Each candidate is checked against the host-provided trusted test harness through the configured evaluator (Docker polyglot sandbox by default).
+- Failed candidates receive concrete diagnostics as feedback for the next bounded attempt.
+- Infrastructure failures such as unavailable sandbox or resource-limit/timeout stop further candidate generation rather than trying to bypass controls.
+- The selected project, verification status, and concise decision trace are returned to the caller.
+
+Example:
+```python
+from src.origin import create_reasoning_architect_handler
+
+handler = create_reasoning_architect_handler(
+    model, tokenizer, task_provider=trusted_task_provider,
+    max_attempts=2, candidate_count=2,
+)
+```
+
+The task provider must supply trusted tests. Passing those tests does not prove correctness outside their coverage. The planner and candidate quality remain dependent on the underlying model; this integration adds an inference-time workflow, not automatic model-weight learning.
