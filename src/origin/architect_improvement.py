@@ -324,7 +324,8 @@ def create_model_backed_improvement_handler(
         supplied.setdefault("language", language or "python")
         supplied.setdefault("prompt", message.strip())
         task = validate_code_tasks([supplied])[0]
-        if language is not None and task["language"] != language:\n            raise ValueError("task_provider language does not match requested language")
+        if language is not None and task["language"] != language:
+            raise ValueError("task_provider language does not match requested language")
         language_id = task["language"]
         raw_starters = supplied.get("starter_files")
         if raw_starters is None:
