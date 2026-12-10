@@ -1,5 +1,8 @@
+import tempfile
 import unittest
+from pathlib import Path
 
+from src.origin.memory import MemoryStore
 from src.origin.reasoning import ReasoningEngine
 
 
@@ -117,6 +120,59 @@ class ReasoningEngineTests(unittest.TestCase):
         self.assertEqual(result["status"], "accepted")
         self.assertEqual(result["review"]["status"], "unavailable")
         self.assertIn("review offline", result["review"]["error"])
+
+    def test_verified_experience_is_saved_and_retrieved_for_later_reasoning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = MemoryStore(Path(directory) / "reasoning-memory.json")
+            planning_contexts = []
+
+            def planner(problem, context):
+                planning_contexts.append(context)
+                return valid_plan(problem, context)
+
+            engine = ReasoningEngine(
+                planner,
+                lambda *args: {"answer": "The verified solution is 42", "approach": "direct"},
+                lambda *args: {
+                    "passed": True, "score": 1.0,
+                    "evidence": ["independent calculation: 42"],
+                    "status": "passed",
+                },
+                memory_store=store,
+            )
+            first = engine.solve("Calculate the answer to life universe and everything")
+            self.assertEqual(first["status"], "accepted")
+            self.assertTrue(first["memory"]["saved_verified_experience"])
+            self.assertEqual(first["memory"]["retrieved_count"], 0)
+            self.assertEqual(len(store.list_memories(category="reasoning_verified")), 1)
+
+            second = engine.solve("Calculate the answer to life universe and everything")
+            self.assertEqual(second["status"], "accepted")
+            self.assertGreater(second["memory"]["retrieved_count"], 0)
+            self.assertTrue(planning_contexts[1]["verified_experiences"])
+            self.assertIn(
+                "verified solution is 42",
+                planning_contexts[1]["verified_experiences"][0]["content"].casefold(),
+            )
+
+    def test_unverified_experience_is_separated_from_retrievable_knowledge(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = MemoryStore(Path(directory) / "reasoning-memory.json")
+            engine = ReasoningEngine(
+                valid_plan,
+                lambda *args: {"answer": "unproven guess"},
+                lambda *args: {
+                    "passed": False, "score": 0.1,
+                    "issues": ["independent check failed"],
+                    "status": "failed",
+                },
+                candidate_count=1, max_attempts=1, memory_store=store,
+            )
+            result = engine.solve("Solve an unverified sample problem")
+            self.assertEqual(result["status"], "unverified")
+            self.assertFalse(result["memory"]["saved_verified_experience"])
+            self.assertEqual(len(store.list_memories(category="reasoning_verified")), 0)
+            self.assertEqual(len(store.list_memories(category="reasoning_diagnostics")), 1)
 
     def test_planner_must_supply_acceptance_criteria(self):
         engine = ReasoningEngine(
