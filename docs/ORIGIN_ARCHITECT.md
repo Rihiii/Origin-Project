@@ -383,3 +383,11 @@ states stop immediately.
 The model is never given the evaluator-owned test harness or test source. This repair
 loop is intended for interactive development, not held-out benchmark optimization;
 keep final test data separate and do not repeatedly tune against it.
+### Real compiler smoke workflow
+
+`.github/workflows/polyglot-docker.yml` runs one real project through each Docker
+language image (Python, Java, C#, and C++) on relevant pushes and can also be started
+manually with `workflow_dispatch`. Unlike unit tests that mock Docker, this workflow
+pulls/runs the language images, compiles the project, executes its test harness, and
+fails unless the compiler-backed result passes. It is a smoke test, not a full language
+conformance suite or proof of production-grade coding ability.
