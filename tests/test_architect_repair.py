@@ -155,6 +155,30 @@ class ArchitectRepairTests(unittest.TestCase):
             self.assertIn("Verified reusable repair lessons", prompts[1])
             self.assertIn("smallest syntax correction", prompts[1])
 
+
+    def test_lesson_store_failure_does_not_undo_verified_repair(self):
+        class BrokenStore:
+            def retrieve(self, **kwargs):
+                return []
+            def add_verified_lesson(self, **kwargs):
+                raise OSError("disk is read-only")
+        evaluations = [
+            {"passed": False, "status": "compile_or_test_failed", "stderr": "syntax error"},
+            {"passed": True, "status": "passed", "return_code": 0},
+        ]
+        report = repair_architect_project(
+            self.task(), self.files(),
+            generate=lambda prompt: json.dumps({
+                "solution.cpp": "int add(int a, int b) { return a + b; }"
+            }),
+            evaluate=lambda *args, **kwargs: evaluations.pop(0),
+            max_attempts=1,
+            lesson_store=BrokenStore(),
+        )
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["stop_reason"], "repaired_and_passed")
+        self.assertIn("disk is read-only", report["lesson_memory_warning"])
+
     def test_repair_attempt_limit_is_enforced(self):
         with self.assertRaisesRegex(ValueError, "between 0 and 3"):
             repair_architect_project(
