@@ -133,7 +133,7 @@ class ConversationSession:
 
         def compose(history):
             sections = [
-                "### システム指示:\\n" + self.system_prompt
+                "### システム指示:\n" + self.system_prompt
             ]
             if memories:
                 sections.append(
