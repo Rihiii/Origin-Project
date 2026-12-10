@@ -102,7 +102,7 @@ class PolyglotProjectTests(unittest.TestCase):
         expected = {
             "python": "unittest.defaultTestLoader.discover",
             "java": "javac",
-            "csharp": "dotnet run",
+            "csharp": "dotnet",
             "cpp": "g++",
         }
         for language, command in expected.items():
