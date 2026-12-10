@@ -192,8 +192,17 @@ def create_verified_architect_handler(
             candidate = candidate[newline + 1:-len(fence)].strip()
         try:
             value = json.loads(candidate)
-        except json.JSONDecodeError as error:
-            raise ValueError("Architect must return a JSON object mapping relative paths to source text") from error
+        except json.JSONDecodeError as strict_error:
+            # Character-level generation can occasionally emit literal control
+            # characters (especially newlines) inside a JSON source string.
+            # Accept those only through the standard decoder's tolerant mode;
+            # malformed JSON structure is still rejected below.
+            try:
+                value = json.loads(candidate, strict=False)
+            except json.JSONDecodeError as error:
+                raise ValueError(
+                    "Architect must return a JSON object mapping relative paths to source text"
+                ) from strict_error
         if not isinstance(value, dict) or not value:
             raise ValueError("Architect project must contain at least one source file")
         if not all(isinstance(path, str) and isinstance(source, str) for path, source in value.items()):
