@@ -288,3 +288,41 @@ def evaluate_polyglot_tasks(
             "container; daemon, host kernel, and compiler images remain trusted."
         ),
     }
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI for compiler-backed multi-language project benchmark runs."""
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description="Evaluate ORIGIN Architect Python/Java/C#/C++ projects.")
+    parser.add_argument("--tasks", required=True, help="JSONL tasks containing language and test harness source")
+    parser.add_argument("--solutions", required=True, help="JSON mapping task IDs to {relative_path: source}")
+    parser.add_argument("--output", default="-", help="Report JSON path, or - for stdout")
+    parser.add_argument("--timeout", type=float, default=12.0)
+    args = parser.parse_args(argv)
+    tasks = []
+    with Path(args.tasks).open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                tasks.append(json.loads(line))
+            except json.JSONDecodeError as error:
+                parser.error(f"invalid task JSON on line {line_number}: {error}")
+    solutions = json.loads(Path(args.solutions).read_text(encoding="utf-8"))
+    if not isinstance(solutions, dict):
+        parser.error("solutions must be a JSON object mapping task IDs to project file mappings")
+    report = evaluate_polyglot_tasks(tasks, solutions, timeout_seconds=args.timeout)
+    rendered = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
+    if args.output == "-":
+        print(rendered)
+    else:
+        destination = Path(args.output)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(rendered + "\n", encoding="utf-8")
+    return 0 if report["summary"]["complete"] and report["summary"]["failed"] == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
