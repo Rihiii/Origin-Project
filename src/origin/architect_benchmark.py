@@ -56,6 +56,8 @@ def run_architect_benchmark(
         raise TypeError("solutions must map task IDs to source strings")
 
     records = validate_code_tasks(tasks)
+    if any(task["language"] != "python" for task in records):
+        raise ValueError("run_architect_benchmark is Python-only; use run_architect_torch_checkpoint_benchmark for multilingual evaluation")
     task_manifest = [
         {
             "id": task["id"],
