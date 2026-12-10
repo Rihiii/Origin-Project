@@ -307,7 +307,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatCompletionRequest(BaseModel):
-    model: str = "origin"
+    model: str = "origin-architect"
     messages: list[ChatMessage] = Field(min_length=1, max_length=64)
     max_tokens: int = Field(default=96, ge=1, le=128)
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
@@ -323,7 +323,15 @@ class RevokeKeyRequest(BaseModel):
 
 
 def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
-    checkpoint_path = os.getenv("ORIGIN_CHECKPOINT_PATH", "checkpoints/origin.json")
+    architect_checkpoint = os.getenv(
+        "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
+        os.getenv("ORIGIN_CHECKPOINT_PATH", "checkpoints/origin.json"),
+    )
+    oracle_checkpoint = os.getenv("ORIGIN_ORACLE_CHECKPOINT_PATH", "checkpoints/origin-oracle.json")
+    checkpoint_paths = {
+        "origin-architect": architect_checkpoint,
+        "origin-oracle": oracle_checkpoint,
+    }
     database_path = os.getenv("ORIGIN_API_KEYS_DB", "data/origin_api_keys.sqlite3")
     rate_limit = int(os.getenv("ORIGIN_RATE_LIMIT_PER_MINUTE", "60"))
     backend_setting = os.getenv("ORIGIN_BACKEND", "auto").strip().lower()
@@ -331,33 +339,48 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
     if backend_setting not in {"auto", "native", "pytorch"}:
         raise ValueError("ORIGIN_BACKEND must be auto, native, or pytorch")
     store = key_store or APIKeyStore(database_path)
-    inference_engine = engine
+    inference_engines = {"origin-architect": engine} if engine is not None else {}
     engine_lock = threading.Lock()
 
-    def get_engine():
-        nonlocal inference_engine
-        if inference_engine is None:
+    def get_engine(model_id: str):
+        normalized_id = "origin-architect" if model_id == "origin" else model_id
+        if normalized_id not in checkpoint_paths:
+            raise HTTPException(status_code=404, detail=f"Unknown model: {model_id}")
+        if normalized_id not in inference_engines:
+            checkpoint_path = checkpoint_paths[normalized_id]
+            if not Path(checkpoint_path).is_file():
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        f"{normalized_id} checkpoint is not configured. "
+                        f"Set {('ORIGIN_ARCHITECT_CHECKPOINT_PATH' if normalized_id == 'origin-architect' else 'ORIGIN_ORACLE_CHECKPOINT_PATH')}."
+                    ),
+                )
             with engine_lock:
-                if inference_engine is None:
-                    if not Path(checkpoint_path).is_file():
-                        raise HTTPException(
-                            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail="ORIGIN checkpoint is not configured. Set ORIGIN_CHECKPOINT_PATH.",
-                        )
+                if normalized_id not in inference_engines:
                     try:
                         use_torch = backend_setting == "pytorch" or (
                             backend_setting == "auto" and Path(checkpoint_path).suffix.lower() in {".pt", ".pth"}
                         )
                         if use_torch:
-                            inference_engine = TorchORIGINEngine(checkpoint_path, device=torch_device)
+                            inference_engines[normalized_id] = TorchORIGINEngine(
+                                checkpoint_path, device=torch_device
+                            )
                         else:
-                            inference_engine = ORIGINEngine(checkpoint_path)
+                            inference_engines[normalized_id] = ORIGINEngine(checkpoint_path)
                     except (OSError, ValueError, KeyError, RuntimeError, ImportError) as error:
                         raise HTTPException(
                             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail=f"Could not load ORIGIN checkpoint: {error}",
+                            detail=f"Could not load {normalized_id} checkpoint: {error}",
                         ) from error
-        return inference_engine
+        return inference_engines[normalized_id]
+
+    def available_model_ids():
+        available = []
+        for model_id, checkpoint_path in checkpoint_paths.items():
+            if model_id in inference_engines or Path(checkpoint_path).is_file():
+                available.append(model_id)
+        return available
 
     def require_api_key(authorization: str | None = Header(default=None)):
         scheme, _, token = (authorization or "").partition(" ")
@@ -411,7 +434,10 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
     def list_models(_: str = Depends(require_api_key)):
         return {
             "object": "list",
-            "data": [{"id": "origin", "object": "model", "owned_by": "origin"}],
+            "data": [
+                {"id": model_id, "object": "model", "owned_by": "origin"}
+                for model_id in available_model_ids()
+            ],
         }
 
     @app.get("/v1/model-profiles")
@@ -421,11 +447,10 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
         return {
             "object": "list",
             "data": profiles,
-            "available_model_ids": ["origin"],
+            "available_model_ids": available_model_ids(),
             "note": (
-                "Profiles describe specialization targets. Only model ID origin is "
-                "currently exposed for inference; specialist profiles are not "
-                "independently trained or selectable checkpoints yet."
+                "Only checkpoint-backed model IDs are exposed for inference. "
+                "Origin Oracle remains unavailable until its checkpoint is configured."
             ),
         }
 
@@ -437,10 +462,8 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
     def chat_completions(
         request: ChatCompletionRequest,
         api_key: str = Depends(enforce_rate_limit),
-        active_engine=Depends(get_engine),
     ):
-        if request.model != "origin":
-            raise HTTPException(status_code=404, detail="Unknown model. Use model='origin'.")
+        active_engine = get_engine(request.model)
         messages = [item.model_dump() for item in request.messages]
         if messages[-1]["role"] != "user":
             raise HTTPException(status_code=422, detail="The last message must be from the user.")
@@ -470,7 +493,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
                     "id": completion_id,
                     "object": "chat.completion.chunk",
                     "created": created_at,
-                    "model": "origin",
+                    "model": request.model,
                 }
                 role_event = {
                     **base,
