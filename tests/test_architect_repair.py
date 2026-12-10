@@ -2,6 +2,7 @@
 import json
 import unittest
 
+from src.origin.architect_lessons import ArchitectLessonStore
 from src.origin.architect_repair import (
     build_architect_repair_prompt,
     repair_architect_project,
@@ -115,6 +116,44 @@ class ArchitectRepairTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertEqual(report["stop_reason"], "invalid_repair_output")
         self.assertEqual(report["attempts"][-1]["result"]["status"], "invalid_repair_output")
+
+
+    def test_verified_lesson_is_saved_and_reused_on_next_repair(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            calls = []
+            def evaluate(language, files, **kwargs):
+                calls.append(dict(files))
+                if len(calls) in (1, 3):
+                    return {
+                        "passed": False, "status": "compile_or_test_failed",
+                        "return_code": 1, "stderr": "solution.cpp:1: syntax error",
+                    }
+                return {"passed": True, "status": "passed", "return_code": 0, "stderr": ""}
+
+            prompts = []
+            def generate(prompt):
+                prompts.append(prompt)
+                return json.dumps({"solution.cpp": "int add(int a, int b) { return a + b; }"})
+
+            first = repair_architect_project(
+                self.task(), self.files(), generate=generate, evaluate=evaluate,
+                max_attempts=1, lesson_store=store,
+            )
+            second = repair_architect_project(
+                self.task(), self.files(), generate=generate, evaluate=evaluate,
+                max_attempts=1, lesson_store=store,
+            )
+            self.assertTrue(first["passed"])
+            self.assertTrue(second["passed"])
+            self.assertEqual(len(store.retrieve(
+                language="cpp", category="fundamentals", diagnostic="syntax error"
+            )), 1)
+            self.assertIn("Verified reusable repair lessons", prompts[1])
+            self.assertIn("smallest syntax correction", prompts[1])
 
     def test_repair_attempt_limit_is_enforced(self):
         with self.assertRaisesRegex(ValueError, "between 0 and 3"):
