@@ -19,7 +19,14 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
 
         def fake_generator(model, tokenizer, prompt, **settings):
             generated_prompts.append(prompt)
-            if "Reasoning Planner" in prompt:
+            if "Adversarial Reviewer" in prompt:
+                response = {
+                    "strengths": ["Clear function boundary"],
+                    "concerns": ["Check negative and zero inputs"],
+                    "assumptions": ["Inputs are integers"],
+                    "suggested_checks": ["Test zero and negative operands"],
+                }
+            elif "Reasoning Planner" in prompt:
                 response = {
                     "objective": "Implement add",
                     "constraints": ["Keep function signature"],
@@ -66,6 +73,13 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
 
     def test_untrusted_model_test_files_are_rejected(self):
         def fake_generator(model, tokenizer, prompt, **settings):
+            if "Adversarial Reviewer" in prompt:
+                return prompt + json.dumps({
+                    "strengths": ["Simple output"],
+                    "concerns": ["No independent evidence"],
+                    "assumptions": [],
+                    "suggested_checks": ["Run trusted harness"],
+                })
             if "Reasoning Planner" in prompt:
                 return prompt + json.dumps({
                     "objective": "x", "constraints": [], "unknowns": [],
@@ -94,6 +108,13 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
 
         def fake_generator(model, tokenizer, prompt, **settings):
             generated.append(prompt)
+            if "Adversarial Reviewer" in prompt:
+                return prompt + json.dumps({
+                    "strengths": ["Candidate is concise"],
+                    "concerns": ["Correctness is not proven"],
+                    "assumptions": [],
+                    "suggested_checks": ["Run trusted tests"],
+                })
             if "Reasoning Planner" in prompt:
                 return prompt + json.dumps({
                     "objective": "x", "constraints": [], "unknowns": [],
