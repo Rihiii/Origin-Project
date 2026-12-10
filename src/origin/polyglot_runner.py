@@ -141,10 +141,12 @@ class StringRunner:
             "    project.write_text('<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><StartupObject>OriginTests</StartupObject><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>', encoding='utf-8')\n"
             "    build = subprocess.run(['dotnet', 'build', str(project), '--configuration', 'Release', '--verbosity', 'minimal', '--disable-build-servers', '-m:1', '-p:RestoreIgnoreFailedSources=true'], cwd=root, capture_output=True, text=True)\n"
             "    sys.stdout.write(build.stdout); sys.stderr.write(build.stderr)\n"
+            "    print('DOTNET_BUILD_RETURN_CODE', build.returncode, flush=True)\n"
             "    if build.returncode: raise SystemExit(build.returncode)\n"
             "    assembly = root / 'bin' / 'Release' / 'net8.0' / 'Origin.dll'\n"
             "    run = subprocess.run(['dotnet', str(assembly)], cwd=root, capture_output=True, text=True)\n"
             "    sys.stdout.write(run.stdout); sys.stderr.write(run.stderr)\n"
+            "    print('DOTNET_RUN_RETURN_CODE', run.returncode, flush=True)\n"
             "    raise SystemExit(run.returncode)\n"
             "raise SystemExit(2)\n"
         )
