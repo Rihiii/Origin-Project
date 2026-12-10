@@ -59,6 +59,14 @@ class ConversationSession:
         history_path: str | Path | None = None,
         *,
         max_history_turns: int = 8,
+        system_prompt: str = (
+            "あなたはORIGINです。日本語と英語で自然に会話できる親切なAIアシスタントとして、"
+            "挨拶、雑談、質問、相談、学習の手助け、文章の説明に対応してください。"
+            "ユーザーの意図が不明なときは決めつけず、必要な点を簡潔に質問してください。"
+            "知らないことや確信がないことは正直に伝え、事実を作らないでください。"
+            "会話履歴を参照し、同じ質問を繰り返さず、自然で分かりやすい返答をしてください。"
+            "プログラミング依頼では、対応言語や要件を確認し、実行していないテストを実行済みと主張しないでください。"
+        ),
     ) -> None:
         if tokenizer.vocabulary_size != model.vocabulary_size:
             raise ValueError("tokenizer vocabulary size must match the model")
@@ -69,7 +77,10 @@ class ConversationSession:
         self.model = model
         self.tokenizer = tokenizer
         self.history_path = Path(history_path) if history_path is not None else None
+        if not isinstance(system_prompt, str) or not system_prompt.strip():
+            raise ValueError("system_prompt must be a non-empty string")
         self.max_history_turns = max_history_turns
+        self.system_prompt = system_prompt.strip()
         self.turns: list[dict[str, str]] = []
         if self.history_path is not None and self.history_path.exists():
             self._load()
@@ -121,7 +132,9 @@ class ConversationSession:
         selected = list(self.turns[-self.max_history_turns * 2:])
 
         def compose(history):
-            sections = []
+            sections = [
+                "### システム指示:\\n" + self.system_prompt
+            ]
             if memories:
                 sections.append(
                     "### 参考記憶:\n"
