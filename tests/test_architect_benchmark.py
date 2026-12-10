@@ -329,6 +329,41 @@ class ArchitectBenchmarkTests(unittest.TestCase):
                 self.assertIn("Language:", prompt)
                 self.assertIn(starter, prompt)
 
+    def test_torch_checkpoint_pipeline_dispatches_java_to_compiler_evaluator(self):
+        from unittest.mock import patch
+        from src.origin.architect_benchmark import run_architect_torch_checkpoint_benchmark
+        from src.origin import torch_backend
+        class FakeTokenizer:
+            pass
+        class FakeModel:
+            pass
+        task = {
+            "id": "java-add", "language": "java",
+            "prompt": "Implement Calculator.add.", "starter_code": "public class Calculator { }",
+            "tests": "public class OriginTests { public static void main(String[] args) { if (Calculator.add(1, 2) != 3) throw new AssertionError(); } }",
+            "category": "fundamentals", "difficulty": "easy", "task_type": "implementation",
+        }
+        seen = {}
+        def fake_polyglot(language, files, **kwargs):
+            seen["language"] = language
+            seen["files"] = files
+            return {"passed": True, "status": "passed", "return_code": 0,
+                    "duration_seconds": 0.01, "stdout": "", "stderr": "", "language": language}
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "checkpoint.pt"
+            checkpoint.write_bytes(b"test checkpoint")
+            with patch.object(torch_backend, "load_torch_checkpoint", return_value=(FakeModel(), FakeTokenizer())):
+                with patch.object(torch_backend, "iter_generate_torch_text", side_effect=lambda *args, **kwargs: iter(["public class Calculator { public static int add(int a, int b) { return a + b; } }"])):
+                    report = run_architect_torch_checkpoint_benchmark(
+                        [task], checkpoint, evaluation_split="validation",
+                        max_new_tokens=64, polyglot_evaluator=fake_polyglot,
+                    )
+        self.assertEqual(seen["language"], "java")
+        self.assertIn("Calculator.java", seen["files"])
+        self.assertIn("__origin_tests__/OriginTests.java", seen["files"])
+        self.assertEqual(report["summary"]["passed"], 1)
+        self.assertEqual(report["generation"]["backend"], "origin_pytorch")
+
     def test_torch_checkpoint_pipeline_generates_and_evaluates(self):
         from unittest.mock import patch
         from src.origin.architect_benchmark import run_architect_torch_checkpoint_benchmark
