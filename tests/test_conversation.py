@@ -30,6 +30,23 @@ class ConversationSessionTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_default_system_prompt_supports_general_conversation(self):
+        session = ConversationSession(self.model, self.tokenizer)
+        prompt, trimmed = session._build_prompt("今日は何をしよう？", [])
+        self.assertIn("あなたはORIGINです", prompt)
+        self.assertIn("挨拶、雑談、質問、相談", prompt)
+        self.assertIn("今日は何をしよう？", prompt)
+        self.assertFalse(trimmed)
+
+    def test_custom_system_prompt_is_used_and_validated(self):
+        session = ConversationSession(
+            self.model, self.tokenizer, system_prompt="You are a concise helpful assistant."
+        )
+        prompt, _ = session._build_prompt("Hello", [])
+        self.assertIn("You are a concise helpful assistant.", prompt)
+        with self.assertRaises(ValueError):
+            ConversationSession(self.model, self.tokenizer, system_prompt=" ")
+
     def test_reply_adds_both_roles_and_persists(self):
         session = ConversationSession(self.model, self.tokenizer, self.history_path)
         result = session.reply(
