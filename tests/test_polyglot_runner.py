@@ -78,7 +78,7 @@ class PolyglotProjectTests(unittest.TestCase):
         self.assertIn("--network=none", command)
         self.assertIn("--read-only", command)
         self.assertIn("--cap-drop=ALL", command)
-        self.assertIn("--memory=1024m", command)
+        self.assertIn("--memory=2048m", command)
         self.assertTrue(any(item.startswith("--tmpfs=/tmp:rw,exec,") for item in command))
         self.assertNotIn("--mount", command)
         self.assertIn("g++", run.call_args.args[0][-1])
