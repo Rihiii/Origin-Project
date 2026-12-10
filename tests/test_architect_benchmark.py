@@ -265,6 +265,7 @@ class ArchitectBenchmarkTests(unittest.TestCase):
 
     def test_generate_solutions_uses_deterministic_settings_and_records_empty(self):
         from src.origin.architect_benchmark import generate_architect_solutions
+        self.tasks[0]["starter_code"] = "def add(a, b):\\n    pass\\n"
         calls = []
         def generator(prompt, **settings):
             calls.append((prompt, settings))
@@ -282,7 +283,7 @@ class ArchitectBenchmarkTests(unittest.TestCase):
         self.assertEqual(calls[0][1]["top_k"], 1)
         self.assertEqual(calls[1][1]["seed"], 12)
         self.assertIn("Origin Architect", calls[0][0])
-        self.assertIn("def solve", calls[0][0])
+        self.assertIn("def add(a, b):", calls[0][0])
         self.assertIn("Category: fundamentals", calls[0][0])
         self.assertIn("Difficulty: easy", calls[0][0])
         self.assertIn("Task type: implementation", calls[0][0])
