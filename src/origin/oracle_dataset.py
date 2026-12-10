@@ -271,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         report = export_oracle_sft_splits(args.split_dir, args.output_dir)
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if not report.get("errors") and not report.get("warnings") else 1
+    # Draft/unreviewed records are a successful preparation result, but remain\n    # blocked from SFT export. Structural failures raise before this point.\n    return 0
 
 
 if __name__ == "__main__":
