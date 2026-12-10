@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import re
 from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timezone
@@ -51,9 +50,9 @@ def validate_reasoning_tasks(tasks: Iterable[Mapping[str, Any]]) -> list[dict[st
         seen.add(task_id)
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError(f"task {task_id} prompt must be non-empty text")
-        if category not in allowed_categories:
+        if not isinstance(category, str) or category not in allowed_categories:
             raise ValueError(f"task {task_id} has unsupported category")
-        if difficulty not in allowed_difficulties:
+        if not isinstance(difficulty, str) or difficulty not in allowed_difficulties:
             raise ValueError(f"task {task_id} has unsupported difficulty")
         if not isinstance(answer, str) or not answer.strip():
             raise ValueError(f"task {task_id} expected_answer must be non-empty text")
@@ -209,10 +208,32 @@ def compare_reasoning_benchmarks(
 ) -> dict[str, Any]:
     """Compare complete runs on the same frozen split and task manifest."""
     for name, report in (("baseline", baseline), ("candidate", candidate)):
-        if report.get("format") != "origin-reasoning-benchmark":
+        if not isinstance(report, Mapping) or report.get("format") != "origin-reasoning-benchmark":
             raise ValueError(f"{name} is not an ORIGIN reasoning benchmark")
-        if not report.get("summary", {}).get("complete"):
+        summary = report.get("summary")
+        results = report.get("results")
+        if not isinstance(summary, Mapping) or not summary.get("complete"):
             raise ValueError(f"{name} benchmark is incomplete")
+        if not isinstance(results, list) or not results:
+            raise ValueError(f"{name} benchmark has no valid results")
+        ids = [row.get("id") for row in results if isinstance(row, Mapping)]
+        if len(ids) != len(results) or any(not isinstance(value, str) or not value for value in ids):
+            raise ValueError(f"{name} benchmark has malformed result rows")
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"{name} benchmark contains duplicate result IDs")
+        if any(not isinstance(row.get("passed"), bool) for row in results):
+            raise ValueError(f"{name} benchmark contains invalid pass/fail values")
+        passed_count = sum(row["passed"] for row in results)
+        if (summary.get("tasks") != len(results)
+                or summary.get("passed") != passed_count
+                or summary.get("failed") != len(results) - passed_count):
+            raise ValueError(f"{name} benchmark summary does not match its result rows")
+        if not isinstance(summary.get("pass_rate"), (int, float)) or isinstance(summary.get("pass_rate"), bool):
+            raise ValueError(f"{name} benchmark has invalid pass rate")
+        if abs(summary["pass_rate"] - passed_count / len(results)) > 1e-12:
+            raise ValueError(f"{name} benchmark pass rate does not match its result rows")
+        if not isinstance(report.get("task_set_sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", report["task_set_sha256"]):
+            raise ValueError(f"{name} benchmark has invalid task-set hash")
     if baseline.get("task_set_sha256") != candidate.get("task_set_sha256"):
         raise ValueError("reasoning task sets differ")
     if baseline.get("evaluation_split") != candidate.get("evaluation_split"):
