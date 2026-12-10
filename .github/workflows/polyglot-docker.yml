@@ -1,0 +1,123 @@
+name: ORIGIN polyglot Docker smoke tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/origin/polyglot_runner.py"
+      - "src/origin/code_tasks.py"
+      - "examples/evaluate_origin_polyglot.py"
+      - "tests/test_polyglot_runner.py"
+      - ".github/workflows/polyglot-docker.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: origin-polyglot-docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile-and-run:
+    name: ${{ matrix.language }} compiler integration
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, java, csharp, cpp]
+    env:
+      ORIGIN_POLYGLOT_LANGUAGE: ${{ matrix.language }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install evaluator dependencies
+        run: python -m pip install -r requirements-api.txt
+      - name: Verify Docker daemon
+        run: docker info
+      - name: Create one compiler-backed project fixture
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          language = os.environ["ORIGIN_POLYGLOT_LANGUAGE"]
+          task_id = "docker-smoke-" + language
+          if language == "python":
+              files = {
+                  "app.py": "def add(a, b): return a + b\n",
+                  "__origin_tests__/test_project.py": (
+                      "import unittest\nfrom app import add\n"
+                      "class OriginTests(unittest.TestCase):\n"
+                      " def test_add(self): self.assertEqual(add(2, 3), 5)\n"
+                  ),
+              }
+          elif language == "java":
+              files = {
+                  "Calculator.java": (
+                      "public class Calculator { public static int add(int a, int b) { return a + b; } }\n"
+                  ),
+                  "__origin_tests__/OriginTests.java": (
+                      "public class OriginTests { public static void main(String[] args) { "
+                      "if (Calculator.add(2, 3) != 5) throw new AssertionError(); } }\n"
+                  ),
+              }
+          elif language == "csharp":
+              files = {
+                  "Calculator.cs": (
+                      "public static class Calculator { public static int Add(int a, int b) => a + b; }\n"
+                  ),
+                  "__origin_tests__/OriginTests.cs": (
+                      "public class OriginTests { public static void Main() { "
+                      "if (Calculator.Add(2, 3) != 5) throw new System.Exception(); } }\n"
+                  ),
+              }
+          else:
+              files = {
+                  "calculator.hpp": "#pragma once\nint add(int a, int b);\n",
+                  "calculator.cpp": (
+                      '#include "calculator.hpp"\n'
+                      "int add(int a, int b) { return a + b; }\n"
+                  ),
+                  "__origin_tests__/origin_tests.cpp": (
+                      '#include "calculator.hpp"\n'
+                      "int main() { return add(2, 3) == 5 ? 0 : 1; }\n"
+                  ),
+              }
+          task = {
+              "id": task_id,
+              "language": language,
+              "prompt": "Implement add(a, b) and return the sum.",
+              "starter_code": "",
+              "tests": files[next(path for path in files if path.startswith("__origin_tests__/"))],
+              "category": "fundamentals",
+              "difficulty": "easy",
+              "task_type": "implementation",
+          }
+          Path("/tmp/tasks.jsonl").write_text(json.dumps(task) + "\n", encoding="utf-8")
+          Path("/tmp/solutions.json").write_text(
+              json.dumps({task_id: files}), encoding="utf-8"
+          )
+          PY
+      - name: Compile and execute project in isolated Docker image
+        run: |
+          python -m examples.evaluate_origin_polyglot \
+            --tasks /tmp/tasks.jsonl \
+            --solutions /tmp/solutions.json \
+            --output /tmp/polyglot-report.json \
+            --timeout 20
+          python - <<'PY'
+          import json
+          report = json.load(open("/tmp/polyglot-report.json", encoding="utf-8"))
+          assert report["summary"]["complete"], report
+          assert report["summary"]["passed"] == 1, report
+          assert report["summary"]["failed"] == 0, report
+          result = report["results"][0]
+          assert result["status"] == "passed", result
+          print(json.dumps(report["summary"], indent=2))
+          PY
