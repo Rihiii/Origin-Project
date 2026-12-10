@@ -66,11 +66,11 @@ class ReasoningFeedbackDatasetTests(unittest.TestCase):
         rows = [dict(row) for row in self.records]
         rows[1]["prompt"] = "  REASONING TASK 0  "
         with tempfile.TemporaryDirectory() as directory:
-            with self.assertRaisesRegex(ValueError, "duplicate normalized prompt"):
-                prepare_reasoning_feedback_dialogues(rows, directory)
-        rows[1]["expected_answer"] = "a different target"
-        with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, "conflicting"):
+                prepare_reasoning_feedback_dialogues(rows, directory)
+        rows[1]["expected_answer"] = self.records[0]["expected_answer"]
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "duplicate normalized prompt"):
                 prepare_reasoning_feedback_dialogues(rows, directory)
 
     def test_rejects_overlap_with_protected_validation_or_test_prompts(self):
