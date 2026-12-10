@@ -82,6 +82,33 @@ class PolyglotProjectTests(unittest.TestCase):
         self.assertNotIn("--mount", command)
         self.assertIn("g++", run.call_args.args[0][-1])
 
+    def test_aliases_are_normalized_before_selecting_docker_images(self):
+        fixtures = self.fixtures()
+        for label, canonical in (("C#", "csharp"), ("C++", "cpp")):
+            with self.subTest(label=label):
+                with patch("src.origin.polyglot_runner.shutil.which", return_value="/usr/bin/docker"):
+                    with patch(
+                        "src.origin.polyglot_runner.subprocess.run",
+                        return_value=SimpleNamespace(returncode=0),
+                    ) as run:
+                        result = evaluate_polyglot_project_sandboxed(label, fixtures[canonical])
+                self.assertTrue(result["passed"])
+                self.assertEqual(result["language"], canonical)
+                self.assertEqual(result["image"], LANGUAGE_IMAGES[canonical])
+                self.assertIn(LANGUAGE_IMAGES[canonical], run.call_args.args[0])
+
+    def test_runner_scripts_use_fixed_compiler_commands_for_each_language(self):
+        from src.origin.polyglot_runner import _runner_script
+        expected = {
+            "python": "unittest.defaultTestLoader.discover",
+            "java": "javac",
+            "csharp": "dotnet run",
+            "cpp": "g++",
+        }
+        for language, command in expected.items():
+            with self.subTest(language=language):
+                self.assertIn(command, _runner_script(language))
+
     def test_missing_docker_is_reported_without_claiming_execution(self):
         with patch("src.origin.polyglot_runner.shutil.which", return_value=None):
             result = evaluate_polyglot_project_sandboxed("java", self.fixtures()["java"])
