@@ -10,6 +10,8 @@ import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from .memory import MemoryStore
+
 
 def _non_empty_text(value: Any, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
@@ -125,6 +127,8 @@ class ReasoningEngine:
         candidate_count: int = 2,
         minimum_score: float = 0.7,
         reviewer: Callable[..., Mapping[str, Any]] | None = None,
+        memory_store: MemoryStore | None = None,
+        memory_limit: int = 3,
     ) -> None:
         for name, callback in (
             ("planner", planner), ("solver", solver), ("evaluator", evaluator)
@@ -150,6 +154,13 @@ class ReasoningEngine:
         if reviewer is not None and not callable(reviewer):
             raise TypeError("reviewer must be callable or None")
         self.reviewer = reviewer
+        if memory_store is not None and not isinstance(memory_store, MemoryStore):
+            raise TypeError("memory_store must be a MemoryStore or None")
+        if (not isinstance(memory_limit, int) or isinstance(memory_limit, bool)
+                or not 0 <= memory_limit <= 10):
+            raise ValueError("memory_limit must be between 0 and 10")
+        self.memory_store = memory_store
+        self.memory_limit = memory_limit
         self.minimum_score = float(minimum_score)
 
     def solve(
@@ -165,7 +176,23 @@ class ReasoningEngine:
         if not isinstance(context, Mapping):
             raise TypeError("context must be a mapping")
 
-        plan = _validate_plan(self.planner(problem, dict(context)))
+        planning_context = dict(context)
+        retrieved_memories = (
+            self.memory_store.search(
+                problem, limit=self.memory_limit, category="reasoning_verified"
+            )
+            if self.memory_store is not None and self.memory_limit else []
+        )
+        planning_context["verified_experiences"] = [
+            {
+                "content": item["content"],
+                "tags": item["tags"],
+                "importance": item["importance"],
+                "metadata": item["metadata"],
+            }
+            for item in retrieved_memories
+        ]
+        plan = _validate_plan(self.planner(problem, planning_context))
         rounds: list[dict[str, Any]] = []
         feedback = ""
         best: dict[str, Any] | None = None
@@ -268,6 +295,39 @@ class ReasoningEngine:
             best["evaluation"]["passed"]
             and best["evaluation"]["score"] >= self.minimum_score
         )
+        memory_record = None
+        if accepted and self.memory_store is not None:
+            evidence_text = "; ".join(best["evaluation"]["evidence"])[:1200]
+            memory_content = (
+                f"Problem: {problem[:1200]}\\n"
+                f"Verified answer: {best['answer'][:2000]}\\n"
+                f"Evaluator evidence: {evidence_text}"
+            )[:4000]
+            memory_record = self.memory_store.add(
+                memory_content,
+                category="reasoning_verified",
+                tags=["verified", "reasoning", best["approach"][:80]],
+                importance=4,
+                metadata={
+                    "verification_status": "passed",
+                    "evaluation_score": best["evaluation"]["score"],
+                    "evidence": best["evaluation"]["evidence"][:5],
+                },
+            )
+        elif self.memory_store is not None:
+            # Failures are retained separately as diagnostics, never retrieved
+            # as verified experience or treated as correct training targets.
+            diagnostics = best["evaluation"]["issues"] or [best["evaluation"]["feedback"]]
+            diagnostic_text = "; ".join(item for item in diagnostics if item)[:1000]
+            if diagnostic_text:
+                self.memory_store.add(
+                    f"Unverified problem: {problem[:800]}\\nDiagnostic: {diagnostic_text}",
+                    category="reasoning_diagnostics",
+                    tags=["unverified", "diagnostic"],
+                    importance=2,
+                    metadata={"verification_status": "unverified"},
+                )
+
         return {
             "format": "origin-reasoning-result",
             "version": 1,
@@ -280,6 +340,12 @@ class ReasoningEngine:
             "plan": plan,
             "evaluation": best["evaluation"],
             "review": best["review"],
+            "memory": {
+                "enabled": self.memory_store is not None,
+                "retrieved_count": len(retrieved_memories),
+                "saved_verified_experience": memory_record is not None,
+                "saved_memory_id": memory_record["id"] if memory_record else None,
+            },
             "attempts_used": len(rounds),
             "candidate_count_per_attempt": self.candidate_count,
             "stop_reason": stop_reason,
