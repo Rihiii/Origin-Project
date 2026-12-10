@@ -108,11 +108,15 @@ jobs:
           PY
       - name: Compile and execute project in isolated Docker image
         run: |
+          set +e
           python -m examples.evaluate_origin_polyglot \
             --tasks /tmp/tasks.jsonl \
             --solutions /tmp/solutions.json \
             --output /tmp/polyglot-report.json \
             --timeout 20
+          evaluator_status=$?
+          cat /tmp/polyglot-report.json
+          if [ "$evaluator_status" -ne 0 ]; then exit "$evaluator_status"; fi
           python - <<'PY'
           import json
           report = json.load(open("/tmp/polyglot-report.json", encoding="utf-8"))
