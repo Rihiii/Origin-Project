@@ -66,6 +66,58 @@ class ReasoningEngineTests(unittest.TestCase):
         self.assertEqual(result["stop_reason"], "attempt_limit_reached")
         self.assertEqual(result["attempts_used"], 2)
 
+    def test_advisory_review_is_recorded_and_guides_revision(self):
+        review_calls = []
+        seen_feedback = []
+
+        def reviewer(problem, plan, candidate):
+            review_calls.append(candidate["answer"])
+            return {
+                "strengths": ["Small implementation"],
+                "concerns": ["Handle empty input"],
+                "assumptions": ["Input may be empty"],
+                "suggested_checks": ["Test empty input"],
+            }
+
+        def solver(problem, plan, index, attempt, feedback):
+            seen_feedback.append(feedback)
+            return {"approach": "revision", "answer": f"candidate-{attempt}"}
+
+        def evaluator(problem, plan, candidate):
+            passed = candidate["answer"] == "candidate-2"
+            return {
+                "passed": passed,
+                "score": 1.0 if passed else 0.2,
+                "issues": [] if passed else ["failed"],
+            }
+
+        result = ReasoningEngine(
+            valid_plan, solver, evaluator, reviewer=reviewer,
+            candidate_count=1, max_attempts=2,
+        ).solve("Build a robust function")
+
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["review"]["concerns"], ["Handle empty input"])
+        self.assertEqual(len(review_calls), 2)
+        self.assertIn("Reviewer concern: Handle empty input", seen_feedback[1])
+
+    def test_reviewer_failure_does_not_replace_trusted_evaluator(self):
+        def broken_reviewer(*args):
+            raise RuntimeError("review offline")
+
+        result = ReasoningEngine(
+            valid_plan,
+            lambda *args: {"answer": "candidate"},
+            lambda *args: {
+                "passed": True, "score": 1.0, "evidence": ["trusted test"]
+            },
+            reviewer=broken_reviewer,
+        ).solve("Build a function")
+
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["review"]["status"], "unavailable")
+        self.assertIn("review offline", result["review"]["error"])
+
     def test_planner_must_supply_acceptance_criteria(self):
         engine = ReasoningEngine(
             lambda *args: {"objective": "x", "steps": ["do it"]},
