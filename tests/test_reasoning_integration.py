@@ -50,9 +50,9 @@ class ReasoningIntegrationTests(unittest.TestCase):
                 }
             else:
                 candidate = prompt.split("candidate: ", 1)[1].splitlines()[0]
-                source = "def add(a, b): return a - b\\n"
+                source = "def add(a, b): return a - b"
                 if candidate != "1":
-                    source = "def add(a, b): return a + b\\n"
+                    source = "def add(a, b): return a + b"
                 response = {"main.py": source}
             return prompt + json.dumps(response)
 
