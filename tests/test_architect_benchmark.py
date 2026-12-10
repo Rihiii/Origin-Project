@@ -421,5 +421,32 @@ class ArchitectBenchmarkTests(unittest.TestCase):
         self.assertIn("generated_solutions", report)
 
 
+    def test_generation_system_prompt_does_not_force_python_for_java(self):
+        from src.origin.architect_benchmark import generate_architect_solutions
+
+        java_task = {
+            "id": "java-calculator",
+            "language": "java",
+            "category": "fundamentals",
+            "difficulty": "easy",
+            "task_type": "implementation",
+            "prompt": "Implement Calculator.add(int, int).",
+            "starter_code": "public class Calculator { }",
+            "tests": "public class OriginTests { public static void main(String[] args) { if (Calculator.add(2, 3) != 5) throw new AssertionError(); } }",
+        }
+        prompts = []
+
+        def generator(prompt, **settings):
+            prompts.append(prompt)
+            return "```java\\npublic class Calculator { public static int add(int a, int b) { return a + b; } }\\n```"
+
+        solutions, report = generate_architect_solutions([java_task], generator)
+        self.assertIn("java-calculator", solutions)
+        self.assertIn("Language: Java", prompts[0])
+        self.assertIn("programming specialist for Python, Java, C#, and C++", prompts[0])
+        self.assertNotIn("Python source file only", prompts[0])
+        self.assertEqual(report["tasks_with_source"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
