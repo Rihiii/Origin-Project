@@ -181,7 +181,7 @@ def evaluate_polyglot_project_sandboxed(
             "--memory=1024m", "--memory-swap=1024m", "--cpus=1.0",
             "--user=65534:65534", "--ulimit=nofile=128:128",
             "--ulimit=fsize=1048576:1048576",
-            "--tmpfs=/tmp:rw,nosuid,nodev,size=256m",
+            "--tmpfs=/tmp:rw,exec,nosuid,nodev,size=256m",
             "--env=DOTNET_CLI_HOME=/tmp/dotnet",
             "--env=DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
             "--env=DOTNET_NOLOGO=1",
