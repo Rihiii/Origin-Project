@@ -550,7 +550,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
             "id": completion_id,
             "object": "chat.completion",
             "created": created_at,
-            "model": "origin",
+            "model": request.model,
             "choices": [{
                 "index": 0,
                 "message": {"role": "assistant", "content": answer},
