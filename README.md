@@ -1545,3 +1545,31 @@ print(route_request("Pythonで電卓を作って"))
 - 判定理由とconfidenceを返し、言語名が出ただけの質問をコード依頼と誤認しない
 
 **制約:** 現段階はキーワードと規則によるルーティング判定です。自然言語の意味を完全に理解する分類器ではなく、Architectや会話モデルを実際に呼び出す統合ディスパッチャーでもありません。誤判定を避けるため、実際の実行経路への接続前に評価データを増やします。
+
+
+## ORIGIN統合ディスパッチャー — 会話とArchitectの共有履歴
+
+`OriginAssistant` は通常会話とプログラミング依頼を振り分け、同じ `ConversationSession` の履歴を共有します。Architectのモデル・サンドボックス構成はホスト側からハンドラーとして注入します。
+
+```python
+from src.origin import ConversationSession, OriginAssistant
+
+chat = ConversationSession(model, tokenizer, history_path="data/chat/history.json")
+
+def architect_handler(message, *, language, history):
+    # ここでArchitectの生成・検証・修正パイプラインを呼び出す
+    # 戻り値は回答文字列、または {"answer": "...", ...}
+    return {"answer": "Architectの実装結果"}
+
+assistant = OriginAssistant(chat, architect_handler=architect_handler)
+result = assistant.handle("Pythonで関数を作って")
+print(result["mode"], result["answer"])
+```
+
+- 通常会話は既存の `ConversationSession.reply` を利用
+- コード依頼はArchitectハンドラーへ言語候補と共有履歴を渡す
+- Architectが返した回答も同じ会話履歴へ保存
+- ハンドラー未接続時は未接続状態を明示し、架空のコード回答を作らない
+- 会話履歴の消去は `assistant.clear_history()` で両方に共通して反映
+
+**接続上の境界:** この統合クラスはルーティングと履歴共有を実装します。Architectの実際のモデル生成、コンパイル、テスト、修正ループは注入するハンドラーの責務です。ハンドラーが実行テストを行ったと報告する場合は、実際のサンドボックス結果に基づく必要があります。
