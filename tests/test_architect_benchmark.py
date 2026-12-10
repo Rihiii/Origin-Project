@@ -310,6 +310,25 @@ class ArchitectBenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported"):
             build_architect_task_prompt(task)
 
+    def test_architect_prompts_support_all_four_languages(self):
+        from src.origin.architect_benchmark import build_architect_task_prompt
+        snippets = {
+            "python": "def add(a, b): return a + b",
+            "java": "public class Calculator { }",
+            "csharp": "public static class Calculator { }",
+            "cpp": "int add(int a, int b);",
+        }
+        for language, starter in snippets.items():
+            with self.subTest(language=language):
+                prompt = build_architect_task_prompt({
+                    "id": "language-" + language, "language": language,
+                    "category": "fundamentals", "difficulty": "easy",
+                    "task_type": "implementation", "prompt": "Implement addition.",
+                    "starter_code": starter,
+                })
+                self.assertIn("Language:", prompt)
+                self.assertIn(starter, prompt)
+
     def test_torch_checkpoint_pipeline_generates_and_evaluates(self):
         from unittest.mock import patch
         from src.origin.architect_benchmark import run_architect_torch_checkpoint_benchmark
