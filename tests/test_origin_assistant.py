@@ -9,6 +9,8 @@ from src.origin import (
     OriginAssistant,
     create_architect_handler,
     create_verified_architect_handler,
+    create_improving_verified_architect_handler,
+    ArchitectLessonStore,
     TransformerLanguageModel,
 )
 
@@ -120,6 +122,69 @@ class OriginAssistantTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             OriginAssistant(self.session, architect_handler="not callable")
 
+
+
+    def test_improving_verified_architect_is_connected_to_origin_assistant(self):
+        generation_prompts = []
+        evaluations = []
+
+        def fake_generator(model, tokenizer, prompt, **settings):
+            generation_prompts.append(prompt)
+            if "Improvement Planner" in prompt:
+                import json
+                plans = [{
+                    "title": "Correct addition", "hypothesis": "The current implementation subtracts",
+                    "change": "Replace subtraction with addition", "expected_benefit": "Pass addition behavior",
+                    "risk": "Low", "validation_focus": "Positive and negative integer inputs",
+                }]
+                return prompt + json.dumps(plans)
+            if "Improvement Implementer" in prompt:
+                import json
+                return prompt + json.dumps({"main.py": "def add(a, b): return a + b\n"})
+            return prompt + '{"main.py": "def add(a, b): return a - b\n"}'
+
+        def task_provider(message, *, language, history):
+            return {
+                "id": "integrated-add", "language": language or "python",
+                "prompt": message,
+                "category": "fundamentals",
+                "tests": "import unittest\nfrom candidate import add\nclass T(unittest.TestCase):\n def test_add(self): self.assertEqual(add(2, 3), 5)\n",
+            }
+
+        def evaluator(language, files, *, timeout_seconds):
+            evaluations.append(files["main.py"])
+            passed = "a + b" in files["main.py"]
+            return {
+                "passed": passed,
+                "status": "passed" if passed else "compile_or_test_failed",
+                "return_code": 0 if passed else 1,
+                "stderr": "" if passed else "AssertionError: expected 5 actual -1",
+            }
+
+        lessons = ArchitectLessonStore(Path(self.temp.name) / "architect-lessons.json")
+        handler = create_improving_verified_architect_handler(
+            self.model, self.tokenizer,
+            task_provider=task_provider,
+            generator=fake_generator,
+            evaluator=evaluator,
+            lesson_store=lessons,
+            max_candidates=1,
+        )
+        assistant = OriginAssistant(self.session, architect_handler=handler)
+        result = assistant.handle("Pythonで加算関数を作って")
+
+        self.assertEqual(result["mode"], "architect")
+        self.assertTrue(result["verified"])
+        self.assertTrue(result["improvement_enabled"])
+        self.assertTrue(result["improvement_report"]["accepted"])
+        self.assertIn("a + b", result["project_files"]["main.py"])
+        self.assertEqual(len(generation_prompts), 3)
+        self.assertEqual(len(evaluations), 3)
+        remembered = lessons.retrieve(
+            language="python", category="fundamentals",
+            diagnostic="AssertionError: expected 5 actual -1",
+        )
+        self.assertEqual(len(remembered), 1)
 
     def test_verified_architect_generates_and_checks_multifile_project(self):
         generated = []
