@@ -140,6 +140,37 @@ class ArchitectLessonStore:
                 os.unlink(temporary)
         return lesson
 
+    def retrieve_for_task(
+        self, *, language: str, category: str, limit: int = 5
+    ) -> list[dict[str, Any]]:
+        """Retrieve verified repair strategies relevant to a task before diagnosis.
+
+        Exact-category lessons rank first; other lessons for the same language
+        remain available as general guidance. No unverified records are returned.
+        """
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
+            raise ValueError("limit must be between 1 and 10")
+        language = _text(language, "language").lower()
+        category = _text(category, "category").lower()
+        lessons = [
+            item for item in self._read()
+            if item.get("verified") is True and item.get("language") == language
+        ]
+        lessons.sort(key=lambda item: (
+            item.get("category") != category,
+            item.get("failure_class", ""),
+            item.get("id", ""),
+        ))
+        return [
+            {
+                "failure_class": item["failure_class"],
+                "repair_strategy": item["repair_strategy"],
+                "verification": dict(item["verification"]),
+                "category_match": item["category"] == category,
+            }
+            for item in lessons[:limit]
+        ]
+
     def retrieve(self, *, language: str, category: str, diagnostic: str, limit: int = 3) -> list[dict[str, Any]]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
             raise ValueError("limit must be between 1 and 10")
