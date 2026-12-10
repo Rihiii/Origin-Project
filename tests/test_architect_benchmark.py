@@ -268,12 +268,13 @@ class ArchitectBenchmarkTests(unittest.TestCase):
         fence = chr(96) * 3
         samples = {
             "java": fence + "java\npublic class A {}\n" + fence,
-            "csharp": fence + "csharp\\npublic class A {}\n" + fence,
+            "csharp": fence + "csharp\npublic class A {}\n" + fence,
             "cpp": fence + "cpp\nint main() { return 0; }\n" + fence,
         }
         for language, response in samples.items():
             with self.subTest(language=language):
                 self.assertNotIn(fence, extract_python_code(response))
+
     def test_generate_solutions_uses_deterministic_settings_and_records_empty(self):
         from src.origin.architect_benchmark import generate_architect_solutions
         self.tasks[0]["starter_code"] = "def add(a, b):\\n    pass\\n"
