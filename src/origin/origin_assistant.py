@@ -171,6 +171,8 @@ def create_verified_architect_handler(
     }
 
     def run_generation(prompt: str) -> str:
+        if len(tokenizer.encode(prompt)) > model.context_size:
+            raise ValueError("Architect prompt exceeds the model context window; shorten the task or increase context_size.")
         result = generator(
             model, tokenizer, prompt,
             max_new_tokens=max_new_tokens,
@@ -243,16 +245,21 @@ def create_verified_architect_handler(
         project_files = validate_polyglot_project(language_id, project_files)
 
         improvement_report = None
+        improvement_memory_warning = None
         if improvement_candidates:
             def improvement_planner(improvement_task, baseline_result):
+                nonlocal improvement_memory_warning
                 lessons = []
                 if lesson_store is not None:
-                    lessons = lesson_store.retrieve(
-                        language=language_id,
-                        category=normalized_task.get("category", "general"),
-                        diagnostic=str(baseline_result.get("diagnostic", "")),
-                        limit=3,
-                    )
+                    try:
+                        lessons = lesson_store.retrieve(
+                            language=language_id,
+                            category=normalized_task.get("category", "general"),
+                            diagnostic=str(baseline_result.get("diagnostic", "")),
+                            limit=3,
+                        )
+                    except Exception as error:
+                        improvement_memory_warning = f"{type(error).__name__}: {error}"[:1000]
                 planner_prompt = (
                     "You are ORIGIN Architect Improvement Planner. Analyze the existing project and "
                     "propose distinct, testable improvements. Do not write code or claim success.\n"
@@ -297,6 +304,8 @@ def create_verified_architect_handler(
                 max_candidates=improvement_candidates,
                 timeout_seconds=timeout_seconds,
             )
+            if improvement_memory_warning:
+                improvement_report["lesson_memory_warning"] = improvement_memory_warning
             if improvement_report["accepted"]:
                 project_files = dict(improvement_report["project_files"])
                 if lesson_store is not None and not improvement_report["baseline"]["passed"]:
