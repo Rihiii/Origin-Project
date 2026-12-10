@@ -299,8 +299,8 @@ class ReasoningEngine:
         if accepted and self.memory_store is not None:
             evidence_text = "; ".join(best["evaluation"]["evidence"])[:1200]
             memory_content = (
-                f"Problem: {problem[:1200]}\\n"
-                f"Verified answer: {best['answer'][:2000]}\\n"
+                f"Problem: {problem[:1200]}\n"
+                f"Verified answer: {best['answer'][:2000]}\n"
                 f"Evaluator evidence: {evidence_text}"
             )[:4000]
             memory_record = self.memory_store.add(
@@ -321,7 +321,7 @@ class ReasoningEngine:
             diagnostic_text = "; ".join(item for item in diagnostics if item)[:1000]
             if diagnostic_text:
                 self.memory_store.add(
-                    f"Unverified problem: {problem[:800]}\\nDiagnostic: {diagnostic_text}",
+                    f"Unverified problem: {problem[:800]}\nDiagnostic: {diagnostic_text}",
                     category="reasoning_diagnostics",
                     tags=["unverified", "diagnostic"],
                     importance=2,
