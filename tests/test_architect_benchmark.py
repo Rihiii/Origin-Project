@@ -438,7 +438,9 @@ class ArchitectBenchmarkTests(unittest.TestCase):
 
         def generator(prompt, **settings):
             prompts.append(prompt)
-            return "```java\\npublic class Calculator { public static int add(int a, int b) { return a + b; } }\\n```"
+            return """```java
+public class Calculator { public static int add(int a, int b) { return a + b; } }
+```"""
 
         solutions, report = generate_architect_solutions([java_task], generator)
         self.assertIn("java-calculator", solutions)
