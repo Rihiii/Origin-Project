@@ -97,11 +97,11 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
                         "acceptance_criteria": ["Trusted tests pass"],
                         "steps": ["Implement", "Verify"],
                     })
-                candidate_index = prompt.split("candidate: ")[1].split("\\n")[0]
+                candidate_index = prompt.split("candidate: ")[1].split("\n")[0]
                 if run_number["value"] == 1 and candidate_index == "1":
-                    source = "def add(a, b): return a - b\\n"
+                    source = "def add(a, b): return a - b\n"
                 else:
-                    source = "def add(a, b): return a + b\\n"
+                    source = "def add(a, b): return a + b\n"
                 return prompt + json.dumps({"main.py": source})
 
             def task_provider(message, *, language, history):
