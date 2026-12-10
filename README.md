@@ -1891,3 +1891,36 @@ python examples/compare_origin_reasoning.py --baseline checkpoints/origin.pt --c
 出力先には `baseline.json`、`candidate.json`、`experiment.json` が作成されます。昇格ゲートが通っても自動デプロイは行いません。候補は最後に独立Testセットで確認する必要があります。
 
 **現在の実行状況:** このリポジトリのGitHub上には、比較に使える実チェックポイントがまだ確認できていません。そのため、比較CLIとテストは追加しましたが、実モデル同士のスコア比較は未実施です。実行時にはベースラインと候補のチェックポイントが必要です。
+
+## Phase 35 — Architectの検証済み修正知識
+
+Architectの修正ループに、成功が確認された修正パターンだけを再利用する知識ストアを追加しました。
+
+- `src/origin/architect_lessons.py` の `ArchitectLessonStore` が知識をJSONで保存
+- 構文、未定義シンボル、型不一致、動作不一致、実行時エラー、性能・タイムアウト、ビルド設定を分類
+- 過去の知識は同じ言語・失敗分類に合う場合だけ、次の修正プロンプトに最大3件提示
+- テストに合格した評価結果（`passed=true` かつ `status=passed`）だけ登録可能
+- 失敗した候補、ソースコード、テストハーネス、テスト本文は知識ストアへ保存しない
+- 同じ失敗パターンは重複登録せず、最大500件を保持
+- JSONは一時ファイル経由で原子的に置き換え
+
+### 利用例
+
+```python
+from src.origin.architect_lessons import ArchitectLessonStore
+from src.origin.architect_repair import repair_architect_project
+
+lessons = ArchitectLessonStore("data/architect/verified_lessons.json")
+report = repair_architect_project(
+    task,
+    project_files,
+    generate=generate,
+    evaluate=evaluate,
+    max_attempts=2,
+    lesson_store=lessons,
+)
+```
+
+知識ストアは修正ループに任意で接続します。未接続時は従来どおり動作します。知識は修正方針の参考情報であり、正しさの根拠は毎回ホスト側のテスト評価です。保存された修正パターンが新しい課題にも必ず有効とは限らないため、必ず再コンパイル・再テストします。
+
+**限界:** 現段階は検証済み修正パターンの蓄積であり、モデルの重みを更新する学習ではありません。実際の推論能力の向上は、独立したベンチマークで別途測定します。
