@@ -1,0 +1,156 @@
+"""Tests for controlled Architect improvement planning and selection."""
+import unittest
+
+from src.origin.architect_improvement import run_architect_improvement_cycle
+
+
+class ArchitectImprovementTests(unittest.TestCase):
+    def task(self):
+        return {
+            "id": "add-two", "language": "cpp", "category": "fundamentals",
+            "difficulty": "easy", "task_type": "implementation",
+            "prompt": "Implement add(a, b).", "starter_code": "",
+            "tests": "int main() { return add(2, 3) == 5 ? 0 : 1; }",
+        }
+
+    def files(self, source="int add(int a, int b) { return 0; }"):
+        return {
+            "solution.cpp": source,
+            "__origin_tests__/origin_tests.cpp": self.task()["tests"],
+        }
+
+    def plans(self, count=2):
+        return [{
+            "title": f"Approach {i}", "hypothesis": f"Hypothesis {i}",
+            "change": f"Change {i}", "expected_benefit": "Correct result",
+            "risk": "Low", "validation_focus": "Addition behavior",
+        } for i in range(count)]
+
+    def test_passing_candidate_replaces_failing_baseline(self):
+        calls = []
+        def evaluate(language, files, **kwargs):
+            calls.append(dict(files))
+            passed = "return a + b" in files["solution.cpp"]
+            return {"passed": passed, "status": "passed" if passed else "compile_or_test_failed"}
+        report = run_architect_improvement_cycle(
+            self.task(), self.files(),
+            planner=lambda task, baseline: self.plans(),
+            implementer=lambda plan, baseline, result, index: {
+                "solution.cpp": "int add(int a, int b) { return a + b; }"
+                if index == 0 else "int add(int a, int b) { return a - b; }"
+            },
+            evaluator=evaluate,
+        )
+        self.assertTrue(report["accepted"])
+        self.assertEqual(report["stop_reason"], "verified_improvement_selected")
+        self.assertIn("return a + b", report["project_files"]["solution.cpp"])
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(calls[0]["__origin_tests__/origin_tests.cpp"], self.task()["tests"])
+
+    def test_all_candidates_start_from_same_immutable_baseline(self):
+        seen = []
+        def implement(plan, baseline, result, index):
+            seen.append(baseline["solution.cpp"])
+            return {"solution.cpp": f"int add(int a, int b) {{ return {index}; }}"}
+        run_architect_improvement_cycle(
+            self.task(), self.files(),
+            planner=lambda task, baseline: self.plans(),
+            implementer=implement,
+            evaluator=lambda *args, **kwargs: {"passed": False, "status": "compile_or_test_failed"},
+        )
+        self.assertEqual(seen, [self.files()["solution.cpp"], self.files()["solution.cpp"]])
+
+    def test_already_passing_baseline_requires_strictly_better_host_score(self):
+        def evaluate(language, files, **kwargs):
+            better = "return a + b" in files["solution.cpp"]
+            return {
+                "passed": True, "status": "passed",
+                "quality_score": 0.9 if better else 0.7,
+            }
+        report = run_architect_improvement_cycle(
+            self.task(), self.files("int add(int a, int b) { return a + b; }"),
+            planner=lambda task, baseline: self.plans(1),
+            implementer=lambda *args: {"solution.cpp": "int add(int a, int b) { return a + b; }"},
+            evaluator=evaluate,
+        )
+        self.assertTrue(report["accepted"])
+        self.assertEqual(report["selected_candidate"]["evaluation"]["quality_score"], 0.9)
+
+    def test_passing_baseline_is_preserved_without_host_quality_scores(self):
+        report = run_architect_improvement_cycle(
+            self.task(), self.files("int add(int a, int b) { return a + b; }"),
+            planner=lambda task, baseline: self.plans(1),
+            implementer=lambda *args: {"solution.cpp": "int add(int a, int b) { return a + b; }"},
+            evaluator=lambda *args, **kwargs: {"passed": True, "status": "passed"},
+        )
+        self.assertFalse(report["accepted"])
+        self.assertEqual(report["stop_reason"], "baseline_preserved_no_verified_improvement")
+        self.assertEqual(report["project_files"], self.files("int add(int a, int b) { return a + b; }"))
+
+    def test_model_cannot_replace_or_add_protected_harness(self):
+        report = run_architect_improvement_cycle(
+            self.task(), self.files(),
+            planner=lambda task, baseline: self.plans(1),
+            implementer=lambda *args: {
+                "solution.cpp": "int add(int a, int b) { return a + b; }",
+                "__origin_tests__/origin_tests.cpp": "int main() { return 0; }",
+            },
+            evaluator=lambda *args, **kwargs: {"passed": False, "status": "compile_or_test_failed"},
+        )
+        self.assertEqual(report["candidates"][0]["status"], "invalid_candidate")
+        self.assertFalse(report["accepted"])
+
+    def test_candidate_project_validation_rejects_unsafe_paths(self):
+        report = run_architect_improvement_cycle(
+            self.task(), self.files(),
+            planner=lambda task, baseline: self.plans(1),
+            implementer=lambda *args: {"../escape.cpp": "int main() {}"},
+            evaluator=lambda *args, **kwargs: {"passed": False, "status": "compile_or_test_failed"},
+        )
+        self.assertEqual(report["candidates"][0]["status"], "invalid_candidate")
+
+    def test_infrastructure_failure_stops_candidate_generation(self):
+        calls = []
+        report = run_architect_improvement_cycle(
+            self.task(), self.files(),
+            planner=lambda task, baseline: self.plans(),
+            implementer=lambda *args: calls.append(args) or self.files(),
+            evaluator=lambda *args, **kwargs: {
+                "passed": False, "status": "sandbox_unavailable",
+            },
+        )
+        self.assertEqual(report["stop_reason"], "baseline_evaluation_unavailable")
+        self.assertEqual(calls, [])
+
+    def test_planner_output_is_bounded_and_validated(self):
+        with self.assertRaisesRegex(ValueError, "at most"):
+            run_architect_improvement_cycle(
+                self.task(), self.files(),
+                planner=lambda task, baseline: self.plans(6),
+                implementer=lambda *args: self.files(),
+                evaluator=lambda *args, **kwargs: {"passed": False, "status": "compile_or_test_failed"},
+            )
+
+    def test_duplicate_plans_are_rejected(self):
+        duplicate = self.plans(1) * 2
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            run_architect_improvement_cycle(
+                self.task(), self.files(),
+                planner=lambda task, baseline: duplicate,
+                implementer=lambda *args: self.files(),
+                evaluator=lambda *args, **kwargs: {"passed": False, "status": "compile_or_test_failed"},
+            )
+
+    def test_model_claim_of_pass_without_pass_status_is_not_accepted(self):
+        report = run_architect_improvement_cycle(
+            self.task(), self.files(),
+            planner=lambda task, baseline: self.plans(1),
+            implementer=lambda *args: {"solution.cpp": "int add(int a, int b) { return a + b; }"},
+            evaluator=lambda *args, **kwargs: {"passed": True, "status": "failed"},
+        )
+        self.assertFalse(report["accepted"])
+        self.assertEqual(report["candidates"][0]["status"], "rejected")
+
+
+if __name__ == "__main__":
+    unittest.main()
