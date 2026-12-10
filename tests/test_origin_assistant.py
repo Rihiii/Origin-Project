@@ -8,6 +8,7 @@ from src.origin import (
     ConversationSession,
     OriginAssistant,
     create_architect_handler,
+    create_verified_architect_handler,
     TransformerLanguageModel,
 )
 
@@ -118,6 +119,117 @@ class OriginAssistantTests(unittest.TestCase):
             OriginAssistant(object())
         with self.assertRaises(TypeError):
             OriginAssistant(self.session, architect_handler="not callable")
+
+
+    def test_verified_architect_generates_and_checks_multifile_project(self):
+        generated = []
+
+        def fake_generator(model, tokenizer, prompt, **settings):
+            generated.append(prompt)
+            return prompt + '{"main.py": "def add(a, b):\\n    return a + b\\n", "math_utils.py": "def twice(x):\\n    return x * 2\\n"}'
+
+        def task_provider(message, *, language, history):
+            return {
+                "id": "trusted-add",
+                "language": language or "python",
+                "prompt": message,
+                "tests": "import unittest\\nfrom candidate import add\\nclass AddTests(unittest.TestCase):\\n    def test_add(self): self.assertEqual(add(2, 3), 5)\\n",
+            }
+
+        def evaluator(language, files, *, timeout_seconds):
+            self.assertEqual(language, "python")
+            self.assertIn("__origin_tests__/test_project.py", files)
+            self.assertIn("math_utils.py", files)
+            return {"passed": True, "status": "passed", "return_code": 0, "stdout": "OK", "stderr": ""}
+
+        handler = create_verified_architect_handler(
+            self.model, self.tokenizer, task_provider=task_provider,
+            generator=fake_generator, evaluator=evaluator,
+        )
+        assistant = OriginAssistant(self.session, architect_handler=handler)
+        result = assistant.handle("Pythonで加算モジュールを作って")
+
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["execution_status"], "passed")
+        self.assertEqual(result["engine"], "origin_architect_verified")
+        self.assertIn("main.py", result["project_files"])
+        self.assertNotIn("__origin_tests__/test_project.py", result["project_files"])
+        self.assertEqual(len(generated), 1)
+
+    def test_verified_architect_repairs_compile_or_test_failure(self):
+        generation_count = []
+        evaluations = []
+
+        def fake_generator(model, tokenizer, prompt, **settings):
+            generation_count.append(prompt)
+            if len(generation_count) == 1:
+                files = {"main.py": "def add(a, b): return a - b\\n"}
+            else:
+                files = {"main.py": "def add(a, b): return a + b\\n"}
+            import json
+            return prompt + json.dumps(files)
+
+        def task_provider(message, *, language, history):
+            return {
+                "id": "repair-add", "language": "python", "prompt": message,
+                "tests": "import unittest\\nfrom candidate import add\\nclass AddTests(unittest.TestCase):\\n    def test_add(self): self.assertEqual(add(2, 3), 5)\\n",
+            }
+
+        def evaluator(language, files, *, timeout_seconds):
+            evaluations.append(files["main.py"])
+            if len(evaluations) == 1:
+                return {"passed": False, "status": "compile_or_test_failed", "return_code": 1, "stderr": "AssertionError"}
+            return {"passed": True, "status": "passed", "return_code": 0, "stderr": ""}
+
+        handler = create_verified_architect_handler(
+            self.model, self.tokenizer, task_provider=task_provider,
+            generator=fake_generator, evaluator=evaluator, max_repair_attempts=1,
+        )
+        result = handler("Pythonで加算関数を作って", language="python", history=[])
+
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["repair_attempts"], 1)
+        self.assertEqual(len(evaluations), 2)
+        self.assertIn("a + b", result["project_files"]["main.py"])
+
+    def test_verified_architect_does_not_repair_when_sandbox_unavailable(self):
+        calls = []
+
+        def fake_generator(model, tokenizer, prompt, **settings):
+            calls.append(prompt)
+            return prompt + '{"main.py": "print(1)\\n"}'
+
+        def task_provider(message, *, language, history):
+            return {
+                "id": "sandbox-check", "language": "python", "prompt": message,
+                "tests": "import unittest\\nclass SmokeTests(unittest.TestCase):\\n    def test_ok(self): self.assertTrue(True)\\n",
+            }
+
+        def evaluator(language, files, *, timeout_seconds):
+            return {"passed": False, "status": "sandbox_unavailable", "return_code": None, "stderr": "Docker unavailable"}
+
+        handler = create_verified_architect_handler(
+            self.model, self.tokenizer, task_provider=task_provider,
+            generator=fake_generator, evaluator=evaluator, max_repair_attempts=2,
+        )
+        result = handler("Pythonで簡単なプログラムを作って", language="python", history=[])
+
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["execution_status"], "sandbox_unavailable")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["repair_attempts"], 0)
+
+    def test_verified_architect_requires_host_supplied_test_harness(self):
+        handler = create_verified_architect_handler(
+            self.model, self.tokenizer,
+            task_provider=lambda message, *, language, history: {
+                "id": "missing-tests", "language": "python", "prompt": message,
+            },
+            generator=lambda *args, **kwargs: "{}",
+            evaluator=lambda *args, **kwargs: {"passed": True, "status": "passed"},
+        )
+        with self.assertRaises(ValueError):
+            handler("Pythonで関数を作って", language="python", history=[])
 
 
 if __name__ == "__main__":
