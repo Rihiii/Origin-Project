@@ -29,6 +29,18 @@ LANGUAGE_IMAGES = {
     "csharp": "mcr.microsoft.com/dotnet/sdk:8.0",
     "cpp": "gcc:14.2.0",
 }
+
+LANGUAGE_ALIASES = {"c#": "csharp", "c++": "cpp", "c-sharp": "csharp"}
+
+
+def normalize_language(language: str) -> str:
+    """Normalize canonical language IDs and common display labels."""
+    if not isinstance(language, str):
+        raise ValueError(f"unsupported language: {language!r}; expected one of {sorted(LANGUAGE_IMAGES)}")
+    normalized = LANGUAGE_ALIASES.get(language.strip().lower(), language.strip().lower())
+    if normalized not in LANGUAGE_IMAGES:
+        raise ValueError(f"unsupported language: {language!r}; expected one of {sorted(LANGUAGE_IMAGES)}")
+    return normalized
 MAX_PROJECT_FILES = 64
 MAX_PROJECT_BYTES = 48_000
 MAX_TEST_BYTES = 32_000
@@ -37,11 +49,7 @@ TEST_PREFIX = "__origin_tests__/"
 
 def validate_polyglot_project(language: str, files: Mapping[str, str]) -> dict[str, str]:
     """Validate safe relative paths, source extensions, and language test contract."""
-    if not isinstance(language, str):
-        raise ValueError(f"unsupported language: {language!r}; expected one of {sorted(LANGUAGE_IMAGES)}")
-    language = {"c#": "csharp", "c++": "cpp", "c-sharp": "csharp"}.get(language.strip().lower(), language.strip().lower())
-    if language not in LANGUAGE_IMAGES:
-        raise ValueError(f"unsupported language: {language!r}; expected one of {sorted(LANGUAGE_IMAGES)}")
+    language = normalize_language(language)
     if not isinstance(files, Mapping) or not files:
         raise ValueError("project files must be a non-empty path-to-source mapping")
     if len(files) > MAX_PROJECT_FILES:
@@ -144,8 +152,8 @@ def evaluate_polyglot_project_sandboxed(
     docker_executable: str = "docker",
 ) -> dict[str, Any]:
     """Compile/run a validated multi-file project using a pinned language image."""
+    language = normalize_language(language)
     normalized = validate_polyglot_project(language, files)
-    language = language.lower()
     if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or not math.isfinite(timeout_seconds) or not 0 < timeout_seconds <= MAX_TIMEOUT_SECONDS:
         raise ValueError(f"timeout_seconds must be finite and between 0 and {MAX_TIMEOUT_SECONDS}")
     if not isinstance(docker_executable, str) or not docker_executable.strip():
