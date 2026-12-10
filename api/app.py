@@ -427,8 +427,23 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
 
     @app.get("/health")
     def health():
-        configured = Path(checkpoint_path).is_file() if inference_engine is None else True
-        return {"status": "ok", "service": "origin-api", "checkpoint_configured": configured}
+        architect_configured = (
+            "origin-architect" in inference_engines
+            or Path(architect_checkpoint).is_file()
+        )
+        oracle_configured = (
+            "origin-oracle" in inference_engines
+            or Path(oracle_checkpoint).is_file()
+        )
+        return {
+            "status": "ok",
+            "service": "origin-api",
+            "checkpoint_configured": architect_configured,
+            "models": {
+                "origin-architect": architect_configured,
+                "origin-oracle": oracle_configured,
+            },
+        }
 
     @app.get("/v1/models")
     def list_models(_: str = Depends(require_api_key)):
