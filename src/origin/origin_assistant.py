@@ -10,8 +10,104 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from .conversation import ConversationSession
+from .generation import generate_text
+from .instruction_tuning import format_instruction_prompt
 from .request_router import route_request
 
+
+
+def create_architect_handler(
+    model,
+    tokenizer,
+    *,
+    max_new_tokens: int = 512,
+    temperature: float = 0.2,
+    top_k: int | None = 1,
+    seed: int | None = 42,
+    generator: Callable[..., str] = generate_text,
+) -> Callable[..., dict[str, Any]]:
+    """Create a real model-backed Architect handler for single-response coding.
+
+    This generates source text only. It does not compile, execute, or repair code;
+    callers needing verification should connect the polyglot sandbox/repair loop.
+    The generator argument is injectable for tests and custom inference backends.
+    """
+    if not callable(generator):
+        raise TypeError("generator must be callable")
+    if not isinstance(max_new_tokens, int) or isinstance(max_new_tokens, bool) or not 1 <= max_new_tokens <= 8192:
+        raise ValueError("max_new_tokens must be an integer between 1 and 8192")
+    if not isinstance(temperature, (int, float)) or isinstance(temperature, bool) or temperature < 0:
+        raise ValueError("temperature must be a non-negative number")
+    if top_k is not None and (
+        not isinstance(top_k, int) or isinstance(top_k, bool) or top_k <= 0
+        or top_k > model.vocabulary_size
+    ):
+        raise ValueError("top_k must be between 1 and model vocabulary size")
+    if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
+        raise TypeError("seed must be an integer or None")
+
+    def handle(message: str, *, language: str | None, history: list[dict[str, str]]):
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("message must be a non-empty string")
+        if language not in {None, "python", "java", "csharp", "cpp"}:
+            raise ValueError("unsupported Architect language")
+        if not isinstance(history, list):
+            raise TypeError("history must be a list")
+        display_language = {
+            "python": "Python", "java": "Java", "csharp": "C#", "cpp": "C++",
+        }.get(language, "要件に最適な言語。指定が必要なら先に質問")
+        system = (
+            "You are ORIGIN Architect, a careful programming assistant. "
+            "Write correct, maintainable code and preserve existing interfaces. "
+            "Use the requested language exactly. If the language or requirements are "
+            "ambiguous, ask a concise clarification instead of inventing requirements. "
+            "Do not claim that code was compiled, executed, tested, or verified. "
+            "When returning code, include complete source and any necessary imports."
+        )
+        instruction = (
+            f"プログラミング依頼に対応してください。指定言語: {display_language}。"
+            "共有会話履歴と最新の依頼を確認し、必要な場合は確認質問をしてください。"
+        )
+        recent = history[-8:]
+        def compose(turns):
+            transcript = []
+            for turn in turns:
+                role = "ユーザー" if turn.get("role") == "user" else "ORIGIN"
+                transcript.append(f"### {role}:\n{turn.get('content', '')}")
+            context = "### システム指示:\n" + system
+            if transcript:
+                context += "\n### 共有履歴:\n" + "\n".join(transcript)
+            return format_instruction_prompt(instruction, context) + (
+                f"### 最新の依頼:\n{message.strip()}\n### ORIGIN Architect:\n"
+            )
+        prompt = compose(recent)
+        trimmed = False
+        while recent and len(tokenizer.encode(prompt)) > model.context_size:
+            recent = recent[2:] if len(recent) >= 2 else []
+            trimmed = True
+            prompt = compose(recent)
+        generated = generator(
+            model, tokenizer, prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_k=top_k,
+            seed=seed,
+        )
+        if not isinstance(generated, str):
+            raise TypeError("Architect generator must return text")
+        answer = generated[len(prompt):].strip() if generated.startswith(prompt) else generated.strip()
+        if not answer:
+            answer = "コードを生成できませんでした。要件をもう少し詳しく教えてください。"
+        return {
+            "answer": answer,
+            "engine": "origin_architect_model",
+            "language": language,
+            "execution_status": "not_run",
+            "prompt_was_truncated": trimmed or len(tokenizer.encode(prompt)) > model.context_size,
+            "verification_note": "この回答のコードは自動コンパイル・実行・テストされていません。",
+        }
+
+    return handle
 
 class OriginAssistant:
     """Route messages to a conversation model or an injected Architect handler.
