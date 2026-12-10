@@ -1507,3 +1507,20 @@ iOSアプリのチャット経路を、端末内のローカル推論からPytho
 起動方法、チェックポイント指定、管理者キーからiOS用APIキーを発行する手順、HTTPS運用上の注意は [docs/ORIGIN_API.md](docs/ORIGIN_API.md) を参照してください。
 
 **現在の制限:** iOSクライアントは非ストリーミングJSON応答を使用します。公開HTTPSサーバーのデプロイ、実際のチェックポイント配置、実機からの接続確認はサーバー環境が必要です。GitHub ActionsのiOSビルド成功だけでは公開APIの稼働を意味しません。次段階ではストリーミング応答、API接続テスト、実機通信確認を追加します。
+
+
+## ORIGIN会話エンジン — 基本会話プロンプト
+
+既存の `ConversationSession` に、一般的な会話を目的とした既定のシステム指示を追加しました。挨拶・雑談・質問・相談・学習支援に対応する方針、分からないことを断定しない方針、会話履歴を参照する方針をモデル入力へ含めます。
+
+```python
+from src.origin import ConversationSession
+
+chat = ConversationSession(model, tokenizer, history_path="data/chat/history.json")
+result = chat.reply("こんにちは！", max_new_tokens=120)
+print(result["answer"])
+```
+
+独自の振る舞いは `system_prompt="..."` で指定できます。会話履歴は従来どおり保存・再読み込みされます。
+
+**重要な制約:** システム指示を入力に追加することは、会話能力そのものを学習済みにすることではありません。返答品質はロードしたチェックポイントと学習データに依存します。自然な雑談や幅広い質問への対応には、良質で多様な対話データによる学習と、未学習の会話を使った評価が引き続き必要です。
