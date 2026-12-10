@@ -141,6 +141,7 @@ def repair_architect_project(
         raise TypeError("project_files must map relative paths to source text")
     current = validate_polyglot_project(language, dict(project_files))
     attempts = []
+    lesson_memory_warning = None
     result = evaluate(language, current, timeout_seconds=timeout_seconds)
     if not isinstance(result, Mapping):
         raise TypeError("evaluator must return a mapping")
@@ -193,7 +194,11 @@ def repair_architect_project(
         if result.get("passed"):
             stop_reason = "repaired_and_passed"
             if lesson_store is not None:
-                lesson_store.add_verified_lesson(language=language, category=normalized_task.get("category", "general"), diagnostic=_safe_diagnostics(previous_failure).get("stderr", ""), evaluator_result=result)
+                try:
+                    lesson_store.add_verified_lesson(language=language, category=normalized_task.get("category", "general"), diagnostic=_safe_diagnostics(previous_failure).get("stderr", ""), evaluator_result=result)
+                except Exception as error:
+                    # Knowledge persistence is auxiliary: never turn a verified repair into a failed repair.
+                    lesson_memory_warning = f"{type(error).__name__}: {error}"[:1000]
             break
         if result.get("status") != "compile_or_test_failed":
             break
@@ -210,4 +215,5 @@ def repair_architect_project(
         "attempts": attempts,
         "project_files": current,
         "note": "Interactive repair result; do not use this loop to tune against a held-out final test split.",
+        **({"lesson_memory_warning": lesson_memory_warning} if lesson_memory_warning else {}),
     }
