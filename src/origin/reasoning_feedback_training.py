@@ -143,7 +143,10 @@ def train_reviewed_reasoning_feedback(
             # Hard-link-free atomic rename within the same filesystem.
             if destination.exists():
                 raise FileExistsError(f"checkpoint appeared during training: {destination}")
-            temporary_checkpoint.replace(destination)
+            # os.link creates the destination atomically and fails if it exists;
+            # unlike replace(), it cannot clobber a checkpoint created concurrently.
+            os.link(temporary_checkpoint, destination)
+            temporary_checkpoint.unlink()
         candidate_hash = _sha256(destination if accepted else temporary_checkpoint)
         report = {
             "format": "origin-reviewed-reasoning-feedback-training",
