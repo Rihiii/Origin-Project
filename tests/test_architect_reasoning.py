@@ -1,0 +1,124 @@
+import json
+import unittest
+
+from src.origin import CharacterTokenizer, TransformerLanguageModel
+from src.origin.architect_reasoning import create_reasoning_architect_handler
+
+
+class ReasoningArchitectIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.tokenizer = CharacterTokenizer(["seed text"])
+        self.model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=4096,
+            model_dimension=4, num_heads=2, seed=13,
+        )
+
+    def test_plans_compares_candidates_and_returns_verified_project(self):
+        generated_prompts = []
+        evaluations = []
+
+        def fake_generator(model, tokenizer, prompt, **settings):
+            generated_prompts.append(prompt)
+            if "Reasoning Planner" in prompt:
+                response = {
+                    "objective": "Implement add",
+                    "constraints": ["Keep function signature"],
+                    "unknowns": [],
+                    "acceptance_criteria": ["Trusted tests pass"],
+                    "steps": ["Inspect", "Implement", "Test"],
+                }
+            else:
+                candidate_index = prompt.split("candidate: ")[1].split("\n")[0]
+                response = {"main.py": "def add(a, b):\n    return a + b\n"}
+                if candidate_index == "1":
+                    response = {"main.py": "def add(a, b):\n    return a - b\n"}
+            return prompt + json.dumps(response)
+
+        def task_provider(message, *, language, history):
+            return {
+                "id": "add-task", "language": language or "python",
+                "prompt": message, "tests": "trusted tests",
+            }
+
+        def evaluator(language, files, *, timeout_seconds):
+            evaluations.append(files["main.py"])
+            return {
+                "passed": "a + b" in files["main.py"],
+                "status": "passed" if "a + b" in files["main.py"] else "compile_or_test_failed",
+                "return_code": 0 if "a + b" in files["main.py"] else 1,
+                "stderr": "" if "a + b" in files["main.py"] else "assertion failed",
+            }
+
+        handler = create_reasoning_architect_handler(
+            self.model, self.tokenizer, task_provider=task_provider,
+            generator=fake_generator, evaluator=evaluator,
+        )
+        result = handler("Pythonで加算関数を作って", language="python", history=[])
+
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["engine"], "origin_architect_reasoning")
+        self.assertEqual(len(evaluations), 2)
+        self.assertEqual(result["execution_status"], "passed")
+        self.assertIn("main.py", result["project_files"])
+        self.assertEqual(result["reasoning"]["selected_candidate"]["approach"],
+                         "modular implementation emphasizing edge cases and maintainability")
+        self.assertTrue(any("Reasoning Planner" in p for p in generated_prompts))
+
+    def test_untrusted_model_test_files_are_rejected(self):
+        def fake_generator(model, tokenizer, prompt, **settings):
+            if "Reasoning Planner" in prompt:
+                return prompt + json.dumps({
+                    "objective": "x", "constraints": [], "unknowns": [],
+                    "acceptance_criteria": ["pass"], "steps": ["implement"],
+                })
+            return prompt + json.dumps({
+                "__origin_tests__/test_project.py": "print('fake')",
+                "main.py": "print('hello')",
+            })
+
+        handler = create_reasoning_architect_handler(
+            self.model, self.tokenizer,
+            task_provider=lambda message, *, language, history: {
+                "id": "safe", "language": "python", "prompt": message,
+                "tests": "trusted tests",
+            },
+            generator=fake_generator,
+            evaluator=lambda *a, **k: {"passed": True, "status": "passed"},
+        )
+        result = handler("Pythonでコードを作って", language="python", history=[])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["execution_status"], "invalid_candidate")
+
+    def test_sandbox_unavailable_stops_additional_candidate_generation(self):
+        generated = []
+
+        def fake_generator(model, tokenizer, prompt, **settings):
+            generated.append(prompt)
+            if "Reasoning Planner" in prompt:
+                return prompt + json.dumps({
+                    "objective": "x", "constraints": [], "unknowns": [],
+                    "acceptance_criteria": ["pass"], "steps": ["implement"],
+                })
+            return prompt + json.dumps({"main.py": "print('x')"})
+
+        handler = create_reasoning_architect_handler(
+            self.model, self.tokenizer,
+            task_provider=lambda message, *, language, history: {
+                "id": "offline", "language": "python", "prompt": message,
+                "tests": "trusted tests",
+            },
+            generator=fake_generator,
+            evaluator=lambda *a, **k: {
+                "passed": False, "status": "sandbox_unavailable",
+                "return_code": None, "stderr": "Docker not available",
+            },
+            candidate_count=3, max_attempts=3,
+        )
+        result = handler("Pythonでコードを作って", language="python", history=[])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["execution_status"], "sandbox_unavailable")
+        self.assertEqual(len(generated), 2)  # one plan + one candidate, then stop
+
+
+if __name__ == "__main__":
+    unittest.main()
