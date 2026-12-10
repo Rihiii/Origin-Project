@@ -79,7 +79,7 @@ def train_reviewed_reasoning_feedback(
         for dialogue in iter_dialogue_dataset(split_dir / "train.jsonl"):
             for message in dialogue["messages"]:
                 yield ROLE_PREFIX[message["role"]] + message["content"] + (
-                    "\\n" if message["role"] != "assistant" else ""
+                    "\n" if message["role"] != "assistant" else ""
                 )
 
     if resume is not None:
@@ -140,7 +140,7 @@ def train_reviewed_reasoning_feedback(
             raise RuntimeError("PyTorch trainer did not produce its candidate checkpoint")
         accepted = bool(training.get("accepted"))
         if accepted:
-            # Hard-link-free atomic rename within the same filesystem.
+            # Atomic create-if-absent promotion on the same filesystem.
             if destination.exists():
                 raise FileExistsError(f"checkpoint appeared during training: {destination}")
             # os.link creates the destination atomically and fails if it exists;
@@ -180,7 +180,7 @@ def train_reviewed_reasoning_feedback(
             report_file.parent.mkdir(parents=True, exist_ok=True)
             temporary_report = report_file.with_suffix(report_file.suffix + ".tmp")
             temporary_report.write_text(
-                json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\\n",
+                json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
                 encoding="utf-8",
             )
             temporary_report.replace(report_file)
