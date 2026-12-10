@@ -1767,3 +1767,38 @@ write_approved_reasoning_feedback(
 - 未承認アイテムは学習用JSONLに出力されません。
 - 出力データにはモデルの誤答を正解ターゲットとして含めません。
 - この段階では学習処理を自動実行しません。承認済みデータを既存の学習パイプラインへ接続する前に、重複・分割漏洩・データ品質の追加監査が必要です。
+
+## Phase 31 — 人手レビュー済み推論データの監査・学習形式変換
+
+Phase 30で承認された推論フィードバックを、既存の会話SFT形式へ変換する専用アダプターを追加しました。
+
+- 承認済みJSONLのID、レビュー担当者、根拠、元タスクID、元タスクセットSHA-256を検証
+- 同じフィードバックID、正規化後に同一の問題文、同一問題文に対する異なる正解を拒否
+- 既存ベンチマークのValidation/Test問題文をprotected_promptsとして渡すと、完全一致する問題文の混入を拒否
+- 新規のuser / assistant会話だけを生成し、model_answerや未知の追加フィールドを学習データへコピーしない
+- 既存のprepare_dialogue_splitsを利用し、会話単位でTrain / Validation / Testへ分割
+- 生成後に既存のaudit_prepared_dialoguesで重複・split間漏洩を監査
+
+### 使用例
+
+```python
+from src.origin import (
+    load_approved_feedback_jsonl,
+    prepare_reasoning_feedback_dialogues,
+)
+
+approved = load_approved_feedback_jsonl(
+    "data/reasoning_tasks/reviewed_feedback.jsonl"
+)
+report = prepare_reasoning_feedback_dialogues(
+    approved,
+    "data/reasoning_tasks/reviewed_sft",
+    protected_prompts=benchmark_validation_and_test_prompts,
+    seed=42,
+)
+print(report["split_report"]["ready_for_training_review"])
+```
+
+出力された `data/reasoning_tasks/reviewed_sft/splits/{train,validation,test}.jsonl` は、既存の会話データ形式です。Tokenizerの学習にはTrainのみを使い、Validationはモデル選択、Testは最終評価用に分離してください。
+
+**重要な制限:** protected_promptsとの検査は正規化した問題文の完全一致検出であり、言い換え・意味的な重複までは検出しません。レビュアー情報は記録されますが、本人性を暗号学的に証明するものではありません。この工程は学習データを準備するだけで、モデル学習や重み更新は自動実行しません。実際の学習は別途既存のSFTパイプラインで実行し、推論ベンチマークと回帰ゲートを通過させる必要があります。
