@@ -108,6 +108,38 @@ class ReasoningBenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "splits differ"):
             compare_reasoning_benchmarks(baseline, test_run)
 
+
+    def test_rejects_unhashable_category_and_difficulty(self):
+        for field, value in (("category", ["logic"]), ("difficulty", {"level": "easy"})):
+            invalid = [dict(self.tasks[0], **{field: value})]
+            with self.assertRaisesRegex(ValueError, field):
+                validate_reasoning_tasks(invalid)
+
+    def test_comparison_rejects_tampered_summary_and_duplicate_rows(self):
+        baseline = run_reasoning_benchmark(
+            self.tasks, lambda task: "wrong", evaluation_split="validation"
+        )
+        candidate = run_reasoning_benchmark(
+            self.tasks, lambda task: "wrong", evaluation_split="validation"
+        )
+        tampered = dict(candidate)
+        tampered["summary"] = dict(candidate["summary"], passed=99)
+        with self.assertRaisesRegex(ValueError, "summary does not match"):
+            compare_reasoning_benchmarks(baseline, tampered)
+        duplicate = dict(candidate)
+        duplicate["results"] = candidate["results"] + [dict(candidate["results"][0])]
+        with self.assertRaisesRegex(ValueError, "duplicate result IDs"):
+            compare_reasoning_benchmarks(baseline, duplicate)
+
+    def test_comparison_rejects_invalid_manifest_hash(self):
+        baseline = run_reasoning_benchmark(
+            self.tasks, lambda task: "wrong", evaluation_split="validation"
+        )
+        candidate = dict(baseline)
+        candidate["task_set_sha256"] = "not-a-sha256"
+        with self.assertRaisesRegex(ValueError, "invalid task-set hash"):
+            compare_reasoning_benchmarks(baseline, candidate)
+
     def test_jsonl_load_and_atomic_report_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
