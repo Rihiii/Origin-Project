@@ -109,6 +109,9 @@ class PolyglotProjectTests(unittest.TestCase):
         for language, command in expected.items():
             with self.subTest(language=language):
                 self.assertIn(command, _runner_script(language))
+        csharp_script = _runner_script("csharp")
+        self.assertIn("XDG_RUNTIME_DIR", csharp_script)
+        self.assertIn("DOTNET_CLI_HOME", csharp_script)
 
     def test_missing_docker_is_reported_without_claiming_execution(self):
         with patch("src.origin.polyglot_runner.shutil.which", return_value=None):
