@@ -141,7 +141,8 @@ class OriginAssistantTests(unittest.TestCase):
             if "Improvement Implementer" in prompt:
                 import json
                 return prompt + json.dumps({"main.py": "def add(a, b): return a + b\n"})
-            return prompt + '{"main.py": "def add(a, b): return a - b\n"}'
+            import json
+            return prompt + json.dumps({"main.py": "def add(a, b): return a - b\n"})
 
         def task_provider(message, *, language, history):
             return {
