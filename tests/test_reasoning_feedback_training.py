@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from src.origin.reasoning_feedback_training import train_reviewed_reasoning_feedback
+from src.origin.byte_bpe_tokenizer import ByteBPETokenizer, EOS_TOKEN
 
 
 def make_records(count=12):
@@ -57,12 +58,15 @@ class ReasoningFeedbackTrainingTests(unittest.TestCase):
             resume = root / "baseline.pt"
             resume.write_bytes(b"baseline-checkpoint")
             output = root / "candidate.pt"
-            with patch("src.origin.torch_backend.train_torch_sft", side_effect=fake_train):
-                report = train_reviewed_reasoning_feedback(
-                    make_records(), root / "work", output, resume_from=resume,
-                    vocab_size=300, context_size=16, model_dimension=16,
-                    num_heads=2, num_layers=1,
-                )
+            tokenizer = ByteBPETokenizer(["baseline tokenizer"], vocab_size=257)
+            tokenizer.add_special_tokens([EOS_TOKEN])
+            with patch("src.origin.torch_backend.load_torch_checkpoint", return_value=(None, tokenizer)):
+                with patch("src.origin.torch_backend.train_torch_sft", side_effect=fake_train):
+                    report = train_reviewed_reasoning_feedback(
+                        make_records(), root / "work", output, resume_from=resume,
+                        vocab_size=300, context_size=16, model_dimension=16,
+                        num_heads=2, num_layers=1,
+                    )
             self.assertFalse(output.exists())
             self.assertEqual(resume.read_bytes(), b"baseline-checkpoint")
             self.assertFalse(report["checkpoint"]["published"])
