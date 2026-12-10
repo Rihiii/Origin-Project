@@ -24,10 +24,10 @@ from typing import Any, Mapping
 from .sandbox_runner import MAX_OUTPUT_BYTES, MAX_TIMEOUT_SECONDS, _tail
 
 LANGUAGE_IMAGES = {
-    "python": "python:3.11-alpine",
-    "java": "eclipse-temurin:21-jdk",
-    "csharp": "mcr.microsoft.com/dotnet/sdk:8.0",
-    "cpp": "gcc:14.2.0",
+    "python": "origin-architect-python:2026-12-10",
+    "java": "origin-architect-java:2026-12-10",
+    "csharp": "origin-architect-csharp:2026-12-10",
+    "cpp": "origin-architect-cpp:2026-12-10",
 }
 
 LANGUAGE_ALIASES = {"c#": "csharp", "c++": "cpp", "c-sharp": "csharp"}
@@ -178,10 +178,10 @@ def evaluate_polyglot_project_sandboxed(
             docker_executable, "run", "--rm", "--pull=missing", "--cidfile", str(cidfile),
             "--network=none", "--read-only", "--cap-drop=ALL",
             "--security-opt=no-new-privileges", "--pids-limit=64",
-            "--memory=512m", "--memory-swap=512m", "--cpus=1.0",
+            "--memory=1024m", "--memory-swap=1024m", "--cpus=1.0",
             "--user=65534:65534", "--ulimit=nofile=128:128",
             "--ulimit=fsize=1048576:1048576",
-            "--tmpfs=/tmp:rw,nosuid,nodev,size=128m",
+            "--tmpfs=/tmp:rw,nosuid,nodev,size=256m",
             "--env=DOTNET_CLI_HOME=/tmp/dotnet",
             "--env=DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
             "--env=DOTNET_NOLOGO=1",
@@ -213,7 +213,7 @@ def evaluate_polyglot_project_sandboxed(
                 },
                 "sandbox": {
                     "runtime": "docker", "network": "disabled",
-                    "root_filesystem": "read_only", "memory_limit": "512m",
+                    "root_filesystem": "read_only", "memory_limit": "1024m",
                     "cpu_limit": 1.0, "host_mounts": 0,
                 },
             }
