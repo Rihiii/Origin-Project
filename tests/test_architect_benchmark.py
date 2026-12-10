@@ -341,6 +341,24 @@ class ArchitectBenchmarkTests(unittest.TestCase):
                 self.assertIn("Language:", prompt)
                 self.assertIn(starter, prompt)
 
+    def test_multi_file_project_json_is_parsed_and_tests_are_injected(self):
+        from src.origin.architect_benchmark import _architect_project_files, build_architect_task_prompt
+        task = {
+            "id": "multi", "language": "cpp", "category": "multi_file",
+            "difficulty": "hard", "task_type": "implementation",
+            "prompt": "Build a calculator library.",
+            "starter_code": "calculator.hpp and calculator.cpp",
+            "tests": "int main() { return add(1, 2) == 3 ? 0 : 1; }",
+        }
+        prompt = build_architect_task_prompt(task)
+        self.assertIn("JSON object mapping safe relative source file paths", prompt)
+        generated = '{"calculator.hpp":"int add(int a, int b);","calculator.cpp":"int add(int a, int b) { return a + b; }"}'
+        files = _architect_project_files(task, generated)
+        self.assertIn("calculator.hpp", files)
+        self.assertEqual(files["__origin_tests__/origin_tests.cpp"], task["tests"])
+        with self.assertRaisesRegex(ValueError, "JSON"):
+            _architect_project_files(task, "not-json")
+
     def test_torch_checkpoint_pipeline_dispatches_java_to_compiler_evaluator(self):
         from unittest.mock import patch
         from src.origin.architect_benchmark import run_architect_torch_checkpoint_benchmark
