@@ -245,7 +245,7 @@ class ReasoningEngine:
                 issues = row["evaluation"]["issues"]
                 if issues:
                     feedback_items.extend(issues)
-                elif row["evaluation"]["feedback"]:
+                if row["evaluation"]["feedback"]:
                     feedback_items.append(row["evaluation"]["feedback"])
                 feedback_items.extend(
                     "Reviewer concern: " + item
