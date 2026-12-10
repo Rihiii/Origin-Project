@@ -1,8 +1,11 @@
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from src.origin import CharacterTokenizer, TransformerLanguageModel
 from src.origin.architect_reasoning import create_reasoning_architect_handler
+from src.origin.architect_lessons import ArchitectLessonStore
 
 
 class ReasoningArchitectIntegrationTests(unittest.TestCase):
@@ -70,6 +73,73 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
         self.assertEqual(result["reasoning"]["selected_candidate"]["approach"],
                          "modular implementation emphasizing edge cases and maintainability")
         self.assertTrue(any("Reasoning Planner" in p for p in generated_prompts))
+
+    def test_verified_repair_is_saved_and_reused_on_next_task(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            prompts = []
+            run_number = {"value": 1}
+
+            def fake_generator(model, tokenizer, prompt, **settings):
+                prompts.append(prompt)
+                if "Adversarial Reviewer" in prompt:
+                    return prompt + json.dumps({
+                        "strengths": ["Small change"],
+                        "concerns": [],
+                        "assumptions": [],
+                        "suggested_checks": ["Run the trusted tests"],
+                    })
+                if "Reasoning Planner" in prompt:
+                    return prompt + json.dumps({
+                        "objective": "Implement addition",
+                        "constraints": [],
+                        "unknowns": [],
+                        "acceptance_criteria": ["Trusted tests pass"],
+                        "steps": ["Implement", "Verify"],
+                    })
+                candidate_index = prompt.split("candidate: ")[1].split("\\n")[0]
+                if run_number["value"] == 1 and candidate_index == "1":
+                    source = "def add(a, b): return a - b\\n"
+                else:
+                    source = "def add(a, b): return a + b\\n"
+                return prompt + json.dumps({"main.py": source})
+
+            def task_provider(message, *, language, history):
+                return {
+                    "id": "lesson-add", "language": language or "python",
+                    "category": "fundamentals", "prompt": message,
+                    "tests": "trusted host tests",
+                }
+
+            def evaluator(language, files, *, timeout_seconds):
+                passed = "a + b" in files["main.py"]
+                return {
+                    "passed": passed,
+                    "status": "passed" if passed else "failed",
+                    "return_code": 0 if passed else 1,
+                    "stderr": "" if passed else "AssertionError: expected 5 actual 3",
+                }
+
+            handler = create_reasoning_architect_handler(
+                self.model, self.tokenizer, task_provider=task_provider,
+                generator=fake_generator, evaluator=evaluator,
+                candidate_count=2, max_attempts=2, lesson_store=store,
+            )
+            first = handler("加算関数を作って", language="python", history=[])
+            self.assertTrue(first["verified"])
+            lessons = store.retrieve_for_task(
+                language="python", category="fundamentals"
+            )
+            self.assertEqual(len(lessons), 1)
+            self.assertEqual(lessons[0]["failure_class"], "behavior_mismatch")
+
+            run_number["value"] = 2
+            second = handler("別の加算関数を作って", language="python", history=[])
+            self.assertTrue(second["verified"])
+            planner_prompts = [p for p in prompts if "Reasoning Planner" in p]
+            self.assertEqual(len(planner_prompts), 2)
+            self.assertIn("Verified historical repair lessons", planner_prompts[1])
+            self.assertIn("Re-derive the required behavior", planner_prompts[1])
 
     def test_untrusted_model_test_files_are_rejected(self):
         def fake_generator(model, tokenizer, prompt, **settings):
