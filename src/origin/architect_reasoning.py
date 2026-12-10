@@ -166,6 +166,20 @@ def create_reasoning_architect_handler(
                 "answer": raw,
             }
 
+        def review_candidate(
+            problem: str, plan: Mapping[str, Any], candidate: Mapping[str, Any]
+        ) -> Mapping[str, Any]:
+            prompt = (
+                "You are ORIGIN Adversarial Reviewer. Critically inspect this candidate.\\n"
+                "Do not rewrite code and do not claim tests passed. Identify concrete risks, "
+                "hidden assumptions, edge cases, and additional checks. Be specific and concise.\\n"
+                "Return ONLY JSON with string-array keys: strengths, concerns, assumptions, "
+                "suggested_checks. Empty arrays are allowed.\\n"
+                f"Task: {problem}\\nPlan: {json.dumps(dict(plan), ensure_ascii=False)}\\n"
+                f"Candidate project JSON: {candidate['answer']}\\n"
+            )
+            return parse_json_object(complete(prompt), "Architect Adversarial Reviewer")
+
         def assess(problem: str, plan: Mapping[str, Any], candidate: Mapping[str, Any]) -> Mapping[str, Any]:
             try:
                 source_files = parse_json_object(candidate["answer"], "Architect")
@@ -214,6 +228,7 @@ def create_reasoning_architect_handler(
 
         engine = ReasoningEngine(
             planner, solver, assess,
+            reviewer=review_candidate,
             max_attempts=max_attempts,
             candidate_count=candidate_count,
             minimum_score=minimum_score,
