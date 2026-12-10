@@ -29,7 +29,7 @@ def main(argv=None) -> int:
     tasks = load_reasoning_tasks(args.tasks)
     model, tokenizer = load_torch_checkpoint(args.checkpoint, device=args.device)
 
-    def solve(task):
+    def solve(task, task_index):
         prompt = (
             "You are ORIGIN, solving a held-out reasoning benchmark. "
             "Analyze the problem carefully, check constraints and arithmetic, "
@@ -49,11 +49,12 @@ def main(argv=None) -> int:
             max_new_tokens=args.max_new_tokens,
             temperature=0.0,
             top_k=1,
-            seed=args.seed + len(task["id"]),
+            seed=args.seed + task_index,
         )).removeprefix(prompt).strip()
 
+    task_positions = {task["id"]: index for index, task in enumerate(tasks)}
     report = run_reasoning_benchmark(
-        tasks, solve,
+        tasks, lambda task: solve(task, task_positions[task["id"]]),
         evaluation_split=args.split,
         checkpoint_path=args.checkpoint,
     )
