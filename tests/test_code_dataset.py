@@ -113,6 +113,25 @@ class CodeDatasetPreparationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid Python syntax"):
                 prepare_code_task_splits(source, root / "splits")
 
+    def test_java_csharp_cpp_tasks_are_accepted_for_multilingual_training(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.jsonl"
+            records = []
+            for language, code in (
+                ("Java", "public class Calculator {}"),
+                ("C#", "public static class Calculator {}"),
+                ("C++", "int add(int a, int b) { return a + b; }"),
+            ):
+                task = self._task("task-" + language, "Implement an example.")
+                task["language"] = language
+                task["starter_code"] = code
+                task["reference_solution"] = code
+                records.append(task)
+            source.write_text("".join(json.dumps(item) + "\n" for item in records), encoding="utf-8")
+            loaded = load_source_code_tasks(source)
+            self.assertEqual([item["language"] for item in loaded], ["java", "csharp", "cpp"])
+
     def test_non_python_reference_solutions_are_preserved_for_compiler_review(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
