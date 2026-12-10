@@ -39,7 +39,7 @@ def validate_polyglot_project(language: str, files: Mapping[str, str]) -> dict[s
     """Validate safe relative paths, source extensions, and language test contract."""
     if not isinstance(language, str) or language.lower() not in LANGUAGE_IMAGES:
         raise ValueError(f"unsupported language: {language!r}; expected one of {sorted(LANGUAGE_IMAGES)}")
-    language = language.lower()
+    language = {"c#": "csharp", "c++": "cpp", "c-sharp": "csharp"}.get(language.strip().lower(), language.strip().lower())
     if not isinstance(files, Mapping) or not files:
         raise ValueError("project files must be a non-empty path-to-source mapping")
     if len(files) > MAX_PROJECT_FILES:
