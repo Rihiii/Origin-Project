@@ -31,6 +31,7 @@ def create_reasoning_origin_assistant(
     timeout_seconds: float = 20.0,
     generator: Callable[..., str] = generate_text,
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
+    lesson_store: Any = None,
 ) -> OriginAssistant:
     """Build an OriginAssistant whose programming route uses ReasoningEngine.
 
@@ -52,5 +53,6 @@ def create_reasoning_origin_assistant(
         timeout_seconds=timeout_seconds,
         generator=generator,
         evaluator=evaluator,
+        lesson_store=lesson_store,
     )
     return OriginAssistant(conversation, architect_handler=architect)
