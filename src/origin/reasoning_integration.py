@@ -32,6 +32,7 @@ def create_reasoning_origin_assistant(
     generator: Callable[..., str] = generate_text,
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
     lesson_store: Any = None,
+    memory_store: Any = None,
 ) -> OriginAssistant:
     """Build an OriginAssistant whose programming route uses ReasoningEngine.
 
@@ -54,5 +55,6 @@ def create_reasoning_origin_assistant(
         generator=generator,
         evaluator=evaluator,
         lesson_store=lesson_store,
+        memory_store=memory_store,
     )
     return OriginAssistant(conversation, architect_handler=architect)
