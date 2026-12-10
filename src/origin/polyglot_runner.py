@@ -63,8 +63,11 @@ def validate_polyglot_project(language: str, files: Mapping[str, str]) -> dict[s
     for raw_path, source in files.items():
         if not isinstance(raw_path, str) or not raw_path.strip():
             raise ValueError("project paths must be non-empty strings")
-        if not isinstance(source, str) or not source.strip():
-            raise ValueError(f"project source for {raw_path!r} must be non-empty text")
+        is_python_package_marker = (
+            language == "python" and PurePosixPath(raw_path).name == "__init__.py"
+        )
+        if not isinstance(source, str) or (not source.strip() and not is_python_package_marker):
+            raise ValueError(f"project source for {raw_path!r} must be non-empty text unless it is a Python package marker")
         if "\\" in raw_path or "\x00" in raw_path:
             raise ValueError(f"project path is not a safe POSIX relative path: {raw_path!r}")
         path = PurePosixPath(raw_path)
