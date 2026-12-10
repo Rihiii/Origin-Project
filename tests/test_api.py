@@ -61,11 +61,30 @@ class ORIGINAPITests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(body["available_model_ids"], ["origin"])
+        self.assertEqual(body["available_model_ids"], ["origin-architect"])
         profiles = {item["id"]: item for item in body["data"]}
         self.assertEqual(profiles["origin-architect"]["status"], "first_specialist")
         self.assertEqual(profiles["origin-oracle"]["status"], "second_specialist")
-        self.assertIn("not independently trained", body["note"])
+        self.assertIn("checkpoint is configured", body["note"])
+
+    def test_model_list_exposes_checkpoint_backed_architect_alias(self):
+        response = self.client.get(
+            "/v1/models", headers={"Authorization": f"Bearer {self.key}"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["id"] for item in response.json()["data"]], ["origin-architect"])
+
+    def test_oracle_model_requires_its_own_checkpoint(self):
+        response = self.client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {self.key}"},
+            json={
+                "model": "origin-oracle",
+                "messages": [{"role": "user", "content": "こんにちは"}],
+            },
+        )
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("ORIGIN_ORACLE_CHECKPOINT_PATH", response.json()["detail"])
 
     def test_model_profiles_require_api_key(self):
         response = self.client.get("/v1/model-profiles")
