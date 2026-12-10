@@ -140,7 +140,7 @@ def evaluate_polyglot_project_sandboxed(
     language: str,
     files: Mapping[str, str],
     *,
-    timeout_seconds: float = 12.0,
+    timeout_seconds: float = 20.0,
     docker_executable: str = "docker",
 ) -> dict[str, Any]:
     """Compile/run a validated multi-file project using a pinned language image."""
@@ -302,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tasks", required=True, help="JSONL tasks containing language and test harness source")
     parser.add_argument("--solutions", required=True, help="JSON mapping task IDs to {relative_path: source}")
     parser.add_argument("--output", default="-", help="Report JSON path, or - for stdout")
-    parser.add_argument("--timeout", type=float, default=12.0)
+    parser.add_argument("--timeout", type=float, default=20.0)
     args = parser.parse_args(argv)
     tasks = []
     with Path(args.tasks).open("r", encoding="utf-8") as handle:
