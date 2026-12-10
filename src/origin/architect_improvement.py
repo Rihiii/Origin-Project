@@ -217,3 +217,181 @@ def run_architect_improvement_cycle(
             if baseline_passed else "no_candidate_passed"
         )
     return base_report
+
+
+
+def create_model_backed_improvement_handler(
+    model,
+    tokenizer,
+    *,
+    task_provider: Callable[..., Mapping[str, Any]],
+    max_new_tokens: int = 2048,
+    temperature: float = 0.2,
+    top_k: int | None = 1,
+    seed: int | None = 42,
+    max_candidates: int = 3,
+    timeout_seconds: float = 20.0,
+    generator: Callable[..., str] | None = None,
+    evaluator: Callable[..., Mapping[str, Any]] | None = None,
+) -> Callable[..., dict[str, Any]]:
+    """Create an interactive model-backed Architect improvement handler.
+
+    The task provider supplies trusted tests and may optionally supply a
+    starter_files mapping. The model writes plans and source candidates only;
+    the configured host evaluator remains the sole verification authority.
+    """
+    import json
+    from .generation import generate_text
+    from .polyglot_runner import evaluate_polyglot_project_sandboxed
+
+    if not callable(task_provider):
+        raise TypeError("task_provider must be callable")
+    generator = generate_text if generator is None else generator
+    evaluator = evaluate_polyglot_project_sandboxed if evaluator is None else evaluator
+    if not callable(generator) or not callable(evaluator):
+        raise TypeError("generator and evaluator must be callable")
+    if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
+        raise ValueError("max_new_tokens must be between 1 and 8192")
+    if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or temperature < 0:
+        raise ValueError("temperature must be non-negative")
+    if top_k is not None and (
+        isinstance(top_k, bool) or not isinstance(top_k, int)
+        or top_k < 1 or top_k > model.vocabulary_size
+    ):
+        raise ValueError("top_k must be between 1 and model vocabulary size")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
+        raise TypeError("seed must be an integer or None")
+
+    def complete(prompt: str) -> str:
+        if len(tokenizer.encode(prompt)) > model.context_size:
+            raise ValueError("Architect improvement prompt exceeds the model context window")
+        output = generator(
+            model, tokenizer, prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_k=top_k,
+            seed=seed,
+        )
+        if not isinstance(output, str):
+            raise TypeError("Architect generator must return text")
+        return output[len(prompt):].strip() if output.startswith(prompt) else output.strip()
+
+    def parse_json(raw: str, label: str) -> Any:
+        value = raw.strip()
+        fence = chr(96) * 3
+        if value.startswith(fence) and value.endswith(fence):
+            newline = value.find("\n")
+            if newline < 0:
+                raise ValueError(f"{label} returned an empty code fence")
+            value = value[newline + 1:-len(fence)].strip()
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"{label} must return valid JSON") from error
+
+    harness_paths = {
+        "python": TEST_PREFIX + "test_project.py",
+        "java": TEST_PREFIX + "OriginTests.java",
+        "csharp": TEST_PREFIX + "OriginTests.cs",
+        "cpp": TEST_PREFIX + "origin_tests.cpp",
+    }
+    starter_paths = {
+        "python": "main.py",
+        "java": "Main.java",
+        "csharp": "Program.cs",
+        "cpp": "main.cpp",
+    }
+    skeletons = {
+        "python": "def main():\n    pass\n",
+        "java": "public class Main { public static void main(String[] args) {} }\n",
+        "csharp": "public class Program { public static void Main() {} }\n",
+        "cpp": "int main() { return 0; }\n",
+    }
+
+    def handle(message: str, *, language: str | None = None, history: list[dict[str, str]] | None = None):
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("message must be non-empty text")
+        if history is None:
+            history = []
+        if not isinstance(history, list):
+            raise TypeError("history must be a list")
+        supplied = task_provider(message, language=language, history=list(history))
+        if not isinstance(supplied, Mapping):
+            raise TypeError("task_provider must return a task mapping")
+        supplied = dict(supplied)
+        supplied.setdefault("id", "interactive-architect-improvement")
+        supplied.setdefault("language", language or "python")
+        supplied.setdefault("prompt", message.strip())
+        task = validate_code_tasks([supplied])[0]
+        language_id = task["language"]
+        raw_starters = supplied.get("starter_files")
+        if raw_starters is None:
+            starter = task["starter_code"] or skeletons[language_id]
+            raw_starters = {starter_paths[language_id]: starter}
+        if not isinstance(raw_starters, Mapping) or not raw_starters:
+            raise ValueError("starter_files must be a non-empty mapping")
+        if any(not isinstance(path, str) or not isinstance(source, str)
+               or path.startswith(TEST_PREFIX) for path, source in raw_starters.items()):
+            raise ValueError("starter_files must contain source files only")
+        baseline_files = dict(raw_starters)
+        baseline_files[harness_paths[language_id]] = task["tests"]
+        baseline_files = validate_polyglot_project(language_id, baseline_files)
+
+        def planner(normalized_task, baseline_result):
+            prompt = (
+                "You are ORIGIN Architect Improvement Planner. Propose distinct, testable "
+                "improvements to the current project. Do not write code or claim success.\n"
+                "Return ONLY a JSON array of 1 to " + str(max_candidates) +
+                " objects. Every object must contain exactly these useful fields: "
+                "title, hypothesis, change, expected_benefit, risk, validation_focus.\n"
+                f"Language: {language_id}\nRequirements: {task['prompt']}\n"
+                f"Baseline evaluation: {json.dumps(dict(baseline_result), ensure_ascii=False)}\n"
+                f"Current source files: {json.dumps({k:v for k,v in baseline_files.items() if not k.startswith(TEST_PREFIX)}, ensure_ascii=False)}\n"
+                "Explore materially different approaches. Be conservative about risk and preserve public interfaces."
+            )
+            return parse_json(complete(prompt), "Improvement Planner")
+
+        def implementer(plan, baseline, baseline_result, index):
+            source = {k: v for k, v in baseline.items() if not k.startswith(TEST_PREFIX)}
+            prompt = (
+                "You are ORIGIN Architect Implementer. Implement exactly the supplied improvement plan.\n"
+                f"Requirements: {task['prompt']}\nLanguage: {language_id}\n"
+                f"Plan: {json.dumps(dict(plan), ensure_ascii=False)}\n"
+                f"Baseline evaluation: {json.dumps(dict(baseline_result), ensure_ascii=False)}\n"
+                f"Current source files: {json.dumps(source, ensure_ascii=False)}\n"
+                "Return ONLY a JSON object mapping relative source paths to complete source text. "
+                "Do not include tests, harness files, markdown, explanations, or shell commands. "
+                "Preserve required public interfaces."
+            )
+            files = parse_json(complete(prompt), "Architect Implementer")
+            if not isinstance(files, dict):
+                raise ValueError("Architect Implementer must return a JSON source-file object")
+            return files
+
+        report = run_architect_improvement_cycle(
+            task, baseline_files, planner=planner, implementer=implementer,
+            evaluator=evaluator, max_candidates=max_candidates,
+            timeout_seconds=timeout_seconds,
+        )
+        visible = {
+            path: source for path, source in report["project_files"].items()
+            if not path.startswith(TEST_PREFIX)
+        }
+        if report["accepted"]:
+            answer = "Architectが複数の改善案を比較し、ホスト側の検証に合格した改善案を採用しました。"
+        elif report["baseline"]["passed"]:
+            answer = "既存プロジェクトは検証に合格しています。より良いと証明できる候補がなかったため、元のコードを維持しました。"
+        else:
+            answer = "改善案を検証しましたが、採用条件を満たす候補はありませんでした。元のコードを維持しています。"
+        return {
+            "answer": answer,
+            "engine": "origin_architect_improvement",
+            "language": language_id,
+            "verified": bool(report["accepted"] or report["baseline"]["passed"]),
+            "execution_status": report["stop_reason"],
+            "improvement": report,
+            "project_files": visible,
+            "verification_note": "ホスト提供テストと設定済み評価器の範囲に限る結果です。一般的な正しさや安全性は保証しません。",
+        }
+
+    return handle
