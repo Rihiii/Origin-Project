@@ -8,7 +8,8 @@ Use Python 3.11 or newer in the repository root:
 
 ```powershell
 python -m pip install -r requirements-api.txt
-$env:ORIGIN_CHECKPOINT_PATH = "checkpoints/origin-sft.json"
+$env:ORIGIN_ARCHITECT_CHECKPOINT_PATH = "checkpoints/origin-architect-sft.json"
+$env:ORIGIN_ORACLE_CHECKPOINT_PATH = "checkpoints/origin-oracle-sft.json"
 $env:ORIGIN_BACKEND = "native"
 $env:ORIGIN_API_KEYS_DB = "data/origin_api_keys.sqlite3"
 $env:ORIGIN_ADMIN_KEY = "replace-with-a-long-random-admin-secret"
@@ -18,7 +19,7 @@ python -m uvicorn api.app:app --host 0.0.0.0 --port 8000
 
 For a PyTorch checkpoint, set `ORIGIN_BACKEND=pytorch` and `ORIGIN_TORCH_DEVICE=auto`. The selected backend must be installed in the server environment. `auto` selects PyTorch for `.pt` / `.pth` checkpoints and the native Python engine for JSON checkpoints.
 
-The API process must be able to read the checkpoint. Keep the SQLite database on persistent storage; losing it invalidates previously issued API keys.
+The API process must be able to read the checkpoint. Keep the SQLite database on persistent storage; losing it invalidates previously issued API keys.\n\nThe API supports two independently configured model IDs: `origin-architect` and `origin-oracle`. Set `ORIGIN_ARCHITECT_CHECKPOINT_PATH` and `ORIGIN_ORACLE_CHECKPOINT_PATH` to their respective trained checkpoints. `ORIGIN_CHECKPOINT_PATH` remains a backward-compatible fallback for Architect. The legacy request ID `origin` is also accepted as an alias for `origin-architect`. Oracle is not advertised by `/v1/models` and returns HTTP 503 until its own checkpoint file is configured; a model profile or UI option does not mean a trained Oracle checkpoint exists.
 
 ## 2. Create an iOS API key
 
@@ -37,11 +38,11 @@ Never place the admin secret or a production API key in source code, the Xcode p
 ## 3. Connect the Swift app
 
 1. Deploy the API behind HTTPS. Do not expose the plain development HTTP server directly to the public internet.
-2. Open ORIGIN on iOS and tap the sliders/settings icon.
+2. Open ORIGIN Chat on iOS, open the menu, and choose **API接続設定**.
 3. Enter the HTTPS base URL, for example `https://api.example.com`.
 4. Enter the client API key and save.
-5. Use **接続テスト** to verify the HTTPS endpoint, bearer key, and `origin` model through `GET /v1/models`.
-6. Send a message. The app posts the conversation to `POST /v1/chat/completions`.
+5. Select **Origin Architect** or **Origin Oracle** in the header. The selected ID is sent as `model` in `POST /v1/chat/completions`.
+6. The API loads the checkpoint assigned to that model ID. `GET /v1/models` lists only checkpoints that are present and loadable by the configured backend.
 
 The API key is stored in iOS Keychain. The base URL is stored in app preferences. The Swift client uses HTTPS; plain HTTP is accepted only for localhost development. Chat content is sent to the configured ORIGIN server for inference.
 
@@ -55,7 +56,7 @@ The API key is stored in iOS Keychain. The base URL is stored in app preferences
 - `GET /admin/v1/api-keys`: admin-only key listing (prefixes only).
 - `POST /admin/v1/api-keys/revoke`: admin-only key revocation.
 
-Chat requests support both the default JSON response and OpenAI-compatible Server-Sent Events (SSE). Set `"stream": true` on `POST /v1/chat/completions` to receive `data:` events followed by `data: [DONE]`. The native SwiftUI chat screen now uses `sendStreaming(..., onDelta:)` and updates the assistant message as SSE deltas arrive. The PyTorch engine now yields decoded UTF-8 text as each token is generated, and the SSE endpoint forwards those pieces directly. Engines without a streaming iterator retain a compatibility fallback that splits their completed response. The API enforces request-size bounds, per-key rate limits, bearer-key authentication, model-name validation, and a maximum generation length of 128 tokens.
+Chat requests support both the default JSON response and OpenAI-compatible Server-Sent Events (SSE). Set `"stream": true` on `POST /v1/chat/completions` to receive `data:` events followed by `data: [DONE]`. The native SwiftUI chat screen sends authenticated JSON requests and displays the returned assistant message. The API also supports SSE for future incremental UI updates. The PyTorch engine now yields decoded UTF-8 text as each token is generated, and the SSE endpoint forwards those pieces directly. Engines without a streaming iterator retain a compatibility fallback that splits their completed response. The API enforces request-size bounds, per-key rate limits, bearer-key authentication, model-name validation, and a maximum generation length of 128 tokens.
 
 ## 5. Deployment and operational notes
 
