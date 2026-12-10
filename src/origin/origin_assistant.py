@@ -171,8 +171,6 @@ def create_verified_architect_handler(
     }
 
     def run_generation(prompt: str) -> str:
-        if len(tokenizer.encode(prompt)) > model.context_size:
-            raise ValueError("Architect prompt exceeds the model context window; shorten the task or increase context_size.")
         result = generator(
             model, tokenizer, prompt,
             max_new_tokens=max_new_tokens,
