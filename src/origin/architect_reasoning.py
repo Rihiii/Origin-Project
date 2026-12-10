@@ -144,6 +144,13 @@ def create_reasoning_architect_handler(
         ) or "No verified repair lessons are stored for this task yet."
 
         def planner(problem: str, context: Mapping[str, Any]) -> Mapping[str, Any]:
+            experiences = context.get("verified_experiences", [])
+            if not isinstance(experiences, list):
+                experiences = []
+            memory_guidance = "\n".join(
+                f"- {str(item.get('content', ''))[:1600]}"
+                for item in experiences if isinstance(item, Mapping)
+            ) or "No verified reasoning experiences were retrieved."
             prompt = (
                 "You are ORIGIN Reasoning Planner. Analyze the programming task before coding.\n"
                 "Return ONLY JSON with keys: objective, constraints (array), unknowns (array), "
@@ -154,6 +161,8 @@ def create_reasoning_architect_handler(
                 "the harness is host-supplied and must not be modified.\n"
                 "Verified historical repair lessons (guidance only; re-test every suggestion):\n"
                 f"{lesson_guidance}\n"
+                "Previously verified reasoning experiences (use only when relevant; independently re-check):\n"
+                f"{memory_guidance}\n"
             )
             plan = parse_json_object(complete(prompt), "Reasoning Planner")
             return plan
