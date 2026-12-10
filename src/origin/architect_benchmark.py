@@ -254,7 +254,7 @@ def extract_python_code(response: str) -> str:
     if not isinstance(response, str):
         raise TypeError("model response must be text")
     blocks = re.findall(
-        r"```(?:python|py)?[ \t]*\n(.*?)\n```",
+        r"```(?:[A-Za-z0-9_+#.-]+)?[ \t]*\n(.*?)\n```",
         response,
         flags=re.IGNORECASE | re.DOTALL,
     )
