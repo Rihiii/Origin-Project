@@ -267,9 +267,9 @@ class ArchitectBenchmarkTests(unittest.TestCase):
         from src.origin.architect_benchmark import extract_python_code
         fence = chr(96) * 3
         samples = {
-            "java": fence + "java\\npublic class A {}\\n" + fence,
-            "csharp": fence + "csharp\\npublic class A {}\\n" + fence,
-            "cpp": fence + "cpp\\nint main() { return 0; }\\n" + fence,
+            "java": fence + "java\npublic class A {}\n" + fence,
+            "csharp": fence + "csharp\\npublic class A {}\n" + fence,
+            "cpp": fence + "cpp\nint main() { return 0; }\n" + fence,
         }
         for language, response in samples.items():
             with self.subTest(language=language):
