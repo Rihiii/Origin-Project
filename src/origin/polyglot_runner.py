@@ -117,7 +117,7 @@ class StringRunner:
             "    if compile_result.returncode: raise SystemExit(compile_result.returncode)\n"
             "    raise SystemExit(subprocess.run(['java', '-cp', str(build), 'OriginTests'], cwd=root).returncode)\n"
             "if language == 'cpp':\n"
-            "    sources = sorted(str(p) for p in root.rglob('*.cpp') if '__origin_tests__' not in p.parts)\n"
+            "    sources = sorted(str(p) for p in root.rglob('*') if p.suffix in {'.cpp', '.cc', '.c'} and '__origin_tests__' not in p.parts)\n"
             "    sources += [str(root / '__origin_tests__' / 'origin_tests.cpp')]\n"
             "    binary = root / 'origin-tests'\n"
             "    compile_result = subprocess.run(['g++', '-std=c++20', '-O2', '-pipe', '-I', str(root), *sources, '-o', str(binary)], cwd=root)\n"
@@ -168,7 +168,11 @@ def evaluate_polyglot_project_sandboxed(
             "--memory=512m", "--memory-swap=512m", "--cpus=1.0",
             "--user=65534:65534", "--ulimit=nofile=128:128",
             "--ulimit=fsize=1048576:1048576",
-            "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=128m",
+            "--tmpfs=/tmp:rw,nosuid,nodev,size=128m",
+            "--env=DOTNET_CLI_HOME=/tmp/dotnet",
+            "--env=DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1",
+            "--env=DOTNET_NOLOGO=1",
+            "--env=NUGET_PACKAGES=/tmp/nuget",
             "-i", LANGUAGE_IMAGES[language],
             "timeout", "-s", "KILL", str(timeout_seconds), "python", "-I", "-B", "-c", runner,
         ]
