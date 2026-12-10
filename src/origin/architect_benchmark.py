@@ -383,8 +383,9 @@ def generate_architect_solutions(
     }
 
 
-def _single_file_project(task: Mapping[str, Any], source: str) -> dict[str, str]:
-    """Wrap a generated single-source answer and supplied test harness as a project."""
+def _architect_project_files(task: Mapping[str, Any], generated: str) -> dict[str, str]:
+    """Convert a generated answer into validated project files plus injected tests."""
+    import json
     import re
 
     language = task["language"]
@@ -394,27 +395,39 @@ def _single_file_project(task: Mapping[str, Any], source: str) -> dict[str, str]
         "csharp": "__origin_tests__/OriginTests.cs",
         "cpp": "__origin_tests__/origin_tests.cpp",
     }
-    if language == "python":
-        source_path = "solution.py"
-    elif language == "java":
-        class_match = re.search(r"\bpublic\s+(?:final\s+)?class\s+([A-Za-z_$][\w$]*)", source)
-        if class_match is None:
-            class_match = re.search(r"\bclass\s+([A-Za-z_$][\w$]*)", source)
-        if class_match is None:
-            raise ValueError(f"generated Java source for task {task['id']} has no class declaration")
-        package_match = re.search(r"^\s*package\s+([A-Za-z0-9_.]+)\s*;", source, re.MULTILINE)
-        package_path = package_match.group(1).replace(".", "/") + "/" if package_match else ""
-        source_path = package_path + class_match.group(1) + ".java"
-    elif language == "csharp":
-        source_path = "Solution.cs"
-    elif language == "cpp":
-        source_path = "solution.cpp"
+    if task["category"] == "multi_file":
+        try:
+            files = json.loads(generated)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"multi-file task {task['id']} must return a JSON path-to-source object") from error
+        if not isinstance(files, dict) or not files:
+            raise ValueError(f"multi-file task {task['id']} returned an empty or invalid project object")
+        if not all(isinstance(path, str) and isinstance(source, str) for path, source in files.items()):
+            raise ValueError(f"multi-file task {task['id']} must map string paths to string source")
+        project = dict(files)
     else:
-        raise ValueError(f"unsupported Architect language: {language}")
-    return {
-        source_path: source,
-        test_paths[language]: task["tests"],
-    }
+        if language == "python":
+            source_path = "solution.py"
+        elif language == "java":
+            class_match = re.search(r"\bpublic\s+(?:final\s+)?class\s+([A-Za-z_$][\w$]*)", generated)
+            if class_match is None:
+                class_match = re.search(r"\bclass\s+([A-Za-z_$][\w$]*)", generated)
+            if class_match is None:
+                raise ValueError(f"generated Java source for task {task['id']} has no class declaration")
+            package_match = re.search(r"^\s*package\s+([A-Za-z0-9_.]+)\s*;", generated, re.MULTILINE)
+            package_path = package_match.group(1).replace(".", "/") + "/" if package_match else ""
+            source_path = package_path + class_match.group(1) + ".java"
+        elif language == "csharp":
+            source_path = "Solution.cs"
+        elif language == "cpp":
+            source_path = "solution.cpp"
+        else:
+            raise ValueError(f"unsupported Architect language: {language}")
+        project = {source_path: generated}
+    if test_paths[language] in project:
+        raise ValueError("generated project must not replace the evaluator-owned test harness")
+    project[test_paths[language]] = task["tests"]
+    return project
 
 
 def run_architect_torch_checkpoint_benchmark(
@@ -449,7 +462,7 @@ def run_architect_torch_checkpoint_benchmark(
     solutions, generation = generate_architect_solutions(
         records, generator, max_new_tokens=max_new_tokens, seed=seed
     )
-    if all(task["language"] == "python" for task in records):
+    if all(task["language"] == "python" and task["category"] != "multi_file" for task in records):
         report = run_architect_benchmark(
             records,
             solutions,
@@ -464,7 +477,7 @@ def run_architect_torch_checkpoint_benchmark(
         from .polyglot_runner import evaluate_polyglot_tasks, evaluate_polyglot_project_sandboxed
 
         projects = {
-            task["id"]: _single_file_project(task, solutions[task["id"]])
+            task["id"]: _architect_project_files(task, solutions[task["id"]])
             for task in records if task["id"] in solutions
         }
         report = evaluate_polyglot_tasks(
