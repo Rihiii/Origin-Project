@@ -1802,3 +1802,42 @@ print(report["split_report"]["ready_for_training_review"])
 出力された `data/reasoning_tasks/reviewed_sft/splits/{train,validation,test}.jsonl` は、既存の会話データ形式です。Tokenizerの学習にはTrainのみを使い、Validationはモデル選択、Testは最終評価用に分離してください。
 
 **重要な制限:** protected_promptsとの検査は正規化した問題文の完全一致検出であり、言い換え・意味的な重複までは検出しません。レビュアー情報は記録されますが、本人性を暗号学的に証明するものではありません。この工程は学習データを準備するだけで、モデル学習や重み更新は自動実行しません。実際の学習は別途既存のSFTパイプラインで実行し、推論ベンチマークと回帰ゲートを通過させる必要があります。
+
+## Phase 32 — レビュー済み推論フィードバックのPyTorch学習接続
+
+Phase 31で監査・分割した人手レビュー済みフィードバックを、既存のPyTorch SFTバックエンドへ接続しました。
+
+```python
+from src.origin import (
+    load_approved_feedback_jsonl,
+    train_reviewed_reasoning_feedback,
+)
+
+approved = load_approved_feedback_jsonl(
+    "data/reasoning_tasks/reviewed_feedback.jsonl"
+)
+report = train_reviewed_reasoning_feedback(
+    approved,
+    "runs/reasoning-feedback-001",
+    "checkpoints/reasoning-feedback-001.pt",
+    protected_prompts=benchmark_validation_and_test_prompts,
+    resume_from="checkpoints/architect-baseline.pt",  # optional
+    epochs=3,
+    batch_size=16,
+    context_size=256,
+)
+print(report["checkpoint"]["accepted"])
+```
+
+### 安全策
+
+- 既存の出力チェックポイントがある場合は上書きせず、処理を開始しません。
+- 学習は出力先と同じファイルシステム上の一時候補ファイルで行います。
+- PyTorch SFTのValidation lossが改善し、品質ゲートが候補を承認した場合だけ最終チェックポイントへ原子的に昇格します。
+- 不採用候補は破棄し、resume元チェックポイントは変更しません。
+- TokenizerはTrain splitだけから学習し、Validation/Testはモデル選択・最終評価用に分離します。
+- 人間がレビューした `expected_answer` だけをAssistant targetとして使います。元の `model_answer` は学習入力に含めません。
+
+### 重要な制限
+
+この処理は実際に重みを更新する学習を実行できるようにしますが、Validation lossの改善は推論能力や論理的正しさの改善を保証しません。小規模データでは過学習の可能性があります。採用判断には、学習データとは独立した推論ベンチマーク、Architectのコード実行テスト、回帰テストを別途通す必要があります。Test splitは学習中の調整に使用しないでください。
