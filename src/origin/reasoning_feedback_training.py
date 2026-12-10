@@ -82,10 +82,18 @@ def train_reviewed_reasoning_feedback(
                     "\\n" if message["role"] != "assistant" else ""
                 )
 
-    tokenizer = ByteBPETokenizer.from_stream(
-        training_text_stream(), vocab_size=vocab_size, min_frequency=2
-    )
-    tokenizer.add_special_tokens([EOS_TOKEN])
+    if resume is not None:
+        # Fine-tuning must retain the exact tokenizer embedded in the source
+        # checkpoint; byte-level fallback still supports unseen UTF-8 text.
+        from .torch_backend import load_torch_checkpoint
+        _, tokenizer = load_torch_checkpoint(resume, device="cpu")
+        tokenizer_source = "resume_checkpoint"
+    else:
+        tokenizer = ByteBPETokenizer.from_stream(
+            training_text_stream(), vocab_size=vocab_size, min_frequency=2
+        )
+        tokenizer.add_special_tokens([EOS_TOKEN])
+        tokenizer_source = "train_split"
     train_samples = iter_dialogue_samples(
         tokenizer, iter_dialogue_dataset(split_dir / "train.jsonl"), context_size
     )
@@ -142,6 +150,7 @@ def train_reviewed_reasoning_feedback(
             "version": 1,
             "dataset": dataset_report,
             "training_backend": "pytorch",
+            "tokenizer_fit_source": tokenizer_source,
             "training": training,
             "checkpoint": {
                 "path": str(destination) if accepted else None,
