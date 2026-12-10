@@ -1,0 +1,236 @@
+"""Bounded, evidence-driven reasoning orchestration for ORIGIN.
+
+The engine coordinates planning, independent candidate generation, evaluation,
+and bounded revision. It records a concise decision trace, not private
+chain-of-thought. Real capability depends on the injected model and tools.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Mapping
+from typing import Any
+
+
+def _non_empty_text(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string")
+    return value.strip()
+
+
+def _string_list(value: Any, name: str, *, allow_empty: bool = True) -> list[str]:
+    if not isinstance(value, list) or any(
+        not isinstance(item, str) or not item.strip() for item in value
+    ):
+        raise ValueError(f"{name} must be a list of non-empty strings")
+    if not allow_empty and not value:
+        raise ValueError(f"{name} must not be empty")
+    return [item.strip() for item in value]
+
+
+def _validate_plan(plan: Any) -> dict[str, Any]:
+    if not isinstance(plan, Mapping):
+        raise TypeError("planner must return a mapping")
+    objective = _non_empty_text(plan.get("objective"), "plan.objective")
+    constraints = _string_list(plan.get("constraints", []), "plan.constraints")
+    unknowns = _string_list(plan.get("unknowns", []), "plan.unknowns")
+    criteria = _string_list(
+        plan.get("acceptance_criteria"), "plan.acceptance_criteria",
+        allow_empty=False,
+    )
+    steps = _string_list(plan.get("steps"), "plan.steps", allow_empty=False)
+    return {
+        "objective": objective,
+        "constraints": constraints,
+        "unknowns": unknowns,
+        "acceptance_criteria": criteria,
+        "steps": steps,
+    }
+
+
+def _validate_candidate(candidate: Any, attempt: int, index: int) -> dict[str, Any]:
+    if not isinstance(candidate, Mapping):
+        raise TypeError("solver must return a mapping")
+    answer = _non_empty_text(candidate.get("answer"), "candidate.answer")
+    approach = _non_empty_text(
+        candidate.get("approach", f"approach-{index + 1}"),
+        "candidate.approach",
+    )
+    return {
+        "candidate_id": f"a{attempt}-c{index + 1}",
+        "approach": approach,
+        "answer": answer,
+    }
+
+
+def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
+    if not isinstance(evaluation, Mapping):
+        raise TypeError("evaluator must return a mapping")
+    passed = evaluation.get("passed")
+    score = evaluation.get("score")
+    if not isinstance(passed, bool):
+        raise ValueError("evaluation.passed must be a boolean")
+    if (not isinstance(score, (int, float)) or isinstance(score, bool)
+            or not math.isfinite(score) or not 0.0 <= score <= 1.0):
+        raise ValueError("evaluation.score must be finite and between 0 and 1")
+    evidence = _string_list(evaluation.get("evidence", []), "evaluation.evidence")
+    issues = _string_list(evaluation.get("issues", []), "evaluation.issues")
+    feedback = evaluation.get("feedback", "")
+    if not isinstance(feedback, str):
+        raise ValueError("evaluation.feedback must be text")
+    return {
+        "passed": passed,
+        "score": float(score),
+        "evidence": evidence,
+        "issues": issues,
+        "feedback": feedback.strip(),
+    }
+
+
+class ReasoningEngine:
+    """Run a bounded plan -> candidates -> evaluate -> revise workflow.
+
+    Callbacks are deliberately injected:
+      planner(problem, context) -> structured plan
+      solver(problem, plan, approach_index, attempt, feedback) -> candidate
+      evaluator(problem, plan, candidate) -> evidence-backed evaluation
+
+    The evaluator should use deterministic tools or trusted tests where
+    possible. An evaluator's pass result is only as strong as its evidence.
+    """
+
+    def __init__(
+        self,
+        planner: Callable[..., Mapping[str, Any]],
+        solver: Callable[..., Mapping[str, Any]],
+        evaluator: Callable[..., Mapping[str, Any]],
+        *,
+        max_attempts: int = 2,
+        candidate_count: int = 2,
+        minimum_score: float = 0.7,
+    ) -> None:
+        for name, callback in (
+            ("planner", planner), ("solver", solver), ("evaluator", evaluator)
+        ):
+            if not callable(callback):
+                raise TypeError(f"{name} must be callable")
+        if (not isinstance(max_attempts, int) or isinstance(max_attempts, bool)
+                or not 1 <= max_attempts <= 5):
+            raise ValueError("max_attempts must be an integer between 1 and 5")
+        if (not isinstance(candidate_count, int) or isinstance(candidate_count, bool)
+                or not 1 <= candidate_count <= 5):
+            raise ValueError("candidate_count must be an integer between 1 and 5")
+        if (not isinstance(minimum_score, (int, float))
+                or isinstance(minimum_score, bool)
+                or not math.isfinite(minimum_score)
+                or not 0.0 <= minimum_score <= 1.0):
+            raise ValueError("minimum_score must be between 0 and 1")
+        self.planner = planner
+        self.solver = solver
+        self.evaluator = evaluator
+        self.max_attempts = max_attempts
+        self.candidate_count = candidate_count
+        self.minimum_score = float(minimum_score)
+
+    def solve(
+        self,
+        problem: str,
+        *,
+        context: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Solve one task and return the selected answer plus an audit trace."""
+        problem = _non_empty_text(problem, "problem")
+        if context is None:
+            context = {}
+        if not isinstance(context, Mapping):
+            raise TypeError("context must be a mapping")
+
+        plan = _validate_plan(self.planner(problem, dict(context)))
+        rounds: list[dict[str, Any]] = []
+        feedback = ""
+        best: dict[str, Any] | None = None
+        stop_reason = "attempt_limit_reached"
+
+        for attempt in range(1, self.max_attempts + 1):
+            evaluated: list[dict[str, Any]] = []
+            for index in range(self.candidate_count):
+                raw_candidate = self.solver(
+                    problem, dict(plan), index, attempt, feedback
+                )
+                candidate = _validate_candidate(raw_candidate, attempt, index)
+                evaluation = _validate_evaluation(
+                    self.evaluator(problem, dict(plan), dict(candidate))
+                )
+                row = {**candidate, "evaluation": evaluation}
+                evaluated.append(row)
+                if best is None or (
+                    evaluation["passed"], evaluation["score"]
+                ) > (
+                    best["evaluation"]["passed"], best["evaluation"]["score"]
+                ):
+                    best = row
+
+            rounds.append({
+                "attempt": attempt,
+                "candidates": [
+                    {
+                        "candidate_id": row["candidate_id"],
+                        "approach": row["approach"],
+                        "passed": row["evaluation"]["passed"],
+                        "score": row["evaluation"]["score"],
+                        "issues": row["evaluation"]["issues"],
+                        "evidence": row["evaluation"]["evidence"],
+                    }
+                    for row in evaluated
+                ],
+            })
+            accepted = [
+                row for row in evaluated
+                if row["evaluation"]["passed"]
+                and row["evaluation"]["score"] >= self.minimum_score
+            ]
+            if accepted:
+                stop_reason = "verified_candidate_found"
+                break
+
+            feedback_items = []
+            for row in evaluated:
+                issues = row["evaluation"]["issues"]
+                if issues:
+                    feedback_items.extend(issues)
+                elif row["evaluation"]["feedback"]:
+                    feedback_items.append(row["evaluation"]["feedback"])
+            feedback = "\n".join(dict.fromkeys(feedback_items))[:4000]
+            if not feedback:
+                feedback = (
+                    "No candidate met the acceptance threshold. Reconsider the "
+                    "approach and explicitly address the acceptance criteria."
+                )
+
+        if best is None:
+            raise RuntimeError("reasoning engine produced no candidates")
+        accepted = (
+            best["evaluation"]["passed"]
+            and best["evaluation"]["score"] >= self.minimum_score
+        )
+        return {
+            "format": "origin-reasoning-result",
+            "version": 1,
+            "status": "accepted" if accepted else "unverified",
+            "answer": best["answer"],
+            "selected_candidate": {
+                "candidate_id": best["candidate_id"],
+                "approach": best["approach"],
+            },
+            "plan": plan,
+            "evaluation": best["evaluation"],
+            "attempts_used": len(rounds),
+            "candidate_count_per_attempt": self.candidate_count,
+            "stop_reason": stop_reason,
+            "decision_trace": rounds,
+            "limitations": [
+                "The engine coordinates callbacks; it does not create reasoning ability by itself.",
+                "Evaluation quality depends on the evaluator and its evidence.",
+                "An unverified result must not be presented as proven correct.",
+                "The trace summarizes decisions and evidence; it is not private chain-of-thought.",
+            ],
+        }
