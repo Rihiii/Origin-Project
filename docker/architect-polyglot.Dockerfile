@@ -20,6 +20,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 FROM base AS csharp
+RUN usermod --home /tmp/dotnet nobody
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates wget \
     && wget -q https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb -O /tmp/packages-microsoft-prod.deb \
