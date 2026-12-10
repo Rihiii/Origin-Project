@@ -57,7 +57,7 @@ def _build_bootstrap(files: Mapping[str, str]) -> str:
     return (
         "import json, pathlib, sys, tempfile\n"
         f"_origin_files = json.loads({payload!r})\n"
-        "_origin_root = pathlib.Path(tempfile.mkdtemp(prefix='origin-workspace-', dir='/tmp'))\n"
+        "_origin_root = pathlib.Path(tempfile.mkdtemp(prefix='origin-workspace-'))\n"
         "for _origin_name, _origin_source in _origin_files.items():\n"
         "    _origin_target = _origin_root.joinpath(*_origin_name.split('/'))\n"
         "    _origin_target.parent.mkdir(parents=True, exist_ok=True)\n"
