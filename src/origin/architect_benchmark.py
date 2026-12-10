@@ -262,33 +262,39 @@ def extract_python_code(response: str) -> str:
 
 
 def build_architect_task_prompt(task: Mapping[str, Any]) -> str:
-    """Build a complete, metadata-aware coding prompt including starter code."""
+    """Build a language-aware coding prompt for the four supported languages."""
     required = ("id", "language", "category", "difficulty", "task_type", "prompt", "starter_code")
     missing = [key for key in required if key not in task]
     if missing:
         raise ValueError("Architect task is missing fields: " + ", ".join(missing))
     language = str(task["language"]).strip().lower()
-    if language != "python":
+    language_specs = {
+        "python": ("Python", "python", "complete Python source file"),
+        "java": ("Java", "java", "complete Java source files with required public classes"),
+        "csharp": ("C#", "csharp", "complete C# source files with required namespaces and types"),
+        "cpp": ("C++", "cpp", "complete C++ source files with required headers and definitions"),
+    }
+    if language not in language_specs:
         raise ValueError(f"unsupported Architect generation language: {language}")
+    display, fence, output_kind = language_specs[language]
     starter = task["starter_code"]
     if not isinstance(starter, str):
         raise TypeError("starter_code must be text")
     return (
         f"Task ID: {task['id']}\n"
-        f"Language: {language}\n"
+        f"Language: {display}\n"
         f"Category: {task['category']}\n"
         f"Difficulty: {task['difficulty']}\n"
         f"Task type: {task['task_type']}\n\n"
         "Requirements:\n"
         f"{task['prompt']}\n\n"
         "Starter code (complete or correct this code while preserving required public interfaces):\n"
-        "\x60\x60\x60python\n"
+        f"\x60\x60\x60{fence}\n"
         f"{starter}\n"
         "\x60\x60\x60\n\n"
-        "Return the complete, self-contained Python source file. Include every required "
-        "function and import. Do not return a diff, explanation, markdown outside the "
-        "code block, or claim that tests were executed. Handle edge cases described "
-        "in the requirements."
+        f"Return the {output_kind}. Include every required import and preserve public "
+        "interfaces unless requirements explicitly change them. Do not return a diff, "
+        "explanation, or claim that tests were executed. Handle specified edge cases."
     )
 
 
