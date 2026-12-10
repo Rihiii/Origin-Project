@@ -1613,3 +1613,37 @@ print(result["execution_status"], result["verified"])
 - 結果には生成ファイル、検証状態、修正回数、試行履歴を含める
 
 **重要:** 検証の信頼性はホストが用意するテストの品質に依存します。テスト合格は、そのテスト範囲での動作確認であり、全要件・セキュリティ・未知の入力に対する正しさを保証しません。実際のDocker実行はDockerが利用できるホストで行う必要があります。GitHub Actionsのテストでは、サンドボックス処理をモックして統合経路を検証します。
+
+
+## Phase 26 — Evidence-driven Reasoning Engine
+
+ORIGINに、計画・複数案生成・評価・限定的な再試行を統合するReasoning Engineを追加しました。
+
+### 推論サイクル
+1. Plannerが目的、制約、不明点、受け入れ条件、実行手順を構造化
+2. Solverが異なるアプローチの候補を複数生成
+3. Evaluatorが各候補を評価し、スコア・証拠・問題点を返す
+4. 合格候補がなければ、評価で得た具体的な問題点を次の試行へ渡す
+5. 上限回数に達した場合は未検証として返し、成功を装わない
+
+### API例
+```python
+from src.origin import ReasoningEngine
+
+engine = ReasoningEngine(
+    planner=my_planner,
+    solver=my_solver,
+    evaluator=my_evaluator,
+    max_attempts=2,
+    candidate_count=2,
+)
+result = engine.solve("Implement a robust parser")
+print(result["status"], result["answer"])
+```
+
+### 重要な設計上の制限
+- Planner / Solver / Evaluatorは注入式です。この追加だけでモデル自体の推論能力や重みが向上するわけではありません。
+- Evaluatorは可能な限りテスト、実行結果、計算などの独立した証拠を使ってください。
+- 評価が弱い場合、acceptedもその評価器の範囲内での合格にすぎません。
+- decision_traceは候補・評価・証拠・問題点の要約であり、内部思考の逐語記録ではありません。
+- 試行回数と候補数には上限を設け、無制限ループを防止します。
