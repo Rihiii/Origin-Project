@@ -1671,3 +1671,29 @@ handler = create_reasoning_architect_handler(
 ```
 
 The task provider must supply trusted tests. Passing those tests does not prove correctness outside their coverage. The planner and candidate quality remain dependent on the underlying model; this integration adds an inference-time workflow, not automatic model-weight learning.
+
+## Phase 28 — 深い推論能力の測定基盤
+
+Reasoning Engine / Architectの改善を、印象や「賢さ%」ではなく、同一問題セットで再現可能に比較するための推論ベンチマークを追加しました。
+
+### 実装内容
+- 数学・論理・制約処理・計画・複数段階問題を扱うJSONL形式の推論タスク
+- ソルバーには問題文・分類・難易度だけを渡し、正解と許容解は評価側に隔離
+- 正規化した最終回答の完全一致による保守的な採点
+- カテゴリ別・難易度別の正答率、失敗内容、生成例外を記録
+- タスクセット・生成回答・チェックポイントのSHA-256を保存
+- 同一タスクセット・同一splitでのbaseline / candidate比較
+- 検証用ベンチマークの実行コマンド
+
+### 実行方法
+
+~~~powershell
+python -m examples.benchmark_origin_reasoning --checkpoint checkpoints/origin.pt --tasks data/reasoning_tasks/validation.jsonl --split validation --device cpu
+~~~
+
+### 評価上の注意
+- 初期タスクセットは開発用の小規模なvalidationセットです。大規模で独立した評価セットではありません。
+- 完全一致方式は言い換えを正解扱いしないため、意味的に正しい回答でも不正解になる場合があります。
+- 最終回答の採点であり、内部の思考過程や証明の正当性を直接評価するものではありません。
+- このベンチマークは推論能力を測る道具であり、実行するだけでモデルの重みや能力が向上するわけではありません。
+- 最終testセットはモデル選定に使わず、候補を固定してから一度だけ評価する運用を推奨します。
