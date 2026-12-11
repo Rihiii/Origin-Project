@@ -251,4 +251,3 @@ def run_reasoning_improvement_cycle(
             "The proposal store rejects duplicate IDs and refuses to overwrite a stored ID with different content.",
         ],
     }
-}
