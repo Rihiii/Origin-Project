@@ -48,6 +48,8 @@ class ArchitectRepairTests(unittest.TestCase):
         )
         self.assertIn("solution.cpp", prompt)
         self.assertIn("missing implementation", prompt)
+        self.assertIn("Static project architecture", prompt)
+        self.assertIn("dependency_graph", prompt)
         self.assertNotIn("SECRET_TEST_DETAILS", prompt)
         self.assertNotIn("hidden assertion source continuation", prompt)
         self.assertNotIn("must not be included", prompt)
