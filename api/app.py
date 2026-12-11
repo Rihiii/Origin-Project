@@ -175,6 +175,8 @@ class APIKeyStore:
 class ORIGINEngine:
     """Loads a locally trained ORIGIN checkpoint and serves inference."""
 
+    supports_persistent_runtime = True
+
     def __init__(self, checkpoint_path: str | Path):
         self.model, self.tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint_path)
         self._inference_lock = threading.Lock()
@@ -563,9 +565,8 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
         created_at = int(time.time())
 
         def generate_answer():
-            runtime_reply = getattr(active_engine, "reply_with_runtime", None)
-            if callable(runtime_reply):
-                return runtime_reply(
+            if getattr(type(active_engine), "supports_persistent_runtime", False) is True:
+                return active_engine.reply_with_runtime(
                     messages, max_tokens=request.max_tokens,
                     temperature=request.temperature,
                     runtime_store=runtime_store, api_key=api_key,
