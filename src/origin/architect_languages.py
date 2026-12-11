@@ -34,20 +34,20 @@ LANGUAGE_PROFILES: dict[str, dict[str, Any]] = {
     },
     "csharp": {
         "display_name": "C#",
-        "extensions": [".cs", ".csproj"],
+        "extensions": [".cs"],
         "project_guidance": (
             "Use idiomatic modern C#, nullable-aware APIs where practical, clear namespaces, "
             "appropriate access modifiers, and explicit resource disposal. Keep the project self-contained."
         ),
         "build_contract": (
             "The host uses dotnet build on the supplied .csproj and then executes the built assembly. "
-            "Include a valid SDK-style .csproj when needed. Do not replace __origin_tests__/OriginTests.cs."
+            "The host creates Origin.csproj automatically. Do not provide a .csproj or replace __origin_tests__/OriginTests.cs."
         ),
         "edge_cases": "nullability, integer overflow, empty enumerables, disposal, and culture-sensitive parsing",
     },
     "cpp": {
         "display_name": "C++",
-        "extensions": [".cpp", ".hpp", ".h", ".cc", ".cxx"],
+        "extensions": [".cpp", ".hpp", ".h", ".cc", ".c"],
         "project_guidance": (
             "Target C++20. Prefer RAII, value semantics, const-correctness, standard containers, "
             "and explicit ownership. Avoid raw owning pointers, undefined behavior, and non-standard extensions."
