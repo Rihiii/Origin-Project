@@ -183,3 +183,18 @@ The API limits the catalog to 1,000 tasks and 32 MiB by default. Treat catalog
 files and Docker images as host-controlled trusted inputs. This API does not
 make arbitrary user-provided tests authoritative and does not prove correctness
 outside the supplied test harness.
+
+
+### Free-form Architect intake
+
+The planning endpoint accepts arbitrary user descriptions without requiring a
+pre-existing benchmark task. It produces a structured engineering plan only.
+The model output is schema-checked, and proposed paths must be relative and
+must not contain traversal segments or target Git metadata. User request text
+is marked as untrusted input in the planning prompt.
+
+This stage deliberately does not treat model-authored test plans as trusted
+tests. The next implementation stage must create code candidates, then obtain
+independent host-controlled acceptance tests or explicit human review before
+any result can be labelled verified. No repository files are written by this
+endpoint.
