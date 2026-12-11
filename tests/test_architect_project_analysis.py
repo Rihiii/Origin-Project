@@ -130,7 +130,7 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertIn("client.py", file_impact["requires_regression_tests"])
         self.assertEqual(file_impact["symbol_impact"]["status"], "analyzed")
 
-    def test_symbol_impact_validates_paths_and_reports_unsupported_languages(self):
+    def test_symbol_impact_validates_paths_and_analyzes_java_lexically(self):
         with self.assertRaises(ValueError):
             analyze_architect_symbol_impact(
                 "python", {"../escape.py": "def f(): pass"},
@@ -139,9 +139,13 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         report = analyze_architect_symbol_impact(
             "java", {"A.java": "class A {}"}, {"A.java": "class A { int x; }"}
         )
-        self.assertEqual(report["status"], "not_supported")
+        self.assertEqual(report["status"], "analyzed")
+        self.assertTrue(any(
+            item["name"] == "A" and item["change"] == "modified"
+            for item in report["changed_symbols"]
+        ))
         project = analyze_architect_project("java", {"A.java": "class A {}"})
-        self.assertEqual(project["symbol_analysis"]["status"], "not_supported")
+        self.assertEqual(project["symbol_analysis"]["status"], "analyzed")
 
     def test_regression_test_prioritization_orders_relevant_tests_but_requires_full_suite(self):
         test_source = (
@@ -283,10 +287,13 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(impact["affected_files"], ["service.py"])
         self.assertEqual(impact["affected_symbols"][0]["symbol"], "run")
 
-    def test_symbol_analysis_declares_unsupported_languages_without_guessing(self):
+    def test_symbol_analysis_extracts_java_type_declarations(self):
         report = analyze_architect_symbols("java", {"Main.java": "class Main {}"})
-        self.assertEqual(report["status"], "not_supported")
-        self.assertEqual(report["definitions"], [])
+        self.assertEqual(report["status"], "analyzed")
+        self.assertTrue(any(
+            item["name"] == "Main" and item["kind"] == "class"
+            for item in report["definitions"]
+        ))
 
     def test_regression_test_prioritization_uses_changed_symbol_names(self):
         test_source = (
