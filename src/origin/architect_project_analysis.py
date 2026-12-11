@@ -144,7 +144,7 @@ def analyze_architect_project(language: str, files: Mapping[str, str]) -> dict:
         if path.startswith(TEST_PREFIX):
             continue
         pure = PurePosixPath(path)
-        if not path or pure.is_absolute() or "\\" in path or "\x00" in path or any(part in {"", ".", ".."} for part in pure.parts):
+        if not path or pure.is_absolute() or "\\" in path or "\x00" in path or any(part in {"", ".", ".."} for part in path.split("/")):
             raise ValueError(f"unsafe project path: {path!r}")
         if pure.suffix.lower() not in {
             "python": {".py"}, "java": {".java"}, "csharp": {".cs"},
