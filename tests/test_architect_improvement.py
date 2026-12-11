@@ -481,6 +481,18 @@ class ArchitectImprovementTests(unittest.TestCase):
         self.assertEqual(seen["evidence_source"], "host_evaluated_benchmark_reports")
         self.assertEqual(result["capability_assessment"]["languages"]["java"]["status"], "not_evaluated")
 
+    def test_capability_evidence_threshold_is_validated_without_reports(self):
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            run_architect_improvement_cycle(
+                self.task(), self.files(),
+                planner=lambda *args: self.plans(1),
+                implementer=lambda *args: self.files(),
+                evaluator=lambda *args, **kwargs: {
+                    "passed": False, "status": "compile_or_test_failed",
+                },
+                minimum_capability_evidence=0,
+            )
+
     def test_capability_reports_reject_invalid_input_before_planning(self):
         calls = []
         with self.assertRaisesRegex(TypeError, "sequence"):

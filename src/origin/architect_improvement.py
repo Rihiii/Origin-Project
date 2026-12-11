@@ -242,6 +242,10 @@ def run_architect_improvement_cycle(
         isinstance(capability_reports, (str, bytes)) or not isinstance(capability_reports, Sequence)
     ):
         raise TypeError("capability_reports must be a sequence of benchmark report mappings")
+    if (isinstance(minimum_capability_evidence, bool)
+            or not isinstance(minimum_capability_evidence, int)
+            or minimum_capability_evidence < 1):
+        raise ValueError("minimum_capability_evidence must be a positive integer")
     capability_assessment = (
         assess_architect_capabilities(
             capability_reports, minimum_evidence=minimum_capability_evidence
