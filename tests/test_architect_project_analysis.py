@@ -406,6 +406,13 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
             and item["target_symbol"] == "MathUtil"
             for item in report["dependencies"]
         ))
+        self.assertTrue(any(
+            item["source_file"] == "src/app/Main.java"
+            and item["source_symbol"] == "create"
+            and item["target_symbol"] == "MathUtil"
+            and item["kind"] == "lexical_call_candidate"
+            for item in report["dependencies"]
+        ))
 
     def test_csharp_symbol_analysis_ignores_comments_and_string_literals(self):
         report = analyze_architect_symbols("csharp", {
@@ -435,6 +442,13 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
             for item in report["dependencies"]
         ))
         self.assertEqual(report["dependencies"][0]["kind"], "lexical_identifier_reference")
+        self.assertTrue(any(
+            item["source_file"] == "App/Main.cs"
+            and item["source_symbol"] == "Build"
+            and item["kind"] == "lexical_call_candidate"
+            and item["column"] > 0
+            for item in report["dependencies"]
+        ))
 
     def test_cpp_symbol_analysis_tracks_structs_functions_and_changed_symbols(self):
         before = {
