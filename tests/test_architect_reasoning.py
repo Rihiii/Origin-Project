@@ -213,5 +213,60 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
         self.assertEqual(len(generated), 3)  # plan + candidate + advisory review
 
 
+    def test_failed_execution_output_guides_next_repair_without_revealing_test_source(self):
+        prompts = []
+        candidate_number = {"value": 0}
+
+        def fake_generator(model, tokenizer, prompt, **settings):
+            prompts.append(prompt)
+            if "Reasoning Planner" in prompt:
+                response = {
+                    "objective": "Implement add", "constraints": [],
+                    "unknowns": [], "acceptance_criteria": ["pass trusted tests"],
+                    "steps": ["implement", "verify"],
+                }
+            elif "Adversarial Reviewer" in prompt:
+                response = {
+                    "strengths": [], "concerns": [], "assumptions": [],
+                    "suggested_checks": [],
+                }
+            else:
+                candidate_number["value"] += 1
+                response = {"main.py": "def add(a, b): return a + b"}
+            return prompt + json.dumps(response)
+
+        def evaluator(language, files, *, timeout_seconds):
+            if candidate_number["value"] == 1:
+                return {
+                    "passed": False, "status": "compile_or_test_failed",
+                    "return_code": 1,
+                    "stdout": "FAIL: test_add\\nAssertionError: expected 5, actual 3",
+                    "stderr": "compiler diagnostic: unresolved symbol",
+                }
+            return {"passed": True, "status": "passed", "return_code": 0}
+
+        handler = create_reasoning_architect_handler(
+            self.model, self.tokenizer,
+            task_provider=lambda message, *, language, history: {
+                "id": "repair-loop", "language": "python", "prompt": message,
+                "tests": "PRIVATE_TRUSTED_HARNESS_SENTINEL",
+            },
+            generator=fake_generator, evaluator=evaluator,
+            candidate_count=1, max_attempts=2,
+        )
+        result = handler("加算関数を作って", language="python", history=[])
+        candidate_prompts = [
+            prompt for prompt in prompts
+            if "Approach to explore:" in prompt
+        ]
+        self.assertTrue(result["verified"])
+        self.assertEqual(len(candidate_prompts), 2)
+        self.assertIn("FAIL: test_add", candidate_prompts[1])
+        self.assertIn("unresolved symbol", candidate_prompts[1])
+        self.assertNotIn("PRIVATE_TRUSTED_HARNESS_SENTINEL", candidate_prompts[1])
+        self.assertEqual(result["reasoning"]["attempts_used"], 2)
+
+
+
 if __name__ == "__main__":
     unittest.main()
