@@ -30,6 +30,78 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
             ["app/api.py", "app/core.py", "app/service.py"],
         )
 
+    def test_python_ast_symbol_inventory_tracks_alias_import_and_changed_function(self):
+        before = {
+            "app/__init__.py": "",
+            "app/core.py": (
+                "def calculate(value):\\n"
+                "    return value + 1\\n"
+                "class Calculator:\\n"
+                "    pass\\n"
+            ),
+            "app/service.py": (
+                "from .core import calculate as calc\\n"
+                "def execute(value):\\n"
+                "    return calc(value)\\n"
+            ),
+        }
+        report = analyze_architect_project("python", before)
+        symbol = report["symbol_analysis"]
+        self.assertEqual(symbol["language"], "python")
+        self.assertIn(
+            {"file": "app/core.py", "name": "calculate", "kind": "function"},
+            [
+                {key: item[key] for key in ("file", "name", "kind")}
+                for item in symbol["definitions"]
+            ],
+        )
+        self.assertTrue(any(
+            item["target_file"] == "app/core.py"
+            and item["target_symbol"] == "calculate"
+            and item["source_symbol"] == "execute"
+            for item in symbol["dependencies"]
+        ))
+
+        after = dict(before)
+        after["app/core.py"] = (
+            "def calculate(value):\\n"
+            "    return value * 2\\n"
+            "class Calculator:\\n"
+            "    pass\\n"
+        )
+        impact = analyze_architect_symbol_impact("python", before, after)
+        self.assertEqual(impact["status"], "analyzed")
+        self.assertTrue(any(
+            item["file"] == "app/core.py" and item["name"] == "calculate"
+            and item["change"] == "modified"
+            for item in impact["changed_symbols"]
+        ))
+        self.assertIn("app/service.py", impact["affected_files"])
+
+    def test_python_module_import_marks_consumers_when_module_symbol_changes(self):
+        before = {
+            "pkg/__init__.py": "",
+            "pkg/core.py": "def run():\\n    return 1\\n",
+            "client.py": "import pkg.core as core\\ndef main(): return core.run()\\n",
+        }
+        after = dict(before)
+        after["pkg/core.py"] = "def run():\\n    return 2\\n"
+        impact = analyze_architect_symbol_impact("python", before, after)
+        self.assertIn("client.py", impact["affected_files"])
+
+    def test_symbol_impact_validates_paths_and_reports_unsupported_languages(self):
+        with self.assertRaises(ValueError):
+            analyze_architect_symbol_impact(
+                "python", {"../escape.py": "def f(): pass"},
+                {"../escape.py": "def f(): pass"},
+            )
+        report = analyze_architect_symbol_impact(
+            "java", {"A.java": "class A {}"}, {"A.java": "class A { int x; }"}
+        )
+        self.assertEqual(report["status"], "not_supported")
+        project = analyze_architect_project("java", {"A.java": "class A {}"})
+        self.assertEqual(project["symbol_analysis"]["status"], "not_supported")
+
     def test_detects_python_dependency_cycle(self):
         report = analyze_architect_project("python", {
             "a.py": "import b\n",
