@@ -102,11 +102,17 @@ class TrainingGateTests(unittest.TestCase):
             self.assertEqual(len(rows[0]["document_fingerprints"]), 1)
 
     def test_rejects_non_finite_validation_loss_and_restores_state(self):
-        before = copy.deepcopy(self.model.__dict__)
+        before_parameters = copy.deepcopy(self.model._trainable_parameter_groups())
+        before_rng = self.model._rng.getstate()
+        before_optimizer = copy.deepcopy(self.model._adam_state)
+        before_history = copy.deepcopy(self.model.training_history)
         with patch.object(self.model, "evaluate", return_value={"loss": float("nan")}):
             with self.assertRaisesRegex(ValueError, "finite"):
                 train_with_quality_gate(self.model, self.samples, self.samples)
-        self.assertEqual(self.model.__dict__, before)
+        self.assertEqual(self.model._trainable_parameter_groups(), before_parameters)
+        self.assertEqual(self.model._rng.getstate(), before_rng)
+        self.assertEqual(self.model._adam_state, before_optimizer)
+        self.assertEqual(self.model.training_history, before_history)
 
     def test_audit_failure_restores_model_and_existing_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -116,12 +122,18 @@ class TrainingGateTests(unittest.TestCase):
             checkpoint.write_bytes(b"previous-checkpoint")
             audit.write_bytes(b"previous-audit\n")
             before_parameters = copy.deepcopy(self.model._trainable_parameter_groups())
+
+            def fail_after_partial_audit_write(path, *args, **kwargs):
+                with Path(path).open("ab") as handle:
+                    handle.write(b'{"partial":')
+                raise OSError("audit disk full")
+
             with patch.object(self.model, "train", return_value=[1.0]), \
                  patch.object(self.model, "evaluate", side_effect=[
                      {"loss": 2.0}, {"loss": 1.0}
                  ]), \
                  patch("src.origin.experiment_registry.record_training_run",
-                       side_effect=OSError("audit disk full")), \
+                       side_effect=fail_after_partial_audit_write), \
                  patch.object(self.model, "save_checkpoint", side_effect=lambda path, tokenizer: Path(path).write_bytes(b"new-checkpoint")):
                 with self.assertRaisesRegex(OSError, "audit disk full"):
                     train_with_quality_gate(

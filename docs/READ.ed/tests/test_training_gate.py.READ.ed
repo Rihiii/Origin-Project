@@ -10,9 +10,9 @@ validation lossによる学習採否、checkpoint保存、監査ログのトラ�
 - 空train/validationとTokenizer未指定の拒否。
 - 監査ログへの学習結果の記録。
 - NaN / Infinity / boolを含む改善閾値の拒否。
-- baseline validation lossの非有限値拒否。
+- baseline validation lossの非有限値拒否と、重み・乱数・Optimizer・学習履歴の不変性。
 - training loss列の非有限値拒否。
-- 監査ログ書込み失敗時に既存checkpointの元バイト列と既存ログの長さを復元。
+- 監査ログへの部分書込み後に失敗した場合も、既存checkpointの元バイト列と既存ログの長さを復元。
 - 監査ログ書込み失敗時に新規checkpoint・新規ログを削除。
 
 ## 実行
