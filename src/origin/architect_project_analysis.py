@@ -291,8 +291,15 @@ def _python_symbol_analysis(files: Mapping[str, str]) -> dict:
             })
             continue
 
-        import_aliases: dict[str, tuple[str, str | None, str]] = {}
+        import_aliases: dict[tuple[str, ...], dict[str, tuple[str, str | None, str]]] = {}
         scope: list[str] = []
+
+        def resolve_import_alias(name: str):
+            for depth in range(len(scope), -1, -1):
+                aliases = import_aliases.get(tuple(scope[:depth]), {})
+                if name in aliases:
+                    return aliases[name]
+            return None
 
         class Collector(ast.NodeVisitor):
             def visit_FunctionDef(self, node):
@@ -331,7 +338,7 @@ def _python_symbol_analysis(files: Mapping[str, str]) -> dict:
                         })
                         continue
                     local_name = alias.asname or alias.name
-                    import_aliases[local_name] = (target or "", alias.name, "from_import")
+                    import_aliases.setdefault(tuple(scope), {})[local_name] = (target or "", alias.name, "from_import")
                     if target is None:
                         unresolved.append({
                             "file": path, "kind": "unresolved_import",
@@ -344,7 +351,7 @@ def _python_symbol_analysis(files: Mapping[str, str]) -> dict:
                 for alias in node.names:
                     target = resolve_module(path, alias.name)
                     local_name = alias.asname or alias.name.split(".")[0]
-                    import_aliases[local_name] = (target or "", None, "module_import")
+                    import_aliases.setdefault(tuple(scope), {})[local_name] = (target or "", None, "module_import")
                     if target is None:
                         unresolved.append({
                             "file": path, "kind": "unresolved_import",
@@ -353,9 +360,10 @@ def _python_symbol_analysis(files: Mapping[str, str]) -> dict:
                 self.generic_visit(node)
 
             def visit_Name(self, node):
-                if isinstance(node.ctx, ast.Load) and node.id in import_aliases:
-                    target, symbol, import_kind = import_aliases[node.id]
-                    if target:
+                binding = resolve_import_alias(node.id)
+                if isinstance(node.ctx, ast.Load) and binding is not None:
+                    target, symbol, import_kind = binding
+                    if target and import_kind != "module_import":
                         dependencies.append({
                             "source_file": path,
                             "source_symbol": ".".join(scope) if scope else "<module>",
@@ -368,8 +376,12 @@ def _python_symbol_analysis(files: Mapping[str, str]) -> dict:
                 self.generic_visit(node)
 
             def visit_Attribute(self, node):
-                if isinstance(node.value, ast.Name) and node.value.id in import_aliases:
-                    target, symbol, import_kind = import_aliases[node.value.id]
+                binding = (
+                    resolve_import_alias(node.value.id)
+                    if isinstance(node.value, ast.Name) else None
+                )
+                if binding is not None:
+                    target, symbol, import_kind = binding
                     if target:
                         dependencies.append({
                             "source_file": path,
