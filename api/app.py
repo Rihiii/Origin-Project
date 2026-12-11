@@ -352,6 +352,13 @@ class ChatCompletionRequest(BaseModel):
     stream: bool = False
 
 
+class ArchitectPlanRequest(BaseModel):
+    language: Literal["python", "java", "csharp", "cpp"]
+    description: str = Field(min_length=1, max_length=12000)
+    constraints: list[str] = Field(default_factory=list, max_length=30)
+    project_context: str = Field(default="", max_length=8000)
+
+
 class ArchitectSolveRequest(BaseModel):
     task_id: str = Field(min_length=1, max_length=120)
     message: str = Field(default="", max_length=8000)
@@ -374,7 +381,7 @@ class CreateMemoryRequest(BaseModel):
     importance: int = Field(default=3, ge=1, le=5)
 
 
-def create_app(engine=None, key_store: APIKeyStore | None = None, architect_handler_factory=None) -> FastAPI:
+def create_app(engine=None, key_store: APIKeyStore | None = None, architect_handler_factory=None, architect_plan_generator=None) -> FastAPI:
     architect_checkpoint = os.getenv(
         "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
         os.getenv("ORIGIN_CHECKPOINT_PATH", "checkpoints/origin.json"),
@@ -474,6 +481,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
     )
     app.state.runtime_store = runtime_store
     app.state.architect_handler_factory = architect_handler_factory
+    app.state.architect_plan_generator = architect_plan_generator
     app.state.architect_catalog = None
     app.state.architect_catalog_lock = threading.Lock()
 
@@ -569,6 +577,50 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                 if app.state.architect_catalog is None:
                     app.state.architect_catalog = TrustedArchitectTaskCatalog(catalog_path)
         return app.state.architect_catalog
+
+    @app.post("/v1/architect/plan")
+    def plan_architect_task(request: ArchitectPlanRequest, api_key: str = Depends(enforce_rate_limit)):
+        """Turn an arbitrary software request into an explicitly unverified engineering plan."""
+        from src.origin.architect_intake import build_architect_intake_prompt, parse_architect_intake
+        try:
+            prompt = build_architect_intake_prompt(
+                request.description, language=request.language,
+                constraints=request.constraints, project_context=request.project_context,
+            )
+        except (TypeError, ValueError) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        active_engine = get_engine("origin-architect")
+        if not isinstance(active_engine, ORIGINEngine):
+            raise HTTPException(status_code=501, detail="Architect intake planning currently requires the native Transformer backend.")
+        token_count = len(active_engine.tokenizer.encode(prompt))
+        if token_count >= active_engine.model.context_size:
+            raise HTTPException(status_code=422, detail="Architect planning prompt exceeds the model context window. Reduce project context or use a larger-context checkpoint.")
+        generator = app.state.architect_plan_generator
+        if generator is None:
+            from src.origin.generation import generate_text
+            generator = generate_text
+        try:
+            with active_engine._inference_lock:
+                raw = generator(
+                    active_engine.model, active_engine.tokenizer, prompt,
+                    max_new_tokens=min(1400, active_engine.model.context_size - token_count),
+                    temperature=0.25, top_k=1, seed=42,
+                )
+            if not isinstance(raw, str):
+                raise TypeError("Architect plan generator must return text")
+            generated = raw[len(prompt):] if raw.startswith(prompt) else raw
+            plan = parse_architect_intake(generated)
+        except (TypeError, ValueError) as error:
+            raise HTTPException(status_code=502, detail=f"Architect returned an invalid plan: {error}") from error
+        except (RuntimeError, OSError) as error:
+            raise HTTPException(status_code=503, detail=f"Architect planning failed: {error}") from error
+        store.record_request(api_key)
+        return {
+            "object": "origin.architect.plan",
+            "plan_id": "plan-" + uuid.uuid4().hex,
+            "language": request.language,
+            "data": plan,
+        }
 
     @app.get("/v1/architect/tasks")
     def list_architect_tasks(api_key: str = Depends(require_api_key)):
