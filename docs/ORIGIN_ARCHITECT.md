@@ -401,3 +401,20 @@ The builder creates local tags used by `LANGUAGE_IMAGES`. Each image includes th
 Python JSON/file runner plus the requested compiler; the official Java/.NET/GCC images
 alone do not include that Python runner. The evaluator does not silently fall back to
 unverified host execution when an image is missing.
+
+### Project dependency and change-impact analysis
+
+`src/origin/architect_project_analysis.py` adds a deterministic, bounded source-text
+analysis for Python, Java, C#, and C++ projects. It reports file-level dependencies,
+reverse dependents, unresolved external references, simple dependency cycles, and
+regression-test targets after files are added, modified, or removed. The interactive
+Architect reviewer receives this graph as supporting context; final accepted responses
+also return a `project_analysis` object. The repair loop includes the same project
+architecture context when asking for a correction.
+
+This is deliberately a heuristic rather than a compiler replacement: dynamic imports,
+reflection, generated code, macros, aliases, and some language-specific resolution rules
+may be missed. External references are not automatically treated as missing packages.
+Always use the actual language compiler and trusted tests to verify a project. A change
+impact list is a suggested regression-test scope, not proof that every affected behavior
+has been covered.
