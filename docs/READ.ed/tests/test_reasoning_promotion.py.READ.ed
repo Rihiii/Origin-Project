@@ -1,0 +1,9 @@
+# READ.ed — tests/test_reasoning_promotion.py
+
+Reasoning checkpoint promotion gateの採否条件を検証します。
+
+確認項目: 十分な改善があり回帰なしの候補を適格とすること、回帰・改善不足の拒否、test splitによる判定拒否、チェックポイントハッシュの欠落・同一性の拒否、validation課題数不足、ポリシー引数の範囲検証。
+
+実行: python -m unittest tests.test_reasoning_promotion -v
+依存: unittest、reasoning_benchmark、reasoning_promotion。
+注意: 合格は昇格適格性の判定であり、重みのコピー・デプロイや一般的な推論能力の向上を証明しません。

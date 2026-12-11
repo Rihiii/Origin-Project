@@ -1,0 +1,9 @@
+# READ.ed — tests/test_oracle_dataset.py
+
+Oracle会話データのスキーマ、出典情報、レビュー状態、重複排除、分割、SFT出力条件を検証します。
+
+確認項目: 会話とprovenanceの正常検証、必須license等の欠落、未知カテゴリや不正review_status、重複ID、seed固定時の決定的分割、SFT exportのassistant-only loss設定、未レビュー・出典不備データのexport拒否など。
+
+実行: python -m unittest tests.test_oracle_dataset -v
+依存: unittest、tempfile、pathlib、json、oracle_dataset。
+注意: テストデータは小規模な人工データです。実際のデータ利用権限や大規模コーパスの品質を保証しません。

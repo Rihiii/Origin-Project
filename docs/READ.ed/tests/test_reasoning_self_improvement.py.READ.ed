@@ -1,0 +1,9 @@
+# READ.ed — tests/test_reasoning_self_improvement.py
+
+推論ベンチマーク失敗から改善提案を生成し、証拠ゲートで評価するサイクルを検証します。
+
+確認項目: 適格候補の生成と人間レビュー待ち状態、重み変更・デプロイを行わないこと、正解情報を候補生成コンテキストへ漏らさないこと、回帰候補の拒否、JSONL提案保存と重複回避、入力制約。
+
+実行: python -m unittest tests.test_reasoning_self_improvement -v
+依存: unittest、tempfile、pathlib、json、reasoning_benchmark、reasoning_self_improvement。
+注意: 候補生成とベンチマークはテスト関数で模擬するため、実モデル改善を示す結果ではありません。

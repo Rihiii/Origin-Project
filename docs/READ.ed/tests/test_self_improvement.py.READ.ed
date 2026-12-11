@@ -1,0 +1,9 @@
+# READ.ed — tests/test_self_improvement.py
+
+トークン単位の弱点診断、対象サンプルの再サンプリング、品質ゲート付き自己改善サイクルを検証します。
+
+確認項目: token別正解率と推奨、min_samplesとtop_k制限、弱いtargetのみの追加、弱点なしの場合の元データ維持、不正入力拒否、training_gate呼び出しとvalidation評価結果の記録。
+
+実行: python -m unittest tests.test_self_improvement -v
+依存: unittest、tempfile、pathlib、unittest.mock、CharacterTokenizer、TransformerLanguageModel、self_improvement。
+注意: 小規模な合成データとモデルを使うテストです。トークン予測統計が意味理解や実運用性能を示すものではありません。

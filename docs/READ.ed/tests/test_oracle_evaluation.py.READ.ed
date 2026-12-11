@@ -1,0 +1,9 @@
+# READ.ed — tests/test_oracle_evaluation.py
+
+Oracleの人間レビュー評価ルーブリックの入力検証、集計、JSONL読込、レポート出力を検証します。
+
+確認項目: 有効レビュー、5評価軸の必須性、1〜5の整数制約、レビューノートの最低長、未知カテゴリ拒否、候補・カテゴリ・軸別集計、同一レビュアーの重複レビュー拒否、空データ拒否、JSONLとレポート保存。
+
+実行: python -m unittest tests.test_oracle_evaluation -v
+依存: unittest、tempfile、pathlib、oracle_evaluation。
+注意: テストは集計ロジックを検証するもので、人間評価者間の一致度や評価基準の妥当性を測定しません。
