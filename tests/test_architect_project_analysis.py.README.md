@@ -20,7 +20,9 @@
 | 入力検証 | 危険なパス、対応外拡張子、上限 |
 | 回帰テスト順位付け | 名前・シンボルに基づく候補抽出と全件実行必須の維持 |
 
-## 3. 複合識別子のテスト
+## 3. 識別子正規化と複合識別子のテスト
+
+`test_identifier_tokenizer_handles_snake_kebab_dot_camel_and_digits` は、snake_case、kebab-case、ドット区切り、CamelCase、数字を含む名前が単語単位に分割されることを確認します。
 
 `test_regression_test_prioritization_splits_compound_identifiers` は、次のような名前を対象にします。
 
