@@ -11,6 +11,8 @@ from src.origin.reasoning_model_registry import (
     load_reasoning_model_registry,
     register_eligible_reasoning_candidate,
     rollback_reasoning_checkpoint,
+    verify_reasoning_model_registry,
+    main,
 )
 
 
@@ -110,6 +112,38 @@ class ReasoningModelRegistryTests(unittest.TestCase):
                 self.registry, "candidate-1", reviewed_by="human reviewer",
                 review_evidence="Compared benchmark failures and verified the candidate behavior.",
             )
+
+    def test_registry_audit_accepts_healthy_checkpoints(self):
+        report = verify_reasoning_model_registry(self.registry)
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["checkpoint_count"], 1)
+        self.assertEqual(report["issue_count"], 0)
+
+    def test_registry_audit_detects_checkpoint_tampering(self):
+        self.baseline.write_bytes(b"modified")
+        report = verify_reasoning_model_registry(self.registry)
+        self.assertFalse(report["valid"])
+        self.assertIn("sha256_mismatch", [item["issue"] for item in report["issues"]])
+
+    def test_cli_initializes_and_verifies_registry(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        output = StringIO()
+        with redirect_stdout(output):
+            result = main([
+                "init", "--registry", str(self.root / "cli-registry.json"),
+                "--checkpoint", str(self.baseline),
+            ])
+        self.assertEqual(result, 0)
+        self.assertIn('"status": "initialized"', output.getvalue())
+        output = StringIO()
+        with redirect_stdout(output):
+            result = main([
+                "verify", "--registry", str(self.root / "cli-registry.json"),
+            ])
+        self.assertEqual(result, 0)
+        self.assertIn('"valid": true', output.getvalue())
 
     def test_tampered_rollback_checkpoint_is_rejected(self):
         register_eligible_reasoning_candidate(
