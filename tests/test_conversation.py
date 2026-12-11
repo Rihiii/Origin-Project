@@ -126,7 +126,7 @@ class ConversationSessionTests(unittest.TestCase):
             '{"id":"logic","title":"論理的思考","category":"reasoning",'
             '"language":"ja","tags":["論理","推論"],'
             '"content":"仮説を比較し反例で検証します。",'
-            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\\n',
+            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\n',
             encoding="utf-8",
         )
         knowledge = KnowledgeStore(knowledge_path)
@@ -151,7 +151,7 @@ class ConversationSessionTests(unittest.TestCase):
             '{"id":"python-def","title":"Python関数","category":"programming-language",'
             '"language":"python","tags":["Python","関数"],'
             '"content":"Pythonではdefで関数を定義します。",'
-            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\\n',
+            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\n',
             encoding="utf-8",
         )
         knowledge = KnowledgeStore(knowledge_path)
@@ -173,7 +173,7 @@ class ConversationSessionTests(unittest.TestCase):
         knowledge_path.write_text(
             '{"id":"logic","title":"論理","category":"reasoning",'
             '"language":"ja","tags":["論理"],"content":"論理の参考資料です。",'
-            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\\n',
+            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\n',
             encoding="utf-8",
         )
         knowledge = KnowledgeStore(knowledge_path)
