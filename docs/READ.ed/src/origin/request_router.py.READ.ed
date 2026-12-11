@@ -1,0 +1,9 @@
+# READ.ed — src/origin/request_router.py
+
+ユーザーの依頼を通常会話かArchitectのプログラミング作業かに分類する決定的なルーターです。
+
+API: route_request(message)は空でない文字列を受け取り、intent、target、language、confidence、reason、requires_clarificationを含む辞書を返します。言語はPython・Java・C#・C++の明示名またはファイル拡張子から推定します。実装・修正・デバッグ等の操作表現と、コード対象または言語指定が揃った場合にArchitectへ送ります。単なる「Pythonとは？」などの説明質問は会話に残します。
+
+依存: Python標準ライブラリre、typing。
+テスト: python -m unittest tests.test_request_router -v
+注意: 正規表現・キーワードによるヒューリスティックです。自然言語の意図理解を保証せず、曖昧な依頼や未知の言語では誤分類する可能性があります。

@@ -1,0 +1,11 @@
+# READ.ed — src/origin/code_tasks.py
+
+ORIGIN Architect向けの実行可能プログラミング課題を検証し、Python解答を評価して課題別・カテゴリ別レポートを作成するモジュールです。
+
+主なAPI: validate_code_tasksは課題ID、prompt、language、tests、starter_code、category、difficulty、task_typeを検証・正規化します。load_code_tasksはJSONLを読み込みます。evaluate_python_solutionはPython候補とテストを別プロセスで実行し、pass/fail/timeout等を返します。evaluate_code_tasksは解答辞書を課題集合へ適用し、未提出を含む集計を返します。
+
+対応言語メタデータはPython、Java、C#、C++ですが、このモジュールの単独解答評価関数はPython用です。多言語の複数ファイルプロジェクト評価はpolyglot_runnerを使います。
+
+依存: argparse、json、os、subprocess、sys、tempfile、time、pathlib。
+テスト: python -m unittest tests.test_code_tasks -v
+注意: subprocessとtimeoutは提供されますが、これ自体はセキュリティサンドボックスではありません。信頼できないコードを実行する場合は専用の隔離実行器を利用してください。

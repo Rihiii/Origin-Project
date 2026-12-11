@@ -1,0 +1,9 @@
+# READ.ed — tests/test_bpe_tokenizer.py
+
+Unicode文字ベースBPE Tokenizerの学習、符号化、復号、決定性、シリアライズ、モデル連携を検証します。
+
+確認項目: 日本語・ASCIIの往復、反復パターンのトークン圧縮、未知文字のUNK化、コーパス順序に依存しないmerge、語彙上限、無効設定拒否、保存復元後の同一encoding、壊れたmerge拒否、次token datasetとTransformer checkpoint連携。
+
+実行: python -m unittest tests.test_bpe_tokenizer -v
+依存: unittest、tempfile、pathlib、BPETokenizer、CharacterTokenizer、TransformerLanguageModel、sequence_dataset。
+注意: 未知Unicode文字を損失なく復元するテストではありません。

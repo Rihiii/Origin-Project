@@ -1,0 +1,9 @@
+# READ.ed — tests/test_byte_bpe_tokenizer.py
+
+UTF-8 Byte-level BPEのUnicode往復、ストリーム学習、特殊トークン、生成用バイトpiece、チェックポイント連携を検証します。
+
+確認項目: 未知文字・絵文字の完全往復、全256バイトのpiece対応、from_streamとメモリ学習の一致、1回走査の入力、空・不正ストリーム拒否、頻出UTF-8列のmerge、EOSのatomic encoding、シリアライズ復元。
+
+実行: python -m unittest tests.test_byte_bpe_tokenizer -v
+依存: unittest、tempfile、pathlib、TransformerLanguageModel、ByteBPETokenizer、EOS_TOKEN。
+注意: SQLiteを使うストリーム学習の挙動を確認しますが、巨大コーパス時の最大メモリ量や速度をベンチマークするものではありません。
