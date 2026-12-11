@@ -9,7 +9,7 @@ import posixpath
 import re
 from collections import defaultdict, deque
 from pathlib import PurePosixPath
-from typing import Mapping
+from typing import Any, Mapping
 
 from .polyglot_runner import TEST_PREFIX, normalize_language
 
@@ -546,6 +546,15 @@ def select_architect_regression_tests(
             "reason": f"Test source could not be parsed at line {error.lineno}; run the full trusted suite.",
         }
 
+    module_aliases: dict[str, str] = {}
+    for statement in tree.body:
+        if isinstance(statement, ast.ImportFrom):
+            for alias in statement.names:
+                module_aliases[alias.asname or alias.name] = alias.name
+        elif isinstance(statement, ast.Import):
+            for alias in statement.names:
+                module_aliases[alias.asname or alias.name.split(".")[0]] = alias.name
+
     tests = []
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
@@ -555,6 +564,17 @@ def select_architect_regression_tests(
                     names.add(child.id)
                 elif isinstance(child, ast.Attribute):
                     names.add(child.attr)
+            aliases = dict(module_aliases)
+            for child in ast.walk(node):
+                if isinstance(child, ast.ImportFrom):
+                    for alias in child.names:
+                        aliases[alias.asname or alias.name] = alias.name
+                elif isinstance(child, ast.Import):
+                    for alias in child.names:
+                        aliases[alias.asname or alias.name.split(".")[0]] = alias.name
+            for local_name, imported_name in aliases.items():
+                if local_name in names:
+                    names.update(part for part in imported_name.split(".") if part)
             tests.append({
                 "name": node.name,
                 "line": node.lineno,
