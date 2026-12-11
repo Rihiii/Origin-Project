@@ -106,7 +106,11 @@ class ConversationSessionTests(unittest.TestCase):
             encoding="utf-8",
         )
         knowledge = KnowledgeStore(knowledge_path)
-        session = ConversationSession(self.model, self.tokenizer)
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=1024,
+            model_dimension=4, num_heads=2, seed=91,
+        )
+        session = ConversationSession(model, self.tokenizer)
         result = session.reply(
             "Pythonの関数について", knowledge_store=knowledge,
             max_new_tokens=1, temperature=0, seed=9, stop_sequences=(),
