@@ -179,6 +179,9 @@ class ORIGINEngine:
 
     def __init__(self, checkpoint_path: str | Path):
         self.model, self.tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint_path)
+        from src.origin.knowledge import KnowledgeStore
+        knowledge_path = Path(os.getenv("ORIGIN_KNOWLEDGE_PATH", "knowledge/base_ja.jsonl"))
+        self.knowledge_store = KnowledgeStore(knowledge_path)
         self._inference_lock = threading.Lock()
 
     def reply_with_runtime(
@@ -209,6 +212,8 @@ class ORIGINEngine:
             result = session.reply(
                 turns[-1]["content"],
                 memory_store=runtime_store.memory_store(api_key),
+                knowledge_store=getattr(self, "knowledge_store", None),
+                knowledge_limit=3,
                 max_new_tokens=max_tokens,
                 temperature=temperature,
                 seed=int(time.time_ns() % (2**31)),
