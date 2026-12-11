@@ -15,6 +15,7 @@ from typing import Any, Callable
 from .instruction_tuning import format_instruction_prompt
 from .memory import MemoryStore
 from .knowledge import KnowledgeStore
+from .reasoning_policy import classify_response_mode
 from .tokenizer import EOS_TOKEN, TokenizerProtocol
 
 
@@ -125,7 +126,10 @@ class ConversationSession:
             raise TypeError("memory_store must be a MemoryStore")
         return memory_store.add(content, category=category, importance=importance)
 
-    def _build_prompt(self, user_message: str, memories: list[dict], knowledge: list[dict] | None = None) -> str:
+    def _build_prompt(
+        self, user_message: str, memories: list[dict],
+        knowledge: list[dict] | None = None, *, response_mode: str = "reasoning",
+    ) -> str:
         selected = list(self.turns[-self.max_history_turns * 2:])
         selected_knowledge = [dict(item) for item in (knowledge or [])]
 
@@ -154,6 +158,16 @@ class ConversationSession:
                 sections.append("### 会話履歴:\n" + "\n".join(transcript))
             context_text = "\n".join(sections)
             instruction = "会話の流れを踏まえて、ユーザーの最新の発言に返答してください。"
+            if response_mode == "reasoning":
+                instruction += ("知識検索に依存せず、まず問題を自分で整理して考えてください。"
+                    "前提・制約を確認し、複数の仮説や解法を比較し、反例や境界条件で検証してください。"
+                    "参考知識を丸写しせず推論の補助材料として扱い、事実・推測・不明点を区別してください。")
+            elif response_mode == "reference":
+                instruction += ("参考知識は正しさを保証しない資料です。質問との関連性と整合性を確認し、"
+                    "自分の言葉で説明してください。資料にないことをあるかのように述べず、事実・推論・不明点を区別してください。")
+            else:
+                instruction += ("自然な会話を優先し、考察や問題解決を求められた場合は検索結果の羅列ではなく、"
+                    "自分で筋道を立てて考えてください。")
             prompt_text = format_instruction_prompt(instruction, context_text)
             return prompt_text + f"### ユーザー:\n{user_message.strip()}\n### ORIGIN:\n"
 
@@ -183,6 +197,7 @@ class ConversationSession:
         memory_limit: int = 2,
         knowledge_store: KnowledgeStore | None = None,
         knowledge_limit: int = 3,
+        knowledge_mode: str = "auto",
         max_new_tokens: int = 80,
         temperature: float = 0.7,
         top_k: int | None = None,
@@ -205,6 +220,8 @@ class ConversationSession:
             raise ValueError("memory_limit must be a non-negative integer")
         if not isinstance(knowledge_limit, int) or isinstance(knowledge_limit, bool) or knowledge_limit < 0:
             raise ValueError("knowledge_limit must be a non-negative integer")
+        if knowledge_mode not in {"auto", "always", "never"}:
+            raise ValueError("knowledge_mode must be 'auto', 'always', or 'never'")
         if knowledge_store is not None and not isinstance(knowledge_store, KnowledgeStore):
             raise TypeError("knowledge_store must be a KnowledgeStore")
         if not isinstance(stop_sequences, tuple) or any(
@@ -226,11 +243,17 @@ class ConversationSession:
             memory_store.search(user_message, limit=memory_limit)
             if memory_store is not None and memory_limit else []
         )
+        response_mode = classify_response_mode(user_message)
+        retrieve_knowledge = knowledge_mode == "always" or (
+            knowledge_mode == "auto" and response_mode == "reference"
+        )
         knowledge = (
             knowledge_store.search(user_message, limit=knowledge_limit)
-            if knowledge_store is not None and knowledge_limit else []
+            if retrieve_knowledge and knowledge_store is not None and knowledge_limit else []
         )
-        prompt, history_trimmed, knowledge = self._build_prompt(user_message, memories, knowledge)
+        prompt, history_trimmed, knowledge = self._build_prompt(
+            user_message, memories, knowledge, response_mode=response_mode,
+        )
         prompt_ids = self.tokenizer.encode(prompt)
         if not prompt_ids:
             raise ValueError("conversation prompt produced no tokens")
@@ -280,6 +303,9 @@ class ConversationSession:
             "prompt": prompt,
             "retrieved_memories": memories,
             "retrieved_knowledge": knowledge,
+            "response_mode": response_mode,
+            "knowledge_mode": knowledge_mode,
+            "knowledge_retrieval_used": bool(knowledge),
             "history_turns": len(self.turns) // 2,
             "context_tokens": min(len(prompt_ids), self.model.context_size),
             "context_capacity": self.model.context_size,
