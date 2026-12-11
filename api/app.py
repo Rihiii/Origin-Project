@@ -180,7 +180,14 @@ class ORIGINEngine:
     def __init__(self, checkpoint_path: str | Path):
         self.model, self.tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint_path)
         from src.origin.knowledge import KnowledgeStore
-        knowledge_path = Path(os.getenv("ORIGIN_KNOWLEDGE_PATH", "knowledge/base_ja.jsonl"))
+        configured_knowledge_path = os.getenv("ORIGIN_KNOWLEDGE_PATH")
+        knowledge_path = (
+            Path(configured_knowledge_path).expanduser()
+            if configured_knowledge_path
+            else Path(__file__).resolve().parents[1] / "knowledge" / "base_ja.jsonl"
+        )
+        if configured_knowledge_path and not knowledge_path.is_absolute():
+            knowledge_path = Path(__file__).resolve().parents[1] / knowledge_path
         self.knowledge_store = KnowledgeStore(knowledge_path)
         self._inference_lock = threading.Lock()
 
