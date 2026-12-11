@@ -172,14 +172,14 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
         by_name.setdefault(definition["name"], []).append(definition)
     for source_path, masked in sorted(masked_by_file.items()):
         for name, targets in sorted(by_name.items()):
-            occurrences = list(re.finditer(r"\\b" + re.escape(name) + r"\\b", masked))
+            occurrences = list(re.finditer(r"\b" + re.escape(name) + r"\b", masked))
             if not occurrences:
                 continue
             for target in targets:
                 if target["file"] == source_path:
                     continue
                 for occurrence in occurrences:
-                    line = masked.count("\\n", 0, occurrence.start()) + 1
+                    line = masked.count("\n", 0, occurrence.start()) + 1
                     enclosing = [
                         item for item in definitions
                         if item["file"] == source_path
@@ -205,7 +205,7 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
                             if is_call_candidate else "lexical_identifier_reference"
                         ),
                         "line": line,
-                        "column": occurrence.start() - masked.rfind("\\n", 0, occurrence.start()),
+                        "column": occurrence.start() - masked.rfind("\n", 0, occurrence.start()),
                     })
 
     unique = {
