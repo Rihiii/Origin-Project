@@ -44,7 +44,7 @@ class ArchitectIntakeTests(unittest.TestCase):
         self.assertIn("No source code was executed", result["verification_boundary"])
 
     def test_accepts_json_code_fence(self):
-        raw = "json\\n" + json.dumps(valid_plan())
+        raw = "json\n" + json.dumps(valid_plan())
         result = parse_architect_intake(chr(96) * 3 + raw + chr(96) * 3)
         self.assertEqual(result["summary"], valid_plan()["summary"])
 
