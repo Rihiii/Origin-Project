@@ -5,6 +5,7 @@ behavior. It deliberately reports unresolved external references separately.
 """
 from __future__ import annotations
 
+import posixpath
 import re
 from collections import defaultdict, deque
 from pathlib import PurePosixPath
@@ -70,7 +71,7 @@ def _analyze(language: str, files: Mapping[str, str]) -> tuple[dict[str, set[str
         elif language == "cpp":
             for include in re.findall(r'(?m)^\s*#\s*include\s*"([^"]+)"', source):
                 normalized = PurePosixPath(path).parent.joinpath(include).as_posix()
-                normalized = str(PurePosixPath(normalized))
+                normalized = posixpath.normpath(normalized)
                 if normalized in paths:
                     graph[path].add(normalized)
                 elif include in paths:
