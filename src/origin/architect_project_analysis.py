@@ -415,6 +415,99 @@ def _python_symbol_analysis(files: Mapping[str, str]) -> dict:
     }
 
 
+
+def _transitive_symbol_impact(
+    changed_keys: set[tuple[str, str, str]],
+    reports: tuple[dict, ...],
+    *,
+    max_depth: int = 12,
+    max_nodes: int = 500,
+) -> dict:
+    """Trace reverse symbol-reference edges with bounded, cycle-safe BFS.
+
+    Edges are heuristic references. The returned chains explain why a symbol
+    may be affected; they do not prove runtime execution or semantic binding.
+    """
+    reverse: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
+    for report in reports:
+        for dependency in report.get("dependencies", []):
+            source = (
+                dependency.get("source_file", ""),
+                dependency.get("source_symbol", "<file_scope>"),
+            )
+            target = (
+                dependency.get("target_file", ""),
+                dependency.get("target_symbol", ""),
+            )
+            if all(source) and all(target) and source != target:
+                reverse[target].add(source)
+
+    seeds = sorted({(file, name) for file, name, _kind in changed_keys})
+    best_depth: dict[tuple[str, str], int] = {}
+    chains: dict[tuple[tuple[str, str], ...], dict] = {}
+    truncated = False
+    for seed in seeds:
+        queue = deque([(seed, (seed,))])
+        visited_depth = {seed: 0}
+        visited_nodes = 0
+        while queue:
+            target, path = queue.popleft()
+            depth = len(path) - 1
+            if depth >= max_depth:
+                if reverse.get(target):
+                    truncated = True
+                continue
+            for source in sorted(reverse.get(target, ())):
+                if source in path:
+                    continue
+                next_path = (*path, source)
+                next_depth = depth + 1
+                visited_nodes += 1
+                if visited_nodes > max_nodes:
+                    truncated = True
+                    queue.clear()
+                    break
+                previous = visited_depth.get(source)
+                if previous is not None and previous <= next_depth:
+                    continue
+                visited_depth[source] = next_depth
+                best_depth[source] = min(best_depth.get(source, next_depth), next_depth)
+                chains[next_path] = {
+                    "changed_symbol": {"file": seed[0], "symbol": seed[1]},
+                    "affected_symbol": {"file": source[0], "symbol": source[1]},
+                    "depth": next_depth,
+                    "chain": [
+                        {"file": file, "symbol": symbol}
+                        for file, symbol in next_path
+                    ],
+                }
+                queue.append((source, next_path))
+
+    ordered_chains = sorted(
+        chains.values(),
+        key=lambda item: (
+            item["depth"], item["changed_symbol"]["file"],
+            item["changed_symbol"]["symbol"],
+            item["affected_symbol"]["file"], item["affected_symbol"]["symbol"],
+            tuple((node["file"], node["symbol"]) for node in item["chain"]),
+        ),
+    )
+    affected = sorted(best_depth)
+    return {
+        "transitive_affected_symbols": [
+            {"file": file, "symbol": symbol, "minimum_depth": best_depth[(file, symbol)]}
+            for file, symbol in affected
+        ],
+        "transitive_affected_files": sorted({file for file, _symbol in affected}),
+        "impact_chains": ordered_chains,
+        "impact_analysis_limits": {
+            "max_depth": max_depth,
+            "max_nodes_per_changed_symbol": max_nodes,
+            "truncated": truncated,
+            "method": "bounded reverse-reference BFS; lexical/import references are candidates, not semantic proof",
+        },
+    }
+
 def analyze_architect_symbol_impact(
     language: str,
     before: Mapping[str, str],
@@ -481,11 +574,15 @@ def analyze_architect_symbol_impact(
                 target_file, target_symbol, reference_kind, line, column,
             ) in sorted(affected)
         ]
+        transitive = _transitive_symbol_impact(
+            changed_keys, (old_report, new_report)
+        )
         return {
             "language": language, "status": "analyzed",
             "changed_symbols": changed,
             "affected_symbols": affected_symbols,
             "affected_files": sorted({item["file"] for item in affected_symbols}),
+            **transitive,
             "analysis_method": new_report["analysis_method"],
             "unresolved_imports": new_report["unresolved"],
         }
@@ -536,12 +633,16 @@ def analyze_architect_symbol_impact(
          "depends_on_file": target_file, "depends_on_symbol": target_symbol}
         for source_file, source_symbol, target_file, target_symbol in sorted(affected)
     ]
+    transitive = _transitive_symbol_impact(
+        changed_keys, (old_report, new_report)
+    )
     return {
         "language": language,
         "status": "analyzed",
         "changed_symbols": changed,
         "affected_symbols": affected_symbols,
         "affected_files": sorted({item["file"] for item in affected_symbols}),
+        **transitive,
         "analysis_method": new_report["analysis_method"],
         "unresolved_imports": new_report["unresolved"],
     }
