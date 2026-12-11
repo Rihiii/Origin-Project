@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from src.origin.conversation import ConversationSession
 from api.session_store import APIUserRuntimeStore
+from api.architect_catalog import TrustedArchitectTaskCatalog
 from src.origin.model_family import list_model_profiles
 from src.origin.transformer_language_model import TransformerLanguageModel
 
@@ -351,6 +352,13 @@ class ChatCompletionRequest(BaseModel):
     stream: bool = False
 
 
+class ArchitectSolveRequest(BaseModel):
+    task_id: str = Field(min_length=1, max_length=120)
+    message: str = Field(default="", max_length=8000)
+    max_attempts: int = Field(default=2, ge=1, le=4)
+    candidate_count: int = Field(default=2, ge=1, le=4)
+
+
 class CreateKeyRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
@@ -366,7 +374,7 @@ class CreateMemoryRequest(BaseModel):
     importance: int = Field(default=3, ge=1, le=5)
 
 
-def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
+def create_app(engine=None, key_store: APIKeyStore | None = None, architect_handler_factory=None) -> FastAPI:
     architect_checkpoint = os.getenv(
         "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
         os.getenv("ORIGIN_CHECKPOINT_PATH", "checkpoints/origin.json"),
@@ -465,6 +473,9 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
         os.getenv("ORIGIN_API_USER_DATA_DIR", "data/api_users")
     )
     app.state.runtime_store = runtime_store
+    app.state.architect_handler_factory = architect_handler_factory
+    app.state.architect_catalog = None
+    app.state.architect_catalog_lock = threading.Lock()
 
     @app.get("/admin", include_in_schema=False)
     def admin_dashboard():
@@ -550,6 +561,64 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
         if not deleted:
             raise HTTPException(status_code=404, detail="Memory not found.")
         return {"deleted": True, "id": memory_id}
+
+    def get_architect_catalog() -> TrustedArchitectTaskCatalog:
+        if app.state.architect_catalog is None:
+            catalog_path = os.getenv("ORIGIN_ARCHITECT_TASKS_PATH", "data/architect_tasks.jsonl")
+            with app.state.architect_catalog_lock:
+                if app.state.architect_catalog is None:
+                    app.state.architect_catalog = TrustedArchitectTaskCatalog(catalog_path)
+        return app.state.architect_catalog
+
+    @app.get("/v1/architect/tasks")
+    def list_architect_tasks(api_key: str = Depends(require_api_key)):
+        try:
+            tasks = get_architect_catalog().list_public()
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=503, detail="Trusted Architect task catalog is not configured on this host.") from error
+        except (OSError, ValueError) as error:
+            raise HTTPException(status_code=503, detail=f"Trusted task catalog is invalid: {error}") from error
+        return {"object": "list", "data": tasks}
+
+    @app.post("/v1/architect/solve")
+    def solve_architect_task(request: ArchitectSolveRequest, api_key: str = Depends(enforce_rate_limit)):
+        try:
+            catalog = get_architect_catalog()
+            trusted_task = catalog.get(request.task_id)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="Unknown trusted Architect task ID.") from error
+        except FileNotFoundError as error:
+            raise HTTPException(status_code=503, detail="Trusted Architect task catalog is not configured on this host.") from error
+        except (OSError, ValueError) as error:
+            raise HTTPException(status_code=503, detail=f"Trusted task catalog is invalid: {error}") from error
+        active_engine = get_engine("origin-architect")
+        if not isinstance(active_engine, ORIGINEngine):
+            raise HTTPException(status_code=501, detail="Verified Architect reasoning is currently supported only by the native Transformer backend.")
+        factory = app.state.architect_handler_factory
+        if factory is None:
+            from src.origin.architect_reasoning import create_reasoning_architect_handler
+            factory = create_reasoning_architect_handler
+        key_digest = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+        user_directory = runtime_store.data_directory / key_digest
+        user_directory.mkdir(parents=True, exist_ok=True)
+        from src.origin.architect_lessons import ArchitectLessonStore
+        handler = factory(
+            active_engine.model, active_engine.tokenizer,
+            task_provider=catalog.provider(request.task_id),
+            max_attempts=request.max_attempts, candidate_count=request.candidate_count,
+            timeout_seconds=float(os.getenv("ORIGIN_ARCHITECT_TIMEOUT_SECONDS", "20")),
+            lesson_store=ArchitectLessonStore(user_directory / "architect_lessons.json"),
+            memory_store=runtime_store.memory_store(api_key),
+        )
+        try:
+            with active_engine._inference_lock:
+                result = handler(request.message or trusted_task["prompt"], language=trusted_task["language"], history=[])
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        except (TypeError, RuntimeError, OSError) as error:
+            raise HTTPException(status_code=503, detail=f"Architect execution failed: {error}") from error
+        store.record_request(api_key)
+        return {"object": "origin.architect.result", "task_id": request.task_id, "data": result}
 
     @app.post("/v1/chat/completions")
     def chat_completions(
