@@ -17,6 +17,13 @@ MAX_FILES = 64
 MAX_SOURCE_BYTES = 48_000
 
 
+def _identifier_tokens(value: str) -> set[str]:
+    """Split snake_case, kebab-case, dotted and CamelCase identifiers safely."""
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\\1 \\2", value)
+    spaced = re.sub(r"([A-Z])([A-Z][a-z])", r"\\1 \\2", spaced)
+    return {token.lower() for token in re.findall(r"[A-Za-z]+|[0-9]+", spaced)}
+
+
 def _module_path(module: str) -> tuple[str, ...]:
     return tuple(part for part in module.strip().split(".") if part)
 
@@ -572,15 +579,12 @@ def select_architect_regression_tests(
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
             # Test function names are useful labels too (e.g. test_calculate_boundary).
             # Treat their suffix tokens as weak hints, never as execution evidence.
-            names = {
-                token for token in re.split(r"[^A-Za-z0-9]+", node.name.removeprefix("test_"))
-                if token
-            }
+            names = _identifier_tokens(node.name.removeprefix("test_"))
             for child in ast.walk(node):
                 if isinstance(child, ast.Name):
-                    names.add(child.id)
+                    names.update(_identifier_tokens(child.id))
                 elif isinstance(child, ast.Attribute):
-                    names.add(child.attr)
+                    names.update(_identifier_tokens(child.attr))
             aliases = dict(module_aliases)
             for child in ast.walk(node):
                 if isinstance(child, ast.ImportFrom):
@@ -591,7 +595,7 @@ def select_architect_regression_tests(
                         aliases[alias.asname or alias.name.split(".")[0]] = alias.name
             for local_name, imported_name in aliases.items():
                 if local_name in names:
-                    names.update(part for part in imported_name.split(".") if part)
+                    names.update(_identifier_tokens(imported_name))
             tests.append({
                 "name": node.name,
                 "line": node.lineno,
@@ -615,18 +619,18 @@ def select_architect_regression_tests(
     impact = symbol_impact or {}
     for item in impact.get("changed_symbols", []):
         if isinstance(item, Mapping) and isinstance(item.get("name"), str):
-            relevant.update(part for part in item["name"].split(".") if part)
+            relevant.update(_identifier_tokens(item["name"]))
     for item in impact.get("affected_symbols", []):
         if isinstance(item, Mapping) and isinstance(item.get("symbol"), str):
-            relevant.update(part for part in item["symbol"].split(".") if part)
+            relevant.update(_identifier_tokens(item["symbol"]))
         if isinstance(item, Mapping) and isinstance(item.get("depends_on_symbol"), str):
-            relevant.update(part for part in item["depends_on_symbol"].split(".") if part)
+            relevant.update(_identifier_tokens(item["depends_on_symbol"]))
     file_tokens = set()
     for path in changed_files or []:
         if isinstance(path, str):
             stem = PurePosixPath(path).stem
             if stem and stem != "__init__":
-                file_tokens.add(stem)
+                file_tokens.update(_identifier_tokens(stem))
     relevant.update(file_tokens)
 
     ranked = []
