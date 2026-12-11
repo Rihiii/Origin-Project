@@ -2041,3 +2041,8 @@ result = assistant.handle("Pythonでこの機能を実装してください")
 
 ### 制限
 この統合は推論時のコード改善ワークフローです。モデルの重みは更新しません。モデル自身の改善能力を主張するには、実チェックポイントでの固定ベンチマーク比較と、人手承認済みデータによる学習・品質ゲートが別途必要です。
+
+
+## Reasoning checkpoint registry
+
+Windowsでの基準モデル登録、候補チェックポイントの登録、人間による有効化、ロールバック、SHA-256監査の手順は [docs/ORIGIN_REASONING_CHECKPOINTS.md](docs/ORIGIN_REASONING_CHECKPOINTS.md) を参照してください。登録・有効化は管理台帳上の操作であり、APIやデスクトップアプリの実行モデルを自動で切り替えるものではありません。
