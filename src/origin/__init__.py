@@ -27,7 +27,8 @@ from .conversation import ConversationSession
 from .request_router import route_request
 from .reasoning import ReasoningEngine
 from .reasoning_benchmark import (validate_reasoning_tasks, load_reasoning_tasks, run_reasoning_benchmark, compare_reasoning_benchmarks, write_reasoning_report)
-from .reasoning_promotion import evaluate_reasoning_checkpoint_promotion\nfrom .reasoning_self_improvement import run_reasoning_improvement_cycle
+from .reasoning_promotion import evaluate_reasoning_checkpoint_promotion
+from .reasoning_self_improvement import run_reasoning_improvement_cycle
 from .reasoning_feedback import (build_reasoning_review_queue, approve_reasoning_feedback_item, collect_approved_reasoning_feedback, write_approved_reasoning_feedback)
 from .reasoning_feedback_dataset import (load_approved_feedback_jsonl, prepare_reasoning_feedback_dialogues)
 from .reasoning_feedback_training import train_reviewed_reasoning_feedback
