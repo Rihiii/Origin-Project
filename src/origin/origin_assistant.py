@@ -155,8 +155,12 @@ def create_verified_architect_handler(
         raise TypeError("evaluator must be callable")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be an integer between 1 and 8192")
-    if not isinstance(temperature, (int, float)) or isinstance(temperature, bool) or temperature < 0:
-        raise ValueError("temperature must be a non-negative number")
+    if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
+            or not math.isfinite(temperature) or temperature < 0):
+        raise ValueError("temperature must be a finite non-negative number")
+    if (not isinstance(timeout_seconds, (int, float)) or isinstance(timeout_seconds, bool)
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
+        raise ValueError("timeout_seconds must be a finite positive number")
     if top_k is not None and (
         isinstance(top_k, bool) or not isinstance(top_k, int)
         or top_k <= 0 or top_k > model.vocabulary_size

@@ -90,6 +90,21 @@ class OriginAssistantTests(unittest.TestCase):
             assistant.handle("Pythonで関数を作って", max_new_tokens=10)
         self.assertEqual(self.session.turns, [])
 
+    def test_verified_architect_rejects_non_finite_generation_and_timeout_limits(self):
+        task_provider = lambda *args, **kwargs: {}
+        for value in (float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(temperature=value), self.assertRaises(ValueError):
+                create_verified_architect_handler(
+                    self.model, self.tokenizer, task_provider=task_provider,
+                    temperature=value,
+                )
+        for value in (float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(timeout_seconds=value), self.assertRaises(ValueError):
+                create_verified_architect_handler(
+                    self.model, self.tokenizer, task_provider=task_provider,
+                    timeout_seconds=value,
+                )
+
     def test_model_backed_architect_factory_generates_in_requested_language(self):
         seen = {}
 
