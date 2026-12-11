@@ -40,8 +40,8 @@ LANGUAGE_PROFILES: dict[str, dict[str, Any]] = {
             "appropriate access modifiers, and explicit resource disposal. Keep the project self-contained."
         ),
         "build_contract": (
-            "The host uses dotnet build on the supplied .csproj and then executes the built assembly. "
-            "The host creates Origin.csproj automatically. Do not provide a .csproj or replace __origin_tests__/OriginTests.cs."
+            "The host generates an SDK-style Origin.csproj, runs dotnet build, and executes the built assembly. "
+            "Do not provide a .csproj or replace __origin_tests__/OriginTests.cs."
         ),
         "edge_cases": "nullability, integer overflow, empty enumerables, disposal, and culture-sensitive parsing",
     },
