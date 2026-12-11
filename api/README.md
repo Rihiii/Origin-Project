@@ -134,3 +134,52 @@ that requires a host-supplied task provider and language-specific test harness.
 - Conversation history is supplied by the client on each request; the server does not yet persist user conversations.
 - The API requires a trained ORIGIN checkpoint. An untrained model will not produce useful conversations.
 - Add HTTPS, deployment secrets, monitoring, backups, and abuse controls before public exposure.
+
+
+## Verified Architect API (host-trusted tasks)
+
+The native Transformer API can run the reasoning-based Architect against a
+host-managed task catalog. The catalog is a UTF-8 JSONL file configured with
+`ORIGIN_ARCHITECT_TASKS_PATH` (default: `data/architect_tasks.jsonl`). Each
+line must contain one complete task record using the schema already validated
+by `src.origin.code_tasks.validate_code_tasks`: `id`, `language`,
+`category`, `difficulty`, `task_type`, `prompt`, `starter_code`, and
+host-owned `tests`.
+
+Do not accept this catalog from an API client or commit private tests/secrets.
+The API only lists task metadata; it never returns test harness source.
+Example task record structure:
+
+```json
+{
+  "id": "python-add",
+  "language": "python",
+  "category": "fundamentals",
+  "difficulty": "easy",
+  "task_type": "implementation",
+  "prompt": "Implement add(a, b) returning the sum.",
+  "starter_code": "def add(a, b):\\n    pass\\n",
+  "tests": "import unittest\\nfrom candidate import add\\nclass AddTests(unittest.TestCase):\\n    def test_sum(self): self.assertEqual(add(2, 3), 5)\\n"
+}
+```
+
+Authenticated endpoints:
+
+- `GET /v1/architect/tasks` — list available trusted task metadata, without tests.
+- `POST /v1/architect/solve` — execute reasoning Architect for a catalog task.
+  Request fields: `task_id`, optional `message`, `max_attempts` (1–4),
+  and `candidate_count` (1–4). The optional message adds user context but
+  cannot replace the host-owned test harness.
+
+The endpoint uses the existing reasoning planner, multiple candidate generation,
+adversarial review, trusted evaluator, verified repair lessons, and per-key
+verified memory. Per-key lesson files are stored alongside that key's runtime
+data. The Docker evaluator must be available on the API host; if it is not,
+the result reports `sandbox_unavailable` rather than claiming verification.
+Only the native Transformer backend is currently wired to this endpoint.
+PyTorch SFT Architect routing remains unsupported and returns HTTP 501.
+
+The API limits the catalog to 1,000 tasks and 32 MiB by default. Treat catalog
+files and Docker images as host-controlled trusted inputs. This API does not
+make arbitrary user-provided tests authoritative and does not prove correctness
+outside the supplied test harness.
