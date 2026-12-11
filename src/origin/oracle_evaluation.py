@@ -141,13 +141,14 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
             "unique_cases": len({item["case_id"] for item in reviews}),
             "candidates": len(candidate_report),
             "reviewers": len(reviewer_counts),
-            "paired_case_count": sum(len(candidates) > 1 for candidates in case_candidates.values()),
+            "paired_case_count": len(paired_case_keys),
+            "paired_review_count": sum(item["paired_review_count"] for item in paired_comparisons.values()),
             "mean_scores": {dimension: _mean(values) for dimension, values in dimension_values.items()},
         },
         "candidates": candidate_report,
         "categories": category_report,
         "reviewer_counts": dict(sorted(reviewer_counts.items())),
-        "paired_case_count": sum(len(candidates) > 1 for candidates in case_candidates.values()),
+        "paired_case_count": len(paired_case_keys),
         "rubric": {
             "scale": "1=poor, 2=weak, 3=adequate, 4=strong, 5=excellent",
             "dimensions": {
@@ -161,6 +162,7 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
         "limitations": [
             "Scores are subjective human judgments and require reviewer calibration.",
             "A high average can hide weak cases; inspect category and per-case results.",
+            "Candidate deltas use only same-case, same-reviewer paired scores; unpaired ratings are excluded from relative comparisons.",
             "This report does not prove factual correctness, safety, or general intelligence.",
             "Do not use private conversations, personal data, or copyrighted material without an appropriate basis and permission.",
             "This evaluator does not mean an Origin Oracle checkpoint has been trained or deployed.",

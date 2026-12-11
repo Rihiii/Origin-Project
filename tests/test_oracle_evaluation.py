@@ -67,6 +67,28 @@ class OracleEvaluationTests(unittest.TestCase):
         self.assertEqual(report["candidates"]["oracle-a"]["mean_scores"]["overall"], 3.5)
         self.assertEqual(report["candidates"]["oracle-b"]["mean_scores"]["faithfulness"], 4.0)
 
+    def test_paired_comparison_uses_only_shared_reviewers(self):
+        report = audit_oracle_reviews([
+            review(case="case-paired", candidate="oracle-a", reviewer="reviewer-1", offset=1),
+            review(case="case-paired", candidate="oracle-b", reviewer="reviewer-1", offset=0),
+            review(case="case-paired", candidate="oracle-a", reviewer="reviewer-2", offset=1),
+            review(case="case-paired", candidate="oracle-b", reviewer="reviewer-3", offset=0),
+        ])
+        comparison = report["paired_comparisons"]["oracle-a vs oracle-b"]
+        self.assertEqual(comparison["paired_review_count"], 1)
+        self.assertEqual(comparison["mean_score_delta"]["overall"], 1.0)
+        self.assertEqual(report["summary"]["paired_case_count"], 1)
+        self.assertEqual(report["summary"]["paired_review_count"], 1)
+
+    def test_disjoint_reviewers_do_not_create_paired_comparison(self):
+        report = audit_oracle_reviews([
+            review(case="case-unpaired", candidate="oracle-a", reviewer="reviewer-1"),
+            review(case="case-unpaired", candidate="oracle-b", reviewer="reviewer-2"),
+        ])
+        self.assertEqual(report["paired_case_count"], 0)
+        self.assertEqual(report["paired_comparisons"], {})
+        self.assertEqual(report["summary"]["paired_review_count"], 0)
+
     def test_rejects_category_mismatch_within_case(self):
         first = review(case="case-shared", candidate="oracle-a", category="deep_analysis")
         second = review(case="case-shared", candidate="oracle-b", category="conversation")
