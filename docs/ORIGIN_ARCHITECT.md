@@ -418,3 +418,20 @@ may be missed. External references are not automatically treated as missing pack
 Always use the actual language compiler and trusted tests to verify a project. A change
 impact list is a suggested regression-test scope, not proof that every affected behavior
 has been covered.
+
+### Function- and class-level impact analysis
+
+Architect now exposes `analyze_architect_symbols` and
+`analyze_architect_symbol_impact`. Python source is parsed with the standard-library
+AST to inventory functions, async functions, classes and methods, fingerprint their
+source bodies, and connect explicit imported-symbol references across project files.
+When a definition changes, the impact report identifies import-linked source symbols
+and files that should receive regression attention. The reviewer and repair prompt
+receive the symbol map, and the final reasoning response includes `symbol_analysis`.
+
+This semantic symbol pass is currently Python-only. Java, C#, and C++ return
+`not_supported` instead of pretending a lexical guess is a reliable call graph.
+Python wildcard imports and unresolved imports are reported as limitations. This is
+still static analysis: dynamic imports, reflection, monkey-patching, runtime dispatch,
+and indirect calls may be missed. It does not select or execute individual tests;
+the trusted host test harness remains the verification authority.
