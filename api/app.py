@@ -23,6 +23,8 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from src.origin.conversation import ConversationSession
+from src.origin.memory import MemoryStore
+from api.session_store import APIUserRuntimeStore
 from src.origin.model_family import list_model_profiles
 from src.origin.transformer_language_model import TransformerLanguageModel
 
@@ -177,6 +179,40 @@ class ORIGINEngine:
         self.model, self.tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint_path)
         self._inference_lock = threading.Lock()
 
+    def reply_with_runtime(
+        self, messages: list[dict], *, max_tokens: int, temperature: float,
+        runtime_store: APIUserRuntimeStore, api_key: str,
+    ) -> str:
+        """Generate using the API client's server-persisted history and explicit memories."""
+        system_text = "\n".join(
+            item["content"] for item in messages if item["role"] == "system"
+        )
+        turns = [
+            item for item in messages
+            if item["role"] in {"user", "assistant"}
+        ]
+        if not turns or turns[-1]["role"] != "user":
+            raise ValueError("the last message must have role 'user'")
+        session = runtime_store.conversation(
+            api_key, self.model, self.tokenizer,
+            system_prompt=system_text or None,
+        )
+        # Seed a new server-side session once for clients that send prior history.
+        if not session.turns and len(turns) > 1:
+            session.turns = [
+                {"role": item["role"], "content": item["content"], "created_at": _utc_now()}
+                for item in turns[:-1]
+            ][-session.max_history_turns * 2:]
+        with self._inference_lock:
+            result = session.reply(
+                turns[-1]["content"],
+                memory_store=runtime_store.memory_store(api_key),
+                max_new_tokens=max_tokens,
+                temperature=temperature,
+                seed=int(time.time_ns() % (2**31)),
+            )
+        return result["answer"]
+
     def reply(self, messages: list[dict], *, max_tokens: int, temperature: float) -> str:
         system_text = "\n".join(
             item["content"] for item in messages if item["role"] == "system"
@@ -322,6 +358,13 @@ class RevokeKeyRequest(BaseModel):
     key_prefix: str = Field(min_length=8, max_length=32)
 
 
+class CreateMemoryRequest(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+    category: str = Field(default="user_approved", min_length=1, max_length=80)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    importance: int = Field(default=3, ge=1, le=5)
+
+
 def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
     architect_checkpoint = os.getenv(
         "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
@@ -417,6 +460,10 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
         description="API for the independently developed ORIGIN language model.",
     )
     app.state.key_store = store
+    runtime_store = APIUserRuntimeStore(
+        os.getenv("ORIGIN_API_USER_DATA_DIR", "data/api_users")
+    )
+    app.state.runtime_store = runtime_store
 
     @app.get("/admin", include_in_schema=False)
     def admin_dashboard():
@@ -473,6 +520,36 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
     def get_usage(api_key: str = Depends(require_api_key)):
         return {"object": "usage", **store.usage(api_key)}
 
+    @app.get("/v1/memories")
+    def list_user_memories(api_key: str = Depends(require_api_key)):
+        memories = runtime_store.memory_store(api_key).list_memories()
+        return {"object": "list", "data": memories}
+
+    @app.post("/v1/memories", status_code=201)
+    def create_user_memory(
+        request: CreateMemoryRequest,
+        api_key: str = Depends(require_api_key),
+    ):
+        """Save a memory only after an explicit authenticated API request."""
+        memory = runtime_store.memory_store(api_key).add(
+            request.content,
+            category=request.category,
+            tags=request.tags,
+            importance=request.importance,
+            metadata={"source": "explicit_api_request"},
+        )
+        return {"object": "memory", "data": memory}
+
+    @app.delete("/v1/memories/{memory_id}")
+    def delete_user_memory(
+        memory_id: str,
+        api_key: str = Depends(require_api_key),
+    ):
+        deleted = runtime_store.memory_store(api_key).delete(memory_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Memory not found.")
+        return {"deleted": True, "id": memory_id}
+
     @app.post("/v1/chat/completions")
     def chat_completions(
         request: ChatCompletionRequest,
@@ -484,13 +561,24 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
             raise HTTPException(status_code=422, detail="The last message must be from the user.")
         completion_id = "chatcmpl-" + uuid.uuid4().hex
         created_at = int(time.time())
+
+        def generate_answer():
+            runtime_reply = getattr(active_engine, "reply_with_runtime", None)
+            if callable(runtime_reply):
+                return runtime_reply(
+                    messages, max_tokens=request.max_tokens,
+                    temperature=request.temperature,
+                    runtime_store=runtime_store, api_key=api_key,
+                )
+            return active_engine.reply(
+                messages, max_tokens=request.max_tokens, temperature=request.temperature
+            )
+
         if request.stream:
             stream_method = getattr(active_engine, "stream_reply", None)
             if stream_method is None:
                 try:
-                    answer = active_engine.reply(
-                        messages, max_tokens=request.max_tokens, temperature=request.temperature
-                    )
+                    answer = generate_answer()
                 except ValueError as error:
                     raise HTTPException(status_code=422, detail=str(error)) from error
                 pieces = (answer[offset:offset + 12] for offset in range(0, len(answer), 12))
@@ -540,9 +628,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None) -> FastAPI:
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
             )
         try:
-            answer = active_engine.reply(
-                messages, max_tokens=request.max_tokens, temperature=request.temperature
-            )
+            answer = generate_answer()
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         store.record_request(api_key)
