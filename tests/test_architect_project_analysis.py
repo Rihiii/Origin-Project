@@ -370,5 +370,89 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
 
 
 
+    def test_java_symbol_analysis_finds_types_methods_and_lexical_references(self):
+        report = analyze_architect_symbols("java", {
+            "src/app/MathUtil.java": (
+                "package app;\n"
+                "public class MathUtil {\n"
+                "  public int add(int a, int b) { return a + b; }\n"
+                "}\n"
+            ),
+            "src/app/Main.java": (
+                "package app;\n"
+                "public class Main {\n"
+                "  public MathUtil create() { return new MathUtil(); }\n"
+                "}\n"
+            ),
+        })
+        self.assertEqual(report["status"], "analyzed")
+        self.assertTrue(any(
+            item["file"] == "src/app/MathUtil.java" and item["name"] == "MathUtil"
+            and item["kind"] == "class" for item in report["definitions"]
+        ))
+        self.assertTrue(any(
+            item["file"] == "src/app/MathUtil.java" and item["name"] == "add"
+            for item in report["definitions"]
+        ))
+        self.assertTrue(any(
+            item["source_file"] == "src/app/Main.java"
+            and item["target_symbol"] == "MathUtil"
+            for item in report["dependencies"]
+        ))
+
+    def test_csharp_symbol_analysis_ignores_comments_and_string_literals(self):
+        report = analyze_architect_symbols("csharp", {
+            "Core/MathUtil.cs": (
+                "namespace App.Core;\n"
+                "public class MathUtil {\n"
+                "  public int Add(int a, int b) { return a + b; }\n"
+                "}\n"
+            ),
+            "App/Main.cs": (
+                "using App.Core;\n"
+                "public class Main {\n"
+                "  // MathUtil should not be counted from this comment\n"
+                "  public MathUtil Build() {\n"
+                "    var label = \\"MathUtil\\";\n"
+                "    return new MathUtil();\n"
+                "  }\n"
+                "}\n"
+            ),
+        })
+        self.assertEqual(report["status"], "analyzed")
+        self.assertTrue(any(item["name"] == "Add" for item in report["definitions"]))
+        self.assertTrue(any(
+            item["source_file"] == "App/Main.cs"
+            and item["target_file"] == "Core/MathUtil.cs"
+            and item["target_symbol"] == "MathUtil"
+            for item in report["dependencies"]
+        ))
+        self.assertEqual(report["dependencies"][0]["kind"], "lexical_identifier_reference")
+
+    def test_cpp_symbol_analysis_tracks_structs_functions_and_changed_symbols(self):
+        before = {
+            "include/math.hpp": "struct MathBox { int value; };\nint add(int a, int b);\n",
+            "src/main.cpp": '#include "math.hpp"\nint run() { MathBox box; return add(1, 2); }\n',
+        }
+        after = dict(before)
+        after["include/math.hpp"] = (
+            "struct MathBox { int value; };\n"
+            "int add(int a, int b) { return a + b + 1; }\n"
+        )
+        report = analyze_architect_symbols("cpp", after)
+        self.assertEqual(report["status"], "analyzed")
+        self.assertTrue(any(
+            item["name"] == "MathBox" and item["kind"] == "struct"
+            for item in report["definitions"]
+        ))
+        impact = analyze_architect_symbol_impact("cpp", before, after)
+        self.assertEqual(impact["status"], "analyzed")
+        self.assertTrue(any(
+            item["name"] == "add" and item["change"] == "added"
+            for item in impact["changed_symbols"]
+        ))
+        self.assertIn("src/main.cpp", impact["affected_files"])
+
+
 if __name__ == "__main__":
     unittest.main()
