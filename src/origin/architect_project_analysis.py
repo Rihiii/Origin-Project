@@ -479,3 +479,120 @@ def analyze_architect_symbols(language: str, files: Mapping[str, str]) -> dict:
     report["project_file_count"] = len(project["files"])
     return report
 
+
+
+def select_architect_regression_tests(
+    language: str,
+    test_source: str,
+    *,
+    symbol_impact: Mapping[str, Any] | None = None,
+    changed_files: list[str] | None = None,
+) -> dict:
+    """Prioritize likely relevant Python tests without ever authorizing test omission.
+
+    The returned order is a convenience for fast feedback. Callers must still run
+    the complete trusted test suite before accepting a project.
+    """
+    language = normalize_language(language)
+    if not isinstance(test_source, str):
+        raise TypeError("test_source must be a string")
+    if len(test_source.encode("utf-8")) > MAX_SOURCE_BYTES:
+        raise ValueError("test source exceeds the analysis size limit")
+    if language != "python":
+        return {
+            "status": "not_supported",
+            "language": language,
+            "priority_tests": [],
+            "all_tests": [],
+            "must_run_full_suite": True,
+            "reason": "Automatic test prioritization is currently implemented for Python only.",
+        }
+
+    import ast
+
+    try:
+        tree = ast.parse(test_source, filename="trusted_test_harness.py")
+    except SyntaxError as error:
+        return {
+            "status": "parse_error",
+            "language": language,
+            "priority_tests": [],
+            "all_tests": [],
+            "must_run_full_suite": True,
+            "reason": f"Test source could not be parsed at line {error.lineno}; run the full trusted suite.",
+        }
+
+    tests = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
+            names = set()
+            for child in ast.walk(node):
+                if isinstance(child, ast.Name):
+                    names.add(child.id)
+                elif isinstance(child, ast.Attribute):
+                    names.add(child.attr)
+            tests.append({
+                "name": node.name,
+                "line": node.lineno,
+                "names": names,
+            })
+    all_tests = sorted(
+        ({"name": item["name"], "line": item["line"]} for item in tests),
+        key=lambda item: (item["line"], item["name"]),
+    )
+    if not tests:
+        return {
+            "status": "no_tests_found",
+            "language": language,
+            "priority_tests": [],
+            "all_tests": [],
+            "must_run_full_suite": True,
+            "reason": "No test_* functions were found; run the full trusted suite.",
+        }
+
+    relevant = set()
+    impact = symbol_impact or {}
+    for item in impact.get("changed_symbols", []):
+        if isinstance(item, Mapping) and isinstance(item.get("name"), str):
+            relevant.update(part for part in item["name"].split(".") if part)
+    for item in impact.get("affected_symbols", []):
+        if isinstance(item, Mapping) and isinstance(item.get("symbol"), str):
+            relevant.update(part for part in item["symbol"].split(".") if part)
+        if isinstance(item, Mapping) and isinstance(item.get("depends_on_symbol"), str):
+            relevant.update(part for part in item["depends_on_symbol"].split(".") if part)
+    file_tokens = set()
+    for path in changed_files or []:
+        if isinstance(path, str):
+            stem = PurePosixPath(path).stem
+            if stem and stem != "__init__":
+                file_tokens.add(stem)
+    relevant.update(file_tokens)
+
+    ranked = []
+    for item in tests:
+        matched = sorted(item["names"] & relevant)
+        score = len(matched)
+        ranked.append({
+            "name": item["name"],
+            "line": item["line"],
+            "score": score,
+            "matched_symbols": matched,
+        })
+    ranked.sort(key=lambda item: (-item["score"], item["line"], item["name"]))
+    matched_tests = [item for item in ranked if item["score"] > 0]
+    status = "prioritized" if matched_tests else "fallback_full_suite"
+    return {
+        "status": status,
+        "language": language,
+        "priority_tests": [
+            {key: item[key] for key in ("name", "line", "score", "matched_symbols")}
+            for item in matched_tests
+        ],
+        "all_tests": all_tests,
+        "must_run_full_suite": True,
+        "reason": (
+            "Name-based AST matching prioritizes likely relevant tests; all trusted tests remain mandatory."
+            if matched_tests else
+            "No reliable name match was found; run the full trusted suite without filtering."
+        ),
+    }
