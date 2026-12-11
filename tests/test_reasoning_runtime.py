@@ -53,6 +53,23 @@ class PersistentReasoningRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(len(reopened.memory_store.search("runtime fact")), 1)
 
+    def test_normal_chat_receives_persistent_memory_automatically(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime = create_persistent_reasoning_runtime(
+                FakeModel(), FakeTokenizer(),
+                task_provider=self.task_provider,
+                data_directory=directory,
+            )
+            captured = {}
+            def fake_reply(message, **options):
+                captured.update(options)
+                return {"answer": "hello"}
+            runtime.conversation.reply = fake_reply
+            result = runtime.assistant.handle("こんにちは")
+            self.assertEqual(result["answer"], "hello")
+            self.assertIs(captured["memory_store"], runtime.memory_store)
+            self.assertEqual(captured["memory_limit"], 3)
+
     def test_session_names_are_path_safe(self):
         with tempfile.TemporaryDirectory() as directory:
             for name in ("../escape", "has space", ""):
