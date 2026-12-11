@@ -251,6 +251,41 @@ class ORIGINAPITests(unittest.TestCase):
                     self.assertEqual(response.status_code, 200)
                     torch_engine.assert_called_once_with(str(checkpoint), device="auto")
 
+    def test_explicit_memory_api_is_authenticated_and_persists(self):
+        headers = {"Authorization": f"Bearer {self.key}"}
+        created = self.client.post(
+            "/v1/memories",
+            headers=headers,
+            json={"content": "ユーザーが承認したORIGINの設定", "category": "preferences"},
+        )
+        self.assertEqual(created.status_code, 201)
+        memory_id = created.json()["data"]["id"]
+        listed = self.client.get("/v1/memories", headers=headers)
+        self.assertEqual(listed.status_code, 200)
+        self.assertEqual(listed.json()["data"][0]["id"], memory_id)
+        deleted = self.client.delete(f"/v1/memories/{memory_id}", headers=headers)
+        self.assertEqual(deleted.status_code, 200)
+        missing = self.client.delete(f"/v1/memories/{memory_id}", headers=headers)
+        self.assertEqual(missing.status_code, 404)
+
+    def test_memory_api_does_not_share_data_between_api_keys(self):
+        other_key = self.store.create("separate client")["api_key"]
+        created = self.client.post(
+            "/v1/memories",
+            headers={"Authorization": f"Bearer {self.key}"},
+            json={"content": "private memory entry"},
+        )
+        self.assertEqual(created.status_code, 201)
+        other_list = self.client.get(
+            "/v1/memories", headers={"Authorization": f"Bearer {other_key}"}
+        )
+        self.assertEqual(other_list.status_code, 200)
+        self.assertEqual(other_list.json()["data"], [])
+
+    def test_memory_api_requires_authentication(self):
+        response = self.client.get("/v1/memories")
+        self.assertEqual(response.status_code, 401)
+
     def test_unknown_key_is_rejected(self):
         response = self.client.get(
             "/v1/models", headers={"Authorization": "Bearer org_live_invalid"}
