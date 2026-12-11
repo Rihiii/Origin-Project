@@ -5,8 +5,10 @@ reviewer identity and evidence; rollback is explicit and hash-verified.
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
@@ -235,3 +237,158 @@ def rollback_reasoning_checkpoint(
 def load_reasoning_model_registry(registry_path: str | Path) -> dict[str, Any]:
     """Load registry metadata without loading model weights."""
     return _read(registry_path)
+
+
+def verify_reasoning_model_registry(registry_path: str | Path) -> dict[str, Any]:
+    """Audit registry pointers and every checkpoint file without loading weights."""
+    data = _read(registry_path)
+    issues: list[dict[str, str]] = []
+    active_id = data.get("active_checkpoint_id")
+    active_entries = [
+        key for key, item in data["checkpoints"].items()
+        if item.get("status") == "active"
+    ]
+    if active_entries != ([active_id] if active_id is not None else []):
+        issues.append({
+            "checkpoint_id": str(active_id or ""),
+            "issue": "active_pointer_status_mismatch",
+        })
+    allowed_statuses = {
+        "active", "rollback_available", "eligible_pending_human_review",
+    }
+    for checkpoint_id, item in data["checkpoints"].items():
+        if not isinstance(item, dict):
+            issues.append({"checkpoint_id": checkpoint_id, "issue": "invalid_record"})
+            continue
+        if item.get("status") not in allowed_statuses:
+            issues.append({"checkpoint_id": checkpoint_id, "issue": "invalid_status"})
+            continue
+        checkpoint_path = Path(str(item.get("path", "")))
+        if not checkpoint_path.is_file():
+            issues.append({"checkpoint_id": checkpoint_id, "issue": "file_missing"})
+            continue
+        try:
+            actual_hash = _sha256(checkpoint_path)
+        except OSError:
+            issues.append({"checkpoint_id": checkpoint_id, "issue": "file_unreadable"})
+            continue
+        if actual_hash != item.get("sha256"):
+            issues.append({"checkpoint_id": checkpoint_id, "issue": "sha256_mismatch"})
+    previous_id = data.get("previous_checkpoint_id")
+    if previous_id is not None:
+        if previous_id not in data["checkpoints"]:
+            issues.append({"checkpoint_id": str(previous_id), "issue": "previous_pointer_missing"})
+        elif data["checkpoints"][previous_id].get("status") != "rollback_available":
+            issues.append({"checkpoint_id": str(previous_id), "issue": "previous_pointer_status_mismatch"})
+    return {
+        "format": "origin-reasoning-model-registry-audit",
+        "version": 1,
+        "valid": not issues,
+        "active_checkpoint_id": active_id,
+        "previous_checkpoint_id": previous_id,
+        "checkpoint_count": len(data["checkpoints"]),
+        "issue_count": len(issues),
+        "issues": issues,
+    }
+
+
+def _build_argument_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m src.origin.reasoning_model_registry",
+        description="Safely inspect and manage ORIGIN reasoning checkpoints.",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    initialize = subparsers.add_parser("init", help="register a baseline checkpoint")
+    initialize.add_argument("--registry", required=True)
+    initialize.add_argument("--checkpoint", required=True)
+    initialize.add_argument("--checkpoint-id", default="baseline")
+
+    show = subparsers.add_parser("show", help="show checkpoint registry metadata")
+    show.add_argument("--registry", required=True)
+
+    verify = subparsers.add_parser("verify", help="verify checkpoint hashes and registry pointers")
+    verify.add_argument("--registry", required=True)
+
+    register = subparsers.add_parser("register-candidate", help="register an eligible training report")
+    register.add_argument("--registry", required=True)
+    register.add_argument("--checkpoint-id", required=True)
+    register.add_argument("--checkpoint", required=True)
+    register.add_argument("--report", required=True)
+
+    activate = subparsers.add_parser("activate", help="activate a human-reviewed candidate")
+    activate.add_argument("--registry", required=True)
+    activate.add_argument("--checkpoint-id", required=True)
+    activate.add_argument("--reviewed-by", required=True)
+    activate.add_argument("--evidence", required=True)
+
+    rollback = subparsers.add_parser("rollback", help="restore the previous checkpoint")
+    rollback.add_argument("--registry", required=True)
+    rollback.add_argument("--reviewed-by", required=True)
+    rollback.add_argument("--reason", required=True)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Command-line entry point for Windows and other local development hosts."""
+    parser = _build_argument_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "init":
+            data = initialize_reasoning_model_registry(
+                args.registry, args.checkpoint, checkpoint_id=args.checkpoint_id
+            )
+            result = {
+                "status": "initialized",
+                "active_checkpoint_id": data["active_checkpoint_id"],
+                "registry": str(Path(args.registry)),
+            }
+        elif args.command == "show":
+            data = load_reasoning_model_registry(args.registry)
+            result = {
+                "active_checkpoint_id": data["active_checkpoint_id"],
+                "previous_checkpoint_id": data["previous_checkpoint_id"],
+                "checkpoints": data["checkpoints"],
+                "event_count": len(data["events"]),
+            }
+        elif args.command == "verify":
+            result = verify_reasoning_model_registry(args.registry)
+        elif args.command == "register-candidate":
+            report_path = Path(args.report)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            data = register_eligible_reasoning_candidate(
+                args.registry, args.checkpoint_id, args.checkpoint, report
+            )
+            result = {
+                "status": "eligible_pending_human_review",
+                "active_checkpoint_id": data["active_checkpoint_id"],
+                "registered_checkpoint_id": args.checkpoint_id,
+            }
+        elif args.command == "activate":
+            data = activate_reasoning_checkpoint(
+                args.registry, args.checkpoint_id,
+                reviewed_by=args.reviewed_by, review_evidence=args.evidence,
+            )
+            result = {
+                "status": "active",
+                "active_checkpoint_id": data["active_checkpoint_id"],
+                "previous_checkpoint_id": data["previous_checkpoint_id"],
+            }
+        else:
+            data = rollback_reasoning_checkpoint(
+                args.registry, reviewed_by=args.reviewed_by, reason=args.reason
+            )
+            result = {
+                "status": "rolled_back",
+                "active_checkpoint_id": data["active_checkpoint_id"],
+                "previous_checkpoint_id": data["previous_checkpoint_id"],
+            }
+        print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+        return 0
+    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+        print(f"ORIGIN model registry error: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
