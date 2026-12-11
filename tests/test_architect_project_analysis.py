@@ -4,6 +4,8 @@ import unittest
 from src.origin.architect_project_analysis import (
     analyze_architect_change_impact,
     analyze_architect_project,
+    analyze_architect_symbol_impact,
+    analyze_architect_symbols,
 )
 
 
@@ -86,6 +88,47 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(impact["removed_files"], ["core.py"])
         self.assertEqual(impact["affected_dependents"], ["service.py"])
         self.assertEqual(impact["requires_regression_tests"], ["core.py", "service.py"])
+
+    def test_python_symbol_inventory_tracks_imported_function_references(self):
+        report = analyze_architect_symbols("python", {
+            "core.py": "def calculate(value):\n    return value * 2\n",
+            "service.py": "from core import calculate\ndef run():\n    return calculate(3)\n",
+        })
+        self.assertEqual(report["status"], "analyzed")
+        self.assertIn(
+            {"file": "core.py", "name": "calculate", "kind": "function",
+             "line": 1, "end_line": 2,
+             "fingerprint": report["definitions"][0]["fingerprint"]},
+            report["definitions"],
+        )
+        self.assertTrue(any(
+            item["source_file"] == "service.py"
+            and item["source_symbol"] == "run"
+            and item["target_file"] == "core.py"
+            and item["target_symbol"] == "calculate"
+            for item in report["dependencies"]
+        ))
+
+    def test_python_symbol_impact_finds_callers_when_function_body_changes(self):
+        before = {
+            "core.py": "def calculate(value):\n    return value * 2\n",
+            "service.py": "from core import calculate\ndef run():\n    return calculate(3)\n",
+        }
+        after = dict(before)
+        after["core.py"] = "def calculate(value):\n    return value * 3\n"
+        impact = analyze_architect_symbol_impact("python", before, after)
+        self.assertEqual(impact["status"], "analyzed")
+        self.assertEqual(
+            impact["changed_symbols"],
+            [{"file": "core.py", "name": "calculate", "kind": "function", "change": "modified"}],
+        )
+        self.assertEqual(impact["affected_files"], ["service.py"])
+        self.assertEqual(impact["affected_symbols"][0]["symbol"], "run")
+
+    def test_symbol_analysis_declares_unsupported_languages_without_guessing(self):
+        report = analyze_architect_symbols("java", {"Main.java": "class Main {}"})
+        self.assertEqual(report["status"], "not_supported")
+        self.assertEqual(report["definitions"], [])
 
     def test_unsafe_and_ambiguous_paths_are_rejected(self):
         for path in ("../escape.py", "pkg//core.py", "pkg/./core.py", "/abs.py"):
