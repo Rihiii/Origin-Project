@@ -80,6 +80,16 @@ class KnowledgeStoreTests(unittest.TestCase):
         self.assertLessEqual(len(results[0]["content"]), 100)
         self.assertTrue(results[0]["content_truncated"])
 
+    def test_repository_seed_pack_is_valid_and_has_broad_categories(self):
+        store = KnowledgeStore(Path("knowledge/base_ja.jsonl"))
+        stats = store.stats()
+        self.assertGreaterEqual(stats["records"], 40)
+        self.assertIn("conversation", stats["categories"])
+        self.assertIn("programming-language", stats["categories"])
+        self.assertIn("computer-science", stats["categories"])
+        self.assertIn("artificial-intelligence", stats["categories"])
+        self.assertIn("mathematics", stats["categories"])
+
     def test_stats_reports_pack_coverage(self):
         stats = KnowledgeStore(self.path).stats()
         self.assertEqual(stats["records"], 2)
