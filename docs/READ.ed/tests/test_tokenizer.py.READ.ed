@@ -1,0 +1,9 @@
+# READ.ed — tests/test_tokenizer.py
+
+CharacterTokenizerの基本的なID変換と入力検証を確認します。
+
+確認項目: encode/decode往復、未知文字のID 0と置換文字表示、コーパス順序に依存しない語彙決定性、空コーパス・非文字列要素・範囲外IDの拒否。
+
+実行: python -m unittest tests.test_tokenizer -v
+依存: unittest、src.origin.tokenizer.CharacterTokenizer。
+注意: このテストファイルは文字Tokenizerの基本動作を対象にします。特殊トークンの保存復元やBPE／Byte-BPEの全機能は別テストで確認します。
