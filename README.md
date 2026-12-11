@@ -2046,3 +2046,15 @@ result = assistant.handle("Pythonでこの機能を実装してください")
 ## Reasoning checkpoint registry
 
 Windowsでの基準モデル登録、候補チェックポイントの登録、人間による有効化、ロールバック、SHA-256監査の手順は [docs/ORIGIN_REASONING_CHECKPOINTS.md](docs/ORIGIN_REASONING_CHECKPOINTS.md) を参照してください。登録・有効化は管理台帳上の操作であり、APIやデスクトップアプリの実行モデルを自動で切り替えるものではありません。
+
+
+## 日本語READ.ed個別説明書
+
+各ファイルに対応する日本語説明書は `docs/READ.ed/<元の相対パス>.READ.ed` に配置します。整備方針は [docs/READ.ed_POLICY.md](docs/READ.ed_POLICY.md)、現在の不足件数を確認する方法は次のコマンドを参照してください。
+
+```powershell
+python tools/audit_read_ed.py
+python tools/audit_read_ed.py --json
+```
+
+全ファイルの説明書整備は段階的に進めます。監査ツールは説明書の存在を確認するもので、記載内容の正確性は別途レビューが必要です。
