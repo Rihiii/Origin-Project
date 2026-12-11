@@ -54,7 +54,7 @@ Java・C#・C++は限定的な字句解析を行いますが、コンパイラAS
 
 ### プロジェクト解析
 
-Java・C#・C++では、`symbol_analysis` に字句ベースの宣言候補と参照候補が含まれます。意味解析の保証はありません。
+Java・C#・C++では、`symbol_analysis` に字句ベースの宣言候補と参照候補が含まれます。参照候補には参照元シンボル・参照種別・行列が付き、変更影響レポートにも引き継がれます。意味解析の保証はありません。
 
 - `files`: 解析対象ファイル
 - `dependency_graph`: ファイルから依存先への一覧
@@ -69,7 +69,7 @@ Java・C#・C++では、`symbol_analysis` に字句ベースの宣言候補と�
 - `added_files`, `modified_files`, `removed_files`
 - `affected_dependents`
 - `requires_regression_tests`
-- `symbol_impact`
+- `symbol_impact`（参照元シンボル、参照種別、行・列も含む）
 - `test_prioritization`
 
 ### 回帰テスト順位付け
