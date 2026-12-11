@@ -435,3 +435,17 @@ Python wildcard imports and unresolved imports are reported as limitations. This
 still static analysis: dynamic imports, reflection, monkey-patching, runtime dispatch,
 and indirect calls may be missed. It does not select or execute individual tests;
 the trusted host test harness remains the verification authority.
+
+### Conservative regression-test selection
+
+`select_architect_regression_tests` accepts a project snapshot, candidate test
+sources, and the change-impact report. It traces static file dependencies from each
+test to changed or affected project files and returns selected candidates, unmatched
+tests requiring manual review, and the reasons for each selection. It supports the
+same four project languages as the file-level dependency analyzer.
+
+This is a prioritization aid, not a safe test-pruning mechanism. Dynamic imports,
+reflection, generated tests, test discovery hooks, dependency injection and runtime
+behavior can hide dependencies. The result always sets `full_suite_required=true`
+and `safe_to_skip_unselected_tests=false`; the complete trusted test suite must still
+run before accepting a change.
