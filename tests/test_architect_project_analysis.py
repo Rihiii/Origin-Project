@@ -74,6 +74,19 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         })
         self.assertNotIn("__origin_tests__/origin_tests.cpp", report["files"])
 
+    def test_removed_module_marks_previous_importers_for_regression(self):
+        before = {
+            "core.py": "VALUE = 1\n",
+            "service.py": "import core\ndef read(): return core.VALUE\n",
+        }
+        after = {
+            "service.py": "import core\ndef read(): return core.VALUE\n",
+        }
+        impact = analyze_architect_change_impact("python", before, after)
+        self.assertEqual(impact["removed_files"], ["core.py"])
+        self.assertEqual(impact["affected_dependents"], ["service.py"])
+        self.assertEqual(impact["requires_regression_tests"], ["core.py", "service.py"])
+
     def test_unsafe_and_ambiguous_paths_are_rejected(self):
         for path in ("../escape.py", "pkg//core.py", "pkg/./core.py", "/abs.py"):
             with self.subTest(path=path), self.assertRaises(ValueError):
