@@ -44,3 +44,9 @@ unittestと`src.origin.architect_improvement`。テスト内では評価器・Pl
 - 改善サイクルで採用候補と却下候補が別々のJSONLレコードとして記録されることを検証します。
 - 実装が不正でホスト評価器を実行できない候補は、合否を付けず `not_run` として記録されることを確認します。
 - 実行: `python -m unittest tests.test_architect_improvement -v`。
+
+## 能力診断と改善計画の接続テスト
+- 履歴ベンチマーク診断が改善サイクルのレポートへ添付され、Plannerの入力にも渡ることを検証します。
+- 未評価言語を未評価のまま維持すること、不正な診断入力をPlanner実行前に拒否することを確認します。
+- モデル駆動ハンドラーが履歴診断をPlannerプロンプトへ含めること、Providerの不正設定を拒否することを確認します。
+- 実行: `python -m unittest tests.test_architect_improvement -v`。

@@ -450,5 +450,101 @@ class ArchitectImprovementTests(unittest.TestCase):
         self.assertEqual(report["candidates"][0]["status"], "rejected")
 
 
+
+    def test_capability_assessment_is_attached_to_cycle_and_passed_to_planner(self):
+        report = {
+            "format": "origin-architect-polyglot-evaluation",
+            "version": 1,
+            "summary": {"complete": True},
+            "results": [
+                {"id": f"cpp-{index}", "language": "cpp",
+                 "category": "algorithms", "difficulty": "medium",
+                 "task_type": "implementation", "passed": index > 0,
+                 "status": "passed" if index > 0 else "compile_or_test_failed"}
+                for index in range(3)
+            ],
+        }
+        seen = {}
+        def planner(task, context):
+            seen.update(context.get("capability_assessment", {}))
+            return self.plans(1)
+        result = run_architect_improvement_cycle(
+            self.task(), self.files(),
+            planner=planner,
+            implementer=lambda *args: self.files(),
+            evaluator=lambda *args, **kwargs: {
+                "passed": False, "status": "compile_or_test_failed",
+            },
+            capability_reports=[report],
+        )
+        self.assertEqual(result["capability_assessment"]["languages"]["cpp"]["tasks"], 3)
+        self.assertEqual(seen["evidence_source"], "host_evaluated_benchmark_reports")
+        self.assertEqual(result["capability_assessment"]["languages"]["java"]["status"], "not_evaluated")
+
+    def test_capability_reports_reject_invalid_input_before_planning(self):
+        calls = []
+        with self.assertRaisesRegex(TypeError, "sequence"):
+            run_architect_improvement_cycle(
+                self.task(), self.files(),
+                planner=lambda *args: calls.append("planner") or self.plans(1),
+                implementer=lambda *args: self.files(),
+                evaluator=lambda *args, **kwargs: {
+                    "passed": False, "status": "compile_or_test_failed",
+                },
+                capability_reports="not-a-report-list",
+            )
+        self.assertEqual(calls, [])
+
+    def test_model_handler_uses_historical_capability_diagnosis_in_planner_prompt(self):
+        import json
+        prompts = []
+        def generator(model, tokenizer, prompt, **kwargs):
+            prompts.append(prompt)
+            if "Improvement Planner" in prompt:
+                return json.dumps(self.plans(1))
+            return json.dumps({"solution.cpp": "int add(int a, int b) { return a + b; }"})
+        class FakeTokenizer:
+            def encode(self, prompt):
+                return list(prompt)
+        class FakeModel:
+            context_size = 100000
+            vocabulary_size = 512
+        capability_report = {
+            "format": "origin-architect-polyglot-evaluation",
+            "version": 1,
+            "summary": {"complete": True},
+            "results": [
+                {"id": f"cpp-historical-{index}", "language": "cpp",
+                 "category": "algorithms", "difficulty": "medium",
+                 "task_type": "implementation", "passed": index > 0,
+                 "status": "passed" if index > 0 else "compile_or_test_failed"}
+                for index in range(3)
+            ],
+        }
+        handler = create_model_backed_improvement_handler(
+            FakeModel(), FakeTokenizer(),
+            task_provider=lambda message, **kwargs: self.task(),
+            generator=generator,
+            evaluator=lambda language, files, **kwargs: {
+                "passed": "return a + b" in files.get("solution.cpp", ""),
+                "status": "passed" if "return a + b" in files.get("solution.cpp", "") else "compile_or_test_failed",
+            },
+            capability_reports_provider=lambda task, baseline: [capability_report],
+            max_candidates=1,
+        )
+        result = handler("Improve the implementation", language="cpp", history=[])
+        self.assertEqual(result["capability_assessment"]["languages"]["cpp"]["tasks"], 3)
+        planner_prompt = next(prompt for prompt in prompts if "Improvement Planner" in prompt)
+        self.assertIn("historical diagnostic context", planner_prompt)
+        self.assertIn("compile_or_test_failed", planner_prompt)
+
+    def test_model_handler_rejects_invalid_capability_provider(self):
+        with self.assertRaisesRegex(TypeError, "capability_reports_provider"):
+            create_model_backed_improvement_handler(
+                object(), object(),
+                task_provider=lambda *args, **kwargs: self.task(),
+                capability_reports_provider="invalid",
+            )
+
 if __name__ == "__main__":
     unittest.main()

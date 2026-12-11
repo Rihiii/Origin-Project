@@ -10,12 +10,13 @@ import hashlib
 import json
 import math
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from .code_tasks import validate_code_tasks
 from .polyglot_runner import TEST_PREFIX, validate_polyglot_project
 from .improvement_experiment_ledger import append_experiment_record
+from .architect_capability import assess_architect_capabilities
 
 MAX_CANDIDATES = 5
 MAX_PLAN_TEXT = 800
@@ -223,6 +224,8 @@ def run_architect_improvement_cycle(
     max_candidates: int = 3,
     timeout_seconds: float = 20.0,
     experiment_ledger_path: str | None = None,
+    capability_reports: Sequence[Mapping[str, Any]] | None = None,
+    minimum_capability_evidence: int = 3,
 ) -> dict[str, Any]:
     """Plan, implement, and independently evaluate isolated project alternatives.
 
@@ -235,6 +238,16 @@ def run_architect_improvement_cycle(
     """
     if experiment_ledger_path is not None and (not isinstance(experiment_ledger_path, str) or not experiment_ledger_path.strip()):
         raise ValueError("experiment_ledger_path must be non-empty text when provided")
+    if capability_reports is not None and (
+        isinstance(capability_reports, (str, bytes)) or not isinstance(capability_reports, Sequence)
+    ):
+        raise TypeError("capability_reports must be a sequence of benchmark report mappings")
+    capability_assessment = (
+        assess_architect_capabilities(
+            capability_reports, minimum_evidence=minimum_capability_evidence
+        )
+        if capability_reports else None
+    )
     if not callable(planner) or not callable(implementer) or not callable(evaluator):
         raise TypeError("planner, implementer, and evaluator must be callable")
     if (isinstance(max_candidates, bool) or not isinstance(max_candidates, int)
@@ -272,6 +285,7 @@ def run_architect_improvement_cycle(
             "candidate_hash_scope": "sorted relative paths and complete UTF-8 source contents, including host test harness",
         },
         "baseline": baseline_result,
+        "capability_assessment": capability_assessment,
         "plans": [],
         "candidates": [],
         "accepted": False,
@@ -287,7 +301,10 @@ def run_architect_improvement_cycle(
         base_report["stop_reason"] = "baseline_evaluation_unavailable"
         return base_report
 
-    plans = _validate_plans(planner(dict(normalized_task), dict(baseline_result)), max_candidates)
+    planner_context = dict(baseline_result)
+    if capability_assessment is not None:
+        planner_context["capability_assessment"] = capability_assessment
+    plans = _validate_plans(planner(dict(normalized_task), planner_context), max_candidates)
     base_report["plans"] = [
         {"candidate_id": f"candidate-{index + 1}", **plan}
         for index, plan in enumerate(plans)
@@ -478,6 +495,8 @@ def create_model_backed_improvement_handler(
     generator: Callable[..., str] | None = None,
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
     oracle_report_provider: Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any] | None] | None = None,
+    capability_reports_provider: Callable[[Mapping[str, Any], Mapping[str, Any]], Sequence[Mapping[str, Any]] | None] | None = None,
+    minimum_capability_evidence: int = 3,
 ) -> Callable[..., dict[str, Any]]:
     """Create an interactive model-backed Architect improvement handler.
 
@@ -498,6 +517,12 @@ def create_model_backed_improvement_handler(
         raise TypeError("generator and evaluator must be callable")
     if oracle_report_provider is not None and not callable(oracle_report_provider):
         raise TypeError("oracle_report_provider must be callable or None")
+    if capability_reports_provider is not None and not callable(capability_reports_provider):
+        raise TypeError("capability_reports_provider must be callable or None")
+    if (isinstance(minimum_capability_evidence, bool)
+            or not isinstance(minimum_capability_evidence, int)
+            or minimum_capability_evidence < 1):
+        raise ValueError("minimum_capability_evidence must be a positive integer")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be between 1 and 8192")
     if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not isfinite(temperature) or temperature < 0:
@@ -591,6 +616,14 @@ def create_model_backed_improvement_handler(
             oracle_report = oracle_report_provider(dict(task), dict(baseline_files))
             if oracle_report is not None:
                 oracle_advisory = build_oracle_improvement_advisory(oracle_report)
+        capability_reports = None
+        if capability_reports_provider is not None:
+            capability_reports = capability_reports_provider(dict(task), dict(baseline_files))
+            if capability_reports is not None and (
+                isinstance(capability_reports, (str, bytes))
+                or not isinstance(capability_reports, Sequence)
+            ):
+                raise TypeError("capability_reports_provider must return a sequence or None")
 
         def planner(normalized_task, baseline_result):
             prompt = (
@@ -600,7 +633,8 @@ def create_model_backed_improvement_handler(
                 " objects. Every object must contain exactly these useful fields: "
                 "title, hypothesis, change, expected_benefit, risk, validation_focus.\n"
                 f"Language: {language_id}\nRequirements: {task['prompt']}\n"
-                f"Baseline evaluation: {json.dumps(dict(baseline_result), ensure_ascii=False)}\n"
+                f"Baseline evaluation and capability diagnosis: {json.dumps(dict(baseline_result), ensure_ascii=False)}\n"
+                "Use capability_assessment only as historical diagnostic context. Prioritize repeated, evidenced weaknesses; treat not_evaluated and insufficient_evidence as unknown, never as failures.\n"
                 f"Oracle advisory (planning hints only): {json.dumps(oracle_advisory, ensure_ascii=False)}\n"
                 "Treat Oracle observations as subjective reviewer signals, not correctness labels. Do not claim they prove a change is better.\n"
                 f"Current source files: {json.dumps({k:v for k,v in baseline_files.items() if not k.startswith(TEST_PREFIX)}, ensure_ascii=False)}\n"
@@ -629,6 +663,8 @@ def create_model_backed_improvement_handler(
             task, baseline_files, planner=planner, implementer=implementer,
             evaluator=evaluator, max_candidates=max_candidates,
             timeout_seconds=timeout_seconds,
+            capability_reports=capability_reports,
+            minimum_capability_evidence=minimum_capability_evidence,
         )
         visible = {
             path: source for path, source in report["project_files"].items()
@@ -648,6 +684,7 @@ def create_model_backed_improvement_handler(
             "execution_status": report["stop_reason"],
             "improvement": report,
             "oracle_advisory": oracle_advisory,
+            "capability_assessment": report["capability_assessment"],
             "project_files": visible,
             "verification_note": "ホスト提供テストと設定済み評価器の範囲に限る結果です。一般的な正しさや安全性は保証しません。",
         }
