@@ -220,12 +220,16 @@ def analyze_architect_change_impact(language: str, before: Mapping[str, str], af
             if dependent not in affected and dependent not in changed:
                 affected.add(dependent)
                 queue.append(dependent)
+    symbol_impact = analyze_architect_symbol_impact(language, before, after)
+    symbol_affected_files = set(symbol_impact.get("affected_files", []))
+    affected.update(symbol_affected_files)
     return {
         "added_files": sorted(added),
         "modified_files": sorted(modified),
         "removed_files": sorted(removed),
         "affected_dependents": sorted(affected),
         "requires_regression_tests": sorted(changed | affected),
+        "symbol_impact": symbol_impact,
         "before_dependency_graph": old["dependency_graph"],
         "after_dependency_graph": new["dependency_graph"],
         "new_dependency_cycles": new["dependency_cycles"],
@@ -421,22 +425,23 @@ def analyze_architect_symbol_impact(
     # Dependents are resolved by explicit imported symbols. Module-level imports
     # conservatively affect all imported symbols from the changed module.
     affected = set()
-    for dependency in new_report["dependencies"]:
-        target_key = (
-            dependency["target_file"], dependency["target_symbol"],
-        )
-        exact_symbol_changed = any(
-            (file, name) == target_key for file, name, _kind in changed_keys
-        )
-        imported_module_changed = (
-            dependency["import_kind"] == "module_import"
-            and any(file == dependency["target_file"] for file, _name, _kind in changed_keys)
-        )
-        if exact_symbol_changed or imported_module_changed:
-            affected.add((
-                dependency["source_file"], dependency["source_symbol"],
+    for report in (old_report, new_report):
+        for dependency in report["dependencies"]:
+            target_key = (
                 dependency["target_file"], dependency["target_symbol"],
-            ))
+            )
+            exact_symbol_changed = any(
+                (file, name) == target_key for file, name, _kind in changed_keys
+            )
+            imported_module_changed = (
+                dependency["import_kind"] == "module_import"
+                and any(file == dependency["target_file"] for file, _name, _kind in changed_keys)
+            )
+            if exact_symbol_changed or imported_module_changed:
+                affected.add((
+                    dependency["source_file"], dependency["source_symbol"],
+                    dependency["target_file"], dependency["target_symbol"],
+                ))
     affected_symbols = [
         {"file": source_file, "symbol": source_symbol,
          "depends_on_file": target_file, "depends_on_symbol": target_symbol}
