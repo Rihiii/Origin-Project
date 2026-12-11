@@ -464,12 +464,22 @@ def analyze_architect_symbol_impact(
                 if any((file, name) == target for file, name, _kind in changed_keys):
                     affected.add((
                         dependency["source_file"], dependency["source_symbol"],
+                        dependency.get("source_symbol_kind", "unknown"),
                         dependency["target_file"], dependency["target_symbol"],
+                        dependency["kind"], dependency["line"],
+                        dependency.get("column", 0),
                     ))
         affected_symbols = [
-            {"file": source_file, "symbol": source_symbol,
-             "depends_on_file": target_file, "depends_on_symbol": target_symbol}
-            for source_file, source_symbol, target_file, target_symbol in sorted(affected)
+            {
+                "file": source_file, "symbol": source_symbol,
+                "symbol_kind": source_symbol_kind,
+                "depends_on_file": target_file, "depends_on_symbol": target_symbol,
+                "reference_kind": reference_kind, "line": line, "column": column,
+            }
+            for (
+                source_file, source_symbol, source_symbol_kind,
+                target_file, target_symbol, reference_kind, line, column,
+            ) in sorted(affected)
         ]
         return {
             "language": language, "status": "analyzed",
