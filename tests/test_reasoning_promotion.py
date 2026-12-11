@@ -49,11 +49,16 @@ class ReasoningPromotionTests(unittest.TestCase):
         self.assertTrue(any("never test" in reason for reason in decision["reasons"]))
 
     def test_rejects_missing_or_identical_checkpoint_hashes(self):
-        baseline = self.report("wrong", "same")
-        candidate = self.report("correct", "same")
+        baseline = self.report("wrong", "a" * 64)
+        candidate = self.report("correct", "a" * 64)
         decision = evaluate_reasoning_checkpoint_promotion(baseline, candidate)
         self.assertFalse(decision["approved"])
         self.assertTrue(any("must differ" in reason for reason in decision["reasons"]))
+
+        missing = dict(candidate, checkpoint_sha256=None)
+        decision = evaluate_reasoning_checkpoint_promotion(baseline, missing)
+        self.assertFalse(decision["approved"])
+        self.assertTrue(any("SHA-256" in reason for reason in decision["reasons"]))
 
     def test_rejects_small_validation_set(self):
         small = self.tasks[:3]
