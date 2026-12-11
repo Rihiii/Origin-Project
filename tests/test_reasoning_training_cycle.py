@@ -109,6 +109,30 @@ class ReviewedReasoningTrainingCycleTests(unittest.TestCase):
         self.assertFalse(result["weights_activated"])
         self.assertEqual(self.baseline.read_bytes(), b"baseline checkpoint")
 
+    def test_accepts_canonical_records_written_by_approved_feedback_export(self):
+        canonical = [
+            {
+                "id": item["feedback_id"],
+                "prompt": item["prompt"],
+                "category": item["category"],
+                "difficulty": item["difficulty"],
+                "expected_answer": item["training_target"],
+                "source_task_id": item["task_id"],
+                "source_task_set_sha256": item["source_task_set_sha256"],
+                "reviewed_by": item["review"]["reviewer"],
+                "review_evidence": item["review"]["evidence"],
+            }
+            for item in self.feedback
+        ]
+        result = run_reviewed_reasoning_training_cycle(
+            self.baseline, canonical, self.validation,
+            self.root / "work", self.root / "candidate.ckpt",
+            trainer=self._trainer(),
+            solver_factory=self._solver_factory(),
+        )
+        self.assertEqual(result["status"], "eligible_pending_human_review")
+        self.assertEqual(result["training"]["approved_records_seen"], 3)
+
     def test_training_rejection_stops_before_candidate_reasoning_benchmark(self):
         candidate = self.root / "candidate.ckpt"
         result = run_reviewed_reasoning_training_cycle(
