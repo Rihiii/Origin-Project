@@ -18,6 +18,36 @@ from .multi_head_attention import MultiHeadSelfAttention
 Matrix = Sequence[Sequence[float]]
 
 
+def _apply_parameter_updates_atomically(parameter_gradient_pairs, learning_rate):
+    """全更新候補を検証してから一括反映する。"""
+    pending = []
+    def collect(parameters, gradients, parent=None, index=None):
+        if isinstance(parameters, list):
+            if not isinstance(gradients, list) or len(parameters) != len(gradients):
+                raise ValueError("parameter and gradient structures must match")
+            for child_index, (parameter, gradient) in enumerate(zip(parameters, gradients)):
+                collect(parameter, gradient, parameters, child_index)
+            return
+        if (isinstance(parameters, bool) or not isinstance(parameters, (int, float))
+                or not math.isfinite(parameters) or isinstance(gradients, bool)
+                or not isinstance(gradients, (int, float)) or not math.isfinite(gradients)):
+            raise FloatingPointError("parameter or gradient is not finite")
+        candidate = parameters - learning_rate * gradients
+        if not math.isfinite(candidate):
+            raise FloatingPointError("proposed parameter update is not finite")
+        pending.append((parent, index, candidate))
+    for parameters, gradients in parameter_gradient_pairs:
+        collect(parameters, gradients)
+    for parent, index, candidate in pending:
+        parent[index] = candidate
+
+
+def _validate_learning_rate(learning_rate):
+    if (isinstance(learning_rate, bool) or not isinstance(learning_rate, (int, float))
+            or not math.isfinite(learning_rate) or learning_rate <= 0):
+        raise ValueError("learning_rate must be finite and positive")
+
+
 @dataclass
 class _TransformerForwardCache:
     """逆伝播で再利用するTransformer Blockのforward中間値。"""
@@ -133,8 +163,7 @@ class TransformerBlock:
         戻り値は各入力位置に対する勾配。次文字予測の最終位置損失に対応します。
         """
         self._validate(inputs)
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
+        _validate_learning_rate(learning_rate)
         length = len(inputs)
         dimension = self.model_dimension
         if len(output_gradient) != dimension:
@@ -263,33 +292,25 @@ class TransformerBlock:
                     d_inputs[pos][i] += sum(attention.value_weights[h][i][j] * d_v[pos][j]
                                              for j in range(head_dim))
 
-        # Apply updates only after all gradients have been computed.
-        for i in range(dimension):
-            for j in range(dimension):
-                attention.output_weights[i][j] -= learning_rate * d_o_weights[i][j]
-        for h in range(attention.num_heads):
-            for weights, gradient in (
-                (attention.query_weights[h], d_q_weights[h]),
-                (attention.key_weights[h], d_k_weights[h]),
-                (attention.value_weights[h], d_v_weights[h]),
-            ):
-                for i in range(dimension):
-                    for j in range(head_dim):
-                        weights[i][j] -= learning_rate * gradient[i][j]
-        for i in range(dimension):
-            self.attention_gamma[i] -= learning_rate * d_attn_gamma[i]
-            self.attention_beta[i] -= learning_rate * d_attn_beta[i]
-            self.ffn_gamma[i] -= learning_rate * d_ffn_gamma[i]
-            self.ffn_beta[i] -= learning_rate * d_ffn_beta[i]
-            for j in range(self.feed_forward_dimension):
-                self.feed_forward_in[i][j] -= learning_rate * d_w1[i][j]
-        for j in range(self.feed_forward_dimension):
-            self.feed_forward_in_bias[j] -= learning_rate * d_b1[j]
-        for i in range(self.feed_forward_dimension):
-            for j in range(dimension):
-                self.feed_forward_out[i][j] -= learning_rate * d_w2[i][j]
-        for j in range(dimension):
-            self.feed_forward_out_bias[j] -= learning_rate * d_b2[j]
+        # 全更新候補を検証してから一括反映する。
+        update_pairs = [
+            (attention.output_weights, d_o_weights),
+            (self.feed_forward_in, d_w1),
+            (self.feed_forward_in_bias, d_b1),
+            (self.feed_forward_out, d_w2),
+            (self.feed_forward_out_bias, d_b2),
+            (self.attention_gamma, d_attn_gamma),
+            (self.attention_beta, d_attn_beta),
+            (self.ffn_gamma, d_ffn_gamma),
+            (self.ffn_beta, d_ffn_beta),
+        ]
+        for head in range(attention.num_heads):
+            update_pairs.extend([
+                (attention.query_weights[head], d_q_weights[head]),
+                (attention.key_weights[head], d_k_weights[head]),
+                (attention.value_weights[head], d_v_weights[head]),
+            ])
+        _apply_parameter_updates_atomically(update_pairs, learning_rate)
         return d_inputs
 
     def train_sequence(
@@ -305,10 +326,14 @@ class TransformerBlock:
         hidden = self.feed_forward_dimension
         if len(output_gradients) != length:
             raise ValueError("output_gradients must match the input sequence length")
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
-        if max_gradient_norm is not None and max_gradient_norm <= 0:
-            raise ValueError("max_gradient_norm must be positive or None")
+        _validate_learning_rate(learning_rate)
+        if max_gradient_norm is not None and (
+            isinstance(max_gradient_norm, bool)
+            or not isinstance(max_gradient_norm, (int, float))
+            or not math.isfinite(max_gradient_norm)
+            or max_gradient_norm <= 0
+        ):
+            raise ValueError("max_gradient_norm must be finite and positive or None")
         if not causal:
             raise ValueError("train_sequence currently requires causal=True")
 
@@ -478,20 +503,27 @@ class TransformerBlock:
             d_w1, d_b1, d_w2, d_b2,
             d_attn_gamma, d_attn_beta, d_ffn_gamma, d_ffn_beta,
         ]
-        squared_norm = 0.0
-        def sum_squares(value):
-            nonlocal squared_norm
+        flat_gradients = []
+        def collect_finite_gradients(value):
             if isinstance(value, list):
                 for item in value:
-                    sum_squares(item)
+                    collect_finite_gradients(item)
             else:
-                squared_norm += value * value
+                if not math.isfinite(value):
+                    raise FloatingPointError("TransformerBlock gradient is not finite")
+                flat_gradients.append(value)
         for tree in gradient_trees:
-            sum_squares(tree)
-        gradient_norm = math.sqrt(squared_norm)
+            collect_finite_gradients(tree)
+
+        # 正規化してから二乗し、巨大な勾配でもL2 normの途中overflowを防ぐ。
+        max_absolute_gradient = max((abs(value) for value in flat_gradients), default=0.0)
         clip_scale = 1.0
-        if max_gradient_norm is not None and gradient_norm > max_gradient_norm:
-            clip_scale = max_gradient_norm / (gradient_norm + 1e-12)
+        if max_gradient_norm is not None and max_absolute_gradient > 0.0:
+            normalized_norm = math.sqrt(math.fsum(
+                (value / max_absolute_gradient) ** 2 for value in flat_gradients
+            ))
+            if max_absolute_gradient > max_gradient_norm / normalized_norm:
+                clip_scale = (max_gradient_norm / max_absolute_gradient) / normalized_norm
 
         if not apply_updates:
             scaled = lambda tree: [
@@ -514,39 +546,30 @@ class TransformerBlock:
             }
             return d_inputs, gradients
 
-        def apply_tree(parameters, gradients):
-            if isinstance(parameters, list):
-                for index in range(len(parameters)):
-                    apply_tree(parameters[index], gradients[index])
-            else:
-                # Scalar leaves are updated by their parent list below.
-                return
-        def update_nested(parameters, gradients):
-            if isinstance(parameters, list):
-                for index in range(len(parameters)):
-                    if isinstance(parameters[index], list):
-                        update_nested(parameters[index], gradients[index])
-                    else:
-                        parameters[index] -= learning_rate * clip_scale * gradients[index]
+        def scaled_tree(tree):
+            if isinstance(tree, list):
+                return [scaled_tree(item) for item in tree]
+            return tree * clip_scale
 
+        scaled_pairs = []
         for head in range(heads):
-            update_nested(attention.query_weights[head], d_query_weights[head])
-            update_nested(attention.key_weights[head], d_key_weights[head])
-            update_nested(attention.value_weights[head], d_value_weights[head])
-        update_nested(attention.output_weights, d_output_weights)
-        update_nested(self.feed_forward_in, d_w1)
-        update_nested(self.feed_forward_out, d_w2)
-        for parameters, gradients in (
-            (self.feed_forward_in_bias, d_b1),
-            (self.feed_forward_out_bias, d_b2),
-            (self.attention_gamma, d_attn_gamma),
-            (self.attention_beta, d_attn_beta),
-            (self.ffn_gamma, d_ffn_gamma),
-            (self.ffn_beta, d_ffn_beta),
-        ):
-            for index in range(len(parameters)):
-                parameters[index] -= learning_rate * clip_scale * gradients[index]
-
+            scaled_pairs.extend([
+                (attention.query_weights[head], scaled_tree(d_query_weights[head])),
+                (attention.key_weights[head], scaled_tree(d_key_weights[head])),
+                (attention.value_weights[head], scaled_tree(d_value_weights[head])),
+            ])
+        scaled_pairs.extend([
+            (attention.output_weights, scaled_tree(d_output_weights)),
+            (self.feed_forward_in, scaled_tree(d_w1)),
+            (self.feed_forward_in_bias, scaled_tree(d_b1)),
+            (self.feed_forward_out, scaled_tree(d_w2)),
+            (self.feed_forward_out_bias, scaled_tree(d_b2)),
+            (self.attention_gamma, scaled_tree(d_attn_gamma)),
+            (self.attention_beta, scaled_tree(d_attn_beta)),
+            (self.ffn_gamma, scaled_tree(d_ffn_gamma)),
+            (self.ffn_beta, scaled_tree(d_ffn_beta)),
+        ])
+        _apply_parameter_updates_atomically(scaled_pairs, learning_rate)
         return d_inputs
 
     def _forward_with_cache(

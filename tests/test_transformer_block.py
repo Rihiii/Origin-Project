@@ -200,6 +200,41 @@ class TransformerBlockTests(unittest.TestCase):
                 max_gradient_norm=0.0,
             )
 
+    def test_train_sequence_rejects_nan_learning_rate_without_mutation(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, seed=131)
+        before = copy.deepcopy(block.__dict__)
+        with self.assertRaises(ValueError):
+            block.train_sequence(
+                self.inputs, [[0.1, -0.2, 0.3, -0.1] for _ in self.inputs],
+                learning_rate=float("nan"),
+            )
+        self.assertEqual(block.__dict__, before)
+
+    def test_train_sequence_rejects_infinite_clip_threshold(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, seed=132)
+        before = copy.deepcopy(block.__dict__)
+        with self.assertRaises(ValueError):
+            block.train_sequence(
+                self.inputs, [[0.1, -0.2, 0.3, -0.1] for _ in self.inputs],
+                max_gradient_norm=float("inf"),
+            )
+        self.assertEqual(block.__dict__, before)
+
+    def test_train_sequence_rejects_non_finite_gradients_without_mutation(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, seed=133)
+        before = copy.deepcopy(block.__dict__)
+        huge = [[1e308, -1e308, 1e308, -1e308] for _ in self.inputs]
+        with self.assertRaises(FloatingPointError):
+            block.train_sequence(self.inputs, huge, max_gradient_norm=None)
+        self.assertEqual(block.__dict__, before)
+
+    def test_train_last_rejects_nan_learning_rate_without_mutation(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, seed=134)
+        before = copy.deepcopy(block.__dict__)
+        with self.assertRaises(ValueError):
+            block.train_last(self.inputs, [0.1, -0.2, 0.3, -0.1], learning_rate=float("nan"))
+        self.assertEqual(block.__dict__, before)
+
     def test_train_sequence_rejects_mismatched_gradient_shape(self) -> None:
         block = TransformerBlock(model_dimension=4, num_heads=2)
         with self.assertRaises(ValueError):
