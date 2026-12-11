@@ -73,6 +73,8 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
         self.assertEqual(result["reasoning"]["selected_candidate"]["approach"],
                          "modular implementation emphasizing edge cases and maintainability")
         self.assertTrue(any("Reasoning Planner" in p for p in generated_prompts))
+        self.assertTrue(any("Python" in p and "unittest" in p for p in generated_prompts))
+        self.assertTrue(any("Python" in p and "type hints" in p for p in generated_prompts))
 
     def test_verified_repair_is_saved_and_reused_on_next_task(self):
         with tempfile.TemporaryDirectory() as directory:
