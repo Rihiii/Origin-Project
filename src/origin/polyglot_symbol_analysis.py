@@ -209,7 +209,10 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
                     })
 
     unique = {
-        (item["source_file"], item["target_file"], item["target_symbol"], item["line"]): item
+        (
+            item["source_file"], item["source_symbol"], item["target_file"],
+            item["target_symbol"], item["line"], item["column"], item["kind"],
+        ): item
         for item in dependencies
     }
     return {
