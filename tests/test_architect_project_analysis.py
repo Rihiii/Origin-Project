@@ -341,5 +341,27 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(impact["affected_dependents"], [])
 
 
+    def test_regression_test_prioritization_splits_compound_identifiers(self):
+        report = select_architect_regression_tests(
+            "python",
+            "def test_calculate_boundary():\\n    assert True\\n"
+            "def test_HTTPClient_retry_limit():\\n    assert True\\n"
+            "def test_unrelated():\\n    assert True\\n",
+            symbol_impact={
+                "changed_symbols": [
+                    {"name": "calculate", "kind": "function"},
+                    {"name": "HTTPClient", "kind": "class"},
+                ]
+            },
+        )
+        self.assertEqual(report["status"], "prioritized")
+        self.assertEqual(
+            [item["name"] for item in report["priority_tests"]],
+            ["test_calculate_boundary", "test_HTTPClient_retry_limit"],
+        )
+        self.assertTrue(report["must_run_full_suite"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
