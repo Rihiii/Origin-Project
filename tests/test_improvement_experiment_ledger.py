@@ -118,6 +118,7 @@ class ImprovementExperimentLedgerTests(unittest.TestCase):
         record = self.record(
             evaluation={"source": "not_run", "passed": None},
             status="rejected", rejection_reasons=["candidate validation failed"],
+            human_review_status="pending",
         )
         self.assertIsNone(record["evaluation"]["passed"])
 
