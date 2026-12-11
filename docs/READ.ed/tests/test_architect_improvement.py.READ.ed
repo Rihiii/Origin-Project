@@ -32,3 +32,9 @@ unittestと`src.origin.architect_improvement`。テスト内では評価器・Pl
 ## 追加の回帰修正
 - 厳密なペア名・delta_definition・ケース別集計検証に合わせ、テスト用Oracleレポートも実際のOracle出力スキーマ（per_case、paired_review_count、delta_definition）に統一します。
 - 低サンプルケースの比較名も候補IDの順序と一致させます。
+
+## 改善証拠フィンガープリントの回帰テスト
+- Baseline・課題・保護ハーネスのSHA-256がレポートに記録されることを確認します。
+- 候補ごとのソースハッシュが異なる変更を識別し、同一ハーネスハッシュを保持することを確認します。
+- 選択候補の証拠ハッシュが候補一覧の対応行と一致することを確認します。
+- 実行: `python -m unittest tests.test_architect_improvement -v`。

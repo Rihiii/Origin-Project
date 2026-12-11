@@ -6,6 +6,8 @@ acceptable. Model self-ratings are never used as verification evidence.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -19,6 +21,18 @@ _INFRASTRUCTURE_STATES = {
     "sandbox_unavailable", "resource_limit_or_timeout", "timeout",
     "evaluation_error", "cancelled",
 }
+
+
+def _evidence_hash(value: Any) -> str:
+    """Return a deterministic SHA-256 fingerprint for JSON-compatible evidence."""
+    payload = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _project_hash(files: Mapping[str, str]) -> str:
+    return _evidence_hash({path: files[path] for path in sorted(files)})
 
 
 def _required_text(value: Any, field: str, *, maximum: int = MAX_PLAN_TEXT) -> str:
@@ -233,6 +247,9 @@ def run_architect_improvement_cycle(
     if len(harness_paths) != 1:
         raise ValueError("baseline must contain exactly one host-provided test harness")
     harness_path = harness_paths[0]
+    baseline_source_sha256 = _project_hash(baseline)
+    protected_harness_sha256 = _evidence_hash({harness_path: baseline[harness_path]})
+    task_sha256 = _evidence_hash(normalized_task)
     baseline_result = _evaluation_summary(
         evaluator(language, dict(baseline), timeout_seconds=timeout_seconds),
         "baseline",
@@ -242,6 +259,13 @@ def run_architect_improvement_cycle(
         "version": 1,
         "task_id": normalized_task["id"],
         "language": language,
+        "evidence": {
+            "baseline_source_sha256": baseline_source_sha256,
+            "protected_harness_sha256": protected_harness_sha256,
+            "task_sha256": task_sha256,
+            "candidate_hash_algorithm": "sha256",
+            "candidate_hash_scope": "sorted relative paths and complete UTF-8 source contents, including host test harness",
+        },
         "baseline": baseline_result,
         "plans": [],
         "candidates": [],
@@ -266,7 +290,13 @@ def run_architect_improvement_cycle(
     evaluated = []
     for index, plan in enumerate(plans):
         candidate_id = f"candidate-{index + 1}"
-        row: dict[str, Any] = {"candidate_id": candidate_id, "plan_title": plan["title"]}
+        row: dict[str, Any] = {
+            "candidate_id": candidate_id,
+            "plan_title": plan["title"],
+            "plan_sha256": _evidence_hash(plan),
+            "baseline_source_sha256": baseline_source_sha256,
+            "protected_harness_sha256": protected_harness_sha256,
+        }
         try:
             proposed = implementer(
                 dict(plan), dict(baseline), dict(baseline_result), index
@@ -278,6 +308,12 @@ def run_architect_improvement_cycle(
             candidate_files = dict(proposed)
             candidate_files[harness_path] = baseline[harness_path]
             candidate_files = validate_polyglot_project(language, candidate_files)
+            candidate_source_sha256 = _project_hash(candidate_files)
+            row["candidate_source_sha256"] = candidate_source_sha256
+            row["protected_harness_unchanged"] = (
+                _evidence_hash({harness_path: candidate_files[harness_path]})
+                == protected_harness_sha256
+            )
             result = _evaluation_summary(
                 evaluator(language, dict(candidate_files), timeout_seconds=timeout_seconds),
                 candidate_id,
@@ -326,8 +362,15 @@ def run_architect_improvement_cycle(
             )
         _, candidate_id, selected_files, selected_result = selected
         base_report["accepted"] = True
+        selected_row = next(
+            row for row in base_report["candidates"] if row["candidate_id"] == candidate_id
+        )
         base_report["selected_candidate"] = {
             "candidate_id": candidate_id,
+            "candidate_source_sha256": selected_row.get("candidate_source_sha256"),
+            "plan_sha256": selected_row.get("plan_sha256"),
+            "baseline_source_sha256": baseline_source_sha256,
+            "protected_harness_sha256": protected_harness_sha256,
             "evaluation": selected_result,
         }
         base_report["project_files"] = dict(selected_files)

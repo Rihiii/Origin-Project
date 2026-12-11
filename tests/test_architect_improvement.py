@@ -205,6 +205,54 @@ class ArchitectImprovementTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertEqual(calls[0]["__origin_tests__/origin_tests.cpp"], self.task()["tests"])
 
+    def test_candidate_reports_include_reproducible_source_and_harness_fingerprints(self):
+        report = run_architect_improvement_cycle(
+            self.task(), self.files(),
+            planner=lambda task, baseline: self.plans(2),
+            implementer=lambda plan, baseline, result, index: {
+                "solution.cpp": f"int add(int a, int b) {{ return a + b + {index}; }}"
+            },
+            evaluator=lambda language, files, **kwargs: {
+                "passed": True, "status": "passed", "quality_score": 0.5 + (
+                    0.1 if "+ 1" in files["solution.cpp"] else 0.0
+                ),
+            },
+        )
+        evidence = report["evidence"]
+        self.assertEqual(len(evidence["baseline_source_sha256"]), 64)
+        self.assertEqual(len(evidence["protected_harness_sha256"]), 64)
+        self.assertEqual(len(evidence["task_sha256"]), 64)
+        self.assertEqual(
+            {row["protected_harness_sha256"] for row in report["candidates"]},
+            {evidence["protected_harness_sha256"]},
+        )
+        self.assertTrue(all(row["protected_harness_unchanged"] for row in report["candidates"]))
+        self.assertEqual(
+            len({row["candidate_source_sha256"] for row in report["candidates"]}), 2
+        )
+        selected = report["selected_candidate"]
+        self.assertEqual(
+            selected["candidate_source_sha256"],
+            next(row["candidate_source_sha256"] for row in report["candidates"]
+                 if row["candidate_id"] == selected["candidate_id"]),
+        )
+        self.assertEqual(selected["baseline_source_sha256"], evidence["baseline_source_sha256"])
+
+    def test_candidate_fingerprint_changes_when_source_changes(self):
+        fingerprints = []
+        for source in (
+            "int add(int a, int b) { return a + b; }",
+            "int add(int a, int b) { return a - b; }",
+        ):
+            report = run_architect_improvement_cycle(
+                self.task(), self.files(),
+                planner=lambda task, baseline: self.plans(1),
+                implementer=lambda *args, source=source: {"solution.cpp": source},
+                evaluator=lambda *args, **kwargs: {"passed": False, "status": "compile_or_test_failed"},
+            )
+            fingerprints.append(report["candidates"][0]["candidate_source_sha256"])
+        self.assertNotEqual(fingerprints[0], fingerprints[1])
+
     def test_all_candidates_start_from_same_immutable_baseline(self):
         seen = []
         def implement(plan, baseline, result, index):
