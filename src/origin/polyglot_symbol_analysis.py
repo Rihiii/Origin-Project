@@ -101,19 +101,19 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
         candidates: list[tuple[int, int, str, str]] = []
 
         type_pattern = re.compile(
-            r"\b(class|interface|struct|enum|record|union)\\s+([A-Za-z_][A-Za-z0-9_]*)"
+            r"\b(class|interface|struct|enum|record|union)\s+([A-Za-z_][A-Za-z0-9_]*)"
         )
         for match in type_pattern.finditer(masked):
             candidates.append((match.start(), match.end(), match.group(2), match.group(1)))
 
         function_pattern = re.compile(
-            r"(?m)^[ \\t]*(?:(?:public|private|protected|internal|static|"
+            r"(?m)^[ \t]*(?:(?:public|private|protected|internal|static|"
             r"virtual|override|abstract|final|inline|constexpr|extern|friend|"
-            r"async|synchronized|native|default|explicit|inline|constexpr)\\s+)*"
-            r"(?:<[A-Za-z0-9_, \\s:?<>]+>\\s*)?"
-            r"(?:[A-Za-z_~][A-Za-z0-9_:<>.?\\[\\]&*]*\\s+)+"
-            r"(~?[A-Za-z_][A-Za-z0-9_]*)\\s*"
-            r"\([^;{}\\n]*\\)\\s*(?:const\\s*)?(?:noexcept\\s*)?\\{"
+            r"async|synchronized|native|default|explicit|inline|constexpr)\s+)*"
+            r"(?:<[A-Za-z0-9_, \s:?<>]+>\s*)?"
+            r"(?:[A-Za-z_~][A-Za-z0-9_:<>.?\[\]&*]*\s+)+"
+            r"(~?[A-Za-z_][A-Za-z0-9_]*)\s*"
+            r"\([^;{}\n]*\)\s*(?:const\s*)?(?:noexcept\s*)?\{"
         )
         for match in function_pattern.finditer(masked):
             name = match.group(1)
@@ -123,8 +123,8 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
         # C# / Java constructors have no return type; recognize only access-modified forms.
         if language in {"java", "csharp"}:
             constructor_pattern = re.compile(
-                r"(?m)^[ \\t]*(?:public|protected|internal|private)\\s+"
-                r"([A-Z][A-Za-z0-9_]*)\\s*\\([^;{}\\n]*\\)\\s*\\{"
+                r"(?m)^[ \t]*(?:public|protected|internal|private)\s+"
+                r"([A-Z][A-Za-z0-9_]*)\s*\([^;{}\n]*\)\s*\{"
             )
             for match in constructor_pattern.finditer(masked):
                 candidates.append((match.start(1), match.end(1), match.group(1), "constructor"))
