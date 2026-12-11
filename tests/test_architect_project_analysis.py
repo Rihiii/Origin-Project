@@ -263,57 +263,51 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(report["status"], "not_supported")
         self.assertEqual(report["definitions"], [])
 
-    def test_regression_test_selection_follows_transitive_python_dependencies(self):
-        project = {
-            "core.py": "def value(): return 1\n",
-            "service.py": "from core import value\ndef read(): return value()\n",
-        }
-        after = dict(project)
-        after["core.py"] = "def value(): return 2\n"
-        impact = analyze_architect_change_impact("python", project, after)
+    def test_regression_test_prioritization_uses_changed_symbol_names(self):
+        test_source = (
+            "from core import calculate as calc\n"
+            "def test_calculate():\n"
+            "    assert calc(2) == 4\n"
+            "def test_unrelated_json():\n"
+            "    import json\n"
+            "    assert json.loads('1') == 1\n"
+        )
         report = select_architect_regression_tests(
             "python",
-            after,
-            {
-                "tests/test_service.py": "from service import read\ndef test_read(): assert read() == 2\n",
-                "tests/test_unrelated.py": "import json\ndef test_json(): assert json.loads('1') == 1\n",
+            test_source,
+            symbol_impact={
+                "changed_symbols": [
+                    {"file": "core.py", "name": "calculate", "kind": "function", "change": "modified"}
+                ],
+                "affected_symbols": [],
             },
-            impact,
+            changed_files=["core.py"],
         )
-        self.assertEqual(report["selected_tests"], ["tests/test_service.py"])
-        self.assertEqual(report["manual_review_tests"], ["tests/test_unrelated.py"])
-        self.assertEqual(report["selection_reasons"]["tests/test_service.py"], ["core.py", "service.py"])
-        self.assertTrue(report["full_suite_required"])
-        self.assertFalse(report["safe_to_skip_unselected_tests"])
+        self.assertEqual(report["status"], "prioritized")
+        self.assertEqual([item["name"] for item in report["priority_tests"]], ["test_calculate"])
+        self.assertEqual(len(report["all_tests"]), 2)
+        self.assertTrue(report["must_run_full_suite"])
 
-    def test_regression_test_selection_supports_cpp_local_includes(self):
-        before = {
-            "src/math.hpp": "inline int add(int a, int b) { return a+b; }\n",
-            "src/app.cpp": '#include "math.hpp"\nint main(){return add(1,2);}\n',
-        }
-        after = dict(before)
-        after["src/math.hpp"] = "inline int add(int a, int b) { return a+b+1; }\n"
-        impact = analyze_architect_change_impact("cpp", before, after)
-        report = select_architect_regression_tests(
-            "cpp",
-            after,
-            {"tests/math_tests.cpp": '#include "../src/math.hpp"\nint main(){return add(1,2)==4 ? 0 : 1;}\n'},
-            impact,
-        )
-        self.assertEqual(report["selected_tests"], ["tests/math_tests.cpp"])
-        self.assertTrue(report["full_suite_required"])
-
-    def test_regression_test_selection_falls_back_to_manual_review_when_no_static_match(self):
+    def test_regression_test_prioritization_falls_back_without_name_matches(self):
         report = select_architect_regression_tests(
             "python",
-            {"core.py": "VALUE = 2\n"},
-            {"tests/test_dynamic.py": "def test_dynamic(): pass\n"},
-            {"requires_regression_tests": ["core.py"]},
+            "def test_unrelated():\n    assert 1 + 1 == 2\n",
+            changed_files=["core.py"],
         )
-        self.assertEqual(report["status"], "no_static_matches")
-        self.assertEqual(report["selected_tests"], [])
-        self.assertEqual(report["manual_review_tests"], ["tests/test_dynamic.py"])
-        self.assertTrue(report["full_suite_required"])
+        self.assertEqual(report["status"], "fallback_full_suite")
+        self.assertEqual(report["priority_tests"], [])
+        self.assertEqual(report["all_tests"][0]["name"], "test_unrelated")
+        self.assertTrue(report["must_run_full_suite"])
+
+    def test_regression_test_prioritization_reports_parse_and_language_limits(self):
+        malformed = select_architect_regression_tests("python", "def test_broken(:\n")
+        self.assertEqual(malformed["status"], "parse_error")
+        self.assertTrue(malformed["must_run_full_suite"])
+        unsupported = select_architect_regression_tests(
+            "cpp", "void test_add() {}", changed_files=["src/math.cpp"]
+        )
+        self.assertEqual(unsupported["status"], "not_supported")
+        self.assertTrue(unsupported["must_run_full_suite"])
 
     def test_unsafe_and_ambiguous_paths_are_rejected(self):
         for path in ("../escape.py", "pkg//core.py", "pkg/./core.py", "/abs.py"):
