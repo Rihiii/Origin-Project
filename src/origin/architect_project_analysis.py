@@ -183,11 +183,14 @@ def analyze_architect_change_impact(language: str, before: Mapping[str, str], af
     modified = {path for path in old_files & new_files if before[path] != after[path]}
     changed = added | removed | modified
     reverse: dict[str, set[str]] = defaultdict(set)
-    for source, dependencies in new["dependency_graph"].items():
-        for dependency in dependencies:
-            reverse[dependency].add(source)
+    # Include both snapshots: a removed module still affects files that imported
+    # it before deletion, even though those imports are unresolved in the new graph.
+    for snapshot in (old, new):
+        for source, dependencies in snapshot["dependency_graph"].items():
+            for dependency in dependencies:
+                reverse[dependency].add(source)
     affected = set()
-    queue = deque(sorted(added | modified))
+    queue = deque(sorted(changed))
     while queue:
         item = queue.popleft()
         for dependent in reverse.get(item, ()):
