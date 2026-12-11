@@ -134,7 +134,7 @@ class ImprovementExperimentLedgerTests(unittest.TestCase):
             self.record(
                 experiment_id="exp-003", component="reasoning",
                 evaluation={"source": "model_self_report", "metrics": {"confidence": 0.8}},
-                status="proposed",
+                status="proposed", human_review_status="pending",
             ),
         ]
         self.assertEqual(
