@@ -193,6 +193,7 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
         "categories": category_report,
         "reviewer_counts": dict(sorted(reviewer_counts.items())),
         "paired_case_count": len(paired_case_keys),
+        "paired_comparisons": paired_comparisons,
         "rubric": {
             "scale": "1=poor, 2=weak, 3=adequate, 4=strong, 5=excellent",
             "dimensions": {
