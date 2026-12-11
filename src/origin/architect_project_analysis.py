@@ -78,7 +78,7 @@ def _analyze(language: str, files: Mapping[str, str]) -> tuple[dict[str, set[str
                 else:
                     unresolved[path].add(include)
         elif language == "java":
-            for imported in re.findall(r"(?m)^\s*import\s+(?:static\s+)?([\w.]+)\s*;", source):
+            for imported in re.findall(r"\\bimport\\s+(?:static\\s+)?([\\w.]+)\\s*;", source):
                 symbol = imported.rsplit(".", 1)[-1]
                 if symbol in class_index and class_index[symbol] != path:
                     graph[path].add(class_index[symbol])
