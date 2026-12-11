@@ -82,6 +82,16 @@ def _analyze(language: str, files: Mapping[str, str]) -> tuple[dict[str, set[str
                 symbol = imported.rsplit(".", 1)[-1]
                 if symbol in class_index and class_index[symbol] != path:
                     graph[path].add(class_index[symbol])
+                elif len([
+                    candidate for candidate in paths
+                    if PurePosixPath(candidate).stem == symbol and candidate != path
+                    and PurePosixPath(candidate).parent.as_posix().endswith(imported.rsplit(".", 1)[0].replace(".", "/"))
+                ]) == 1:
+                    graph[path].add(next(
+                        candidate for candidate in paths
+                        if PurePosixPath(candidate).stem == symbol and candidate != path
+                        and PurePosixPath(candidate).parent.as_posix().endswith(imported.rsplit(".", 1)[0].replace(".", "/"))
+                    ))
                 elif imported.rsplit(".", 1)[0] in namespace_index:
                     target = namespace_index[imported.rsplit(".", 1)[0]]
                     if target != path:
