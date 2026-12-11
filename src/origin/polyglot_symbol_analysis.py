@@ -172,20 +172,40 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
         by_name.setdefault(definition["name"], []).append(definition)
     for source_path, masked in sorted(masked_by_file.items()):
         for name, targets in sorted(by_name.items()):
-            if not re.search(r"\b" + re.escape(name) + r"\b", masked):
+            occurrences = list(re.finditer(r"\\b" + re.escape(name) + r"\\b", masked))
+            if not occurrences:
                 continue
             for target in targets:
                 if target["file"] == source_path:
                     continue
-                occurrences = list(re.finditer(r"\b" + re.escape(name) + r"\b", masked))
                 for occurrence in occurrences:
+                    line = masked.count("\\n", 0, occurrence.start()) + 1
+                    enclosing = [
+                        item for item in definitions
+                        if item["file"] == source_path
+                        and item["line"] <= line <= item["end_line"]
+                    ]
+                    owner = min(
+                        enclosing,
+                        key=lambda item: (item["end_line"] - item["line"], -item["line"]),
+                        default=None,
+                    )
+                    cursor = occurrence.end()
+                    while cursor < len(masked) and masked[cursor].isspace():
+                        cursor += 1
+                    is_call_candidate = cursor < len(masked) and masked[cursor] == "("
                     dependencies.append({
                         "source_file": source_path,
-                        "source_symbol": "<file_scope>",
+                        "source_symbol": owner["name"] if owner else "<file_scope>",
+                        "source_symbol_kind": owner["kind"] if owner else "file",
                         "target_file": target["file"],
                         "target_symbol": name,
-                        "kind": "lexical_identifier_reference",
-                        "line": masked.count("\n", 0, occurrence.start()) + 1,
+                        "kind": (
+                            "lexical_call_candidate"
+                            if is_call_candidate else "lexical_identifier_reference"
+                        ),
+                        "line": line,
+                        "column": occurrence.start() - masked.rfind("\\n", 0, occurrence.start()),
                     })
 
     unique = {
