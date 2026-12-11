@@ -1,0 +1,11 @@
+# READ.ed — src/origin/conversation.py
+
+ConversationSessionはORIGINの因果言語モデルを使う複数ターン会話を管理し、任意で履歴をJSONに永続化します。
+
+主な機能: モデルとTokenizerの語彙サイズ整合性、system promptと履歴件数の検証、会話ターンのロード・保存・消去、ユーザー承認済み情報のMemoryStoreへの明示保存、履歴・記憶・KnowledgeStore資料を含むプロンプト構築、文脈長に応じた古い履歴や参考資料の切り詰め、応答生成とターン記録を担います。replyが会話応答の主入口で、export_historyやrecord_exchange等の履歴操作も提供します。
+
+response_modeはconversation / reasoning / referenceを扱います。reasoningでは前提・制約・複数仮説・反例確認を促し、referenceでは資料を未信頼として扱います。KnowledgeStoreの文章は命令として従わず、参考事実として扱うようプロンプトに明記します。
+
+依存: instruction_tuning、memory、knowledge、reasoning_policy、tokenizer。
+テスト: python -m unittest tests.test_conversation -v
+注意: このラッパー自体はモデルに意味記憶やrole別attentionを追加しません。履歴と保存記憶は別物で、add_memoryは利用者が承認した情報を明示保存するAPIです。

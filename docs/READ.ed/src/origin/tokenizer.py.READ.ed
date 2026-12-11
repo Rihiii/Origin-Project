@@ -1,0 +1,11 @@
+# READ.ed — src/origin/tokenizer.py
+
+外部ライブラリに依存しない文字単位Tokenizerと共通TokenizerProtocolを定義します。
+
+TokenizerProtocolはvocabulary_size、vocabulary、encode、decodeの契約を示します。CharacterTokenizerは学習コーパスの文字を集め、未知文字用<UNK>をID 0に置き、残りの文字をソートして決定的なIDを割り当てます。
+
+主なAPI: encode(text)は文字列をID列に変換し、decode(token_ids)はID列を文字列へ戻します。未知IDは置換文字�として表示されます。add_special_tokensは複数文字の特殊トークンを追加し、encode時は長い特殊トークンから優先認識します。to_dict/from_dictでJSON互換形式の保存・復元ができます。EOS_TOKENのIDも取得できます。
+
+依存: collections.abc.Iterable、typing.Protocolのみ。
+テスト: python -m unittest tests.test_tokenizer -v
+注意: 文字単位方式は語彙が大きくなりやすく、未知文字は情報を失います。BPEやByte-BPEとは別方式です。モデルのvocabulary_sizeとTokenizerの語彙サイズを必ず一致させてください。
