@@ -2,6 +2,7 @@
 import unittest
 
 from src.origin.architect_project_analysis import (
+    _identifier_tokens,
     analyze_architect_change_impact,
     analyze_architect_project,
     analyze_architect_symbol_impact,
@@ -11,6 +12,12 @@ from src.origin.architect_project_analysis import (
 
 
 class ArchitectProjectAnalysisTests(unittest.TestCase):
+    def test_identifier_tokenizer_handles_snake_kebab_dot_camel_and_digits(self):
+        self.assertEqual(
+            _identifier_tokens("HTTPClient.retry-limit_v2"),
+            {"http", "client", "retry", "limit", "v", "2"},
+        )
+
     def test_python_import_graph_and_transitive_dependents(self):
         before = {
             "app/__init__.py": "",
