@@ -12,6 +12,8 @@ from typing import Any
 
 from .generation import generate_text
 from .reasoning import ReasoningEngine
+from .architect_languages import format_architect_language_guidance
+from .architect_plan_validation import validate_architect_reasoning_plan
 
 
 def create_reasoning_architect_handler(
@@ -130,6 +132,7 @@ def create_reasoning_architect_handler(
         normalized = validate_code_tasks([task])[0]
         language_id = normalized["language"]
         harness_path = harness_names[language_id]
+        language_guidance = format_architect_language_guidance(language_id)
         last_failure_diagnostic = ""
 
         prior_lessons = (
@@ -155,7 +158,7 @@ def create_reasoning_architect_handler(
                 "You are ORIGIN Reasoning Planner. Analyze the programming task before coding.\n"
                 "Return ONLY JSON with keys: objective, constraints (array), unknowns (array), "
                 "acceptance_criteria (array), steps (array). Do not write source code.\n"
-                f"Language: {language_id}\nTask: {problem}\n"
+                f"{language_guidance}\nTask: {problem}\n"
                 f"Starter code:\n{normalized['starter_code']}\n"
                 f"Trusted test harness summary: {len(normalized['tests'])} characters; "
                 "the harness is host-supplied and must not be modified.\n"
@@ -165,7 +168,7 @@ def create_reasoning_architect_handler(
                 f"{memory_guidance}\n"
             )
             plan = parse_json_object(complete(prompt), "Reasoning Planner")
-            return plan
+            return validate_architect_reasoning_plan(plan)
 
         def solver(
             problem: str,
@@ -181,7 +184,7 @@ def create_reasoning_architect_handler(
             )
             prompt = (
                 "You are ORIGIN Architect. Produce a complete candidate project.\n"
-                f"Task: {problem}\nLanguage: {language_id}\n"
+                f"Task: {problem}\n{language_guidance}\n"
                 f"Plan:\n{json.dumps(dict(plan), ensure_ascii=False)}\n"
                 f"Attempt: {attempt}; candidate: {approach_index + 1}\n"
                 f"Approach to explore: {approach}\n"
@@ -329,6 +332,7 @@ def create_reasoning_architect_handler(
             "answer": answer,
             "engine": "origin_architect_reasoning",
             "language": language_id,
+            "language_profile": language_guidance,
             "verified": accepted,
             "execution_status": status,
             "reasoning": result,
