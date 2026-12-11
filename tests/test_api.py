@@ -81,6 +81,63 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertIn("not configured", response.json()["detail"])
 
+    def test_free_form_architect_plan_endpoint_returns_unverified_structured_plan(self):
+        class Model:
+            vocabulary_size = 32
+            context_size = 4096
+        class Tokenizer:
+            def encode(self, value):
+                return list(value)
+        engine = object.__new__(ORIGINEngine)
+        engine.model = Model()
+        engine.tokenizer = Tokenizer()
+        engine._inference_lock = __import__("threading").Lock()
+        plan = {
+            "summary": "Create a Python calculator.",
+            "requirements": ["Add two numbers."],
+            "assumptions": [],
+            "open_questions": [],
+            "architecture": ["Keep arithmetic separate from CLI parsing."],
+            "files_to_create": [{"path": "src/calculator.py", "purpose": "Core operations."}],
+            "implementation_steps": ["Implement addition."],
+            "test_plan": ["Test positive and negative values."],
+            "risks": ["Invalid input."],
+        }
+        observed = {}
+        def generator(model, tokenizer, prompt, **kwargs):
+            observed["prompt"] = prompt
+            observed["kwargs"] = kwargs
+            return prompt + json.dumps(plan)
+        client = TestClient(create_app(
+            engine=engine, key_store=self.store, architect_plan_generator=generator
+        ))
+        try:
+            response = client.post(
+                "/v1/architect/plan",
+                headers={"Authorization": f"Bearer {self.key}"},
+                json={
+                    "language": "python",
+                    "description": "Create a calculator.",
+                    "constraints": ["No third-party dependencies."],
+                },
+            )
+        finally:
+            client.close()
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["object"], "origin.architect.plan")
+        self.assertEqual(body["data"]["verification_status"], "draft_unverified")
+        self.assertEqual(body["data"]["files_to_create"][0]["path"], "src/calculator.py")
+        self.assertIn("untrusted user data", observed["prompt"])
+        self.assertEqual(observed["kwargs"]["top_k"], 1)
+
+    def test_free_form_architect_plan_rejects_missing_authentication(self):
+        response = self.client.post(
+            "/v1/architect/plan",
+            json={"language": "python", "description": "Make an app."},
+        )
+        self.assertEqual(response.status_code, 401)
+
     def test_verified_architect_endpoint_uses_host_catalog_and_per_key_stores(self):
         catalog_path = Path(self.temp_dir.name) / "trusted_tasks.jsonl"
         trusted = {
