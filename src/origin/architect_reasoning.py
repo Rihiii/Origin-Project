@@ -14,6 +14,7 @@ from .generation import generate_text
 from .reasoning import ReasoningEngine
 from .architect_languages import format_architect_language_guidance
 from .architect_plan_validation import validate_architect_reasoning_plan
+from .architect_project_analysis import analyze_architect_project
 
 
 def _format_execution_feedback(result: Mapping[str, Any]) -> dict[str, Any]:
@@ -239,6 +240,12 @@ def create_reasoning_architect_handler(
         def review_candidate(
             problem: str, plan: Mapping[str, Any], candidate: Mapping[str, Any]
         ) -> Mapping[str, Any]:
+            try:
+                candidate_files = parse_json_object(candidate["answer"], "Architect candidate")
+                project_architecture = analyze_architect_project(language_id, candidate_files)
+                architecture_context = json.dumps(project_architecture, ensure_ascii=False)[:5000]
+            except (KeyError, ValueError, TypeError):
+                architecture_context = "Static dependency analysis unavailable for this candidate."
             prompt = (
                 "You are ORIGIN Adversarial Reviewer. Critically inspect this candidate.\n"
                 "Do not rewrite code and do not claim tests passed. Identify concrete risks, "
@@ -246,6 +253,7 @@ def create_reasoning_architect_handler(
                 "Return ONLY JSON with string-array keys: strengths, concerns, assumptions, "
                 "suggested_checks. Empty arrays are allowed.\n"
                 f"Task: {problem}\nPlan: {json.dumps(dict(plan), ensure_ascii=False)}\n"
+                f"Static dependency analysis (heuristic; verify through compiler/tests): {architecture_context}\n"
                 f"Candidate project JSON: {candidate['answer']}\n"
             )
             return parse_json_object(complete(prompt), "Architect Adversarial Reviewer")
@@ -356,6 +364,7 @@ def create_reasoning_architect_handler(
         except (ValueError, TypeError):
             visible_files = {}
 
+        project_analysis = analyze_architect_project(language_id, visible_files) if visible_files else None
         accepted = result["status"] == "accepted"
         status = result["evaluation"].get("status", "unknown")
         answer = (
@@ -374,6 +383,7 @@ def create_reasoning_architect_handler(
             "execution_status": status,
             "reasoning": result,
             "project_files": visible_files,
+            "project_analysis": project_analysis,
             "verification_note": (
                 "ホスト提供テストに対する結果です。テスト範囲外の正しさや安全性を保証しません。"
             ),
