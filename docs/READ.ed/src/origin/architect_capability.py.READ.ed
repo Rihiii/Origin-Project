@@ -1,0 +1,24 @@
+# READ.ed — src/origin/architect_capability.py
+
+## 役割
+Architectのベンチマーク結果から、言語別・課題領域別の能力状況と改善優先順位を作る証拠ベースの診断モジュールです。
+
+## 主なAPI
+- `assess_architect_capabilities(reports, minimum_evidence=3)`: Python単一ファイルベンチマークと4言語Polyglot評価レポートを集約します。
+- `SUPPORTED_LANGUAGES`: Python、Java、C#、C++を診断対象として定義します。
+
+## 診断の仕組み
+- ホスト評価済みで完全なレポートのみを受け付けます。
+- 言語・カテゴリ・難易度・タスク種別ごとに件数、合格数、不合格数、合格率を集計します。
+- 失敗ステータスごとに対象課題ID、深刻度、根拠、改善アクションを生成します。
+- 最低証拠数に満たない言語は `insufficient_evidence`、データがない言語は `not_evaluated` とし、推測で補完しません。
+- 入力レポートの正規化済み証拠にSHA-256フィンガープリントを付けます。
+
+## 検証
+`python -m unittest tests.test_architect_capability -v`
+
+## 制約・安全性
+- 与えられたテスト範囲の測定であり、一般知能やIQを測定しません。
+- サンプル数が少ない場合、合格率は表示しても評価状態は不十分とします。
+- モデルの自己評価・Oracleの主観評価を根拠にしません。
+- 改善計画の生成のみで、学習・重み更新・コード採用・デプロイは行いません。
