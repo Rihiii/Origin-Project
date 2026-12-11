@@ -240,7 +240,7 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
                 return {
                     "passed": False, "status": "compile_or_test_failed",
                     "return_code": 1,
-                    "stdout": "FAIL: test_add\\nAssertionError: expected 5, actual 3",
+                    "stdout": "FAIL: test_add\nAssertionError: expected 5, actual 3",
                     "stderr": "compiler diagnostic: unresolved symbol",
                 }
             return {"passed": True, "status": "passed", "return_code": 0}
