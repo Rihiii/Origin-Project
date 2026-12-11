@@ -87,10 +87,10 @@ class ORIGINAPITests(unittest.TestCase):
             "id": "python-add", "language": "python", "category": "fundamentals",
             "difficulty": "easy", "task_type": "implementation",
             "prompt": "Implement add(a, b).",
-            "starter_code": "def add(a, b):\\n    pass\\n",
+            "starter_code": "def add(a, b):\n    pass\n",
             "tests": "HOST_TRUSTED_TEST_SOURCE",
         }
-        catalog_path.write_text(json.dumps(trusted) + "\\n", encoding="utf-8")
+        catalog_path.write_text(json.dumps(trusted) + "\n", encoding="utf-8")
         class Model:
             vocabulary_size = 32
             context_size = 2048
@@ -122,7 +122,7 @@ class ORIGINAPITests(unittest.TestCase):
                 )
             finally:
                 client.close()
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(observed["tests"], "HOST_TRUSTED_TEST_SOURCE")
         self.assertIn("also handle negatives", observed["prompt"])
         self.assertIsNotNone(observed["memory_store"])
