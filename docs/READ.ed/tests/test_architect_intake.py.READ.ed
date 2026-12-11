@@ -1,0 +1,9 @@
+# READ.ed — tests/test_architect_intake.py
+
+Architect Intakeの入力プロンプトとモデル生成計画JSONの検証テストです。
+
+確認項目: ユーザー入力の非信頼ラベル、入力サイズと言語制限、正常JSONの解析とdraft_unverified状態、JSONコードフェンス、親ディレクトリ遡り・絶対パス・ドライブパス・重複パスの拒否、必須test_plan、JSON形式とファイル項目の検証。
+
+実行: python -m unittest tests.test_architect_intake -v
+依存: unittest、json、src.origin.architect_intake。
+注意: プロンプトインジェクション全般や実コード実行安全性を証明するテストではありません。

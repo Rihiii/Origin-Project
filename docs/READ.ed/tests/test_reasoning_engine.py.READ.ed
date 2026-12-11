@@ -1,0 +1,9 @@
+# READ.ed — tests/test_reasoning_engine.py
+
+汎用ReasoningEngineの候補比較、評価、フィードバック修正、レビュー助言、記憶連携を検証します。
+
+確認項目: 検証済み候補の選択、不合格ラウンドの問題点を次試行へ渡すこと、試行上限で未検証停止、reviewerの懸念をフィードバックへ反映、reviewer失敗・評価器異常の処理、MemoryStore連携。
+
+実行: python -m unittest tests.test_reasoning_engine -v
+依存: unittest、tempfile、pathlib、MemoryStore、ReasoningEngine。
+注意: 決定的コールバックによる制御テストであり、自然言語推論の一般能力を測るベンチマークではありません。
