@@ -17,7 +17,7 @@ class KnowledgeStoreTests(unittest.TestCase):
                 "id": "python-basics", "title": "Python関数の基礎",
                 "category": "programming-language", "language": "python",
                 "tags": ["Python", "関数", "型ヒント"],
-                "content": "Pythonではdefで関数を定義し、引数と戻り値を型ヒントで説明できる。",
+                "content": "Pythonではdefで関数を定義し、引数と戻り値を型ヒントで説明できる。関数は一つの責務に集中させ、入力値を検証し、正常系と境界値を単体テストで確認する。例外は適切な型で扱い、呼び出し側が回復できる情報を提供する。",
                 "source": "ORIGIN test fixture", "license": "CC0-1.0", "version": 1,
             },
             {
