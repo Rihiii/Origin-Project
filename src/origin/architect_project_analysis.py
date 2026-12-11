@@ -218,3 +218,216 @@ def analyze_architect_change_impact(language: str, before: Mapping[str, str], af
         "new_dependency_cycles": new["dependency_cycles"],
         "analysis_limits": new["analysis_limits"],
     }
+
+
+def _python_symbol_analysis(files: Mapping[str, str]) -> dict:
+    """Extract Python definitions and explicit import-based symbol references with AST."""
+    import ast
+    import hashlib
+
+    module_paths = set(files)
+    definitions: list[dict] = []
+    dependencies: list[dict] = []
+    unresolved: list[dict] = []
+
+    def resolve_module(path: str, module: str | None, level: int = 0) -> str | None:
+        parts = list(PurePosixPath(path).parts[:-1])
+        if level:
+            package_parts = parts[:max(0, len(parts) - level + 1)]
+            parts = package_parts
+        if module:
+            parts.extend(part for part in module.split(".") if part)
+        candidates = ["/".join(parts) + ".py", "/".join((*parts, "__init__.py"))]
+        return next((candidate for candidate in candidates if candidate in module_paths and candidate != path), None)
+
+    for path, source in sorted(files.items()):
+        try:
+            tree = ast.parse(source, filename=path)
+        except SyntaxError as error:
+            unresolved.append({
+                "file": path, "kind": "syntax_error",
+                "line": error.lineno, "message": (error.msg or "invalid Python syntax")[:180],
+            })
+            continue
+
+        import_aliases: dict[str, tuple[str, str | None, str]] = {}
+        scope: list[str] = []
+
+        class Collector(ast.NodeVisitor):
+            def visit_FunctionDef(self, node):
+                name = ".".join((*scope, node.name)) if scope else node.name
+                segment = ast.get_source_segment(source, node) or node.name
+                definitions.append({
+                    "file": path, "name": name, "kind": "function",
+                    "line": node.lineno, "end_line": getattr(node, "end_lineno", node.lineno),
+                    "fingerprint": hashlib.sha256(segment.encode("utf-8")).hexdigest(),
+                })
+                scope.append(node.name)
+                self.generic_visit(node)
+                scope.pop()
+
+            visit_AsyncFunctionDef = visit_FunctionDef
+
+            def visit_ClassDef(self, node):
+                name = ".".join((*scope, node.name)) if scope else node.name
+                segment = ast.get_source_segment(source, node) or node.name
+                definitions.append({
+                    "file": path, "name": name, "kind": "class",
+                    "line": node.lineno, "end_line": getattr(node, "end_lineno", node.lineno),
+                    "fingerprint": hashlib.sha256(segment.encode("utf-8")).hexdigest(),
+                })
+                scope.append(node.name)
+                self.generic_visit(node)
+                scope.pop()
+
+            def visit_ImportFrom(self, node):
+                target = resolve_module(path, node.module, node.level)
+                for alias in node.names:
+                    if alias.name == "*":
+                        unresolved.append({
+                            "file": path, "kind": "wildcard_import",
+                            "module": node.module or "", "line": node.lineno,
+                        })
+                        continue
+                    local_name = alias.asname or alias.name
+                    import_aliases[local_name] = (target or "", alias.name, "from_import")
+                    if target is None:
+                        unresolved.append({
+                            "file": path, "kind": "unresolved_import",
+                            "module": node.module or "", "symbol": alias.name,
+                            "line": node.lineno,
+                        })
+                self.generic_visit(node)
+
+            def visit_Import(self, node):
+                for alias in node.names:
+                    target = resolve_module(path, alias.name)
+                    local_name = alias.asname or alias.name.split(".")[0]
+                    import_aliases[local_name] = (target or "", None, "module_import")
+                    if target is None:
+                        unresolved.append({
+                            "file": path, "kind": "unresolved_import",
+                            "module": alias.name, "line": node.lineno,
+                        })
+                self.generic_visit(node)
+
+            def visit_Name(self, node):
+                if isinstance(node.ctx, ast.Load) and node.id in import_aliases:
+                    target, symbol, import_kind = import_aliases[node.id]
+                    if target:
+                        dependencies.append({
+                            "source_file": path,
+                            "source_symbol": ".".join(scope) if scope else "<module>",
+                            "target_file": target,
+                            "target_symbol": symbol or node.id,
+                            "kind": "imported_symbol_reference",
+                            "line": node.lineno,
+                            "import_kind": import_kind,
+                        })
+                self.generic_visit(node)
+
+            def visit_Attribute(self, node):
+                if isinstance(node.value, ast.Name) and node.value.id in import_aliases:
+                    target, symbol, import_kind = import_aliases[node.value.id]
+                    if target:
+                        dependencies.append({
+                            "source_file": path,
+                            "source_symbol": ".".join(scope) if scope else "<module>",
+                            "target_file": target,
+                            "target_symbol": node.attr if symbol is None else symbol,
+                            "kind": "module_attribute_reference",
+                            "line": node.lineno,
+                            "import_kind": import_kind,
+                        })
+                self.generic_visit(node)
+
+        Collector().visit(tree)
+
+    unique = {
+        (
+            item["source_file"], item["source_symbol"], item["target_file"],
+            item["target_symbol"], item["kind"], item["line"],
+        ): item
+        for item in dependencies
+    }
+    return {
+        "language": "python",
+        "definitions": sorted(definitions, key=lambda item: (item["file"], item["line"], item["name"])),
+        "dependencies": sorted(unique.values(), key=lambda item: (
+            item["source_file"], item["line"], item["target_file"], item["target_symbol"]
+        )),
+        "unresolved": unresolved,
+        "analysis_method": "Python AST plus explicit imports; inferred references are not proof of runtime call behavior.",
+    }
+
+
+def analyze_architect_symbol_impact(
+    language: str,
+    before: Mapping[str, str],
+    after: Mapping[str, str],
+) -> dict:
+    """Compare symbol definitions and report import-linked dependents of changed symbols.
+
+    Python uses AST and explicit imports. Other languages currently return a clear
+    unsupported status rather than pretending regex matches are semantic analysis.
+    """
+    language = normalize_language(language)
+    if language != "python":
+        return {
+            "language": language,
+            "status": "not_supported",
+            "changed_symbols": [],
+            "affected_symbols": [],
+            "affected_files": [],
+            "analysis_method": "Symbol-level semantic analysis is currently implemented for Python only.",
+        }
+    old_report = _python_symbol_analysis(analyze_architect_project(language, before)["files_map"] if False else {
+        path: source for path, source in before.items() if not path.startswith(TEST_PREFIX)
+    })
+    new_report = _python_symbol_analysis({
+        path: source for path, source in after.items() if not path.startswith(TEST_PREFIX)
+    })
+
+    def index(report: dict) -> dict[tuple[str, str, str], str]:
+        return {
+            (item["file"], item["name"], item["kind"]): item["fingerprint"]
+            for item in report["definitions"]
+        }
+
+    old, new = index(old_report), index(new_report)
+    changed_keys = {
+        key for key in set(old) | set(new)
+        if old.get(key) != new.get(key)
+    }
+    changed = [
+        {"file": file, "name": name, "kind": kind,
+         "change": "added" if key not in old else "removed" if key not in new else "modified"}
+        for key in sorted(changed_keys)
+        for file, name, kind in [key]
+    ]
+    # Dependents are resolved by explicit imported symbols. Module-level imports
+    # conservatively affect all imported symbols from the changed module.
+    affected = set()
+    for dependency in new_report["dependencies"]:
+        target_key = (
+            dependency["target_file"], dependency["target_symbol"],
+        )
+        if any((file, name) == target_key for file, name, _kind in changed_keys):
+            affected.add((
+                dependency["source_file"], dependency["source_symbol"],
+                dependency["target_file"], dependency["target_symbol"],
+            ))
+    affected_symbols = [
+        {"file": source_file, "symbol": source_symbol,
+         "depends_on_file": target_file, "depends_on_symbol": target_symbol}
+        for source_file, source_symbol, target_file, target_symbol in sorted(affected)
+    ]
+    return {
+        "language": language,
+        "status": "analyzed",
+        "changed_symbols": changed,
+        "affected_symbols": affected_symbols,
+        "affected_files": sorted({item["file"] for item in affected_symbols}),
+        "analysis_method": new_report["analysis_method"],
+        "unresolved_imports": new_report["unresolved"],
+    }
