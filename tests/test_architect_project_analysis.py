@@ -120,14 +120,14 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
 
     def test_regression_test_prioritization_orders_relevant_tests_but_requires_full_suite(self):
         test_source = (
-            "def test_unrelated():\\n"
-            "    assert 1 + 1 == 2\\n"
-            "def test_calculate_boundary():\\n"
-            "    from core import calculate\\n"
-            "    assert calculate(0) == 0\\n"
-            "def test_service_integration():\\n"
-            "    from service import execute\\n"
-            "    assert execute(3) == 6\\n"
+            "def test_unrelated():\n"
+            "    assert 1 + 1 == 2\n"
+            "def test_calculate_boundary():\n"
+            "    from core import calculate\n"
+            "    assert calculate(0) == 0\n"
+            "def test_service_integration():\n"
+            "    from service import execute\n"
+            "    assert execute(3) == 6\n"
         )
         impact = {
             "changed_symbols": [{"file": "core.py", "name": "calculate", "kind": "function"}],
@@ -146,7 +146,7 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
 
     def test_regression_test_prioritization_falls_back_to_full_suite_on_parse_error(self):
         report = select_architect_regression_tests(
-            "python", "def test_broken(:\\n    pass\\n",
+            "python", "def test_broken(:\n    pass\n",
             symbol_impact={"changed_symbols": [{"name": "calculate"}]},
         )
         self.assertEqual(report["status"], "parse_error")
@@ -154,9 +154,9 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(report["priority_tests"], [])
 
     def test_change_impact_includes_test_prioritization_without_hiding_full_suite(self):
-        before = {"core.py": "def calculate():\\n    return 1\\n"}
-        after = {"core.py": "def calculate():\\n    return 2\\n"}
-        test_source = "def test_calculate():\\n    assert True\\n"
+        before = {"core.py": "def calculate():\n    return 1\n"}
+        after = {"core.py": "def calculate():\n    return 2\n"}
+        test_source = "def test_calculate():\n    assert True\n"
         report = analyze_architect_change_impact(
             "python", before, after, test_source=test_source
         )
