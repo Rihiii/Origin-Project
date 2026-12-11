@@ -381,7 +381,7 @@ def analyze_architect_symbol_impact(
             "affected_files": [],
             "analysis_method": "Symbol-level semantic analysis is currently implemented for Python only.",
         }
-    old_report = _python_symbol_analysis(analyze_architect_project(language, before)["files_map"] if False else {
+    old_report = _python_symbol_analysis({
         path: source for path, source in before.items() if not path.startswith(TEST_PREFIX)
     })
     new_report = _python_symbol_analysis({
@@ -431,3 +431,26 @@ def analyze_architect_symbol_impact(
         "analysis_method": new_report["analysis_method"],
         "unresolved_imports": new_report["unresolved"],
     }
+
+def analyze_architect_symbols(language: str, files: Mapping[str, str]) -> dict:
+    """Return bounded symbol definitions and explicit cross-file references."""
+    language = normalize_language(language)
+    if language != "python":
+        return {
+            "language": language,
+            "status": "not_supported",
+            "definitions": [],
+            "dependencies": [],
+            "unresolved": [],
+            "analysis_method": "Symbol-level semantic analysis is currently implemented for Python only.",
+        }
+    project = analyze_architect_project(language, files)
+    source_files = {
+        path: source for path, source in files.items()
+        if not path.startswith(TEST_PREFIX)
+    }
+    report = _python_symbol_analysis(source_files)
+    report["status"] = "analyzed"
+    report["project_file_count"] = len(project["files"])
+    return report
+
