@@ -12,6 +12,7 @@ from pathlib import PurePosixPath
 from typing import Any, Mapping
 
 from .polyglot_runner import TEST_PREFIX, normalize_language
+from .polyglot_symbol_analysis import analyze_polyglot_symbols
 
 MAX_FILES = 64
 MAX_SOURCE_BYTES = 48_000
@@ -179,14 +180,7 @@ def analyze_architect_project(language: str, files: Mapping[str, str]) -> dict:
     symbol_analysis = (
         _python_symbol_analysis(sources)
         if language == "python"
-        else {
-            "language": language,
-            "status": "not_supported",
-            "definitions": [],
-            "dependencies": [],
-            "unresolved": [],
-            "analysis_method": "AST-based symbol analysis is currently implemented for Python only.",
-        }
+        else analyze_polyglot_symbols(language, sources)
     )
     dependents: dict[str, set[str]] = defaultdict(set)
     for source, targets in graph.items():
@@ -435,13 +429,55 @@ def analyze_architect_symbol_impact(
     old_project = analyze_architect_project(language, before)
     new_project = analyze_architect_project(language, after)
     if language != "python":
+        old_sources = {path: before[path] for path in old_project["files"]}
+        new_sources = {path: after[path] for path in new_project["files"]}
+        old_report = analyze_polyglot_symbols(language, old_sources)
+        new_report = analyze_polyglot_symbols(language, new_sources)
+        if old_report["status"] != "analyzed" or new_report["status"] != "analyzed":
+            return {
+                "language": language, "status": "not_supported",
+                "changed_symbols": [], "affected_symbols": [],
+                "affected_files": [],
+                "analysis_method": new_report.get("analysis_method", "解析未対応"),
+            }
+        def poly_index(report):
+            return {
+                (item["file"], item["name"], item["kind"]): item["fingerprint"]
+                for item in report["definitions"]
+            }
+        old_index, new_index = poly_index(old_report), poly_index(new_report)
+        changed_keys = {
+            key for key in set(old_index) | set(new_index)
+            if old_index.get(key) != new_index.get(key)
+        }
+        changed = [
+            {"file": file, "name": name, "kind": kind,
+             "change": "added" if key not in old_index else
+                       "removed" if key not in new_index else "modified"}
+            for key in sorted(changed_keys)
+            for file, name, kind in [key]
+        ]
+        affected = set()
+        for report in (old_report, new_report):
+            for dependency in report["dependencies"]:
+                target = (dependency["target_file"], dependency["target_symbol"])
+                if any((file, name) == target for file, name, _kind in changed_keys):
+                    affected.add((
+                        dependency["source_file"], dependency["source_symbol"],
+                        dependency["target_file"], dependency["target_symbol"],
+                    ))
+        affected_symbols = [
+            {"file": source_file, "symbol": source_symbol,
+             "depends_on_file": target_file, "depends_on_symbol": target_symbol}
+            for source_file, source_symbol, target_file, target_symbol in sorted(affected)
+        ]
         return {
-            "language": language,
-            "status": "not_supported",
-            "changed_symbols": [],
-            "affected_symbols": [],
-            "affected_files": [],
-            "analysis_method": "Symbol-level semantic analysis is currently implemented for Python only.",
+            "language": language, "status": "analyzed",
+            "changed_symbols": changed,
+            "affected_symbols": affected_symbols,
+            "affected_files": sorted({item["file"] for item in affected_symbols}),
+            "analysis_method": new_report["analysis_method"],
+            "unresolved_imports": new_report["unresolved"],
         }
     old_sources = {path: before[path] for path in old_project["files"]}
     new_sources = {path: after[path] for path in new_project["files"]}
@@ -504,14 +540,13 @@ def analyze_architect_symbols(language: str, files: Mapping[str, str]) -> dict:
     """Return bounded symbol definitions and explicit cross-file references."""
     language = normalize_language(language)
     if language != "python":
-        return {
-            "language": language,
-            "status": "not_supported",
-            "definitions": [],
-            "dependencies": [],
-            "unresolved": [],
-            "analysis_method": "Symbol-level semantic analysis is currently implemented for Python only.",
-        }
+        project = analyze_architect_project(language, files)
+        report = analyze_polyglot_symbols(
+            language, {path: source for path, source in files.items()
+                       if not path.startswith(TEST_PREFIX)}
+        )
+        report["project_file_count"] = len(project["files"])
+        return report
     project = analyze_architect_project(language, files)
     source_files = {
         path: source for path, source in files.items()
