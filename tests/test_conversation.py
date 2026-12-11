@@ -102,7 +102,7 @@ class ConversationSessionTests(unittest.TestCase):
             '{"id":"python-def","title":"Python関数","category":"programming-language",'
             '"language":"python","tags":["Python","関数"],'
             '"content":"Pythonではdefで関数を定義します。",'
-            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\\n',
+            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\n',
             encoding="utf-8",
         )
         knowledge = KnowledgeStore(knowledge_path)
