@@ -119,6 +119,84 @@ class ConversationSessionTests(unittest.TestCase):
         self.assertIn("参考知識", result["prompt"])
         self.assertIn("Pythonではdefで関数を定義します", result["prompt"])
 
+
+    def test_reasoning_first_auto_mode_skips_lexical_knowledge(self):
+        knowledge_path = Path(self.temp.name) / "reasoning-knowledge.jsonl"
+        knowledge_path.write_text(
+            '{"id":"logic","title":"論理的思考","category":"reasoning",'
+            '"language":"ja","tags":["論理","推論"],'
+            '"content":"仮説を比較し反例で検証します。",'
+            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\\n',
+            encoding="utf-8",
+        )
+        knowledge = KnowledgeStore(knowledge_path)
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=1024,
+            model_dimension=4, num_heads=2, seed=92,
+        )
+        session = ConversationSession(model, self.tokenizer)
+        result = session.reply(
+            "論理的に考察して、複数の仮説を比較し反証してください",
+            knowledge_store=knowledge, max_new_tokens=1, temperature=0,
+            seed=10, stop_sequences=(),
+        )
+        self.assertEqual(result["response_mode"], "reasoning")
+        self.assertFalse(result["knowledge_retrieval_used"])
+        self.assertEqual(result["retrieved_knowledge"], [])
+        self.assertIn("まず問題を自分で整理して考えてください", result["prompt"])
+
+    def test_auto_mode_retrieves_for_explicit_reference_question(self):
+        knowledge_path = Path(self.temp.name) / "reference-knowledge.jsonl"
+        knowledge_path.write_text(
+            '{"id":"python-def","title":"Python関数","category":"programming-language",'
+            '"language":"python","tags":["Python","関数"],'
+            '"content":"Pythonではdefで関数を定義します。",'
+            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\\n',
+            encoding="utf-8",
+        )
+        knowledge = KnowledgeStore(knowledge_path)
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=1024,
+            model_dimension=4, num_heads=2, seed=93,
+        )
+        session = ConversationSession(model, self.tokenizer)
+        result = session.reply(
+            "Pythonの関数とは何ですか？", knowledge_store=knowledge,
+            max_new_tokens=1, temperature=0, seed=11, stop_sequences=(),
+        )
+        self.assertEqual(result["response_mode"], "reference")
+        self.assertTrue(result["knowledge_retrieval_used"])
+        self.assertIn("Pythonではdefで関数を定義します", result["prompt"])
+
+    def test_knowledge_mode_can_be_forced_or_disabled(self):
+        knowledge_path = Path(self.temp.name) / "override-knowledge.jsonl"
+        knowledge_path.write_text(
+            '{"id":"logic","title":"論理","category":"reasoning",'
+            '"language":"ja","tags":["論理"],"content":"論理の参考資料です。",'
+            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\\n',
+            encoding="utf-8",
+        )
+        knowledge = KnowledgeStore(knowledge_path)
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=1024,
+            model_dimension=4, num_heads=2, seed=94,
+        )
+        session = ConversationSession(model, self.tokenizer)
+        forced = session.reply(
+            "論理的に考察してください", knowledge_store=knowledge,
+            knowledge_mode="always", max_new_tokens=1, temperature=0,
+            seed=12, stop_sequences=(),
+        )
+        self.assertTrue(forced["knowledge_retrieval_used"])
+        disabled = session.reply(
+            "Pythonの関数とは何ですか？", knowledge_store=knowledge,
+            knowledge_mode="never", max_new_tokens=1, temperature=0,
+            seed=13, stop_sequences=(),
+        )
+        self.assertFalse(disabled["knowledge_retrieval_used"])
+        with self.assertRaises(ValueError):
+            session.reply("質問", knowledge_mode="sometimes", max_new_tokens=0)
+
     def test_byte_bpe_conversation_keeps_generated_text_valid_utf8(self):
         from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
 
