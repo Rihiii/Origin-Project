@@ -1,9 +1,22 @@
 # READ.ed — tests/test_reasoning_promotion.py
 
-Reasoning checkpoint promotion gateの採否条件を検証します。
+## 役割
+推論checkpoint昇格ゲートの保守的な採用条件を検証します。
 
-確認項目: 十分な改善があり回帰なしの候補を適格とすること、回帰・改善不足の拒否、test splitによる判定拒否、チェックポイントハッシュの欠落・同一性の拒否、validation課題数不足、ポリシー引数の範囲検証。
+## 検証項目
+- 改善が十分で回帰がない場合に適格判定される。
+- 回帰や改善不足を拒否する。
+- test splitでの昇格を拒否する。
+- checkpoint hash欠落・同一値を拒否する。
+- validation課題数不足を拒否する。
+- 改善閾値の範囲と回帰上限を検証する。
+- NaN/Infinityの改善閾値を拒否する。
+- boolのminimum_tasksを拒否する。
+- 不正な形式・大文字・非16進文字・空のcheckpoint hashを拒否する。
+- summaryの課題数がresult rowsと不整合な改ざんレポートを比較器が拒否する。
 
-実行: python -m unittest tests.test_reasoning_promotion -v
-依存: unittest、reasoning_benchmark、reasoning_promotion。
-注意: 合格は昇格適格性の判定であり、重みのコピー・デプロイや一般的な推論能力の向上を証明しません。
+## 実行
+`python -m unittest tests.test_reasoning_promotion -v`
+
+## 注意
+テストは合成タスクと決定的solverを使います。実際のモデル品質、checkpointが評価器にロードされたこと、外部デプロイ安全性は保証しません。
