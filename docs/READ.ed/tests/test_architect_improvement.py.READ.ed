@@ -1,0 +1,21 @@
+# READ.ed — tests/test_architect_improvement.py
+
+## 役割
+Architect改善サイクルの候補生成・分離・採用判定・失敗時停止などを検証します。
+
+## 検証内容
+- 不合格Baselineから合格候補を選べること。
+- すべての候補が同一の不変Baselineから作られること。
+- 既に合格したBaselineを置き換えるには、ホスト品質スコアの厳密な改善が必要なこと。
+- 評価器結果の不正形式やインフラ障害を安全に扱うこと。
+- テストハーネスを候補側が変更できないこと。
+- モデル自己評価を採用根拠にしないこと。
+
+## 実行方法
+`python -m unittest tests.test_architect_improvement -v`
+
+## 依存関係
+unittestと`src.origin.architect_improvement`。テスト内では評価器・Planner・Implementerを決定的な関数として差し替えます。
+
+## 注意点
+合成課題で制御フローを検証するテストであり、実際のLLMによる改善品質や大規模コードの品質を証明しません。

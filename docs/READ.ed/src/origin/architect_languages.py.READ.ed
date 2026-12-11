@@ -1,0 +1,21 @@
+# READ.ed — src/origin/architect_languages.py
+
+## 役割
+ArchitectがPython、Java、C#、C++でコードを作成する際に使う、言語別の設計指針・拡張子・ビルド契約・境界条件の情報を定義します。
+
+## 主なデータ・API
+- `LANGUAGE_PROFILES`: 4言語の表示名、許可拡張子、設計ガイダンス、ホスト側ビルド契約、注意すべき境界条件を保持。
+- `get_architect_language_profile(language)`: 言語名を正規化してプロファイルの防御的コピーを返します。
+- `format_architect_language_guidance(language)`: プロンプトへ挿入する言語別ガイダンスを整形します。
+
+## 入力・出力
+言語名文字列を受け取り、辞書またはガイダンス文字列を返します。未知言語や文字列以外の入力はValueErrorで拒否します。
+
+## 依存関係
+Python標準ライブラリのtypingと、Architect計画検証モジュールを利用するテストから参照されます。
+
+## 検証
+`tests/test_architect_languages.py`。実行: `python -m unittest tests.test_architect_languages -v`
+
+## 制約
+ここで定義するビルド契約はホスト実行環境の前提を文章化したものです。実際のコンパイルやテストはpolyglot runner等のホスト側機構が行います。

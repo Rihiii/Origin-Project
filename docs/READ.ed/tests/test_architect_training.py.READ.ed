@@ -1,0 +1,20 @@
+# READ.ed — tests/test_architect_training.py
+
+## 役割
+レビュー済み課題を使うArchitect学習パイプラインの監査ゲート、分割、学習連携、Validation評価を検証します。
+
+## 検証内容
+- 未レビュー課題や出典・ライセンス情報が不十分な課題では学習を拒否すること。
+- 課題データをTrain / Validation / Testへ分割し、学習時にTestを使わないこと。
+- 対話データ準備と品質監査が行われること。
+- 学習器やベンチマークを差し替えたエンドツーエンド制御テスト。
+- レポートとチェックポイントの生成・整合性。
+
+## 実行方法
+`python -m unittest tests.test_architect_training -v`
+
+## 依存関係
+unittest、importlib、json、tempfile、unittest.mockと`architect_training`。Torch関連はテストでモック可能な構造です。
+
+## 注意点
+モックによるテスト成功は実GPU学習やモデル能力向上を意味しません。実チェックポイントと独立ベンチマークで別途確認してください。

@@ -1,0 +1,19 @@
+# READ.ed — tests/test_architect_languages.py
+
+## 役割
+Architectの4言語プロファイルと、推論計画の入力検証を検査します。
+
+## 検証内容
+- Python / Java / C# / C++の対応拡張子・設計指針・ビルド契約が存在すること。
+- 取得した言語プロファイルが内部定義を変更しない防御的コピーであること。
+- 未対応言語を拒否すること。
+- 計画の必須項目、文字数、空配列・不正項目を検証すること。
+
+## 実行方法
+`python -m unittest tests.test_architect_languages -v`
+
+## 依存関係
+unittest、`architect_languages`、`architect_plan_validation`。
+
+## 注意点
+言語ガイダンスが正しいコンパイルを保証するわけではありません。実際のビルドはホスト側の実行環境で確認する必要があります。

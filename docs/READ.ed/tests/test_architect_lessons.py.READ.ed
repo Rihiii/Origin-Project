@@ -1,0 +1,19 @@
+# READ.ed — tests/test_architect_lessons.py
+
+## 役割
+Architect修復知識ストアが、検証済み情報だけを保存し、適切な条件で検索できることを検証します。
+
+## 検証内容
+- ホスト評価に不合格の修正案を登録できないこと。
+- 合格した知識が同じ言語・失敗分類等で検索されること。
+- ソースコードや生のテスト秘密情報を永続化しないこと。
+- 重複知識の排除、保存形式・件数制限・検索条件の検証。
+
+## 実行方法
+`python -m unittest tests.test_architect_lessons -v`
+
+## 依存関係
+unittest、json、tempfile、pathlib、`src.origin.architect_lessons`。
+
+## 注意点
+一時ディレクトリを使ったテストであり、複数プロセス同時書き込みや実運用ストレージ障害の全ケースを検証するものではありません。

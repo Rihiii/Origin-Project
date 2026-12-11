@@ -1,0 +1,23 @@
+# READ.ed — src/origin/architect_training.py
+
+## 役割
+人間がレビューした課題データからArchitect用の対話学習データを準備し、監査、学習、Validationベンチマークまでを統括するパイプラインです。
+
+## 主なAPI
+`train_architect_from_reviewed_tasks(...)` が入口です。課題分割、出典・レビュー状態の監査、対話データへの変換、Tokenizer準備、Torch SFT学習、Validation評価、レポート生成を順に行います。
+
+## 重要な品質ゲート
+- 入力ファイルの存在を確認。
+- 全課題の出典情報と人間レビュー状態を監査し、未レビューや不明なライセンス等があれば学習を停止。
+- 学習・Validation・Testを分離し、Testをモデル選択に使わない。
+- チェックポイントや入力ファイルのSHA-256を監査情報として記録。
+- 学習設定、seed、device、precision、resume元などを引数で制御。
+
+## 依存関係
+Byte BPE Tokenizer、code_dataset、code_tasks、dialogue_data、prepared_dialogues、torch_backend、architect_benchmark等に遅延依存します。PyTorchバックエンドの利用環境が必要です。
+
+## 検証
+`tests/test_architect_training.py`。実行: `python -m unittest tests.test_architect_training -v`
+
+## 制約
+このファイルはパイプラインのオーケストレーションであり、GPU利用可否や学習品質を単独で保証しません。実際の学習結果・チェックポイント・独立ベンチマークの確認が必要です。

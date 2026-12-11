@@ -1,0 +1,24 @@
+# READ.ed — src/origin/architect_improvement.py
+
+## 役割
+Architectの改善候補を複数生成し、候補ごとに独立実装・ホスト評価を行い、検証済み候補だけを採用する制御付き改善サイクルです。
+
+## 主な機能
+- 最大5件の改善計画を検証し、仮説・変更・期待効果・リスク・検証観点を必須化。
+- 計画の重複、空欄、文字数超過を拒否。
+- 各候補を同一のBaselineから独立に作成し、候補間の変更混入を防止。
+- ホスト評価器の `passed` と `status == "passed"` を確認し、Baselineが既に合格している場合は信頼済み品質スコアの厳密な改善を要求。
+- 評価基盤の利用不能・タイムアウト等では安全に停止。
+- モデル自身の自己採点を採用根拠にしない。
+
+## 主なAPI
+`run_architect_improvement_cycle(...)` が改善計画、実装候補、独立評価、採用結果をまとめたレポートを返します。`create_model_backed_improvement_handler(...)` はORIGINモデルを計画・実装担当として接続するためのファクトリーです。
+
+## 入力・依存関係
+課題、Baselineのファイル辞書、planner / implementer / evaluatorのコールバックを受け取ります。`code_tasks` と `polyglot_runner` の検証機能に依存します。
+
+## 検証
+`tests/test_architect_improvement.py`。実行: `python -m unittest tests.test_architect_improvement -v`
+
+## 制約
+合格はホスト評価器と与えられたテストの範囲に限られます。セキュリティ・仕様完全性・未知環境での動作を保証しません。モデル重みの学習処理ではありません。
