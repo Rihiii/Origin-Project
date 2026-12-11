@@ -9,8 +9,8 @@ class ArchitectRepairFeedbackTests(unittest.TestCase):
         result = _format_execution_feedback({
             "status": "compile_or_test_failed",
             "return_code": 1,
-            "stdout": "FAIL: test_boundary\\nAssertionError: expected 4",
-            "stderr": "error CS0103: The name 'value' does not exist",
+            "stdout": "FAIL: test_boundary\nAssertionError: expected 4",
+            "stderr": "Syntax error CS0103: The name 'value' does not exist",
         })
         self.assertEqual(result["failure_class"], "syntax")
         self.assertIn("FAIL: test_boundary", result["feedback"])
