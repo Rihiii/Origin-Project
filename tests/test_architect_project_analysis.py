@@ -81,13 +81,13 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
 
     def test_python_import_alias_does_not_leak_between_function_scopes(self):
         report = analyze_architect_symbols("python", {
-            "core.py": "def run():\\n    return 1\\n",
+            "core.py": "def run():\n    return 1\n",
             "client.py": (
-                "def first():\\n"
-                "    import core\\n"
-                "    return core.run()\\n"
-                "def second():\\n"
-                "    return core.run()\\n"
+                "def first():\n"
+                "    import core\n"
+                "    return core.run()\n"
+                "def second():\n"
+                "    return core.run()\n"
             ),
         })
         dependencies = [
