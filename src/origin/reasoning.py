@@ -49,6 +49,17 @@ def _validate_plan(plan: Any) -> dict[str, Any]:
     }
 
 
+def _copy_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
+    """Give each callback independent list values so one cannot mutate another's input."""
+    return {
+        "objective": plan["objective"],
+        "constraints": list(plan["constraints"]),
+        "unknowns": list(plan["unknowns"]),
+        "acceptance_criteria": list(plan["acceptance_criteria"]),
+        "steps": list(plan["steps"]),
+    }
+
+
 def _validate_candidate(candidate: Any, attempt: int, index: int) -> dict[str, Any]:
     if not isinstance(candidate, Mapping):
         raise TypeError("solver must return a mapping")
@@ -79,14 +90,18 @@ def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
     feedback = evaluation.get("feedback", "")
     if not isinstance(feedback, str):
         raise ValueError("evaluation.feedback must be text")
+    status = _non_empty_text(evaluation.get("status", "unknown"), "evaluation.status")
+    retryable = evaluation.get("retryable", True)
+    if not isinstance(retryable, bool):
+        raise ValueError("evaluation.retryable must be a boolean")
     return {
         "passed": passed,
         "score": float(score),
         "evidence": evidence,
         "issues": issues,
         "feedback": feedback.strip(),
-        "status": str(evaluation.get("status", "unknown")),
-        "retryable": evaluation.get("retryable", True) is True,
+        "status": status,
+        "retryable": retryable,
     }
 
 
@@ -186,9 +201,9 @@ class ReasoningEngine:
         planning_context["verified_experiences"] = [
             {
                 "content": item["content"],
-                "tags": item["tags"],
+                "tags": list(item["tags"]),
                 "importance": item["importance"],
-                "metadata": item["metadata"],
+                "metadata": dict(item["metadata"]),
             }
             for item in retrieved_memories
         ]
@@ -202,7 +217,7 @@ class ReasoningEngine:
             evaluated: list[dict[str, Any]] = []
             for index in range(self.candidate_count):
                 raw_candidate = self.solver(
-                    problem, dict(plan), index, attempt, feedback
+                    problem, _copy_plan(plan), index, attempt, feedback
                 )
                 candidate = _validate_candidate(raw_candidate, attempt, index)
                 review: dict[str, Any] = {
@@ -213,17 +228,15 @@ class ReasoningEngine:
                     try:
                         review = {
                             **_validate_review(
-                                self.reviewer(problem, dict(plan), dict(candidate))
+                                self.reviewer(problem, _copy_plan(plan), dict(candidate))
                             ),
                             "status": "completed",
                         }
                     except Exception as error:
-                        # Critique is advisory. A reviewer outage must not
-                        # bypass or replace the trusted evaluator.
                         review["status"] = "unavailable"
                         review["error"] = f"{type(error).__name__}: {error}"[:500]
                 evaluation = _validate_evaluation(
-                    self.evaluator(problem, dict(plan), dict(candidate))
+                    self.evaluator(problem, _copy_plan(plan), dict(candidate))
                 )
                 row = {**candidate, "review": review, "evaluation": evaluation}
                 evaluated.append(row)
@@ -315,8 +328,6 @@ class ReasoningEngine:
                 },
             )
         elif self.memory_store is not None:
-            # Failures are retained separately as diagnostics, never retrieved
-            # as verified experience or treated as correct training targets.
             diagnostics = best["evaluation"]["issues"] or [best["evaluation"]["feedback"]]
             diagnostic_text = "; ".join(item for item in diagnostics if item)[:1000]
             if diagnostic_text:
@@ -337,9 +348,9 @@ class ReasoningEngine:
                 "candidate_id": best["candidate_id"],
                 "approach": best["approach"],
             },
-            "plan": plan,
-            "evaluation": best["evaluation"],
-            "review": best["review"],
+            "plan": _copy_plan(plan),
+            "evaluation": dict(best["evaluation"]),
+            "review": dict(best["review"]),
             "memory": {
                 "enabled": self.memory_store is not None,
                 "retrieved_count": len(retrieved_memories),

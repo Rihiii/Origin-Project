@@ -1,11 +1,38 @@
-# READ.ed — src/origin/reasoning.py
+# READ.ed
 
-ReasoningEngineはORIGINの汎用推論オーケストレーターです。計画、複数候補生成、任意の助言レビュー、証拠に基づく評価、フィードバック付き再試行を上限付きで実行します。
+## 役割
+ReasoningEngineは、ORIGINの推論処理を「計画 → 複数候補生成 → 批評（任意）→ 根拠付き評価 → 限定的な再試行」の順に調整するオーケストレーターです。モデル自体の知能を新たに生み出すものではなく、planner / solver / reviewer / evaluatorとして注入された関数の品質に依存します。
 
-ReasoningEngineはplanner、solver、evaluatorを必須コールバックとして受け取り、reviewerとMemoryStoreを任意接続します。solve(problem, context=...)が主な実行入口です。
+## 主なAPI
+- `ReasoningEngine(...)`: planner、solver、evaluatorを必須指定し、候補数・試行回数・合格スコア・任意reviewer・MemoryStoreを設定します。試行回数と候補数は1〜5、memory_limitは0〜10です。
+- `solve(problem, context=None)`: 問題を処理し、採用回答、計画、評価、決定トレース、記憶情報、制約事項を返します。
+- `_validate_plan`: objective、constraints、unknowns、acceptance_criteria、stepsを文字列として検証します。
+- `_validate_candidate`: 回答とapproachを検証し、試行・候補番号からIDを付与します。
+- `_validate_evaluation`: passed、score、evidence、issues、feedback、status、retryableを検証します。
+- `_copy_plan`: 各callbackに独立したリストを渡し、callback間で計画のリストが共有・改変されないようにします。
 
-候補と計画・評価・レビューの戻り値を検証し、試行回数と候補数は1〜5、最低スコアは0〜1の有限値に制限します。reviewerは助言であり、検証証拠ではありません。evaluatorが唯一の採用ゲートです。結果には簡潔なdecision traceが含まれます。
+## 処理の流れ
+1. 入力問題とcontextを検証します。
+2. reasoning_verifiedカテゴリの記憶だけを検索し、plannerへ渡します。
+3. 計画を正規化・検証します。
+4. 各候補についてsolver、任意reviewer、evaluatorを実行します。
+5. evaluatorがpassed=trueかつminimum_score以上とした候補を採用します。
+6. 不合格時はissues、feedback、reviewerの懸念等を次の試行へ渡します。
+7. retryable=falseならインフラ障害等を想定し、候補生成を打ち切ります。
+8. 合格結果はreasoning_verifiedとして保存し、不合格診断はreasoning_diagnosticsに分離します。
 
-依存: Python標準ライブラリ、memory.MemoryStore。
-テスト: python -m unittest tests.test_reasoning_engine -v
-注意: この制御機構自体がモデル重みや知能を増強するわけではありません。能力はモデル・コールバック・評価証拠の品質に依存します。内部思考過程ではなく要約トレースを記録します。
+## 入出力・依存
+- 入力: 問題文字列、任意のMapping context、注入callback。
+- 出力: `origin-reasoning-result`形式のdict。
+- 依存: Python標準ライブラリ、`.memory.MemoryStore`。
+
+## 安全性・制約
+- reviewerは助言にすぎず、正しさの証明には使いません。唯一の採用ゲートはevaluatorです。
+- evaluatorのpassedやscoreはcallbackが返す値であり、信頼できるテスト・外部証拠を使うevaluatorをホスト側で用意する必要があります。
+- callbackへ渡す計画は毎回独立コピーです。候補データは文字列フィールドに正規化します。
+- retryableは厳密なbool、statusは空でない文字列である必要があります。
+- decision_traceは判断と根拠の要約であり、内部の非公開思考過程ではありません。
+- 上限付き再試行は無限ループを防ぎますが、回答の正確性や一般知能を保証しません。
+
+## テスト
+`python -m unittest tests.test_reasoning_engine -v`

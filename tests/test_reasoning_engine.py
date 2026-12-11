@@ -183,6 +183,51 @@ class ReasoningEngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine.solve("x")
 
+    def test_rejects_non_boolean_retryable_and_empty_status(self):
+        for invalid in ("yes", 1, None):
+            with self.subTest(retryable=invalid):
+                engine = ReasoningEngine(
+                    valid_plan,
+                    lambda *args: {"answer": "x"},
+                    lambda *args: {
+                        "passed": False, "score": 0.2, "retryable": invalid
+                    },
+                )
+                with self.assertRaises(ValueError):
+                    engine.solve("x")
+        engine = ReasoningEngine(
+            valid_plan,
+            lambda *args: {"answer": "x"},
+            lambda *args: {
+                "passed": False, "score": 0.2, "status": "  "
+            },
+        )
+        with self.assertRaises(ValueError):
+            engine.solve("x")
+
+    def test_callbacks_receive_isolated_plan_copies(self):
+        observed = []
+
+        def solver(problem, plan, index, attempt, feedback):
+            observed.append(list(plan["constraints"]))
+            plan["constraints"].append("solver mutation")
+            return {"answer": f"candidate-{index}"}
+
+        def evaluator(problem, plan, candidate):
+            observed.append(list(plan["constraints"]))
+            plan["constraints"].clear()
+            return {
+                "passed": candidate["answer"] == "candidate-1",
+                "score": 1.0 if candidate["answer"] == "candidate-1" else 0.1,
+            }
+
+        result = ReasoningEngine(
+            valid_plan, solver, evaluator, candidate_count=2
+        ).solve("isolation test")
+        expected = ["Keep the public interface unchanged"]
+        self.assertEqual(observed, [expected, expected, expected, expected])
+        self.assertEqual(result["plan"]["constraints"], expected)
+
     def test_rejects_invalid_evaluator_score(self):
         engine = ReasoningEngine(
             valid_plan,

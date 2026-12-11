@@ -1,9 +1,22 @@
-# READ.ed — tests/test_reasoning_engine.py
+# READ.ed
 
-汎用ReasoningEngineの候補比較、評価、フィードバック修正、レビュー助言、記憶連携を検証します。
+## 役割
+`src/origin/reasoning.py`のReasoningEngineを検証するユニットテストです。
 
-確認項目: 検証済み候補の選択、不合格ラウンドの問題点を次試行へ渡すこと、試行上限で未検証停止、reviewerの懸念をフィードバックへ反映、reviewer失敗・評価器異常の処理、MemoryStore連携。
+## 検証内容
+- 複数候補を比較し、evaluatorが合格とした候補を選択する。
+- 不合格時のissueを次の試行へフィードバックする。
+- 試行上限に達した場合はunverifiedとして返す。
+- reviewerの批評を記録し、次の試行へ反映する。
+- reviewerが例外を起こしても、evaluatorの採用判定を迂回しない。
+- 合格経験だけをreasoning_verifiedに保存し、後続推論で再取得する。
+- 未検証結果はreasoning_diagnosticsへ分離し、verified記憶へ混入させない。
+- 計画の必須項目、evaluator score、callback設定、context型を検証する。
+- retryableがbool以外、statusが空文字の場合を拒否する。
+- solver / reviewer / evaluatorに渡す計画のリストを独立させ、callbackの変更が他候補や最終結果へ漏れないことを確認する。
 
-実行: python -m unittest tests.test_reasoning_engine -v
-依存: unittest、tempfile、pathlib、MemoryStore、ReasoningEngine。
-注意: 決定的コールバックによる制御テストであり、自然言語推論の一般能力を測るベンチマークではありません。
+## 実行
+`python -m unittest tests.test_reasoning_engine -v`
+
+## 注意
+callbackはテスト用の決定的な関数です。実際のLLMの推論品質、外部ツールの信頼性、実運用の安全性を保証する統合試験ではありません。
