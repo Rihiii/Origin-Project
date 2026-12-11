@@ -14,7 +14,6 @@ PLAN_FIELDS = {
     "assumptions": (0, 30),
     "open_questions": (0, 30),
     "architecture": (0, 30),
-    "files_to_create": (0, 40),
     "implementation_steps": (1, 40),
     "test_plan": (1, 40),
     "risks": (0, 30),
