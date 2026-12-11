@@ -1,0 +1,25 @@
+# READ.ed — src/origin/improvement_experiment_ledger.py
+
+## 役割
+Architect・Reasoning・Oracleの改善実験を共通形式で記録し、評価の出どころと証拠ハッシュを保持するJSONL台帳です。実験履歴の追跡・監査を支援します。
+
+## 主なAPI
+- `build_experiment_record(...)`: 実験ID、コンポーネント、証拠ハッシュ、評価結果、状態、却下理由、人間レビュー状態を検証して正規化します。
+- `append_experiment_record(path, record)`: JSONLへ追記します。同じID・同じ内容は冪等、同じIDで異なる内容は衝突として拒否します。
+- `read_experiment_ledger(path)`: JSONLを読み、形式とID重複を検証します。
+- `query_experiment_ledger(records, ...)`: コンポーネント・状態・評価出所で絞り込みます。
+
+## 証拠と信頼境界
+証拠にはBaseline・課題・評価レポート・候補ソースのSHA-256が必要です。評価出所は `host_independent`、`model_self_report`、`human_subjective` に分離します。モデル自己申告や人間の主観評価を独立評価として扱いません。Oracle等の人間評価は `advisory_only` に限定し、採用状態にできません。採用には合格した `host_independent` 評価が必須です。
+
+## 入力・出力
+入力はメタデータとSHA-256のみで、プロンプト・回答本文・学習データ・実行コードは保存しません。出力はバージョン付き辞書、またはUTF-8 JSONLです。
+
+## 実行・テスト
+`python -m unittest tests.test_improvement_experiment_ledger -v`
+
+## 依存関係
+Python標準ライブラリ（hashlib、json、math、datetime、pathlib、collections.abc）のみです。
+
+## 制約
+JSONL追記は単一プロセスを想定し、複数プロセス同時書込みの排他制御や電源断時の完全なトランザクションを保証しません。SHA-256は記録内容の識別・改変検知に役立ちますが、評価器の真正性や実験結果の真実性を証明しません。台帳記録はモデル学習・コード採用・デプロイを実行しません。

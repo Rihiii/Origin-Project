@@ -1,0 +1,21 @@
+# READ.ed — tests/test_improvement_experiment_ledger.py
+
+## 役割
+改善実験台帳のスキーマ、評価出所の分離、JSONL永続化、重複検出、検索を検証します。
+
+## 検証内容
+- Architect・Reasoning・Oracleの共通形式と証拠ハッシュの保持。
+- 人間主観レビューをadvisory-onlyに制限し、採用根拠にできないこと。
+- モデル自己申告を独立評価とみなさず、人間レビュー承認状態にもできないこと。
+- 採用には合格した独立ホスト評価が必要であること。
+- SHA-256形式、有限数値、却下理由、JSONL形式、実験ID衝突の検証。
+- コンポーネント・状態・評価出所による絞り込み。
+
+## 実行方法
+`python -m unittest tests.test_improvement_experiment_ledger -v`
+
+## 依存関係
+unittest、tempfile、json、pathlib、および `src.origin.improvement_experiment_ledger`。外部サービスやLLMは使用しません。
+
+## 制約
+テストは合成データによる決定的な単体テストです。複数プロセス競合や電源断時の復旧、実際の評価器の独立性は検証対象外です。
