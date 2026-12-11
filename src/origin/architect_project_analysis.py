@@ -194,7 +194,7 @@ def analyze_architect_project(language: str, files: Mapping[str, str]) -> dict:
         "unresolved_external_references": {path: sorted(values) for path, values in sorted(unresolved.items()) if values},
         "dependency_cycles": _cycles(graph),
         "symbol_analysis": symbol_analysis,
-        "analysis_limits": "File dependencies use static heuristics; Python symbol analysis uses AST and explicit imports. Dynamic imports, reflection, macros, generated code and semantic references may be missed.",
+        "analysis_limits": "File dependencies use static heuristics; Python symbols use AST and explicit imports; Java/C#/C++ symbols use lexical declaration and identifier matching, not compiler semantic analysis. Dynamic imports, reflection, macros, generated code and semantic references may be missed.",
     }
 
 
