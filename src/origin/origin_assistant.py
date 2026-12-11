@@ -417,18 +417,29 @@ class OriginAssistant:
         conversation: ConversationSession,
         *,
         architect_handler: Callable[..., str | Mapping[str, Any]] | None = None,
+        memory_store=None,
+        memory_limit: int = 2,
     ) -> None:
         if not isinstance(conversation, ConversationSession):
             raise TypeError("conversation must be a ConversationSession")
         if architect_handler is not None and not callable(architect_handler):
             raise TypeError("architect_handler must be callable")
+        if memory_store is not None and not callable(getattr(memory_store, "search", None)):
+            raise TypeError("memory_store must provide a search method")
+        if not isinstance(memory_limit, int) or isinstance(memory_limit, bool) or memory_limit < 0:
+            raise ValueError("memory_limit must be a non-negative integer")
         self.conversation = conversation
         self.architect_handler = architect_handler
+        self.memory_store = memory_store
+        self.memory_limit = memory_limit
 
     def handle(self, message: str, **conversation_options: Any) -> dict[str, Any]:
         """Handle one user message and return routing plus execution metadata."""
         route = route_request(message)
         if route["target"] == "conversation":
+            if self.memory_store is not None:
+                conversation_options.setdefault("memory_store", self.memory_store)
+                conversation_options.setdefault("memory_limit", self.memory_limit)
             result = self.conversation.reply(message, **conversation_options)
             return {
                 "status": "completed",
