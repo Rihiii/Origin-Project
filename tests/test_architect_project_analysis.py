@@ -79,6 +79,24 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         ))
         self.assertIn("app/service.py", impact["affected_files"])
 
+    def test_python_import_alias_does_not_leak_between_function_scopes(self):
+        report = analyze_architect_symbols("python", {
+            "core.py": "def run():\\n    return 1\\n",
+            "client.py": (
+                "def first():\\n"
+                "    import core\\n"
+                "    return core.run()\\n"
+                "def second():\\n"
+                "    return core.run()\\n"
+            ),
+        })
+        dependencies = [
+            item for item in report["dependencies"]
+            if item["source_file"] == "client.py"
+        ]
+        self.assertTrue(any(item["source_symbol"] == "first" for item in dependencies))
+        self.assertFalse(any(item["source_symbol"] == "second" for item in dependencies))
+
     def test_python_module_import_marks_consumers_when_module_symbol_changes(self):
         before = {
             "pkg/__init__.py": "",
