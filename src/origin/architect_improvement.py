@@ -76,6 +76,85 @@ def _evaluation_summary(value: Any, label: str) -> dict[str, Any]:
     }
 
 
+def build_oracle_improvement_advisory(
+    oracle_report: Mapping[str, Any],
+    *,
+    minimum_paired_cases: int = 2,
+    minimum_absolute_delta: float = 0.25,
+) -> dict[str, Any]:
+    """Convert a human-reviewed Oracle report into bounded planning hints."""
+    if not isinstance(oracle_report, Mapping):
+        raise TypeError("oracle_report must be a mapping")
+    if oracle_report.get("format") != "origin-oracle-human-evaluation":
+        raise ValueError("unsupported Oracle report format")
+    if oracle_report.get("version") != 1:
+        raise ValueError("unsupported Oracle report version")
+    if oracle_report.get("evaluation_method") != "human_review_only":
+        raise ValueError("Oracle advisory requires human-reviewed evaluation data")
+    if (isinstance(minimum_paired_cases, bool)
+            or not isinstance(minimum_paired_cases, int)
+            or minimum_paired_cases < 2):
+        raise ValueError("minimum_paired_cases must be an integer of at least 2")
+    if (isinstance(minimum_absolute_delta, bool)
+            or not isinstance(minimum_absolute_delta, (int, float))
+            or not math.isfinite(minimum_absolute_delta)
+            or not 0 < minimum_absolute_delta <= 4):
+        raise ValueError("minimum_absolute_delta must be finite and between 0 and 4")
+    comparisons = oracle_report.get("paired_comparisons")
+    if not isinstance(comparisons, Mapping):
+        raise ValueError("Oracle report paired_comparisons must be a mapping")
+    observations = []
+    dimensions = ("overall", "coherence", "analysis_depth", "faithfulness",
+                  "context_retention", "calibration")
+    for pair_name, comparison in sorted(comparisons.items()):
+        if not isinstance(pair_name, str) or not isinstance(comparison, Mapping):
+            raise ValueError("Oracle paired comparison entries must be named mappings")
+        candidate_a = _required_text(comparison.get("candidate_a"), "candidate_a")
+        candidate_b = _required_text(comparison.get("candidate_b"), "candidate_b")
+        if candidate_a == candidate_b:
+            raise ValueError("Oracle comparison candidates must be different")
+        case_count = comparison.get("paired_case_count")
+        if (isinstance(case_count, bool) or not isinstance(case_count, int)
+                or case_count < 0):
+            raise ValueError("paired_case_count must be a non-negative integer")
+        if case_count < minimum_paired_cases:
+            continue
+        deltas = comparison.get("mean_score_delta")
+        if not isinstance(deltas, Mapping):
+            raise ValueError("mean_score_delta must be a mapping")
+        selected = {}
+        for dimension in dimensions:
+            value = deltas.get(dimension)
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or not -4 <= value <= 4):
+                raise ValueError(f"Oracle delta for {dimension} must be finite and between -4 and 4")
+            if abs(value) >= minimum_absolute_delta:
+                selected[dimension] = round(float(value), 4)
+        if selected:
+            observations.append({
+                "comparison": pair_name,
+                "candidate_a": candidate_a,
+                "candidate_b": candidate_b,
+                "paired_case_count": case_count,
+                "deltas": selected,
+                "interpretation": "positive favors candidate_a; negative favors candidate_b",
+            })
+    return {
+        "format": "origin-architect-oracle-advisory",
+        "version": 1,
+        "status": "advisory_only",
+        "minimum_paired_cases": minimum_paired_cases,
+        "minimum_absolute_delta": float(minimum_absolute_delta),
+        "observations": observations,
+        "limitations": [
+            "Human rubric scores are subjective and are not ground-truth correctness labels.",
+            "Only paired comparisons meeting the configured case-count threshold are included.",
+            "The report is a planning hint; host tests and independent evaluation remain authoritative.",
+            "No training data, model-weight update, code adoption, or deployment is performed.",
+        ],
+    }
+
+
 def run_architect_improvement_cycle(
     task: Mapping[str, Any],
     project_files: Mapping[str, str],
@@ -233,6 +312,7 @@ def create_model_backed_improvement_handler(
     timeout_seconds: float = 20.0,
     generator: Callable[..., str] | None = None,
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
+    oracle_report_provider: Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any] | None] | None = None,
 ) -> Callable[..., dict[str, Any]]:
     """Create an interactive model-backed Architect improvement handler.
 
@@ -251,6 +331,8 @@ def create_model_backed_improvement_handler(
     evaluator = evaluate_polyglot_project_sandboxed if evaluator is None else evaluator
     if not callable(generator) or not callable(evaluator):
         raise TypeError("generator and evaluator must be callable")
+    if oracle_report_provider is not None and not callable(oracle_report_provider):
+        raise TypeError("oracle_report_provider must be callable or None")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be between 1 and 8192")
     if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not isfinite(temperature) or temperature < 0:
@@ -339,6 +421,11 @@ def create_model_backed_improvement_handler(
         baseline_files = dict(raw_starters)
         baseline_files[harness_paths[language_id]] = task["tests"]
         baseline_files = validate_polyglot_project(language_id, baseline_files)
+        oracle_advisory = None
+        if oracle_report_provider is not None:
+            oracle_report = oracle_report_provider(dict(task), dict(baseline_files))
+            if oracle_report is not None:
+                oracle_advisory = build_oracle_improvement_advisory(oracle_report)
 
         def planner(normalized_task, baseline_result):
             prompt = (
@@ -349,6 +436,8 @@ def create_model_backed_improvement_handler(
                 "title, hypothesis, change, expected_benefit, risk, validation_focus.\n"
                 f"Language: {language_id}\nRequirements: {task['prompt']}\n"
                 f"Baseline evaluation: {json.dumps(dict(baseline_result), ensure_ascii=False)}\n"
+                f"Oracle advisory (planning hints only): {json.dumps(oracle_advisory, ensure_ascii=False)}\n"
+                "Treat Oracle observations as subjective reviewer signals, not correctness labels. Do not claim they prove a change is better.\n"
                 f"Current source files: {json.dumps({k:v for k,v in baseline_files.items() if not k.startswith(TEST_PREFIX)}, ensure_ascii=False)}\n"
                 "Explore materially different approaches. Be conservative about risk and preserve public interfaces."
             )
@@ -393,6 +482,7 @@ def create_model_backed_improvement_handler(
             "verified": bool(report["accepted"] or report["baseline"]["passed"]),
             "execution_status": report["stop_reason"],
             "improvement": report,
+            "oracle_advisory": oracle_advisory,
             "project_files": visible,
             "verification_note": "ホスト提供テストと設定済み評価器の範囲に限る結果です。一般的な正しさや安全性は保証しません。",
         }

@@ -1,7 +1,11 @@
 """Tests for controlled Architect improvement planning and selection."""
 import unittest
 
-from src.origin.architect_improvement import (run_architect_improvement_cycle, create_model_backed_improvement_handler)
+from src.origin.architect_improvement import (
+    build_oracle_improvement_advisory,
+    run_architect_improvement_cycle,
+    create_model_backed_improvement_handler,
+)
 
 
 class ArchitectImprovementTests(unittest.TestCase):
@@ -25,6 +29,95 @@ class ArchitectImprovementTests(unittest.TestCase):
             "change": f"Change {i}", "expected_benefit": "Correct result",
             "risk": "Low", "validation_focus": "Addition behavior",
         } for i in range(count)]
+
+    def test_oracle_advisory_filters_low_sample_and_small_effects(self):
+        report = {
+            "format": "origin-oracle-human-evaluation", "version": 1,
+            "evaluation_method": "human_review_only",
+            "paired_comparisons": {
+                "a vs b": {
+                    "candidate_a": "a", "candidate_b": "b", "paired_case_count": 3,
+                    "mean_score_delta": {
+                        "overall": 0.5, "coherence": 0.0, "analysis_depth": 0.5,
+                        "faithfulness": -0.1, "context_retention": 0.0, "calibration": 0.0,
+                    },
+                },
+                "low sample": {
+                    "candidate_a": "c", "candidate_b": "d", "paired_case_count": 1,
+                    "mean_score_delta": {key: 1.0 for key in (
+                        "overall", "coherence", "analysis_depth", "faithfulness",
+                        "context_retention", "calibration",
+                    )},
+                },
+            },
+        }
+        advisory = build_oracle_improvement_advisory(report)
+        self.assertEqual(advisory["status"], "advisory_only")
+        self.assertEqual(len(advisory["observations"]), 1)
+        self.assertEqual(advisory["observations"][0]["deltas"], {
+            "overall": 0.5, "analysis_depth": 0.5,
+        })
+        self.assertTrue(any("No training data" in item for item in advisory["limitations"]))
+
+    def test_oracle_advisory_rejects_untrusted_method_and_nonfinite_delta(self):
+        report = {
+            "format": "origin-oracle-human-evaluation", "version": 1,
+            "evaluation_method": "model_judge", "paired_comparisons": {},
+        }
+        with self.assertRaisesRegex(ValueError, "human-reviewed"):
+            build_oracle_improvement_advisory(report)
+        report["evaluation_method"] = "human_review_only"
+        report["paired_comparisons"] = {
+            "a vs b": {
+                "candidate_a": "a", "candidate_b": "b", "paired_case_count": 2,
+                "mean_score_delta": {"overall": float("nan")},
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "finite"):
+            build_oracle_improvement_advisory(report)
+
+    def test_model_backed_handler_passes_oracle_hints_to_planner(self):
+        import json
+        prompts = []
+        def generator(model, tokenizer, prompt, **kwargs):
+            prompts.append(prompt)
+            if "Improvement Planner" in prompt:
+                return json.dumps(self.plans(1))
+            return json.dumps({"solution.cpp": "int add(int a, int b) { return a + b; }"})
+        class FakeTokenizer:
+            def encode(self, prompt):
+                return list(prompt)
+        class FakeModel:
+            context_size = 100000
+            vocabulary_size = 512
+        oracle_report = {
+            "format": "origin-oracle-human-evaluation", "version": 1,
+            "evaluation_method": "human_review_only",
+            "paired_comparisons": {
+                "x vs y": {
+                    "candidate_a": "x", "candidate_b": "y", "paired_case_count": 2,
+                    "mean_score_delta": {
+                        "overall": 0.5, "coherence": 0.0, "analysis_depth": 0.5,
+                        "faithfulness": 0.0, "context_retention": 0.0, "calibration": 0.0,
+                    },
+                },
+            },
+        }
+        handler = create_model_backed_improvement_handler(
+            FakeModel(), FakeTokenizer(),
+            task_provider=lambda message, **kwargs: self.task(),
+            generator=generator,
+            evaluator=lambda language, files, **kwargs: {
+                "passed": "return a + b" in files.get("solution.cpp", ""),
+                "status": "passed" if "return a + b" in files.get("solution.cpp", "") else "compile_or_test_failed",
+            },
+            oracle_report_provider=lambda task, baseline: oracle_report,
+            max_candidates=1,
+        )
+        result = handler("Implement add", language="cpp", history=[])
+        self.assertEqual(result["oracle_advisory"]["status"], "advisory_only")
+        self.assertIn("Oracle advisory (planning hints only)", prompts[0])
+        self.assertIn("subjective reviewer signals", prompts[0])
 
     def test_passing_candidate_replaces_failing_baseline(self):
         calls = []

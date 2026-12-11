@@ -22,3 +22,10 @@ Architectの改善候補を複数生成し、候補ごとに独立実装・ホ�
 
 ## 制約
 合格はホスト評価器と与えられたテストの範囲に限られます。セキュリティ・仕様完全性・未知環境での動作を保証しません。モデル重みの学習処理ではありません。
+
+## Oracle評価との安全な連携
+- `build_oracle_improvement_advisory(...)` は人間評価方式のOracleレポートから、最低ペアケース数と差分閾値を満たす比較だけを抽出します。
+- `create_model_backed_improvement_handler(...)` の任意の `oracle_report_provider` は課題情報とBaselineのソースファイルを受け取り、Oracleレポートまたは `None` を返します。
+- 抽出結果はArchitectの計画プロンプトへ参考情報として渡します。主観的評価であり、正解ラベル・学習データとして扱いません。
+- ホスト評価器のテストと品質ゲートが採用の根拠です。Oracle連携は学習・重み更新・コード採用・デプロイを行いません。
+- 関連テスト: `tests/test_architect_improvement.py`。
