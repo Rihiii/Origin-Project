@@ -612,7 +612,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         )
         try:
             with active_engine._inference_lock:
-                result = handler(request.message or trusted_task["prompt"], language=trusted_task["language"], history=[])
+                result = handler(request.message or "Implement the trusted task exactly as specified.", language=trusted_task["language"], history=[])
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         except (TypeError, RuntimeError, OSError) as error:
