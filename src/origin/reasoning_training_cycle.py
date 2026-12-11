@@ -26,6 +26,42 @@ def _sha256(path: str | Path) -> str:
     return digest.hexdigest()
 
 
+def _normalize_approved_feedback(feedback_items):
+    """Accept either reviewed queue items or the canonical approved JSONL rows."""
+    items = list(feedback_items)
+    if not items:
+        raise ValueError("approved reasoning feedback must not be empty")
+    if all(isinstance(item, Mapping) and "status" in item for item in items):
+        return collect_approved_reasoning_feedback(items)
+    if any(isinstance(item, Mapping) and "status" in item for item in items):
+        raise ValueError("do not mix review-queue items and canonical approved JSONL rows")
+    required = {
+        "id", "prompt", "category", "difficulty", "expected_answer",
+        "source_task_id", "source_task_set_sha256", "reviewed_by", "review_evidence",
+    }
+    normalized = []
+    seen = set()
+    for index, item in enumerate(items):
+        if not isinstance(item, Mapping) or not required.issubset(item):
+            raise ValueError(f"canonical approved feedback row {index} is missing required provenance")
+        row = dict(item)
+        if not isinstance(row["id"], str) or not row["id"].strip() or row["id"] in seen:
+            raise ValueError(f"canonical approved feedback row {index} has an invalid or duplicate id")
+        seen.add(row["id"])
+        if not isinstance(row["expected_answer"], str) or not row["expected_answer"].strip():
+            raise ValueError(f"canonical approved feedback row {index} has no reviewed answer")
+        if not isinstance(row["reviewed_by"], str) or not row["reviewed_by"].strip():
+            raise ValueError(f"canonical approved feedback row {index} has no reviewer")
+        if not isinstance(row["review_evidence"], str) or len(row["review_evidence"].strip()) < 12:
+            raise ValueError(f"canonical approved feedback row {index} has insufficient review evidence")
+        if (not isinstance(row["source_task_set_sha256"], str)
+                or len(row["source_task_set_sha256"]) != 64
+                or any(char not in "0123456789abcdef" for char in row["source_task_set_sha256"])):
+            raise ValueError(f"canonical approved feedback row {index} has invalid source provenance")
+        normalized.append(row)
+    return normalized
+
+
 def _checkpoint_solver_factory(checkpoint_path, *, device, max_new_tokens):
     """Load the exact checkpoint and return deterministic ORIGIN text inference."""
     from .dialogue_data import format_dialogue_prompt
@@ -121,7 +157,7 @@ def run_reviewed_reasoning_training_cycle(
         if validation_prompts.intersection(item["prompt"].casefold().strip() for item in test):
             raise ValueError("validation and test prompts must be disjoint")
 
-    approved = collect_approved_reasoning_feedback(feedback_items)
+    approved = _normalize_approved_feedback(feedback_items)
     if len(approved) < 3:
         raise ValueError("at least three human-approved feedback records are required")
     protected_prompts = [item["prompt"] for item in validation]
