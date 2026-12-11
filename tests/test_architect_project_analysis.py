@@ -6,6 +6,7 @@ from src.origin.architect_project_analysis import (
     analyze_architect_project,
     analyze_architect_symbol_impact,
     analyze_architect_symbols,
+    select_architect_regression_tests,
 )
 
 
@@ -216,6 +217,58 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         report = analyze_architect_symbols("java", {"Main.java": "class Main {}"})
         self.assertEqual(report["status"], "not_supported")
         self.assertEqual(report["definitions"], [])
+
+    def test_regression_test_selection_follows_transitive_python_dependencies(self):
+        project = {
+            "core.py": "def value(): return 1\n",
+            "service.py": "from core import value\ndef read(): return value()\n",
+        }
+        after = dict(project)
+        after["core.py"] = "def value(): return 2\n"
+        impact = analyze_architect_change_impact("python", project, after)
+        report = select_architect_regression_tests(
+            "python",
+            after,
+            {
+                "tests/test_service.py": "from service import read\ndef test_read(): assert read() == 2\n",
+                "tests/test_unrelated.py": "import json\ndef test_json(): assert json.loads('1') == 1\n",
+            },
+            impact,
+        )
+        self.assertEqual(report["selected_tests"], ["tests/test_service.py"])
+        self.assertEqual(report["manual_review_tests"], ["tests/test_unrelated.py"])
+        self.assertEqual(report["selection_reasons"]["tests/test_service.py"], ["core.py", "service.py"])
+        self.assertTrue(report["full_suite_required"])
+        self.assertFalse(report["safe_to_skip_unselected_tests"])
+
+    def test_regression_test_selection_supports_cpp_local_includes(self):
+        before = {
+            "src/math.hpp": "inline int add(int a, int b) { return a+b; }\n",
+            "src/app.cpp": '#include "math.hpp"\nint main(){return add(1,2);}\n',
+        }
+        after = dict(before)
+        after["src/math.hpp"] = "inline int add(int a, int b) { return a+b+1; }\n"
+        impact = analyze_architect_change_impact("cpp", before, after)
+        report = select_architect_regression_tests(
+            "cpp",
+            after,
+            {"tests/math_tests.cpp": '#include "../src/math.hpp"\nint main(){return add(1,2)==4 ? 0 : 1;}\n'},
+            impact,
+        )
+        self.assertEqual(report["selected_tests"], ["tests/math_tests.cpp"])
+        self.assertTrue(report["full_suite_required"])
+
+    def test_regression_test_selection_falls_back_to_manual_review_when_no_static_match(self):
+        report = select_architect_regression_tests(
+            "python",
+            {"core.py": "VALUE = 2\n"},
+            {"tests/test_dynamic.py": "def test_dynamic(): pass\n"},
+            {"requires_regression_tests": ["core.py"]},
+        )
+        self.assertEqual(report["status"], "no_static_matches")
+        self.assertEqual(report["selected_tests"], [])
+        self.assertEqual(report["manual_review_tests"], ["tests/test_dynamic.py"])
+        self.assertTrue(report["full_suite_required"])
 
     def test_unsafe_and_ambiguous_paths_are_rejected(self):
         for path in ("../escape.py", "pkg//core.py", "pkg/./core.py", "/abs.py"):
