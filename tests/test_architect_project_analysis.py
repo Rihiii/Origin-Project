@@ -86,6 +86,48 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         ))
         self.assertIn("app/service.py", impact["affected_files"])
 
+    def test_python_symbol_impact_traces_transitive_callers_and_cycles_safely(self):
+        before = {
+            "core.py": "def calculate():\\n    return 1\\n",
+            "service.py": (
+                "from core import calculate\\n"
+                "def execute():\\n    return calculate()\\n"
+            ),
+            "api.py": (
+                "from service import execute\\n"
+                "def endpoint():\\n    return execute()\\n"
+            ),
+        }
+        after = dict(before)
+        after["core.py"] = "def calculate():\\n    return 2\\n"
+        impact = analyze_architect_symbol_impact("python", before, after)
+        self.assertEqual(impact["transitive_affected_files"], ["api.py", "service.py"])
+        self.assertEqual(
+            impact["transitive_affected_symbols"],
+            [
+                {"file": "api.py", "symbol": "endpoint", "minimum_depth": 2},
+                {"file": "service.py", "symbol": "execute", "minimum_depth": 1},
+            ],
+        )
+        self.assertTrue(any(
+            [node["symbol"] for node in chain["chain"]]
+            == ["calculate", "execute", "endpoint"]
+            for chain in impact["impact_chains"]
+        ))
+        self.assertFalse(impact["impact_analysis_limits"]["truncated"])
+
+        cyclic_before = {
+            "a.py": "from b import second\\ndef first():\\n    return second()\\n",
+            "b.py": "from a import first\\ndef second():\\n    return first()\\n",
+        }
+        cyclic_after = dict(cyclic_before)
+        cyclic_after["a.py"] = (
+            "from b import second\\ndef first():\\n    return second() + 1\\n"
+        )
+        cyclic = analyze_architect_symbol_impact("python", cyclic_before, cyclic_after)
+        self.assertIn("b.py", cyclic["transitive_affected_files"])
+        self.assertLessEqual(len(cyclic["impact_chains"]), 4)
+
     def test_python_import_alias_does_not_leak_between_function_scopes(self):
         report = analyze_architect_symbols("python", {
             "core.py": "def run():\n    return 1\n",
