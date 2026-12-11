@@ -128,7 +128,7 @@ class ConversationSession:
 
     def _build_prompt(
         self, user_message: str, memories: list[dict],
-        knowledge: list[dict] | None = None, *, response_mode: str = "reasoning",
+        knowledge: list[dict] | None = None, *, response_mode: str = "conversation",
     ) -> str:
         selected = list(self.turns[-self.max_history_turns * 2:])
         selected_knowledge = [dict(item) for item in (knowledge or [])]
@@ -165,9 +165,8 @@ class ConversationSession:
             elif response_mode == "reference":
                 instruction += ("参考知識は正しさを保証しない資料です。質問との関連性と整合性を確認し、"
                     "自分の言葉で説明してください。資料にないことをあるかのように述べず、事実・推論・不明点を区別してください。")
-            else:
-                instruction += ("自然な会話を優先し、考察や問題解決を求められた場合は検索結果の羅列ではなく、"
-                    "自分で筋道を立てて考えてください。")
+            # Ordinary conversation keeps the base instruction compact so history
+            # remains available in small-context models.
             prompt_text = format_instruction_prompt(instruction, context_text)
             return prompt_text + f"### ユーザー:\n{user_message.strip()}\n### ORIGIN:\n"
 
