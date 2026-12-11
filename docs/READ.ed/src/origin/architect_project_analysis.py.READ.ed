@@ -1,0 +1,36 @@
+# READ.ed — src/origin/architect_project_analysis.py
+
+## 役割
+Architect向けに、複数ファイルの静的依存関係、Pythonシンボル参照、変更影響範囲、回帰テスト候補を解析するモジュールです。コンパイラや実行時挙動の証明ではなく、ソース解析に基づく補助情報を返します。
+
+## 主な公開関数
+- `analyze_architect_project(language, files)`: 言語別のファイル依存グラフ、逆依存、未解決外部参照、循環依存、シンボル解析結果を返します。
+- `analyze_architect_change_impact(language, before, after, test_source=None)`: 追加・変更・削除ファイルと、その依存先・シンボル利用者への影響を比較します。テストソースが渡された場合は関連テストを優先順位付けします。
+- `analyze_architect_symbol_impact(language, before, after)`: シンボル定義の差分と影響を解析します。
+- `analyze_architect_symbols(language, files)`: シンボル一覧と参照関係を返します。
+- `select_architect_regression_tests(...)`: テスト候補を関連度順に並べますが、全テスト実行の必要性は解除しません。
+
+## 対応範囲
+- Python: import依存に加え、ASTを使った関数・クラス定義、明示的import、別名import、参照関係を解析します。
+- Java: import、クラス名、package情報を使ったファイル依存の静的推定。
+- C#: using、namespace、型生成式などを使ったファイル依存の静的推定。
+- C++: ローカル引用符付きincludeのファイル依存を解析します。
+- Python以外の言語ではASTベースのシンボル解析は未対応として明示します。
+
+## 入力・出力と制限
+入力は言語名とリポジトリ相対パスからソース文字列へのMappingです。最大64ファイル、ソース合計48,000 UTF-8バイトに制限し、絶対パス・親ディレクトリ遡り・対応外拡張子などを拒否します。テストハーネス予約領域は解析対象から除外します。
+
+返却値には依存グラフ、逆依存、未解決参照、循環依存、変更ファイル、影響ファイル、回帰テスト優先候補、解析限界が含まれます。
+
+## 依存関係
+Python標準ライブラリ（ast、hashlib、posixpath、re、collections、pathlib、typing）と、同パッケージの `polyglot_runner` にある言語正規化・テスト領域定義を利用します。
+
+## 検証
+関連テスト: `tests/test_architect_project_analysis.py`
+
+```powershell
+python -m unittest tests.test_architect_project_analysis -v
+```
+
+## 注意点
+依存解析は静的ヒューリスティックです。動的import、reflection、macro、生成コード、文字列経由の参照、実行時DIなどは見逃す可能性があります。優先テストは実行順のヒントであり、全回帰テストを省略する根拠にはなりません。
