@@ -201,7 +201,25 @@ class MultiHeadSelfAttention:
 
         if any(not math.isfinite(value) for row in grad_output_weights for value in row):
             raise FloatingPointError("output projection gradient is not finite")
-        # No parameters are changed until every gradient has passed validation.
+        # Validate proposed values too: a finite but enormous learning rate can
+        # overflow an otherwise finite parameter update.
+        for i in range(self.model_dimension):
+            for j in range(self.model_dimension):
+                if not math.isfinite(
+                    self.output_weights[i][j] - learning_rate * grad_output_weights[i][j]
+                ):
+                    raise FloatingPointError("output projection update is not finite")
+        for head, gradients in enumerate(all_parameter_gradients):
+            for parameters, gradient in zip(
+                (self.query_weights[head], self.key_weights[head], self.value_weights[head]),
+                gradients,
+            ):
+                for i in range(self.model_dimension):
+                    for j in range(self.head_dimension):
+                        if not math.isfinite(parameters[i][j] - learning_rate * gradient[i][j]):
+                            raise FloatingPointError("attention projection update is not finite")
+
+        # No parameters are changed until every gradient and proposed update passes.
         for i in range(self.model_dimension):
             for j in range(self.model_dimension):
                 self.output_weights[i][j] -= learning_rate * grad_output_weights[i][j]
