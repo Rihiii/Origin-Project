@@ -80,6 +80,7 @@ def create_persistent_reasoning_runtime(
         "timeout_seconds": timeout_seconds,
         "lesson_store": lesson_store,
         "memory_store": memory_store,
+        "memory_limit": memory_limit,
     }
     if generator is not None:
         options["generator"] = generator
@@ -92,9 +93,7 @@ def create_persistent_reasoning_runtime(
         tokenizer,
         **options,
     )
-    assistant.memory_store = memory_store
     assistant.lesson_store = lesson_store
-    assistant.memory_limit = memory_limit
     return OriginRuntime(
         assistant=assistant,
         conversation=conversation,
