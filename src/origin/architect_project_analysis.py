@@ -420,10 +420,10 @@ def analyze_architect_symbol_impact(
     before: Mapping[str, str],
     after: Mapping[str, str],
 ) -> dict:
-    """Compare symbol definitions and report import-linked dependents of changed symbols.
+    """Compare symbol definitions and report likely dependents of changed symbols.
 
-    Python uses AST and explicit imports. Other languages currently return a clear
-    unsupported status rather than pretending regex matches are semantic analysis.
+    Python uses AST and explicit imports. Java, C# and C++ use bounded lexical
+    declarations and identifier occurrences; these are candidates, not semantic proof.
     """
     language = normalize_language(language)
     old_project = analyze_architect_project(language, before)
