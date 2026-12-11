@@ -24,6 +24,16 @@ class StreamingFakeEngine(FakeEngine):
             yield answer[offset:offset + 4]
 
 
+class PersistentRuntimeFakeEngine(FakeEngine):
+    supports_persistent_runtime = True
+
+    def reply_with_runtime(self, messages, *, max_tokens, temperature, runtime_store, api_key):
+        runtime_store.memory_store(api_key).add(
+            "runtime dispatch marker", category="test"
+        )
+        return "persistent runtime response"
+
+
 class ORIGINAPITests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -250,6 +260,28 @@ class ORIGINAPITests(unittest.TestCase):
                         client.close()
                     self.assertEqual(response.status_code, 200)
                     torch_engine.assert_called_once_with(str(checkpoint), device="auto")
+
+    def test_native_runtime_dispatch_is_used_for_supported_engine(self):
+        runtime_engine = PersistentRuntimeFakeEngine()
+        client = TestClient(create_app(engine=runtime_engine, key_store=self.store))
+        try:
+            response = client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {self.key}"},
+                json={"messages": [{"role": "user", "content": "hello"}]},
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                response.json()["choices"][0]["message"]["content"],
+                "persistent runtime response",
+            )
+            memories = client.get(
+                "/v1/memories",
+                headers={"Authorization": f"Bearer {self.key}"},
+            ).json()["data"]
+            self.assertEqual(memories[0]["content"], "runtime dispatch marker")
+        finally:
+            client.close()
 
     def test_explicit_memory_api_is_authenticated_and_persists(self):
         headers = {"Authorization": f"Bearer {self.key}"}
