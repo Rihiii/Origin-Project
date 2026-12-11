@@ -65,6 +65,7 @@ def validate_oracle_review(record: Any) -> dict[str, Any]:
         raise ValueError("review notes must contain at least 10 non-whitespace characters")
     normalized = dict(record)
     normalized["scores"] = normalized_scores
+    normalized["response"] = record["response"].strip()
     normalized["notes"] = notes.strip()
     return normalized
 
@@ -78,11 +79,29 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
     if not reviews:
         raise ValueError("at least one human-reviewed Oracle response is required")
     seen = set()
+    case_categories = {}
+    candidate_responses = {}
     for item in reviews:
         key = (item["case_id"], item["candidate_id"], item["reviewer"])
         if key in seen:
             raise ValueError(f"duplicate review for case/candidate/reviewer: {key}")
         seen.add(key)
+
+        case_id = item["case_id"]
+        previous_category = case_categories.setdefault(case_id, item["category"])
+        if previous_category != item["category"]:
+            raise ValueError(
+                f"all candidates in case {case_id!r} must use the same category"
+            )
+
+        candidate_key = (case_id, item["candidate_id"])
+        previous_response = candidate_responses.setdefault(
+            candidate_key, item["response"]
+        )
+        if previous_response != item["response"]:
+            raise ValueError(
+                f"response must be identical across reviewers for case/candidate {candidate_key}"
+            )
 
     dimension_values = defaultdict(list)
     category_values = defaultdict(lambda: defaultdict(list))

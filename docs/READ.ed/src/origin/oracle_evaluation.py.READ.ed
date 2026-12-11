@@ -4,7 +4,7 @@ Origin Oracleの人間レビュー評価ルーブリックを検証・集計す�
 
 評価軸はcoherence、analysis_depth、faithfulness、context_retention、calibrationの5つです。カテゴリはconversation、long_form、deep_analysis、source_synthesis、multi_turn_context、uncertaintyです。
 
-主なAPI: validate_oracle_reviewはレビューJSONの必須項目、カテゴリ、5軸の1〜5整数スコア、10文字以上のレビューノートを検証します。audit_oracle_reviewsは重複レビューを拒否し、候補・カテゴリ・評価軸別の平均やレビュー数を集計します。load_oracle_reviewsとwrite_oracle_reportはJSONL読込とJSONレポート出力を担います。
+主なAPI: validate_oracle_reviewはレビューJSONの必須項目、カテゴリ、5軸の1〜5整数スコア、10文字以上のレビューノートを検証します。audit_oracle_reviewsは重複レビューを拒否し、同一ケース内のカテゴリ一致と、同じ候補・ケースに対する全レビュアー間の回答本文一致を検証してから、候補・カテゴリ・評価軸別の平均やレビュー数を集計します。回答本文の先頭・末尾空白は正規化します。load_oracle_reviewsとwrite_oracle_reportはJSONL読込とJSONレポート出力を担います。
 
 依存: argparse、json、math、collections、pathlib。
 テスト: python -m unittest tests.test_oracle_evaluation -v

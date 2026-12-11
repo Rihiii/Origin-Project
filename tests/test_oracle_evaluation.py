@@ -67,6 +67,26 @@ class OracleEvaluationTests(unittest.TestCase):
         self.assertEqual(report["candidates"]["oracle-a"]["mean_scores"]["overall"], 3.5)
         self.assertEqual(report["candidates"]["oracle-b"]["mean_scores"]["faithfulness"], 4.0)
 
+    def test_rejects_category_mismatch_within_case(self):
+        first = review(case="case-shared", candidate="oracle-a", category="deep_analysis")
+        second = review(case="case-shared", candidate="oracle-b", category="conversation")
+        with self.assertRaisesRegex(ValueError, "same category"):
+            audit_oracle_reviews([first, second])
+
+    def test_rejects_different_candidate_response_across_reviewers(self):
+        first = review(case="case-shared", candidate="oracle-a", reviewer="reviewer-1")
+        second = review(case="case-shared", candidate="oracle-a", reviewer="reviewer-2")
+        second["response"] = "A different response from the same candidate."
+        with self.assertRaisesRegex(ValueError, "identical across reviewers"):
+            audit_oracle_reviews([first, second])
+
+    def test_normalizes_response_outer_whitespace(self):
+        first = review(case="case-shared", candidate="oracle-a", reviewer="reviewer-1")
+        second = review(case="case-shared", candidate="oracle-a", reviewer="reviewer-2")
+        second["response"] = "  " + second["response"] + "  "
+        report = audit_oracle_reviews([first, second])
+        self.assertEqual(report["summary"]["reviews"], 2)
+
     def test_rejects_duplicate_review_from_same_reviewer(self):
         item = review()
         with self.assertRaises(ValueError):
