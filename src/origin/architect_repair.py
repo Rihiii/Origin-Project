@@ -11,7 +11,7 @@ import re
 from typing import Any, Callable, Mapping
 
 from .polyglot_runner import TEST_PREFIX, validate_polyglot_project
-from .architect_project_analysis import analyze_architect_project
+from .architect_project_analysis import analyze_architect_project, analyze_architect_symbols
 
 MAX_REPAIR_ATTEMPTS = 3
 MAX_DIAGNOSTIC_CHARS = 6_000
@@ -71,6 +71,7 @@ def build_architect_repair_prompt(
         raise ValueError("repair project has no source files")
     diagnostic = _safe_diagnostics(evaluation_result)
     architecture = analyze_architect_project(language, source_files)
+    symbols = analyze_architect_symbols(language, source_files)
     rendered_files = []
     for path, source in sorted(source_files.items()):
         rendered_files.append(f"FILE: {path}\nSOURCE:\n{source}")
@@ -82,6 +83,8 @@ def build_architect_repair_prompt(
         + "\n\n".join(rendered_files)
         + "\n\nStatic project architecture (heuristic):\n"
         + json.dumps(architecture, ensure_ascii=False, indent=2)[:7000]
+        + "\n\nFunction and class symbol map (language support is explicitly reported):\n"
+        + json.dumps(symbols, ensure_ascii=False, indent=2)[:5000]
         + "\n\nSafe compiler diagnostics:\n"
         + json.dumps(diagnostic, ensure_ascii=False, indent=2)
         + "\n\nVerified reusable repair lessons (advisory):\n"
