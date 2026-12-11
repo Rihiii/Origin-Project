@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-from pathlib import PurePosixPath
 from typing import Mapping
 
 _SUPPORTED = {"java", "csharp", "cpp"}
@@ -95,7 +94,6 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
     definitions: list[dict] = []
     unresolved: list[dict] = []
     masked_by_file: dict[str, str] = {}
-    original_by_file = dict(files)
 
     for path, source in sorted(files.items()):
         masked = _mask_non_code(source)
@@ -103,7 +101,7 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
         candidates: list[tuple[int, int, str, str]] = []
 
         type_pattern = re.compile(
-            r"\\b(class|interface|struct|enum|record|union)\\s+([A-Za-z_][A-Za-z0-9_]*)"
+            r"\b(class|interface|struct|enum|record|union)\\s+([A-Za-z_][A-Za-z0-9_]*)"
         )
         for match in type_pattern.finditer(masked):
             candidates.append((match.start(), match.end(), match.group(2), match.group(1)))
@@ -115,7 +113,7 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
             r"(?:<[A-Za-z0-9_, \\s:?<>]+>\\s*)?"
             r"(?:[A-Za-z_~][A-Za-z0-9_:<>.?\\[\\]&*]*\\s+)+"
             r"(~?[A-Za-z_][A-Za-z0-9_]*)\\s*"
-            r"\\([^;{}\\n]*\\)\\s*(?:const\\s*)?(?:noexcept\\s*)?\\{"
+            r"\([^;{}\\n]*\\)\\s*(?:const\\s*)?(?:noexcept\\s*)?\\{"
         )
         for match in function_pattern.finditer(masked):
             name = match.group(1)
@@ -139,16 +137,12 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
             seen.add(identity)
             opening = masked.find("{", end)
             if opening < 0:
-                line = masked.count("\\n", 0, start) + 1
+                line = masked.count("\n", 0, start) + 1
                 end_line, balanced = line, True
                 segment = masked[start:end]
             else:
-                line = masked.count("\\n", 0, start) + 1
+                line = masked.count("\n", 0, start) + 1
                 end_line, balanced = _end_line_for_body(masked, opening)
-                segment = masked[start: next(
-                    (i + 1 for i in range(len(masked) - 1, opening - 1, -1)
-                     if False), end
-                )]
                 # Fingerprint declaration and balanced body without comments or strings.
                 depth = 0
                 close = opening
@@ -178,12 +172,12 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
         by_name.setdefault(definition["name"], []).append(definition)
     for source_path, masked in sorted(masked_by_file.items()):
         for name, targets in sorted(by_name.items()):
-            if not re.search(r"\\b" + re.escape(name) + r"\\b", masked):
+            if not re.search(r"\b" + re.escape(name) + r"\b", masked):
                 continue
             for target in targets:
                 if target["file"] == source_path:
                     continue
-                occurrences = list(re.finditer(r"\\b" + re.escape(name) + r"\\b", masked))
+                occurrences = list(re.finditer(r"\b" + re.escape(name) + r"\b", masked))
                 for occurrence in occurrences:
                     dependencies.append({
                         "source_file": source_path,
@@ -191,7 +185,7 @@ def analyze_polyglot_symbols(language: str, files: Mapping[str, str]) -> dict:
                         "target_file": target["file"],
                         "target_symbol": name,
                         "kind": "lexical_identifier_reference",
-                        "line": masked.count("\\n", 0, occurrence.start()) + 1,
+                        "line": masked.count("\n", 0, occurrence.start()) + 1,
                     })
 
     unique = {
