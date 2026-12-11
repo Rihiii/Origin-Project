@@ -103,6 +103,50 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
                 f"response must be identical across reviewers for case/candidate {candidate_key}"
             )
 
+    # Compare candidates only on reviews paired by both case and reviewer.
+    # Unpaired scores remain descriptive statistics, not relative evidence.
+    paired_values = defaultdict(lambda: defaultdict(list))
+    paired_case_keys = set()
+    by_case = defaultdict(lambda: defaultdict(dict))
+    for item in reviews:
+        by_case[item["case_id"]][item["candidate_id"]][item["reviewer"]] = item["scores"]
+
+    for case_id, candidates in by_case.items():
+        candidate_ids = sorted(candidates)
+        for left_index, candidate_a in enumerate(candidate_ids):
+            for candidate_b in candidate_ids[left_index + 1:]:
+                shared_reviewers = sorted(
+                    set(candidates[candidate_a]) & set(candidates[candidate_b])
+                )
+                if not shared_reviewers:
+                    continue
+                pair_key = (candidate_a, candidate_b)
+                paired_case_keys.add(case_id)
+                for reviewer in shared_reviewers:
+                    scores_a = candidates[candidate_a][reviewer]
+                    scores_b = candidates[candidate_b][reviewer]
+                    for dimension in ORACLE_DIMENSIONS:
+                        paired_values[pair_key][dimension].append(
+                            scores_a[dimension] - scores_b[dimension]
+                        )
+                    paired_values[pair_key]["overall"].append(
+                        sum(scores_a.values()) / len(ORACLE_DIMENSIONS)
+                        - sum(scores_b.values()) / len(ORACLE_DIMENSIONS)
+                    )
+
+    paired_comparisons = {}
+    for (candidate_a, candidate_b), dimensions in sorted(paired_values.items()):
+        paired_comparisons[f"{candidate_a} vs {candidate_b}"] = {
+            "candidate_a": candidate_a,
+            "candidate_b": candidate_b,
+            "delta_definition": "candidate_a minus candidate_b; positive favors candidate_a",
+            "paired_review_count": len(dimensions["overall"]),
+            "mean_score_delta": {
+                dimension: round(sum(values) / len(values), 4)
+                for dimension, values in dimensions.items()
+            },
+        }
+
     dimension_values = defaultdict(list)
     category_values = defaultdict(lambda: defaultdict(list))
     candidate_values = defaultdict(lambda: defaultdict(list))
