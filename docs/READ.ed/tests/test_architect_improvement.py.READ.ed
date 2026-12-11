@@ -24,3 +24,7 @@ unittestと`src.origin.architect_improvement`。テスト内では評価器・Pl
 - 人間レビュー方式、最低ペアケース数、差分閾値、NaN拒否を確認します。
 - モデル駆動Architectの計画プロンプトへOracleの参考情報が渡され、結果が advisory-only として返ることを確認します。
 - 実行: `python -m unittest tests.test_architect_improvement -v`。
+
+## Oracleレポート改ざん・不整合テスト
+- 比較方向の不一致、ケース別と全体平均の不一致を拒否することを確認します。
+- ケース数、レビュー数、ケースIDの一意性、非有限値の検証も回帰テストで確認します。

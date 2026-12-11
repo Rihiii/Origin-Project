@@ -113,12 +113,49 @@ def build_oracle_improvement_advisory(
         candidate_b = _required_text(comparison.get("candidate_b"), "candidate_b")
         if candidate_a == candidate_b:
             raise ValueError("Oracle comparison candidates must be different")
+        if pair_name != f"{candidate_a} vs {candidate_b}":
+            raise ValueError("Oracle comparison name does not match candidate order")
+        if comparison.get("delta_definition") != (
+            "candidate_a minus candidate_b; positive favors candidate_a"
+        ):
+            raise ValueError("Oracle comparison has an unsupported delta definition")
         case_count = comparison.get("paired_case_count")
         if (isinstance(case_count, bool) or not isinstance(case_count, int)
                 or case_count < 0):
             raise ValueError("paired_case_count must be a non-negative integer")
-        if case_count < minimum_paired_cases:
-            continue
+        review_count = comparison.get("paired_review_count")
+        if (isinstance(review_count, bool) or not isinstance(review_count, int)
+                or review_count < case_count):
+            raise ValueError("paired_review_count must be an integer at least paired_case_count")
+        per_case = comparison.get("per_case")
+        if not isinstance(per_case, list) or len(per_case) != case_count:
+            raise ValueError("Oracle per_case rows must match paired_case_count")
+        seen_case_ids = set()
+        per_case_values = {dimension: [] for dimension in dimensions}
+        per_case_review_total = 0
+        for row_index, row in enumerate(per_case):
+            if not isinstance(row, Mapping):
+                raise ValueError(f"Oracle per_case row {row_index} must be a mapping")
+            case_id = row.get("case_id")
+            if not isinstance(case_id, str) or not case_id.strip() or case_id in seen_case_ids:
+                raise ValueError("Oracle per_case case IDs must be unique non-empty text")
+            seen_case_ids.add(case_id)
+            row_reviews = row.get("paired_review_count")
+            if (isinstance(row_reviews, bool) or not isinstance(row_reviews, int)
+                    or row_reviews < 1):
+                raise ValueError("Oracle per_case paired_review_count must be positive")
+            per_case_review_total += row_reviews
+            row_deltas = row.get("mean_score_delta")
+            if not isinstance(row_deltas, Mapping):
+                raise ValueError("Oracle per_case mean_score_delta must be a mapping")
+            for dimension in dimensions:
+                value = row_deltas.get(dimension)
+                if (isinstance(value, bool) or not isinstance(value, (int, float))
+                        or not math.isfinite(value) or not -4 <= value <= 4):
+                    raise ValueError(f"Oracle per_case delta for {dimension} must be finite and between -4 and 4")
+                per_case_values[dimension].append(float(value))
+        if per_case_review_total != review_count:
+            raise ValueError("Oracle paired_review_count does not match per_case totals")
         deltas = comparison.get("mean_score_delta")
         if not isinstance(deltas, Mapping):
             raise ValueError("mean_score_delta must be a mapping")
@@ -128,8 +165,13 @@ def build_oracle_improvement_advisory(
             if (isinstance(value, bool) or not isinstance(value, (int, float))
                     or not math.isfinite(value) or not -4 <= value <= 4):
                 raise ValueError(f"Oracle delta for {dimension} must be finite and between -4 and 4")
-            if abs(value) >= minimum_absolute_delta:
+            expected = round(sum(per_case_values[dimension]) / case_count, 4) if case_count else 0.0
+            if round(float(value), 4) != expected:
+                raise ValueError(f"Oracle aggregate delta for {dimension} does not match per_case means")
+            if case_count >= minimum_paired_cases and abs(value) >= minimum_absolute_delta:
                 selected[dimension] = round(float(value), 4)
+        if case_count < minimum_paired_cases:
+            continue
         if selected:
             observations.append({
                 "comparison": pair_name,

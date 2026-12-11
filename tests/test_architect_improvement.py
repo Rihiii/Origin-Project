@@ -36,14 +36,31 @@ class ArchitectImprovementTests(unittest.TestCase):
             "evaluation_method": "human_review_only",
             "paired_comparisons": {
                 "a vs b": {
-                    "candidate_a": "a", "candidate_b": "b", "paired_case_count": 3,
+                    "candidate_a": "a", "candidate_b": "b",
+                    "delta_definition": "candidate_a minus candidate_b; positive favors candidate_a",
+                    "paired_case_count": 3, "paired_review_count": 3,
+                    "per_case": [
+                        {"case_id": f"case-{i}", "paired_review_count": 1,
+                         "mean_score_delta": {
+                             "overall": 0.5, "coherence": 0.0, "analysis_depth": 0.5,
+                             "faithfulness": -0.1, "context_retention": 0.0, "calibration": 0.0,
+                         }}
+                        for i in range(3)
+                    ],
                     "mean_score_delta": {
                         "overall": 0.5, "coherence": 0.0, "analysis_depth": 0.5,
                         "faithfulness": -0.1, "context_retention": 0.0, "calibration": 0.0,
                     },
                 },
                 "low sample": {
-                    "candidate_a": "c", "candidate_b": "d", "paired_case_count": 1,
+                    "candidate_a": "c", "candidate_b": "d",
+                    "delta_definition": "candidate_a minus candidate_b; positive favors candidate_a",
+                    "paired_case_count": 1, "paired_review_count": 1,
+                    "per_case": [{"case_id": "low-1", "paired_review_count": 1,
+                        "mean_score_delta": {key: 1.0 for key in (
+                            "overall", "coherence", "analysis_depth", "faithfulness",
+                            "context_retention", "calibration",
+                        )}}],
                     "mean_score_delta": {key: 1.0 for key in (
                         "overall", "coherence", "analysis_depth", "faithfulness",
                         "context_retention", "calibration",
@@ -69,11 +86,49 @@ class ArchitectImprovementTests(unittest.TestCase):
         report["evaluation_method"] = "human_review_only"
         report["paired_comparisons"] = {
             "a vs b": {
-                "candidate_a": "a", "candidate_b": "b", "paired_case_count": 2,
-                "mean_score_delta": {"overall": float("nan")},
+                "candidate_a": "a", "candidate_b": "b",
+                "delta_definition": "candidate_a minus candidate_b; positive favors candidate_a",
+                "paired_case_count": 2, "paired_review_count": 2,
+                "per_case": [
+                    {"case_id": f"nan-{i}", "paired_review_count": 1,
+                     "mean_score_delta": {key: float("nan") if key == "overall" else 0.0
+                         for key in ("overall", "coherence", "analysis_depth", "faithfulness",
+                                     "context_retention", "calibration")}}
+                    for i in range(2)
+                ],
+                "mean_score_delta": {key: float("nan") if key == "overall" else 0.0
+                    for key in ("overall", "coherence", "analysis_depth", "faithfulness",
+                                "context_retention", "calibration")},
             },
         }
         with self.assertRaisesRegex(ValueError, "finite"):
+            build_oracle_improvement_advisory(report)
+
+    def test_oracle_advisory_rejects_direction_and_aggregate_tampering(self):
+        dimensions = ("overall", "coherence", "analysis_depth", "faithfulness",
+                      "context_retention", "calibration")
+        row = {
+            "case_id": "case-1", "paired_review_count": 1,
+            "mean_score_delta": {key: 0.5 for key in dimensions},
+        }
+        comparison = {
+            "candidate_a": "a", "candidate_b": "b",
+            "delta_definition": "candidate_a minus candidate_b; positive favors candidate_a",
+            "paired_case_count": 1, "paired_review_count": 1,
+            "per_case": [row],
+            "mean_score_delta": {key: 0.5 for key in dimensions},
+        }
+        report = {
+            "format": "origin-oracle-human-evaluation", "version": 1,
+            "evaluation_method": "human_review_only",
+            "paired_comparisons": {"a vs b": comparison},
+        }
+        comparison["delta_definition"] = "candidate_b minus candidate_a"
+        with self.assertRaisesRegex(ValueError, "delta definition"):
+            build_oracle_improvement_advisory(report)
+        comparison["delta_definition"] = "candidate_a minus candidate_b; positive favors candidate_a"
+        comparison["mean_score_delta"]["overall"] = 0.75
+        with self.assertRaisesRegex(ValueError, "does not match"):
             build_oracle_improvement_advisory(report)
 
     def test_model_backed_handler_passes_oracle_hints_to_planner(self):
