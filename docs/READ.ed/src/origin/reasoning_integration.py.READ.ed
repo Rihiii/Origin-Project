@@ -1,0 +1,10 @@
+# READ.ed — src/origin/reasoning_integration.py
+
+Reasoning IntegrationはReasoningEngine搭載ArchitectをOriginAssistantへ組み込み、通常会話とプログラミング依頼を同じConversationSessionで扱うファクトリーです。
+
+API: create_reasoning_origin_assistant(conversation, model, tokenizer, task_provider, ...) は推論Architectハンドラーを生成し、architect_handlerとしてOriginAssistantへ渡します。生成設定、試行回数、候補数、最低評価スコア、timeout、生成器、評価器、LessonStore、MemoryStoreを指定できます。
+
+依存: architect_reasoning、generation、origin_assistant。
+テスト: python -m unittest tests.test_reasoning_integration -v
+
+安全上の注意: task_providerがホスト管理の信頼済みテストを提供します。モデル自身がテストを生成・置換して合格を宣言する設計ではありません。この統合はモデル重みの追加学習ではありません。

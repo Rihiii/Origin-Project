@@ -1,0 +1,11 @@
+# READ.ed — src/origin/reasoning.py
+
+ReasoningEngineはORIGINの汎用推論オーケストレーターです。計画、複数候補生成、任意の助言レビュー、証拠に基づく評価、フィードバック付き再試行を上限付きで実行します。
+
+ReasoningEngineはplanner、solver、evaluatorを必須コールバックとして受け取り、reviewerとMemoryStoreを任意接続します。solve(problem, context=...)が主な実行入口です。
+
+候補と計画・評価・レビューの戻り値を検証し、試行回数と候補数は1〜5、最低スコアは0〜1の有限値に制限します。reviewerは助言であり、検証証拠ではありません。evaluatorが唯一の採用ゲートです。結果には簡潔なdecision traceが含まれます。
+
+依存: Python標準ライブラリ、memory.MemoryStore。
+テスト: python -m unittest tests.test_reasoning_engine -v
+注意: この制御機構自体がモデル重みや知能を増強するわけではありません。能力はモデル・コールバック・評価証拠の品質に依存します。内部思考過程ではなく要約トレースを記録します。
