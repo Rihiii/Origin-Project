@@ -105,7 +105,7 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
 
     # Compare candidates only on reviews paired by both case and reviewer.
     # Unpaired scores remain descriptive statistics, not relative evidence.
-    paired_values = defaultdict(lambda: defaultdict(list))
+    paired_values = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     paired_case_keys = set()
     by_case = defaultdict(lambda: defaultdict(dict))
     for item in reviews:
@@ -126,25 +126,44 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
                     scores_a = candidates[candidate_a][reviewer]
                     scores_b = candidates[candidate_b][reviewer]
                     for dimension in ORACLE_DIMENSIONS:
-                        paired_values[pair_key][dimension].append(
+                        paired_values[pair_key][case_id][dimension].append(
                             scores_a[dimension] - scores_b[dimension]
                         )
-                    paired_values[pair_key]["overall"].append(
+                    paired_values[pair_key][case_id]["overall"].append(
                         sum(scores_a.values()) / len(ORACLE_DIMENSIONS)
                         - sum(scores_b.values()) / len(ORACLE_DIMENSIONS)
                     )
 
     paired_comparisons = {}
-    for (candidate_a, candidate_b), dimensions in sorted(paired_values.items()):
+    for (candidate_a, candidate_b), case_values in sorted(paired_values.items()):
+        per_case = []
+        for case_id, dimensions in sorted(case_values.items()):
+            per_case.append({
+                "case_id": case_id,
+                "paired_review_count": len(dimensions["overall"]),
+                "mean_score_delta": {
+                    dimension: round(sum(values) / len(values), 4)
+                    for dimension, values in dimensions.items()
+                },
+            })
+        # Give each paired case equal weight so a case with many reviewers
+        # cannot dominate the candidate comparison.
+        aggregate_dimensions = {
+            dimension: round(
+                sum(row["mean_score_delta"][dimension] for row in per_case) / len(per_case),
+                4,
+            )
+            for dimension in ("overall", *ORACLE_DIMENSIONS)
+        }
         paired_comparisons[f"{candidate_a} vs {candidate_b}"] = {
             "candidate_a": candidate_a,
             "candidate_b": candidate_b,
             "delta_definition": "candidate_a minus candidate_b; positive favors candidate_a",
-            "paired_review_count": len(dimensions["overall"]),
-            "mean_score_delta": {
-                dimension: round(sum(values) / len(values), 4)
-                for dimension, values in dimensions.items()
-            },
+            "paired_case_count": len(per_case),
+            "paired_review_count": sum(row["paired_review_count"] for row in per_case),
+            "mean_score_delta": aggregate_dimensions,
+            "per_case": per_case,
+            "aggregation": "mean of per-case reviewer means; each case has equal weight",
         }
 
     dimension_values = defaultdict(list)

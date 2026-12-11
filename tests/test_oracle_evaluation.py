@@ -80,6 +80,23 @@ class OracleEvaluationTests(unittest.TestCase):
         self.assertEqual(report["summary"]["paired_case_count"], 1)
         self.assertEqual(report["summary"]["paired_review_count"], 1)
 
+    def test_paired_comparison_weights_cases_equally(self):
+        rows = []
+        for reviewer in ("reviewer-1", "reviewer-2", "reviewer-3"):
+            rows.append(review(case="case-one", candidate="oracle-a", reviewer=reviewer, offset=1))
+            rows.append(review(case="case-one", candidate="oracle-b", reviewer=reviewer, offset=0))
+        rows.extend([
+            review(case="case-two", candidate="oracle-a", reviewer="reviewer-4", offset=2),
+            review(case="case-two", candidate="oracle-b", reviewer="reviewer-4", offset=0),
+        ])
+        report = audit_oracle_reviews(rows)
+        comparison = report["paired_comparisons"]["oracle-a vs oracle-b"]
+        # Case one delta=1, case two delta=2: equal-case mean is 1.5.
+        self.assertEqual(comparison["mean_score_delta"]["overall"], 1.5)
+        self.assertEqual(comparison["paired_case_count"], 2)
+        self.assertEqual(comparison["paired_review_count"], 4)
+        self.assertEqual(len(comparison["per_case"]), 2)
+
     def test_disjoint_reviewers_do_not_create_paired_comparison(self):
         report = audit_oracle_reviews([
             review(case="case-unpaired", candidate="oracle-a", reviewer="reviewer-1"),
