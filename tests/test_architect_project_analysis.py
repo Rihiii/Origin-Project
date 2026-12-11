@@ -34,15 +34,15 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         before = {
             "app/__init__.py": "",
             "app/core.py": (
-                "def calculate(value):\\n"
-                "    return value + 1\\n"
-                "class Calculator:\\n"
-                "    pass\\n"
+                "def calculate(value):\n"
+                "    return value + 1\n"
+                "class Calculator:\n"
+                "    pass\n"
             ),
             "app/service.py": (
-                "from .core import calculate as calc\\n"
-                "def execute(value):\\n"
-                "    return calc(value)\\n"
+                "from .core import calculate as calc\n"
+                "def execute(value):\n"
+                "    return calc(value)\n"
             ),
         }
         report = analyze_architect_project("python", before)
@@ -64,10 +64,10 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
 
         after = dict(before)
         after["app/core.py"] = (
-            "def calculate(value):\\n"
-            "    return value * 2\\n"
-            "class Calculator:\\n"
-            "    pass\\n"
+            "def calculate(value):\n"
+            "    return value * 2\n"
+            "class Calculator:\n"
+            "    pass\n"
         )
         impact = analyze_architect_symbol_impact("python", before, after)
         self.assertEqual(impact["status"], "analyzed")
@@ -81,22 +81,22 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
     def test_python_module_import_marks_consumers_when_module_symbol_changes(self):
         before = {
             "pkg/__init__.py": "",
-            "pkg/core.py": "def run():\\n    return 1\\n",
-            "client.py": "import pkg.core as core\\ndef main(): return core.run()\\n",
+            "pkg/core.py": "def run():\n    return 1\n",
+            "client.py": "import pkg.core as core\ndef main(): return core.run()\n",
         }
         after = dict(before)
-        after["pkg/core.py"] = "def run():\\n    return 2\\n"
+        after["pkg/core.py"] = "def run():\n    return 2\n"
         impact = analyze_architect_symbol_impact("python", before, after)
         self.assertIn("client.py", impact["affected_files"])
 
     def test_removed_python_symbol_still_marks_previous_importers(self):
         before = {
-            "core.py": "def run():\\n    return 1\\n",
-            "client.py": "from core import run\\ndef main(): return run()\\n",
+            "core.py": "def run():\n    return 1\n",
+            "client.py": "from core import run\ndef main(): return run()\n",
         }
         after = {
-            "core.py": "def replacement():\\n    return 2\\n",
-            "client.py": "from core import run\\ndef main(): return run()\\n",
+            "core.py": "def replacement():\n    return 2\n",
+            "client.py": "from core import run\ndef main(): return run()\n",
         }
         impact = analyze_architect_symbol_impact("python", before, after)
         self.assertIn("client.py", impact["affected_files"])
