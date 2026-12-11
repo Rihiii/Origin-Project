@@ -28,3 +28,7 @@ unittestと`src.origin.architect_improvement`。テスト内では評価器・Pl
 ## Oracleレポート改ざん・不整合テスト
 - 比較方向の不一致、ケース別と全体平均の不一致を拒否することを確認します。
 - ケース数、レビュー数、ケースIDの一意性、非有限値の検証も回帰テストで確認します。
+
+## 追加の回帰修正
+- 厳密なペア名・delta_definition・ケース別集計検証に合わせ、テスト用Oracleレポートも実際のOracle出力スキーマ（per_case、paired_review_count、delta_definition）に統一します。
+- 低サンプルケースの比較名も候補IDの順序と一致させます。

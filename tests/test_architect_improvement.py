@@ -52,7 +52,7 @@ class ArchitectImprovementTests(unittest.TestCase):
                         "faithfulness": -0.1, "context_retention": 0.0, "calibration": 0.0,
                     },
                 },
-                "low sample": {
+                "c vs d": {
                     "candidate_a": "c", "candidate_b": "d",
                     "delta_definition": "candidate_a minus candidate_b; positive favors candidate_a",
                     "paired_case_count": 1, "paired_review_count": 1,
@@ -150,7 +150,17 @@ class ArchitectImprovementTests(unittest.TestCase):
             "evaluation_method": "human_review_only",
             "paired_comparisons": {
                 "x vs y": {
-                    "candidate_a": "x", "candidate_b": "y", "paired_case_count": 2,
+                    "candidate_a": "x", "candidate_b": "y",
+                    "delta_definition": "candidate_a minus candidate_b; positive favors candidate_a",
+                    "paired_case_count": 2, "paired_review_count": 2,
+                    "per_case": [
+                        {"case_id": f"model-case-{i}", "paired_review_count": 1,
+                         "mean_score_delta": {
+                             "overall": 0.5, "coherence": 0.0, "analysis_depth": 0.5,
+                             "faithfulness": 0.0, "context_retention": 0.0, "calibration": 0.0,
+                         }}
+                        for i in range(2)
+                    ],
                     "mean_score_delta": {
                         "overall": 0.5, "coherence": 0.0, "analysis_depth": 0.5,
                         "faithfulness": 0.0, "context_retention": 0.0, "calibration": 0.0,
