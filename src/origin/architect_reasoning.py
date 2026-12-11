@@ -16,6 +16,42 @@ from .architect_languages import format_architect_language_guidance
 from .architect_plan_validation import validate_architect_reasoning_plan
 
 
+def _format_execution_feedback(result: Mapping[str, Any]) -> dict[str, Any]:
+    """Turn trusted compiler/test output into bounded, actionable repair feedback."""
+    from .architect_lessons import classify_failure
+
+    status = str(result.get("status", "unknown"))
+    stdout = result.get("stdout", "")
+    stderr = result.get("stderr", "")
+    stdout = stdout.strip() if isinstance(stdout, str) else ""
+    stderr = stderr.strip() if isinstance(stderr, str) else ""
+    stdout_tail = stdout[-1800:]
+    stderr_tail = stderr[-2200:]
+    diagnostic = "\\n".join(part for part in (
+        f"status={status}",
+        f"return_code={result.get('return_code')}",
+        "stdout:\\n" + stdout_tail if stdout_tail else "",
+        "stderr:\\n" + stderr_tail if stderr_tail else "",
+    ) if part)[:4200]
+    if status in {"sandbox_unavailable", "resource_limit_or_timeout", "timeout"}:
+        failure_class = "infrastructure_unavailable" if status == "sandbox_unavailable" else "performance_or_timeout"
+    else:
+        failure_class = classify_failure(diagnostic)
+    feedback = (
+        "Trusted evaluator feedback (diagnostic output only; not test source):\\n"
+        + diagnostic
+        + "\\nRepair instructions: identify the first actionable compiler/runtime/test failure, "
+          "trace it to the relevant code, preserve the specified public interface, make the "
+          "smallest justified correction, and do not weaken or replace the evaluator tests."
+    )
+    return {
+        "failure_class": failure_class,
+        "diagnostic": diagnostic,
+        "feedback": feedback[:4600],
+        "issues": [diagnostic] if status != "passed" else [],
+    }
+
+
 def create_reasoning_architect_handler(
     model,
     tokenizer,
@@ -236,63 +272,64 @@ def create_reasoning_architect_handler(
                     "status": "invalid_candidate", "retryable": True,
                 }
 
-            result = evaluator(language_id, checked, timeout_seconds=timeout_seconds)
+            try:
+                result = evaluator(language_id, checked, timeout_seconds=timeout_seconds)
+            except (OSError, RuntimeError, TimeoutError) as error:
+                result = {
+                    "passed": False, "status": "evaluator_error",
+                    "return_code": None, "stdout": "",
+                    "stderr": f"{type(error).__name__}: {error}",
+                }
             if not isinstance(result, Mapping):
                 raise TypeError("evaluator must return a mapping")
             status = str(result.get("status", "unknown"))
             passed = result.get("passed") is True
+            feedback_data = _format_execution_feedback(result)
             evidence = [
                 f"evaluator_status={status}",
                 f"return_code={result.get('return_code')}",
+                f"failure_class={feedback_data['failure_class']}" if not passed else "failure_class=none",
             ]
             if result.get("duration_seconds") is not None:
                 evidence.append(f"duration_seconds={result.get('duration_seconds')}")
-            stderr = result.get("stderr", "")
             if not passed:
-                last_failure_diagnostic = (
-                    f"{status}: {stderr}" if isinstance(stderr, str) and stderr.strip()
-                    else str(status)
-                )[:1200]
+                last_failure_diagnostic = feedback_data["diagnostic"][:1200]
             elif lesson_store is not None and last_failure_diagnostic:
                 lesson_store.add_verified_lesson(
                     language=language_id,
                     category=normalized["category"],
                     diagnostic=last_failure_diagnostic,
                     evaluator_result={
-                        "passed": True,
-                        "status": status,
+                        "passed": True, "status": status,
                         "return_code": result.get("return_code"),
                     },
                 )
                 last_failure_diagnostic = ""
-            issues = [str(stderr)[:3000]] if isinstance(stderr, str) and stderr.strip() else []
             retryable = status not in {
                 "sandbox_unavailable", "resource_limit_or_timeout", "timeout",
+                "evaluator_error",
             }
-            return {
-                "passed": passed,
-                "score": 1.0 if passed else 0.0,
-                "evidence": evidence,
-                "issues": issues,
-                "feedback": (
-                    "" if passed else
-                    f"Compilation/test evaluation status: {status}"
-                    + (
-                        "\nVerified repair guidance: "
-                        + " ".join(
-                            item["repair_strategy"]
-                            for item in lesson_store.retrieve(
-                                language=language_id,
-                                category=normalized["category"],
-                                diagnostic=last_failure_diagnostic,
-                                limit=3,
-                            )
-                        )
-                        if lesson_store is not None and last_failure_diagnostic else ""
+            repair_guidance = (
+                " ".join(
+                    item["repair_strategy"]
+                    for item in lesson_store.retrieve(
+                        language=language_id,
+                        category=normalized["category"],
+                        diagnostic=last_failure_diagnostic,
+                        limit=3,
                     )
-                ),
-                "status": status,
-                "retryable": retryable,
+                )
+                if lesson_store is not None and last_failure_diagnostic else ""
+            )
+            feedback = "" if passed else feedback_data["feedback"]
+            if repair_guidance:
+                feedback += "\\nPreviously verified repair guidance (must be re-tested): " + repair_guidance
+            return {
+                "passed": passed, "score": 1.0 if passed else 0.0,
+                "evidence": evidence, "issues": feedback_data["issues"],
+                "feedback": feedback,
+                "failure_class": feedback_data["failure_class"],
+                "status": status, "retryable": retryable,
             }
 
         engine = ReasoningEngine(
