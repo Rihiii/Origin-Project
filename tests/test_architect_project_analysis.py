@@ -357,7 +357,7 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(report["status"], "prioritized")
         self.assertEqual(
             [item["name"] for item in report["priority_tests"]],
-            ["test_calculate_boundary", "test_HTTPClient_retry_limit"],
+            ["test_HTTPClient_retry_limit", "test_calculate_boundary"],
         )
         self.assertTrue(report["must_run_full_suite"])
 
