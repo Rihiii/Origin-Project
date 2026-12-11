@@ -1,0 +1,13 @@
+# READ.ed
+
+TransformerBlockはMultiHeadSelfAttention、残差接続、Layer Normalization、ReLU Feed-Forward Networkを組み合わせる系列変換ブロックです。forwardは[sequence, model_dimension]を入力し、同じ形状の出力を返します。return_attention=Trueでhead別Attention重みも返します。
+
+学習API:
+- train_last: 最終位置の損失勾配をBlock全体へ逆伝播する教育用API。
+- train_sequence: 系列全位置の勾配を逆伝播し、max_gradient_normで勾配クリッピングを行えます。apply_updates=Falseでは入力勾配とパラメータ勾配を返し、重みを更新しません。
+- layer_normalize: 特徴次元方向のLayerNorm。
+
+BlockはAttention後とFFN後に正規化する構成です。train_sequenceはcausal=Trueを要求します。train_lastは系列末尾の予測用途を想定します。
+依存: attention、multi_head_attention、標準ライブラリ。
+テスト: python -m unittest tests.test_transformer_block -v
+注意: 標準ライブラリによる研究・教育用実装であり、実運用規模のTransformerや性能保証を意味しません。

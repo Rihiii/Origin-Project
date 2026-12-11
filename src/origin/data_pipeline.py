@@ -1,6 +1,7 @@
 """大きなテキストコーパス向けの軽量データパイプライン。"""
 from __future__ import annotations
 
+import math
 import random
 from collections.abc import Iterable, Iterator, Sequence
 from typing import TypeAlias
@@ -46,10 +47,10 @@ def split_document_corpus(
     validation_ratio: float = 0.1,
 ) -> tuple[list[str], list[str], list[str]]:
     """文書単位で分割し、同じ文書が複数splitへ混入するのを防ぐ。"""
-    if not 0.0 < train_ratio < 1.0:
-        raise ValueError("train_ratio must be between 0 and 1")
-    if not 0.0 < validation_ratio < 1.0:
-        raise ValueError("validation_ratio must be between 0 and 1")
+    if isinstance(train_ratio, bool) or not isinstance(train_ratio, (int, float)) or not math.isfinite(train_ratio) or not 0.0 < train_ratio < 1.0:
+        raise ValueError("train_ratio must be finite and between 0 and 1")
+    if isinstance(validation_ratio, bool) or not isinstance(validation_ratio, (int, float)) or not math.isfinite(validation_ratio) or not 0.0 < validation_ratio < 1.0:
+        raise ValueError("validation_ratio must be finite and between 0 and 1")
     if train_ratio + validation_ratio >= 1.0:
         raise ValueError("train_ratio + validation_ratio must be less than 1")
     if len(documents) < 3:
@@ -92,7 +93,7 @@ class TextBatchLoader:
     def __init__(
         self,
         documents: Iterable[str],
-        tokenizer: CharacterTokenizer,
+        tokenizer: TokenizerProtocol,
         context_size: int,
         batch_size: int,
         shuffle_buffer_size: int = 0,
@@ -102,6 +103,12 @@ class TextBatchLoader:
             raise ValueError("batch_size must be a positive integer")
         if not isinstance(shuffle_buffer_size, int) or isinstance(shuffle_buffer_size, bool) or shuffle_buffer_size < 0:
             raise ValueError("shuffle_buffer_size must be a non-negative integer")
+        if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
+            raise ValueError("context_size must be a positive integer")
+        if not callable(getattr(tokenizer, "encode", None)):
+            raise TypeError("tokenizer must provide an encode(text) method")
+        if not isinstance(seed, int) or isinstance(seed, bool):
+            raise TypeError("seed must be an integer")
         self.documents = tuple(documents)
         self.tokenizer = tokenizer
         self.context_size = context_size

@@ -1,0 +1,12 @@
+# READ.ed
+
+データパイプラインのテストです。文書クリーニング・重複除去、文書単位splitの非重複、文書境界を越えないサンプル生成、loaderの再反復性、バッチサイズ、bounded shuffleの再現性、streaming学習との連携を検証します。
+
+今回追加したケース:
+- NaN/Infinityのsplit比率を拒否する
+- context_sizeが正の整数であることを検証する
+- seedにboolを受け入れないことを検証する
+
+実行: python -m unittest tests.test_data_pipeline -v
+依存: unittest、CharacterTokenizer、TransformerLanguageModel。
+注意: 小規模合成コーパスを使うユニットテストです。大規模実データの品質、ライセンス、個人情報、重複汚染を保証しません。

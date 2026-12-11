@@ -79,6 +79,18 @@ class DataPipelineTests(unittest.TestCase):
             sum(len(doc) - 3 for doc in self.documents),
         )
 
+    def test_split_rejects_non_finite_ratios(self) -> None:
+        with self.assertRaises(ValueError):
+            split_document_corpus(self.documents, train_ratio=float("nan"))
+        with self.assertRaises(ValueError):
+            split_document_corpus(self.documents, validation_ratio=float("inf"))
+
+    def test_loader_validates_context_size_and_seed(self) -> None:
+        with self.assertRaises(ValueError):
+            TextBatchLoader(self.documents, self.tokenizer, 0, 2)
+        with self.assertRaises(TypeError):
+            TextBatchLoader(self.documents, self.tokenizer, 3, 2, seed=True)
+
     def test_loader_rejects_invalid_configuration(self) -> None:
         with self.assertRaises(ValueError):
             TextBatchLoader(self.documents, self.tokenizer, 3, 0)

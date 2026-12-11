@@ -1,0 +1,5 @@
+# READ.ed
+
+create_next_character_samplesのスライディングコンテキスト生成、context_size=0の拒否、テキスト長不足の拒否を検証します。
+実行: python -m unittest tests.test_sequence_dataset -v
+依存: unittest、CharacterTokenizer、src.origin.sequence_dataset。

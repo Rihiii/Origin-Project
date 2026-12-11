@@ -1,0 +1,12 @@
+# READ.ed
+
+テキスト文書の前処理、文書単位分割、次トークンサンプルの逐次生成、固定サイズミニバッチ生成を提供します。
+
+- clean_text_documents: 改行正規化、制御文字除去、空白整理、短文除外、casefold重複除去。
+- split_document_corpus: 文書単位でtrain/validation/testへ分割し、同一文書のsplit跨ぎを防ぐ。各splitを非空にするため最低3文書が必要。
+- iter_next_character_samples: 文書境界を越えず、context_size分の入力と次トークンをyield。
+- TextBatchLoader: 再反復可能なバッチloader。shuffle_buffer_sizeに応じてbounded shuffleを行う。
+
+注意: TextBatchLoaderは文書Iterableをtupleに保持するため、全コーパスをメモリから解放する完全ストリーミングではありません。サンプルとバッチを一括保持しない設計ですが、文書本体はメモリに残ります。TokenizerProtocolを利用し、CharacterTokenizerに限定しません。
+依存: random、TokenizerProtocol。
+テスト: python -m unittest tests.test_data_pipeline -v

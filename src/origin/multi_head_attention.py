@@ -114,16 +114,21 @@ class MultiHeadSelfAttention:
         self._validate(targets)
         if len(inputs) != len(targets):
             raise ValueError("inputs and targets must have equal sequence lengths")
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
+        if not isinstance(learning_rate, (int, float)) or isinstance(learning_rate, bool) or not math.isfinite(learning_rate) or learning_rate <= 0:
+            raise ValueError("learning_rate must be finite and positive")
 
         length = len(inputs)
         prediction, all_weights = self.forward(inputs, causal=causal)
         denominator = length * self.model_dimension
-        loss = sum(
-            (prediction[i][j] - float(targets[i][j])) ** 2
-            for i in range(length) for j in range(self.model_dimension)
-        ) / denominator
+        try:
+            loss = math.fsum(
+                (prediction[i][j] - float(targets[i][j])) ** 2
+                for i in range(length) for j in range(self.model_dimension)
+            ) / denominator
+        except OverflowError as error:
+            raise FloatingPointError("attention training loss overflowed") from error
+        if not math.isfinite(loss):
+            raise FloatingPointError("attention training loss is not finite")
         output_delta = [
             [2.0 * (prediction[i][j] - float(targets[i][j])) / denominator
              for j in range(self.model_dimension)]
@@ -152,10 +157,6 @@ class MultiHeadSelfAttention:
 
         grad_output_weights = _matmul(_transpose(concatenated), output_delta)
         concat_delta = _matmul(output_delta, _transpose(self.output_weights))
-
-        for i in range(self.model_dimension):
-            for j in range(self.model_dimension):
-                self.output_weights[i][j] -= learning_rate * grad_output_weights[i][j]
 
         input_t = _transpose(inputs)
         scale = math.sqrt(self.head_dimension)
@@ -191,7 +192,24 @@ class MultiHeadSelfAttention:
                 self.key_weights[head],
                 self.value_weights[head],
             )
-            for parameters, gradient in zip(parameter_sets, gradients):
+            for gradient in gradients:
+                if any(not math.isfinite(value) for row in gradient for value in row):
+                    raise FloatingPointError("attention parameter gradient is not finite")
+            if head == 0:
+                all_parameter_gradients = []
+            all_parameter_gradients.append(gradients)
+
+        if any(not math.isfinite(value) for row in grad_output_weights for value in row):
+            raise FloatingPointError("output projection gradient is not finite")
+        # No parameters are changed until every gradient has passed validation.
+        for i in range(self.model_dimension):
+            for j in range(self.model_dimension):
+                self.output_weights[i][j] -= learning_rate * grad_output_weights[i][j]
+        for head, gradients in enumerate(all_parameter_gradients):
+            for parameters, gradient in zip(
+                (self.query_weights[head], self.key_weights[head], self.value_weights[head]),
+                gradients,
+            ):
                 for i in range(self.model_dimension):
                     for j in range(self.head_dimension):
                         parameters[i][j] -= learning_rate * gradient[i][j]

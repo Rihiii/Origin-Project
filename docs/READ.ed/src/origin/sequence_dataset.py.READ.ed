@@ -1,0 +1,7 @@
+# READ.ed
+
+create_next_character_samplesはTokenizerProtocolとテキスト、context_sizeを受け取り、直前context_size個のtoken ID列と次token IDの組を全位置についてlistで返します。tokenizerにencode(text)が必要です。textは文字列、context_sizeはboolを除く正整数でなければなりません。トークン数がcontext_size以下ならValueErrorです。
+
+依存: tokenizer.TokenizerProtocol。
+テスト: python -m unittest tests.test_sequence_dataset -v
+注意: 戻り値をlistに全件保持するため、大規模コーパスには逐次yield型のdata_pipeline.iter_next_character_samplesを使用します。

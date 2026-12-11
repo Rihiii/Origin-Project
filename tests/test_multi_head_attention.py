@@ -44,6 +44,21 @@ class MultiHeadAttentionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MultiHeadSelfAttention(model_dimension=5, num_heads=2)
 
+    def test_train_step_rejects_non_finite_learning_rate_without_mutation(self) -> None:
+        model = MultiHeadSelfAttention(model_dimension=4, num_heads=2, seed=77)
+        before = [row[:] for row in model.output_weights]
+        with self.assertRaises(ValueError):
+            model.train_step(self.inputs, self.inputs, learning_rate=float("nan"))
+        self.assertEqual(model.output_weights, before)
+
+    def test_train_step_rejects_non_finite_loss_without_mutation(self) -> None:
+        model = MultiHeadSelfAttention(model_dimension=4, num_heads=2, seed=78)
+        before = [row[:] for row in model.output_weights]
+        targets = [[1e308, -1e308, 1e308, -1e308] for _ in self.inputs]
+        with self.assertRaises(FloatingPointError):
+            model.train_step(self.inputs, targets)
+        self.assertEqual(model.output_weights, before)
+
     def test_rejects_wrong_input_dimension(self) -> None:
         model = MultiHeadSelfAttention(model_dimension=4, num_heads=2)
         with self.assertRaises(ValueError):
