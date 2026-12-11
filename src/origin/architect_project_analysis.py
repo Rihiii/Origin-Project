@@ -19,8 +19,8 @@ MAX_SOURCE_BYTES = 48_000
 
 def _identifier_tokens(value: str) -> set[str]:
     """Split snake_case, kebab-case, dotted and CamelCase identifiers safely."""
-    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\\1 \\2", value)
-    spaced = re.sub(r"([A-Z])([A-Z][a-z])", r"\\1 \\2", spaced)
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", value)
+    spaced = re.sub(r"([A-Z])([A-Z][a-z])", r"\1 \2", spaced)
     return {token.lower() for token in re.findall(r"[A-Za-z]+|[0-9]+", spaced)}
 
 
