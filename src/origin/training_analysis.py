@@ -5,17 +5,25 @@ import csv
 import html
 import json
 import math
+import os
+import tempfile
 from pathlib import Path
 from typing import Iterable, Mapping, Any
 
 
 def _validated_history(history: Iterable[Mapping[str, Any]]) -> list[dict]:
-    rows = [dict(row) for row in history]
-    if not rows:
-        raise ValueError("training history must not be empty")
-    for index, row in enumerate(rows, start=1):
-        if not isinstance(row.get("epoch"), int) or row["epoch"] <= 0:
+    rows = []
+    previous_epoch = 0
+    for index, item in enumerate(history, start=1):
+        if not isinstance(item, Mapping):
+            raise TypeError(f"history row {index} must be a mapping")
+        row = dict(item)
+        epoch = row.get("epoch")
+        if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch <= 0:
             raise ValueError("each history row needs a positive integer epoch")
+        if epoch <= previous_epoch:
+            raise ValueError("history epochs must be strictly increasing")
+        previous_epoch = epoch
         for key in ("train_loss", "validation_loss", "learning_rate"):
             value = row.get(key)
             if value is not None and (
@@ -25,6 +33,9 @@ def _validated_history(history: Iterable[Mapping[str, Any]]) -> list[dict]:
                 raise ValueError(f"{key} must be a finite number or None")
         if row.get("train_loss") is None:
             raise ValueError("train_loss is required in every history row")
+        rows.append(row)
+    if not rows:
+        raise ValueError("training history must not be empty")
     return rows
 
 
@@ -34,8 +45,13 @@ def analyze_overfitting(
 ) -> dict[str, Any]:
     """最良Validation Loss以降にTrain Lossだけが下がり続けたかを診断する。"""
     rows = _validated_history(history)
-    if min_validation_increase < 0:
-        raise ValueError("min_validation_increase must not be negative")
+    if (
+        isinstance(min_validation_increase, bool)
+        or not isinstance(min_validation_increase, (int, float))
+        or not math.isfinite(min_validation_increase)
+        or min_validation_increase < 0
+    ):
+        raise ValueError("min_validation_increase must be finite and non-negative")
     measured = [
         (index, row) for index, row in enumerate(rows)
         if row.get("validation_loss") is not None
@@ -178,6 +194,8 @@ def save_experiment(
 ) -> dict[str, Any]:
     """1回の学習を比較可能なJSON実験ファイルとして保存する。"""
     rows = _validated_history(history)
+    if metadata is not None and not isinstance(metadata, Mapping):
+        raise TypeError("metadata must be a mapping")
     analysis = analyze_overfitting(rows)
     validation_rows = [row for row in rows if row.get("validation_loss") is not None]
     best = min(validation_rows, key=lambda row: row["validation_loss"]) if validation_rows else None
@@ -194,9 +212,31 @@ def save_experiment(
         },
         "history": rows,
     }
+    # Serialize before touching the destination; JSON NaN/Infinity are forbidden.
+    try:
+        serialized = json.dumps(
+            payload, ensure_ascii=False, indent=2, allow_nan=False
+        )
+    except (TypeError, ValueError) as error:
+        raise ValueError("experiment metadata must contain finite JSON values") from error
+
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=destination.parent,
+            prefix=f".{destination.name}.", suffix=".tmp", delete=False,
+        ) as stream:
+            temporary_path = Path(stream.name)
+            stream.write(serialized)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, destination)
+    except Exception:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
     return payload
 
 
@@ -208,7 +248,19 @@ def load_experiment(path: str | Path) -> dict[str, Any]:
         or payload.get("version") != 1
     ):
         raise ValueError("unsupported ORIGIN experiment format")
-    payload["history"] = _validated_history(payload.get("history", []))
+    try:
+        json.dumps(payload, allow_nan=False)
+    except (TypeError, ValueError) as error:
+        raise ValueError("experiment contains non-finite or invalid JSON values") from error
+    if not isinstance(payload.get("metadata"), dict):
+        raise ValueError("experiment metadata must be an object")
+    if not isinstance(payload.get("summary"), dict):
+        raise ValueError("experiment summary must be an object")
+    if not isinstance(payload.get("history"), list):
+        raise ValueError("experiment history must be a list")
+    payload["history"] = _validated_history(payload["history"])
+    if payload["summary"].get("epochs") != len(payload["history"]):
+        raise ValueError("experiment summary epoch count does not match history")
     return payload
 
 

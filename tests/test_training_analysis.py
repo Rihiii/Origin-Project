@@ -1,6 +1,7 @@
 """Tests for training history analysis and reporting."""
 import tempfile
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -75,6 +76,59 @@ class TrainingAnalysisTests(unittest.TestCase):
         self.assertIn("train_loss", content)
         self.assertIn("validation_loss", content)
         self.assertIn("learning_rate", content)
+
+    def test_history_rejects_boolean_and_non_increasing_epochs(self) -> None:
+        with self.assertRaises(ValueError):
+            analyze_overfitting([{"epoch": True, "train_loss": 1.0}])
+        with self.assertRaises(ValueError):
+            analyze_overfitting([
+                {"epoch": 2, "train_loss": 1.0},
+                {"epoch": 2, "train_loss": 0.8},
+            ])
+        with self.assertRaises(ValueError):
+            analyze_overfitting([
+                {"epoch": 3, "train_loss": 1.0},
+                {"epoch": 1, "train_loss": 0.8},
+            ])
+
+    def test_overfitting_threshold_must_be_finite(self) -> None:
+        with self.assertRaises(ValueError):
+            analyze_overfitting(self.history, min_validation_increase=float("nan"))
+        with self.assertRaises(ValueError):
+            analyze_overfitting(self.history, min_validation_increase=float("inf"))
+
+    def test_save_rejects_non_finite_metadata_without_overwriting(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            path.write_text("keep previous contents", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                save_experiment(self.history, path, {"invalid": float("nan")})
+            self.assertEqual(path.read_text(encoding="utf-8"), "keep previous contents")
+
+    def test_atomic_save_failure_preserves_existing_experiment(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            path.write_text("previous", encoding="utf-8")
+            with mock.patch("src.origin.training_analysis.os.replace", side_effect=OSError("replace failed")):
+                with self.assertRaises(OSError):
+                    save_experiment(self.history, path)
+            self.assertEqual(path.read_text(encoding="utf-8"), "previous")
+            self.assertEqual(list(Path(directory).iterdir()), [path])
+
+    def test_load_rejects_non_finite_metadata_and_inconsistent_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bad.json"
+            payload = {
+                "format": "origin-training-experiment",
+                "version": 1,
+                "metadata": {"invalid": float("inf")},
+                "summary": {"epochs": 1},
+                "history": [{"epoch": 1, "train_loss": 1.0}],
+            }
+            import json
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_experiment(path)
 
     def test_rejects_invalid_history(self) -> None:
         with self.assertRaises(ValueError):
