@@ -96,6 +96,36 @@ Endpoints:
 - `GET /admin/v1/api-keys` — admin-only key inventory and request counts.
 - `POST /admin/v1/api-keys/revoke` — admin-only revocation by key prefix.
 
+## Persistent API conversations and explicit memories
+
+The native Transformer backend now maintains server-side conversation history and
+memory separately for each API key. Data is stored below
+`ORIGIN_API_USER_DATA_DIR` (default: `data/api_users`). Each client directory
+uses a SHA-256 digest of its API key; the raw key is not used as a path.
+
+```powershell
+$env:ORIGIN_API_USER_DATA_DIR = "data/api_users"
+```
+
+The API provides authenticated memory-management endpoints:
+
+- `GET /v1/memories` — list the calling key's saved memories.
+- `POST /v1/memories` — explicitly save a memory. The JSON body accepts
+  `content`, optional `category`, `tags`, and `importance`.
+- `DELETE /v1/memories/{memory_id}` — delete one of the calling key's memories.
+
+Memories are never automatically extracted from chat. They are written only
+through an explicit authenticated memory-creation request. Conversation history
+and memory are isolated per API key. Back up this data directory securely and
+restrict filesystem access to the API service account.
+
+The first persistent conversation integration applies to the native
+`ORIGINEngine` backend. The PyTorch SFT engine continues to use the messages
+provided in each request and does not yet persist server-side conversation
+history or retrieve API memory. The API still does not automatically route
+programming requests through the trusted-test Architect reasoning pipeline;
+that requires a host-supplied task provider and language-specific test harness.
+
 ## Current limitations
 
 - This is the first API foundation, not a public production launch.
