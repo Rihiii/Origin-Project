@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from .instruction_tuning import format_instruction_prompt
 from .memory import MemoryStore
+from .knowledge import KnowledgeStore
 from .tokenizer import EOS_TOKEN, TokenizerProtocol
 
 
@@ -124,8 +125,9 @@ class ConversationSession:
             raise TypeError("memory_store must be a MemoryStore")
         return memory_store.add(content, category=category, importance=importance)
 
-    def _build_prompt(self, user_message: str, memories: list[dict]) -> str:
+    def _build_prompt(self, user_message: str, memories: list[dict], knowledge: list[dict] | None = None) -> str:
         selected = list(self.turns[-self.max_history_turns * 2:])
+        knowledge = knowledge or []
 
         def compose(history):
             sections = [
@@ -133,8 +135,16 @@ class ConversationSession:
             ]
             if memories:
                 sections.append(
-                    "### 参考記憶:\n"
+                    "### 参考記憶（利用者が保存した情報）:\n"
                     + "\n".join(item["content"] for item in memories)
+                )
+            if knowledge:
+                sections.append(
+                    "### 参考知識（回答の根拠候補。質問に関係する場合のみ利用）:\n"
+                    + "\n".join(
+                        f"[{item['id']}] {item['title']}: {item['content']}"
+                        for item in knowledge
+                    )
                 )
             if history:
                 transcript = []
@@ -162,6 +172,8 @@ class ConversationSession:
         *,
         memory_store: MemoryStore | None = None,
         memory_limit: int = 2,
+        knowledge_store: KnowledgeStore | None = None,
+        knowledge_limit: int = 3,
         max_new_tokens: int = 80,
         temperature: float = 0.7,
         top_k: int | None = None,
@@ -182,6 +194,10 @@ class ConversationSession:
             raise ValueError("max_new_tokens must be a non-negative integer")
         if not isinstance(memory_limit, int) or isinstance(memory_limit, bool) or memory_limit < 0:
             raise ValueError("memory_limit must be a non-negative integer")
+        if not isinstance(knowledge_limit, int) or isinstance(knowledge_limit, bool) or knowledge_limit < 0:
+            raise ValueError("knowledge_limit must be a non-negative integer")
+        if knowledge_store is not None and not isinstance(knowledge_store, KnowledgeStore):
+            raise TypeError("knowledge_store must be a KnowledgeStore")
         if not isinstance(stop_sequences, tuple) or any(
             not isinstance(item, str) or not item for item in stop_sequences
         ):
@@ -201,7 +217,11 @@ class ConversationSession:
             memory_store.search(user_message, limit=memory_limit)
             if memory_store is not None and memory_limit else []
         )
-        prompt, history_trimmed = self._build_prompt(user_message, memories)
+        knowledge = (
+            knowledge_store.search(user_message, limit=knowledge_limit)
+            if knowledge_store is not None and knowledge_limit else []
+        )
+        prompt, history_trimmed = self._build_prompt(user_message, memories, knowledge)
         prompt_ids = self.tokenizer.encode(prompt)
         if not prompt_ids:
             raise ValueError("conversation prompt produced no tokens")
@@ -250,6 +270,7 @@ class ConversationSession:
             "answer": answer,
             "prompt": prompt,
             "retrieved_memories": memories,
+            "retrieved_knowledge": knowledge,
             "history_turns": len(self.turns) // 2,
             "context_tokens": min(len(prompt_ids), self.model.context_size),
             "context_capacity": self.model.context_size,
