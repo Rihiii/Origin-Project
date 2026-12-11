@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from api.app import APIKeyStore, _fit_torch_dialogue_prompt, create_app
+from api.app import APIKeyStore, ORIGINEngine, _fit_torch_dialogue_prompt, create_app
 
 
 class FakeEngine:
@@ -80,6 +80,53 @@ class ORIGINAPITests(unittest.TestCase):
                 client.close()
         self.assertEqual(response.status_code, 503)
         self.assertIn("not configured", response.json()["detail"])
+
+    def test_verified_architect_endpoint_uses_host_catalog_and_per_key_stores(self):
+        catalog_path = Path(self.temp_dir.name) / "trusted_tasks.jsonl"
+        trusted = {
+            "id": "python-add", "language": "python", "category": "fundamentals",
+            "difficulty": "easy", "task_type": "implementation",
+            "prompt": "Implement add(a, b).",
+            "starter_code": "def add(a, b):\\n    pass\\n",
+            "tests": "HOST_TRUSTED_TEST_SOURCE",
+        }
+        catalog_path.write_text(json.dumps(trusted) + "\\n", encoding="utf-8")
+        class Model:
+            vocabulary_size = 32
+            context_size = 2048
+        class Tokenizer:
+            def encode(self, value): return list(value)
+        engine = object.__new__(ORIGINEngine)
+        engine.model = Model()
+        engine.tokenizer = Tokenizer()
+        engine._inference_lock = __import__("threading").Lock()
+        observed = {}
+        def handler_factory(model, tokenizer, **kwargs):
+            def handler(message, *, language, history):
+                supplied = kwargs["task_provider"](message, language=language, history=history)
+                observed["tests"] = supplied["tests"]
+                observed["prompt"] = supplied["prompt"]
+                observed["memory_store"] = kwargs["memory_store"]
+                return {"verified": False, "execution_status": "sandbox_unavailable"}
+            return handler
+        with patch.dict(os.environ, {
+            "ORIGIN_ARCHITECT_TASKS_PATH": str(catalog_path),
+            "ORIGIN_API_USER_DATA_DIR": str(Path(self.temp_dir.name) / "api_users"),
+        }):
+            client = TestClient(create_app(engine=engine, key_store=self.store, architect_handler_factory=handler_factory))
+            try:
+                response = client.post(
+                    "/v1/architect/solve",
+                    headers={"Authorization": f"Bearer {self.key}"},
+                    json={"task_id": "python-add", "message": "also handle negatives"},
+                )
+            finally:
+                client.close()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(observed["tests"], "HOST_TRUSTED_TEST_SOURCE")
+        self.assertIn("also handle negatives", observed["prompt"])
+        self.assertIsNotNone(observed["memory_store"])
+        self.assertFalse(response.json()["data"]["verified"])
 
     def test_chat_requires_api_key(self):
         response = self.client.post(
