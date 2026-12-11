@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 _REFERENCE_PATTERNS = tuple(re.compile(pattern, re.IGNORECASE) for pattern in (
-    r"(?:とは何|とは|の意味|意味は|定義|何ですか|何？|何\?|教えて|説明して)",
+    r"(?:とは何|とは|について|の意味|意味は|定義|何ですか|何？|何\?|教えて|説明して)",
     r"(?:仕様|文法|構文|API|ライブラリ|コマンド|公式(?:情報|ドキュメント)?)",
     r"\b(?:what is|define|definition|meaning|syntax|documentation|api|library|command)\b",
     r"\b(?:latest|current version|official documentation|reference)\b",
