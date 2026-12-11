@@ -112,6 +112,13 @@ class OriginAssistantTests(unittest.TestCase):
         self.assertEqual(seen["settings"]["max_new_tokens"], 24)
         self.assertIn("自動コンパイル・実行・テストされていません", result["verification_note"])
 
+    def test_basic_architect_rejects_non_finite_temperature(self):
+        for value in (float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(temperature=value), self.assertRaises(ValueError):
+                create_architect_handler(
+                    self.model, self.tokenizer, temperature=value
+                )
+
     def test_model_backed_architect_factory_validates_generation_limits(self):
         with self.assertRaises(ValueError):
             create_architect_handler(self.model, self.tokenizer, max_new_tokens=0)

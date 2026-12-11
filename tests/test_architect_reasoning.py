@@ -16,6 +16,22 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
             model_dimension=4, num_heads=2, seed=13,
         )
 
+    def test_rejects_non_finite_temperature_and_timeout(self):
+        for value in (float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(temperature=value), self.assertRaises(ValueError):
+                create_reasoning_architect_handler(
+                    self.model, self.tokenizer,
+                    task_provider=lambda *args, **kwargs: {},
+                    temperature=value,
+                )
+        for value in (float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(timeout_seconds=value), self.assertRaises(ValueError):
+                create_reasoning_architect_handler(
+                    self.model, self.tokenizer,
+                    task_provider=lambda *args, **kwargs: {},
+                    timeout_seconds=value,
+                )
+
     def test_plans_compares_candidates_and_returns_verified_project(self):
         generated_prompts = []
         evaluations = []

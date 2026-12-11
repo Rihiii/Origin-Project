@@ -7,6 +7,7 @@ router while sharing one persistent transcript.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+import math
 from typing import Any
 
 from .conversation import ConversationSession
@@ -36,8 +37,9 @@ def create_architect_handler(
         raise TypeError("generator must be callable")
     if not isinstance(max_new_tokens, int) or isinstance(max_new_tokens, bool) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be an integer between 1 and 8192")
-    if not isinstance(temperature, (int, float)) or isinstance(temperature, bool) or temperature < 0:
-        raise ValueError("temperature must be a non-negative number")
+    if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
+            or not math.isfinite(temperature) or temperature < 0):
+        raise ValueError("temperature must be a finite non-negative number")
     if top_k is not None and (
         not isinstance(top_k, int) or isinstance(top_k, bool) or top_k <= 0
         or top_k > model.vocabulary_size

@@ -7,6 +7,7 @@ never treated as independent evidence.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -98,8 +99,9 @@ def create_reasoning_architect_handler(
         raise TypeError("lesson_store must be an ArchitectLessonStore, path, or None")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be between 1 and 8192")
-    if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or temperature < 0:
-        raise ValueError("temperature must be non-negative")
+    if (isinstance(temperature, bool) or not isinstance(temperature, (int, float))
+            or not math.isfinite(temperature) or temperature < 0):
+        raise ValueError("temperature must be finite and non-negative")
     if top_k is not None and (
         isinstance(top_k, bool) or not isinstance(top_k, int)
         or top_k < 1 or top_k > model.vocabulary_size
@@ -107,8 +109,9 @@ def create_reasoning_architect_handler(
         raise ValueError("top_k must be between 1 and model vocabulary size")
     if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
         raise TypeError("seed must be an integer or None")
-    if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or timeout_seconds <= 0:
-        raise ValueError("timeout_seconds must be positive")
+    if (isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
+        raise ValueError("timeout_seconds must be finite and positive")
 
     harness_names = {
         "python": TEST_PREFIX + "test_project.py",

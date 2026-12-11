@@ -2,7 +2,7 @@
 
 モデル接続型Architectハンドラーの計画、候補比較、ホスト評価、修復知識の再利用を検証します。
 
-確認項目: 複数候補の生成とホスト評価合格候補の採用、推論計画・言語別ガイダンス・Adversarial Reviewer用プロンプト、検証済み修復知識の保存と次タスクでの再利用、task_provider等の境界条件。
+確認項目: 複数候補の生成とホスト評価合格候補の採用、推論計画・言語別ガイダンス・Adversarial Reviewer用プロンプト、検証済み修復知識の保存と次タスクでの再利用、task_provider等の境界条件。temperature・timeoutのNaN、Infinity、bool拒否。
 
 実行: python -m unittest tests.test_architect_reasoning -v
 依存: unittest、tempfile、pathlib、json、Tokenizer・TransformerLanguageModel、architect_reasoning、architect_lessons。
