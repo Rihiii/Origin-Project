@@ -1,0 +1,11 @@
+# READ.ed — src/origin/reasoning_self_improvement.py
+
+ORIGINの推論ベンチマーク失敗から改善候補を作り、検証証拠に基づいて候補の適格性を判定するオーケストレーション層です。自身で重みを学習したり候補をデプロイしたりはしません。
+
+主なAPI: run_reasoning_improvement_cycle(baseline_report, tasks, candidate_generator, ...)は完全なvalidationベンチマークを基準に失敗課題を抽出し、期待解答を含めない診断情報とレビュアーの指摘をcandidate_generatorへ渡します。候補数を上限内に制限し、同一の固定validation task setで作られた候補レポートをreasoning_promotionのゲートで評価します。提案は任意でJSONLへ保存できます。
+
+候補にはcandidate_id、change_summary、candidate_reportが必要です。結果はeligible / rejected等の状態、理由、ハッシュ、比較結果を含みます。適格候補も人間レビュー待ちであり、自動有効化されません。
+
+依存: reasoning_feedback、reasoning_promotion、hashlib、json。
+テスト: python -m unittest tests.test_reasoning_self_improvement -v
+注意: generatorが提示する候補レポートの真正性は別の実行・評価基盤で確保する必要があります。validationのみで候補選定し、最終リリース前には未使用testと人間レビューが必要です。

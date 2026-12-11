@@ -1,0 +1,11 @@
+# READ.ed — src/origin/training_gate.py
+
+モデル学習をvalidation lossの改善で採否判定し、不採用時にモデル状態をロールバックする品質ゲートです。
+
+主なAPI: train_with_quality_gate(model, train_samples, validation_samples, ...)は学習前validation lossを記録し、モデル状態をdeep copyで退避して学習を実行します。学習後のvalidation lossが指定min_improvementを超えて改善した場合のみ採用し、必要ならTokenizerとともにcheckpointを保存します。不採用または例外時はmodel.__dict__を退避状態へ戻します。任意でexperiment_registryへ監査ログを記録します。
+
+入力は(context token IDs, target token ID)の列です。trainとvalidationは空であってはならず、checkpoint_path指定時はtokenizerが必須です。
+
+依存: copy、collections.abc、pathlib、experiment_registry（監査ログ指定時に遅延import）。
+テスト: python -m unittest tests.test_training_gate -v
+注意: validation loss改善は与えられたデータへの適合度を示すだけで、事実性・安全性・汎化性能を保証しません。test splitを学習やモデル選択に使わないでください。

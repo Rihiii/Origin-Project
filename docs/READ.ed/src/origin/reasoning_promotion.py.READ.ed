@@ -1,0 +1,11 @@
+# READ.ed — src/origin/reasoning_promotion.py
+
+ORIGINの推論チェックポイントをvalidationベンチマーク結果で比較し、昇格候補として適格かを判定する証拠ゲートです。重みのコピーや有効化、デプロイは実行しません。
+
+API: evaluate_reasoning_checkpoint_promotion(baseline, candidate, minimum_improvement, maximum_regressions, minimum_tasks)はreasoning_benchmarkの比較結果を使い、validation splitのみ許可します。両チェックポイントのSHA-256が存在して異なること、十分な課題数、必要なpass rate改善、許容回帰数以内であることを確認します。
+
+出力にはeligible_for_promotion / rejected、task setとcheckpointのハッシュ、pass rate差、改善・回帰・不変課題、判定理由、ポリシー、制約を含みます。
+
+依存: reasoning_benchmark.compare_reasoning_benchmarks。
+テスト: python -m unittest tests.test_reasoning_promotion -v
+注意: 適格判定は自動デプロイ許可ではありません。固定validation課題集合での結果に限られ、リリース前には未使用test評価と人間レビューが必要です。ハッシュはファイル識別子であり、評価器がその重みを実際にロードした証明ではありません。
