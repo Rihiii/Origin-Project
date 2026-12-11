@@ -1,0 +1,13 @@
+# READ.ed — src/origin/architect_intake.py
+
+Architect Intakeは自然文のソフトウェア依頼を構造化計画へ変換する受付モジュールです。
+
+主なAPI:
+- build_architect_intake_prompt: 依頼文・対象言語・制約・既存プロジェクト情報から、入力を非信頼データとして扱う計画プロンプトを生成します。
+- parse_architect_intake: モデル出力JSONの必須項目、配列件数、文字数、作成予定ファイルの相対パスと重複を検証します。
+
+出力計画は draft_unverified として明示され、実行・検証済みとは扱いません。Python、Java、C#、C++に対応します。絶対パス、ドライブ指定、..、.git領域、重複パスを拒否します。
+
+依存: Python標準ライブラリ json、typing。
+テスト: python -m unittest tests.test_architect_intake -v
+注意: 入力の非信頼ラベル付けはプロンプトインジェクション完全防止を保証しません。実行権限と信頼済みテストはホスト側で管理します。

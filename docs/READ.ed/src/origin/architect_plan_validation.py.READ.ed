@@ -1,0 +1,9 @@
+# READ.ed — src/origin/architect_plan_validation.py
+
+Architect Plan Validationは実装計画がコード生成へ渡る前に構造とサイズを検証します。
+
+API: validate_architect_reasoning_plan(value)。objective、constraints、unknowns、acceptance_criteria、stepsを検証し、前後空白を除去した辞書を返します。objectiveは最大2000文字、constraintsは0〜40件、unknownsは0〜30件、acceptance_criteriaとstepsは各1〜40件です。各要素は空でない最大2000文字の文字列です。
+
+依存: collections.abc.Mapping、typing。
+関連テスト: tests/test_architect_languages.py。実行: python -m unittest tests.test_architect_languages -v
+注意: 構造検証であり、計画の妥当性や実装の正しさを証明しません。

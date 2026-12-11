@@ -1,0 +1,11 @@
+# READ.ed — src/origin/architect_benchmark.py
+
+Architect BenchmarkはPython解答群をサンドボックス評価し、再現性のあるレポートを作成・比較します。
+
+主なAPI: run_architect_benchmarkは単一ファイルPython課題を評価し、課題セット・解答・チェックポイントのSHA-256、合格率、カテゴリ・難易度・タスク種別の内訳を返します。compare_architect_benchmarksはレポートを比較し、write_benchmark_reportとload_benchmark_reportは保存・読み込みを担当します。Torchチェックポイント用の別ベンチマーク関数もあります。
+
+evaluation_splitはvalidationまたはtestのみ。通常関数はPython単一ファイル専用で、多言語・複数ファイルは別関数を使います。timeoutは有限かつ上限内である必要があります。欠落解答やsandbox_unavailableは完全な評価とみなしません。
+
+依存: hashlib、json、math、datetime、pathlib、code_tasks、sandbox_runner。
+テスト: python -m unittest tests.test_architect_benchmark -v
+注意: スコアは与えたテスト範囲のみを測定します。validationは開発用、最終testは候補確定後に実施します。
