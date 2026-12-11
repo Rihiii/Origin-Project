@@ -413,7 +413,7 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
                 "public class Main {\n"
                 "  // MathUtil should not be counted from this comment\n"
                 "  public MathUtil Build() {\n"
-                "    var label = \\"MathUtil\\";\n"
+                "    var label = \"MathUtil\";\n"
                 "    return new MathUtil();\n"
                 "  }\n"
                 "}\n"
