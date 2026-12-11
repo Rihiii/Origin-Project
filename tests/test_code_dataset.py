@@ -116,9 +116,9 @@ class CodeDatasetPreparationTests(unittest.TestCase):
     def test_polyglot_seed_dataset_contains_all_languages_as_unreviewed_drafts(self):
         repository_root = Path(__file__).resolve().parents[1]
         records = load_source_code_tasks(repository_root / "data/architect_tasks/polyglot_source.jsonl")
-        self.assertEqual(len(records), 12)
+        self.assertEqual(len(records), 32)
         self.assertEqual({item["language"] for item in records}, {"python", "java", "csharp", "cpp"})
-        self.assertTrue(all(item["provenance"]["review_status"] == "draft" for item in records))
+        self.assertTrue(all(item["provenance"]["review_status"] == "draft_requires_human_review" for item in records))
         self.assertEqual(sum(item["category"] == "multi_file" for item in records), 4)
 
     def test_multilingual_seed_splits_are_created_but_training_export_is_blocked(self):
@@ -127,7 +127,7 @@ class CodeDatasetPreparationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             report = prepare_code_task_splits(source, root / "splits", seed=42)
-            self.assertEqual(report["source_tasks"], 12)
+            self.assertEqual(report["source_tasks"], 32)
             self.assertFalse(report["ready_for_training_review"])
             self.assertTrue(any("not_reviewed" in warning for warning in report["warnings"]))
             with self.assertRaisesRegex(ValueError, "not approved for training"):
