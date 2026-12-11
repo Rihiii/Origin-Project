@@ -3,10 +3,35 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from src.origin.reasoning_policy import classify_response_mode
+
 from src.origin import (
     CharacterTokenizer, ConversationSession, MemoryStore, KnowledgeStore,
     TransformerLanguageModel,
 )
+
+
+class ReasoningPolicyTests(unittest.TestCase):
+    def test_reasoning_intent_has_priority_over_reference_cues(self):
+        self.assertEqual(
+            classify_response_mode("Pythonの関数について、なぜこの設計が適切か考察して"),
+            "reasoning",
+        )
+
+    def test_explicit_definition_request_uses_reference_mode(self):
+        self.assertEqual(
+            classify_response_mode("Pythonの関数とは何ですか？"),
+            "reference",
+        )
+
+    def test_casual_chat_does_not_trigger_retrieval(self):
+        self.assertEqual(classify_response_mode("こんにちは！"), "conversation")
+
+    def test_empty_or_invalid_message_is_rejected(self):
+        with self.assertRaises(ValueError):
+            classify_response_mode(" ")
+        with self.assertRaises(ValueError):
+            classify_response_mode(None)
 
 
 class ConversationSessionTests(unittest.TestCase):
