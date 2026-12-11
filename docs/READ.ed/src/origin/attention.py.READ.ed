@@ -1,0 +1,14 @@
+# READ.ed
+
+Scaled Dot-Product AttentionとSin/Cos位置エンコーディングを提供します。scaled_dot_product_attentionはquery/key/value行列を受け取り、Attention出力と各query位置の重みを返します。causal=Trueでは未来位置への参照をマスクし、自己Attentionの同じ系列長を要求します。
+
+主要関数:
+- positional_encoding(sequence_length, model_dimension): [sequence, dimension]形状の位置ベクトルを生成。
+- scaled_dot_product_attention(query, key, value, causal=False): 内積をsqrt(key_dimension)でスケーリングし、softmax重みでvalueを加重和します。
+- _validate_matrix: 非空・矩形・数値型・有限値を検証する内部関数。
+
+数値安定性: softmax前に最大scoreを引き、加算にはmath.fsumを利用します。内積計算でオーバーフローまたは非有限scoreが発生した場合はFloatingPointErrorを送出します。出力も有限値であることを確認します。NaN/Infinity、bool、文字列などの入力値は拒否します。
+
+依存: Python標準ライブラリmath、collections.abc。
+テスト: python -m unittest tests.test_attention -v
+注意: この実装は小規模系列向けの標準ライブラリ実装です。GPU最適化や大規模テンソル処理は提供しません。
