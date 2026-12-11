@@ -168,6 +168,18 @@ def analyze_architect_project(language: str, files: Mapping[str, str]) -> dict:
     if total > MAX_SOURCE_BYTES:
         raise ValueError(f"project exceeds {MAX_SOURCE_BYTES} source bytes")
     graph, unresolved = _analyze(language, sources)
+    symbol_analysis = (
+        _python_symbol_analysis(sources)
+        if language == "python"
+        else {
+            "language": language,
+            "status": "not_supported",
+            "definitions": [],
+            "dependencies": [],
+            "unresolved": [],
+            "analysis_method": "AST-based symbol analysis is currently implemented for Python only.",
+        }
+    )
     dependents: dict[str, set[str]] = defaultdict(set)
     for source, targets in graph.items():
         for target in targets:
@@ -179,7 +191,8 @@ def analyze_architect_project(language: str, files: Mapping[str, str]) -> dict:
         "dependents": {path: sorted(dependents.get(path, set())) for path in sorted(graph)},
         "unresolved_external_references": {path: sorted(values) for path, values in sorted(unresolved.items()) if values},
         "dependency_cycles": _cycles(graph),
-        "analysis_limits": "Static text heuristics only; dynamic imports, reflection, macros, generated code and semantic references may be missed.",
+        "symbol_analysis": symbol_analysis,
+        "analysis_limits": "File dependencies use static heuristics; Python symbol analysis uses AST and explicit imports. Dynamic imports, reflection, macros, generated code and semantic references may be missed.",
     }
 
 
@@ -372,6 +385,8 @@ def analyze_architect_symbol_impact(
     unsupported status rather than pretending regex matches are semantic analysis.
     """
     language = normalize_language(language)
+    old_project = analyze_architect_project(language, before)
+    new_project = analyze_architect_project(language, after)
     if language != "python":
         return {
             "language": language,
@@ -381,12 +396,10 @@ def analyze_architect_symbol_impact(
             "affected_files": [],
             "analysis_method": "Symbol-level semantic analysis is currently implemented for Python only.",
         }
-    old_report = _python_symbol_analysis({
-        path: source for path, source in before.items() if not path.startswith(TEST_PREFIX)
-    })
-    new_report = _python_symbol_analysis({
-        path: source for path, source in after.items() if not path.startswith(TEST_PREFIX)
-    })
+    old_sources = {path: before[path] for path in old_project["files"]}
+    new_sources = {path: after[path] for path in new_project["files"]}
+    old_report = _python_symbol_analysis(old_sources)
+    new_report = _python_symbol_analysis(new_sources)
 
     def index(report: dict) -> dict[tuple[str, str, str], str]:
         return {
@@ -412,7 +425,14 @@ def analyze_architect_symbol_impact(
         target_key = (
             dependency["target_file"], dependency["target_symbol"],
         )
-        if any((file, name) == target_key for file, name, _kind in changed_keys):
+        exact_symbol_changed = any(
+            (file, name) == target_key for file, name, _kind in changed_keys
+        )
+        imported_module_changed = (
+            dependency["import_kind"] == "module_import"
+            and any(file == dependency["target_file"] for file, _name, _kind in changed_keys)
+        )
+        if exact_symbol_changed or imported_module_changed:
             affected.add((
                 dependency["source_file"], dependency["source_symbol"],
                 dependency["target_file"], dependency["target_symbol"],
