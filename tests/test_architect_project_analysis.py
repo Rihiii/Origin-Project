@@ -2,6 +2,7 @@
 import unittest
 
 from src.origin.architect_project_analysis import (
+    _identifier_tokens,
     analyze_architect_change_impact,
     analyze_architect_project,
     analyze_architect_symbol_impact,
@@ -11,6 +12,12 @@ from src.origin.architect_project_analysis import (
 
 
 class ArchitectProjectAnalysisTests(unittest.TestCase):
+    def test_identifier_tokenizer_handles_snake_kebab_dot_camel_and_digits(self):
+        self.assertEqual(
+            _identifier_tokens("HTTPClient.retry-limit_v2"),
+            {"http", "client", "retry", "limit", "v", "2"},
+        )
+
     def test_python_import_graph_and_transitive_dependents(self):
         before = {
             "app/__init__.py": "",
@@ -79,6 +86,48 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         ))
         self.assertIn("app/service.py", impact["affected_files"])
 
+    def test_python_symbol_impact_traces_transitive_callers_and_cycles_safely(self):
+        before = {
+            "core.py": "def calculate():\n    return 1\n",
+            "service.py": (
+                "from core import calculate\n"
+                "def execute():\n    return calculate()\n"
+            ),
+            "api.py": (
+                "from service import execute\n"
+                "def endpoint():\n    return execute()\n"
+            ),
+        }
+        after = dict(before)
+        after["core.py"] = "def calculate():\n    return 2\n"
+        impact = analyze_architect_symbol_impact("python", before, after)
+        self.assertEqual(impact["transitive_affected_files"], ["api.py", "service.py"])
+        self.assertEqual(
+            impact["transitive_affected_symbols"],
+            [
+                {"file": "api.py", "symbol": "endpoint", "minimum_depth": 2},
+                {"file": "service.py", "symbol": "execute", "minimum_depth": 1},
+            ],
+        )
+        self.assertTrue(any(
+            [node["symbol"] for node in chain["chain"]]
+            == ["calculate", "execute", "endpoint"]
+            for chain in impact["impact_chains"]
+        ))
+        self.assertFalse(impact["impact_analysis_limits"]["truncated"])
+
+        cyclic_before = {
+            "a.py": "from b import second\ndef first():\n    return second()\n",
+            "b.py": "from a import first\ndef second():\n    return first()\n",
+        }
+        cyclic_after = dict(cyclic_before)
+        cyclic_after["a.py"] = (
+            "from b import second\ndef first():\n    return second() + 1\n"
+        )
+        cyclic = analyze_architect_symbol_impact("python", cyclic_before, cyclic_after)
+        self.assertIn("b.py", cyclic["transitive_affected_files"])
+        self.assertLessEqual(len(cyclic["impact_chains"]), 4)
+
     def test_python_import_alias_does_not_leak_between_function_scopes(self):
         report = analyze_architect_symbols("python", {
             "core.py": "def run():\n    return 1\n",
@@ -123,7 +172,7 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertIn("client.py", file_impact["requires_regression_tests"])
         self.assertEqual(file_impact["symbol_impact"]["status"], "analyzed")
 
-    def test_symbol_impact_validates_paths_and_reports_unsupported_languages(self):
+    def test_symbol_impact_validates_paths_and_analyzes_java_lexically(self):
         with self.assertRaises(ValueError):
             analyze_architect_symbol_impact(
                 "python", {"../escape.py": "def f(): pass"},
@@ -132,9 +181,13 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         report = analyze_architect_symbol_impact(
             "java", {"A.java": "class A {}"}, {"A.java": "class A { int x; }"}
         )
-        self.assertEqual(report["status"], "not_supported")
+        self.assertEqual(report["status"], "analyzed")
+        self.assertTrue(any(
+            item["name"] == "A" and item["change"] == "modified"
+            for item in report["changed_symbols"]
+        ))
         project = analyze_architect_project("java", {"A.java": "class A {}"})
-        self.assertEqual(project["symbol_analysis"]["status"], "not_supported")
+        self.assertEqual(project["symbol_analysis"]["status"], "analyzed")
 
     def test_regression_test_prioritization_orders_relevant_tests_but_requires_full_suite(self):
         test_source = (
@@ -276,10 +329,13 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(impact["affected_files"], ["service.py"])
         self.assertEqual(impact["affected_symbols"][0]["symbol"], "run")
 
-    def test_symbol_analysis_declares_unsupported_languages_without_guessing(self):
+    def test_symbol_analysis_extracts_java_type_declarations(self):
         report = analyze_architect_symbols("java", {"Main.java": "class Main {}"})
-        self.assertEqual(report["status"], "not_supported")
-        self.assertEqual(report["definitions"], [])
+        self.assertEqual(report["status"], "analyzed")
+        self.assertTrue(any(
+            item["name"] == "Main" and item["kind"] == "class"
+            for item in report["definitions"]
+        ))
 
     def test_regression_test_prioritization_uses_changed_symbol_names(self):
         test_source = (
@@ -339,6 +395,126 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(impact["added_files"], ["new.py"])
         self.assertEqual(impact["removed_files"], ["old.py"])
         self.assertEqual(impact["affected_dependents"], [])
+
+
+    def test_regression_test_prioritization_splits_compound_identifiers(self):
+        report = select_architect_regression_tests(
+            "python",
+            "def test_calculate_boundary():\n    assert True\n"
+            "def test_HTTPClient_retry_limit():\n    assert True\n"
+            "def test_unrelated():\n    assert True\n",
+            symbol_impact={
+                "changed_symbols": [
+                    {"name": "calculate", "kind": "function"},
+                    {"name": "HTTPClient", "kind": "class"},
+                ]
+            },
+        )
+        self.assertEqual(report["status"], "prioritized")
+        self.assertEqual(
+            [item["name"] for item in report["priority_tests"]],
+            ["test_HTTPClient_retry_limit", "test_calculate_boundary"],
+        )
+        self.assertTrue(report["must_run_full_suite"])
+
+
+
+    def test_java_symbol_analysis_finds_types_methods_and_lexical_references(self):
+        report = analyze_architect_symbols("java", {
+            "src/app/MathUtil.java": (
+                "package app;\n"
+                "public class MathUtil {\n"
+                "  public int add(int a, int b) { return a + b; }\n"
+                "}\n"
+            ),
+            "src/app/Main.java": (
+                "package app;\n"
+                "public class Main {\n"
+                "  public MathUtil create() { return new MathUtil(); }\n"
+                "}\n"
+            ),
+        })
+        self.assertEqual(report["status"], "analyzed")
+        self.assertTrue(any(
+            item["file"] == "src/app/MathUtil.java" and item["name"] == "MathUtil"
+            and item["kind"] == "class" for item in report["definitions"]
+        ))
+        self.assertTrue(any(
+            item["file"] == "src/app/MathUtil.java" and item["name"] == "add"
+            for item in report["definitions"]
+        ))
+        self.assertTrue(any(
+            item["source_file"] == "src/app/Main.java"
+            and item["target_symbol"] == "MathUtil"
+            for item in report["dependencies"]
+        ))
+        self.assertTrue(any(
+            item["source_file"] == "src/app/Main.java"
+            and item["source_symbol"] == "create"
+            and item["target_symbol"] == "MathUtil"
+            and item["kind"] == "lexical_call_candidate"
+            for item in report["dependencies"]
+        ))
+
+    def test_csharp_symbol_analysis_ignores_comments_and_string_literals(self):
+        report = analyze_architect_symbols("csharp", {
+            "Core/MathUtil.cs": (
+                "namespace App.Core;\n"
+                "public class MathUtil {\n"
+                "  public int Add(int a, int b) { return a + b; }\n"
+                "}\n"
+            ),
+            "App/Main.cs": (
+                "using App.Core;\n"
+                "public class Main {\n"
+                "  // MathUtil should not be counted from this comment\n"
+                "  public MathUtil Build() {\n"
+                "    var label = \"MathUtil\";\n"
+                "    return new MathUtil();\n"
+                "  }\n"
+                "}\n"
+            ),
+        })
+        self.assertEqual(report["status"], "analyzed")
+        self.assertTrue(any(item["name"] == "Add" for item in report["definitions"]))
+        self.assertTrue(any(
+            item["source_file"] == "App/Main.cs"
+            and item["target_file"] == "Core/MathUtil.cs"
+            and item["target_symbol"] == "MathUtil"
+            for item in report["dependencies"]
+        ))
+        self.assertEqual(report["dependencies"][0]["kind"], "lexical_identifier_reference")
+        self.assertTrue(any(
+            item["source_file"] == "App/Main.cs"
+            and item["source_symbol"] == "Build"
+            and item["kind"] == "lexical_call_candidate"
+            and item["column"] > 0
+            for item in report["dependencies"]
+        ))
+
+    def test_cpp_symbol_analysis_tracks_structs_functions_and_changed_symbols(self):
+        before = {
+            "include/math.hpp": "struct MathBox { int value; };\nint add(int a, int b);\n",
+            "src/main.cpp": '#include "math.hpp"\nint run() { MathBox box; return add(1, 2); }\n',
+        }
+        after = dict(before)
+        after["include/math.hpp"] = (
+            "struct MathBox { int value; };\n"
+            "int add(int a, int b) { return a + b + 1; }\n"
+        )
+        report = analyze_architect_symbols("cpp", after)
+        self.assertEqual(report["status"], "analyzed")
+        self.assertTrue(any(
+            item["name"] == "MathBox" and item["kind"] == "struct"
+            for item in report["definitions"]
+        ))
+        impact = analyze_architect_symbol_impact("cpp", before, after)
+        self.assertEqual(impact["status"], "analyzed")
+        self.assertTrue(any(
+            item["name"] == "add" and item["change"] == "added"
+            for item in impact["changed_symbols"]
+        ))
+        self.assertIn("src/main.cpp", impact["affected_files"])
 
 
 if __name__ == "__main__":
