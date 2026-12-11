@@ -490,5 +490,78 @@ class TransformerLanguageModelTests(unittest.TestCase):
             model.train([], epochs=1)
 
 
+    def test_checkpoint_save_rejects_non_finite_parameters_without_overwriting(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, seed=401,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin.json"
+            checkpoint.write_text("previous-valid-checkpoint", encoding="utf-8")
+            model.output_biases[0] = float("nan")
+            with self.assertRaises(ValueError):
+                model.save_checkpoint(checkpoint, self.tokenizer)
+            self.assertEqual(
+                checkpoint.read_text(encoding="utf-8"),
+                "previous-valid-checkpoint",
+            )
+            self.assertEqual(list(Path(directory).glob(".origin.json.*.tmp")), [])
+
+    def test_checkpoint_load_rejects_non_finite_parameters(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, seed=409,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin.json"
+            model.save_checkpoint(checkpoint, self.tokenizer)
+            payload = json.loads(checkpoint.read_text(encoding="utf-8"))
+            payload["parameters"]["output_biases"][0] = float("inf")
+            checkpoint.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "non-finite"):
+                TransformerLanguageModel.load_checkpoint(checkpoint)
+
+    def test_checkpoint_atomic_replace_failure_preserves_previous_file(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, seed=419,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin.json"
+            checkpoint.write_text("previous-valid-checkpoint", encoding="utf-8")
+            with patch(
+                "src.origin.transformer_language_model.os.replace",
+                side_effect=OSError("simulated disk failure"),
+            ):
+                with self.assertRaisesRegex(OSError, "simulated"):
+                    model.save_checkpoint(checkpoint, self.tokenizer)
+            self.assertEqual(
+                checkpoint.read_text(encoding="utf-8"),
+                "previous-valid-checkpoint",
+            )
+            self.assertEqual(list(Path(directory).glob(".origin.json.*.tmp")), [])
+
+    def test_model_rejects_non_finite_learning_rate(self) -> None:
+        with self.assertRaises(ValueError):
+            TransformerLanguageModel(
+                self.tokenizer.vocabulary_size,
+                context_size=3,
+                model_dimension=4,
+                num_heads=2,
+                learning_rate=float("nan"),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

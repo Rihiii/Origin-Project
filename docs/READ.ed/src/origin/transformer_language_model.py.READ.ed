@@ -1,0 +1,11 @@
+# READ.ed
+
+TransformerLanguageModelは文字列／トークン列から次トークンを予測するORIGINの小型Transformer言語モデルです。Embedding、位置エンコーディング、複数の因果TransformerBlock、語彙Softmax headを持ち、SGD／Adam、ミニバッチ、validation監視、早期終了、チェックポイント保存・復元を提供します。
+
+主要API: predict_proba / predict_nextで予測、evaluate / evaluate_lossで重みを変更せず評価、trainでミニバッチ学習、train_streamingで再反復可能なバッチ列を学習、fitでvalidation lossを監視して学習率低下・early stopping・best parameter復元を行います。resize_vocabularyは既存IDを維持して語彙を拡張します。save_checkpoint / load_checkpointはTokenizer・全Block・optimizer状態・乱数状態を保存／復元します。
+
+CheckpointはJSON形式です。保存時は同じディレクトリに一時ファイルを書き、flush/fsync後にos.replaceで原子的に置換します。NaN/Infinityを含む値は保存・復元時に拒否します。既存checkpointは置換が成功するまで維持されます。
+
+依存: Python標準ライブラリ、attention、tokenizer、transformer_block、multi_head_attention。TokenizerはCharacter/BPE/Byte-BPEに対応します。
+テスト: python -m unittest tests.test_transformer_language_model -v
+注意: 現状はPython標準ライブラリ中心の教育・研究用実装で、GPU高速化・分散学習・大規模LLM相当の性能を意味しません。validation lossは汎化・事実性・安全性の証明ではありません。

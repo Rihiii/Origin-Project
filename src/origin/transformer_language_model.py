@@ -9,7 +9,9 @@ import codecs
 import copy
 import json
 import math
+import os
 import random
+import tempfile
 from pathlib import Path
 from collections.abc import Callable, Iterable, Sequence
 
@@ -38,8 +40,8 @@ class TransformerLanguageModel:
             raise ValueError("context_size and model_dimension must be positive")
         if model_dimension % num_heads:
             raise ValueError("model_dimension must be divisible by num_heads")
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
+        if not math.isfinite(learning_rate) or learning_rate <= 0:
+            raise ValueError("learning_rate must be finite and positive")
         if num_layers <= 0:
             raise ValueError("num_layers must be positive")
 
@@ -659,9 +661,31 @@ class TransformerLanguageModel:
         }
         destination = Path(path)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        serialized = json.dumps(
+            payload, ensure_ascii=False, indent=2, allow_nan=False
         )
+        temporary_path: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=destination.parent,
+                prefix=f".{destination.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as temporary_file:
+                temporary_path = temporary_file.name
+                temporary_file.write(serialized)
+                temporary_file.flush()
+                os.fsync(temporary_file.fileno())
+            os.replace(temporary_path, destination)
+            temporary_path = None
+        finally:
+            if temporary_path is not None:
+                try:
+                    os.unlink(temporary_path)
+                except FileNotFoundError:
+                    pass
 
     @classmethod
     def load_checkpoint(cls, path: str | Path) -> tuple["TransformerLanguageModel", TokenizerProtocol]:
@@ -716,13 +740,32 @@ class TransformerLanguageModel:
             if (not isinstance(value, list) or len(value) != rows
                     or any(not isinstance(row, list) or len(row) != columns for row in value)):
                 raise ValueError(f"invalid checkpoint parameter shape: {name}")
-            return [[float(item) for item in row] for row in value]
+            converted = []
+            for row in value:
+                converted_row = []
+                for item in row:
+                    if isinstance(item, bool) or not isinstance(item, (int, float)):
+                        raise ValueError(f"invalid checkpoint parameter value: {name}")
+                    number = float(item)
+                    if not math.isfinite(number):
+                        raise ValueError(f"non-finite checkpoint parameter value: {name}")
+                    converted_row.append(number)
+                converted.append(converted_row)
+            return converted
 
         def vector(name, size, source=params):
             value = source[name]
             if not isinstance(value, list) or len(value) != size:
                 raise ValueError(f"invalid checkpoint parameter shape: {name}")
-            return [float(item) for item in value]
+            converted = []
+            for item in value:
+                if isinstance(item, bool) or not isinstance(item, (int, float)):
+                    raise ValueError(f"invalid checkpoint parameter value: {name}")
+                number = float(item)
+                if not math.isfinite(number):
+                    raise ValueError(f"non-finite checkpoint parameter value: {name}")
+                converted.append(number)
+            return converted
 
         dimension = model.model_dimension
         model.embeddings = matrix("embeddings", model.vocabulary_size, dimension)
@@ -796,9 +839,12 @@ class TransformerLanguageModel:
                         if not isinstance(value, list) or len(value) != len(template):
                             raise ValueError("invalid checkpoint optimizer state shape")
                         return [checked_tree(a, b) for a, b in zip(template, value)]
-                    if not isinstance(value, (int, float)):
+                    if isinstance(value, bool) or not isinstance(value, (int, float)):
                         raise ValueError("invalid checkpoint optimizer state value")
-                    return float(value)
+                    number = float(value)
+                    if not math.isfinite(number):
+                        raise ValueError("non-finite checkpoint optimizer state value")
+                    return number
 
                 if len(adam_state.get("first_moments", [])) != len(parameter_groups):
                     raise ValueError("invalid checkpoint Adam first moments")
