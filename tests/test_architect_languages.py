@@ -11,6 +11,10 @@ from src.origin.architect_plan_validation import validate_architect_reasoning_pl
 class ArchitectLanguageProfileTests(unittest.TestCase):
     def test_all_supported_languages_have_build_and_quality_guidance(self):
         self.assertEqual(set(LANGUAGE_PROFILES), {"python", "java", "csharp", "cpp"})
+        self.assertEqual(set(LANGUAGE_PROFILES["python"]["extensions"]), {".py"})
+        self.assertEqual(set(LANGUAGE_PROFILES["java"]["extensions"]), {".java"})
+        self.assertEqual(set(LANGUAGE_PROFILES["csharp"]["extensions"]), {".cs"})
+        self.assertEqual(set(LANGUAGE_PROFILES["cpp"]["extensions"]), {".h", ".hpp", ".c", ".cc", ".cpp"})
         for language in LANGUAGE_PROFILES:
             with self.subTest(language=language):
                 profile = get_architect_language_profile(language)
