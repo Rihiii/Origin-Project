@@ -196,8 +196,14 @@ def analyze_architect_project(language: str, files: Mapping[str, str]) -> dict:
     }
 
 
-def analyze_architect_change_impact(language: str, before: Mapping[str, str], after: Mapping[str, str]) -> dict:
-    """Compare two project snapshots and find transitive dependents of changed files."""
+def analyze_architect_change_impact(
+    language: str,
+    before: Mapping[str, str],
+    after: Mapping[str, str],
+    *,
+    test_source: str | None = None,
+) -> dict:
+    """Compare project snapshots and optionally prioritize (never omit) trusted tests."""
     old = analyze_architect_project(language, before)
     new = analyze_architect_project(language, after)
     old_files, new_files = set(old["files"]), set(new["files"])
@@ -223,6 +229,22 @@ def analyze_architect_change_impact(language: str, before: Mapping[str, str], af
     symbol_impact = analyze_architect_symbol_impact(language, before, after)
     symbol_affected_files = set(symbol_impact.get("affected_files", []))
     affected.update(symbol_affected_files)
+    test_prioritization = (
+        select_architect_regression_tests(
+            language,
+            test_source,
+            symbol_impact=symbol_impact,
+            changed_files=sorted(changed | affected),
+        )
+        if test_source is not None
+        else {
+            "status": "not_provided",
+            "priority_tests": [],
+            "all_tests": [],
+            "must_run_full_suite": True,
+            "reason": "No trusted test source was supplied; run the full suite.",
+        }
+    )
     return {
         "added_files": sorted(added),
         "modified_files": sorted(modified),
@@ -230,6 +252,7 @@ def analyze_architect_change_impact(language: str, before: Mapping[str, str], af
         "affected_dependents": sorted(affected),
         "requires_regression_tests": sorted(changed | affected),
         "symbol_impact": symbol_impact,
+        "test_prioritization": test_prioritization,
         "before_dependency_graph": old["dependency_graph"],
         "after_dependency_graph": new["dependency_graph"],
         "new_dependency_cycles": new["dependency_cycles"],
