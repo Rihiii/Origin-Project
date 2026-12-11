@@ -162,9 +162,9 @@ class TrainingGateTests(unittest.TestCase):
     def test_rejects_invalid_improvement_threshold(self):
         for value in (-0.1, float("nan"), float("inf"), float("-inf"), True):
             with self.subTest(value=value), self.assertRaises(ValueError):
-            train_with_quality_gate(
-                self.model, self.samples, self.samples, min_improvement=value
-            )
+                train_with_quality_gate(
+                    self.model, self.samples, self.samples, min_improvement=value
+                )
 
 
 if __name__ == "__main__":
