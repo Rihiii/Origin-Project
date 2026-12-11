@@ -37,6 +37,11 @@ class PersistentRuntimeFakeEngine(FakeEngine):
 class ORIGINAPITests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
+        self.runtime_env = patch.dict(
+            os.environ,
+            {"ORIGIN_API_USER_DATA_DIR": str(Path(self.temp_dir.name) / "api_users")},
+        )
+        self.runtime_env.start()
         self.database = Path(self.temp_dir.name) / "keys.sqlite3"
         self.store = APIKeyStore(self.database)
         created = self.store.create("test client")
@@ -46,6 +51,7 @@ class ORIGINAPITests(unittest.TestCase):
 
     def tearDown(self):
         self.client.close()
+        self.runtime_env.stop()
         self.temp_dir.cleanup()
 
     def test_health_is_public(self):
