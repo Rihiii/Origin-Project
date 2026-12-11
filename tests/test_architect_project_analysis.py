@@ -88,18 +88,18 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
 
     def test_python_symbol_impact_traces_transitive_callers_and_cycles_safely(self):
         before = {
-            "core.py": "def calculate():\\n    return 1\\n",
+            "core.py": "def calculate():\n    return 1\n",
             "service.py": (
-                "from core import calculate\\n"
-                "def execute():\\n    return calculate()\\n"
+                "from core import calculate\n"
+                "def execute():\n    return calculate()\n"
             ),
             "api.py": (
-                "from service import execute\\n"
-                "def endpoint():\\n    return execute()\\n"
+                "from service import execute\n"
+                "def endpoint():\n    return execute()\n"
             ),
         }
         after = dict(before)
-        after["core.py"] = "def calculate():\\n    return 2\\n"
+        after["core.py"] = "def calculate():\n    return 2\n"
         impact = analyze_architect_symbol_impact("python", before, after)
         self.assertEqual(impact["transitive_affected_files"], ["api.py", "service.py"])
         self.assertEqual(
@@ -117,12 +117,12 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         self.assertFalse(impact["impact_analysis_limits"]["truncated"])
 
         cyclic_before = {
-            "a.py": "from b import second\\ndef first():\\n    return second()\\n",
-            "b.py": "from a import first\\ndef second():\\n    return first()\\n",
+            "a.py": "from b import second\ndef first():\n    return second()\n",
+            "b.py": "from a import first\ndef second():\n    return first()\n",
         }
         cyclic_after = dict(cyclic_before)
         cyclic_after["a.py"] = (
-            "from b import second\\ndef first():\\n    return second() + 1\\n"
+            "from b import second\ndef first():\n    return second() + 1\n"
         )
         cyclic = analyze_architect_symbol_impact("python", cyclic_before, cyclic_after)
         self.assertIn("b.py", cyclic["transitive_affected_files"])
