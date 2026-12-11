@@ -27,20 +27,20 @@ def _format_execution_feedback(result: Mapping[str, Any]) -> dict[str, Any]:
     stderr = stderr.strip() if isinstance(stderr, str) else ""
     stdout_tail = stdout[-1800:]
     stderr_tail = stderr[-2200:]
-    diagnostic = "\\n".join(part for part in (
+    diagnostic = "\n".join(part for part in (
         f"status={status}",
         f"return_code={result.get('return_code')}",
-        "stdout:\\n" + stdout_tail if stdout_tail else "",
-        "stderr:\\n" + stderr_tail if stderr_tail else "",
+        "stdout:\n" + stdout_tail if stdout_tail else "",
+        "stderr:\n" + stderr_tail if stderr_tail else "",
     ) if part)[:4200]
     if status in {"sandbox_unavailable", "resource_limit_or_timeout", "timeout"}:
         failure_class = "infrastructure_unavailable" if status == "sandbox_unavailable" else "performance_or_timeout"
     else:
         failure_class = classify_failure(diagnostic)
     feedback = (
-        "Trusted evaluator feedback (diagnostic output only; not test source):\\n"
+        "Trusted evaluator feedback (diagnostic output only; not test source):\n"
         + diagnostic
-        + "\\nRepair instructions: identify the first actionable compiler/runtime/test failure, "
+        + "\nRepair instructions: identify the first actionable compiler/runtime/test failure, "
           "trace it to the relevant code, preserve the specified public interface, make the "
           "smallest justified correction, and do not weaken or replace the evaluator tests."
     )
@@ -323,7 +323,7 @@ def create_reasoning_architect_handler(
             )
             feedback = "" if passed else feedback_data["feedback"]
             if repair_guidance:
-                feedback += "\\nPreviously verified repair guidance (must be re-tested): " + repair_guidance
+                feedback += "\nPreviously verified repair guidance (must be re-tested): " + repair_guidance
             return {
                 "passed": passed, "score": 1.0 if passed else 0.0,
                 "evidence": evidence, "issues": feedback_data["issues"],
