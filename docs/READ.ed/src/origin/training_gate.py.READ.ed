@@ -1,11 +1,29 @@
 # READ.ed — src/origin/training_gate.py
 
-モデル学習をvalidation lossの改善で採否判定し、不採用時にモデル状態をロールバックする品質ゲートです。
+## 役割
+ORIGINモデルの学習候補をvalidation lossで評価し、モデル状態・checkpoint・監査ログを失敗時にロールバックする品質ゲートです。
 
-主なAPI: train_with_quality_gate(model, train_samples, validation_samples, ...)は学習前validation lossを記録し、モデル状態をdeep copyで退避して学習を実行します。学習後のvalidation lossが指定min_improvementを超えて改善した場合のみ採用し、必要ならTokenizerとともにcheckpointを保存します。不採用または例外時はmodel.__dict__を退避状態へ戻します。任意でexperiment_registryへ監査ログを記録します。
+## API
+`train_with_quality_gate(model, train_samples, validation_samples, ...)`
+- train/validationのサンプルを読み込み、空データを拒否します。
+- `min_improvement`は有限かつ非負の数値でなければなりません。
+- checkpoint保存時はtokenizerが必須です。checkpointとaudit logに同一パスは指定できません。
+- baseline/candidate lossとtraining loss列に有限・非負の値を要求します。
+- 改善幅が閾値を超えた場合のみ採用し、checkpointを保存します。
+- 任意でexperiment_registryに監査記録を追加します。
 
-入力は(context token IDs, target token ID)の列です。trainとvalidationは空であってはならず、checkpoint_path指定時はtokenizerが必須です。
+## トランザクションと復元
+学習前にmodel.__dict__をdeep copyします。checkpointが既存なら元のバイト列、audit logが既存なら元のファイルサイズを記録します。評価・保存・監査記録のいずれかが失敗した場合、モデル状態を復元し、checkpointを元の内容へ戻すか新規ファイルを削除し、audit logを元の長さへ切り戻します。復元自体に失敗した場合は、その失敗をRuntimeErrorとして通知します。
 
-依存: copy、collections.abc、pathlib、experiment_registry（監査ログ指定時に遅延import）。
-テスト: python -m unittest tests.test_training_gate -v
-注意: validation loss改善は与えられたデータへの適合度を示すだけで、事実性・安全性・汎化性能を保証しません。test splitを学習やモデル選択に使わないでください。
+## 入出力・依存
+入力: (context token IDs, target token ID)の反復可能データ。
+出力: accepted、baseline/candidate validation loss、improvement、training_losses、checkpoint_saved。
+依存: copy、math、os、tempfile、pathlib、collections.abc、experiment_registry（監査ログ指定時）。
+
+## テスト
+`python -m unittest tests.test_training_gate -v`
+
+## 制約・注意
+- ファイル単位の復元であり、プロセス強制終了・電源断・複数プロセス同時書込みを含む分散トランザクションではありません。
+- audit logは追記型ファイルとして扱います。複数writer間の排他制御は提供しません。
+- validation loss改善は与えられた検証データへの適合度を示すだけで、事実性・安全性・汎化性能を保証しません。test splitをモデル選択に使わないでください。

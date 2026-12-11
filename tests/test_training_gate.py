@@ -101,10 +101,69 @@ class TrainingGateTests(unittest.TestCase):
             self.assertEqual(rows[0]["metadata"]["tag"], "integration")
             self.assertEqual(len(rows[0]["document_fingerprints"]), 1)
 
+    def test_rejects_non_finite_validation_loss_and_restores_state(self):
+        before = copy.deepcopy(self.model.__dict__)
+        with patch.object(self.model, "evaluate", return_value={"loss": float("nan")}):
+            with self.assertRaisesRegex(ValueError, "finite"):
+                train_with_quality_gate(self.model, self.samples, self.samples)
+        self.assertEqual(self.model.__dict__, before)
+
+    def test_audit_failure_restores_model_and_existing_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkpoint = root / "model.json"
+            audit = root / "runs.jsonl"
+            checkpoint.write_bytes(b"previous-checkpoint")
+            audit.write_bytes(b"previous-audit\n")
+            before_parameters = copy.deepcopy(self.model._trainable_parameter_groups())
+            with patch.object(self.model, "train", return_value=[1.0]), \
+                 patch.object(self.model, "evaluate", side_effect=[
+                     {"loss": 2.0}, {"loss": 1.0}
+                 ]), \
+                 patch("src.origin.experiment_registry.record_training_run",
+                       side_effect=OSError("audit disk full")), \
+                 patch.object(self.model, "save_checkpoint", side_effect=lambda path, tokenizer: Path(path).write_bytes(b"new-checkpoint")):
+                with self.assertRaisesRegex(OSError, "audit disk full"):
+                    train_with_quality_gate(
+                        self.model, self.samples, self.samples,
+                        checkpoint_path=checkpoint, tokenizer=self.tokenizer,
+                        audit_log_path=audit,
+                    )
+            self.assertEqual(checkpoint.read_bytes(), b"previous-checkpoint")
+            self.assertEqual(audit.read_bytes(), b"previous-audit\n")
+            self.assertEqual(self.model._trainable_parameter_groups(), before_parameters)
+
+    def test_audit_failure_removes_new_checkpoint_and_new_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkpoint = root / "new-model.json"
+            audit = root / "new-runs.jsonl"
+            with patch.object(self.model, "train", return_value=[1.0]), \
+                 patch.object(self.model, "evaluate", side_effect=[
+                     {"loss": 2.0}, {"loss": 1.0}
+                 ]), \
+                 patch("src.origin.experiment_registry.record_training_run",
+                       side_effect=OSError("audit failure")), \
+                 patch.object(self.model, "save_checkpoint", side_effect=lambda path, tokenizer: Path(path).write_bytes(b"new-checkpoint")):
+                with self.assertRaisesRegex(OSError, "audit failure"):
+                    train_with_quality_gate(
+                        self.model, self.samples, self.samples,
+                        checkpoint_path=checkpoint, tokenizer=self.tokenizer,
+                        audit_log_path=audit,
+                    )
+            self.assertFalse(checkpoint.exists())
+            self.assertFalse(audit.exists())
+
+    def test_rejects_non_finite_training_loss(self):
+        with patch.object(self.model, "train", return_value=[float("inf")]):
+            with self.assertRaisesRegex(ValueError, "training losses"):
+                train_with_quality_gate(self.model, self.samples, self.samples)
+
     def test_rejects_invalid_improvement_threshold(self):
-        with self.assertRaises(ValueError):
+        for value in (-0.1, float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(value=value), self.assertRaises(ValueError):
             train_with_quality_gate(
-                self.model, self.samples, self.samples, min_improvement=-0.1
+                self.model, self.samples, self.samples, min_improvement=value
             )
 
 

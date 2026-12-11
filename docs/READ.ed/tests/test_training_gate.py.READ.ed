@@ -1,9 +1,22 @@
 # READ.ed — tests/test_training_gate.py
 
-Validation lossに基づく学習採否、チェックポイント保存、失敗時の完全ロールバックを検証します。
+## 役割
+validation lossによる学習採否、checkpoint保存、監査ログのトランザクション復元を検証します。
 
-確認項目: 改善時のcheckpoint保存と再ロード、非改善時のパラメータ・乱数状態・optimizer状態の復元、checkpoint保存失敗時の復元、空train/validationとTokenizer未指定の拒否、監査ログの記録。
+## 確認項目
+- 改善時のcheckpoint保存と再ロード。
+- 非改善時のパラメータ・乱数状態・optimizer状態の復元。
+- checkpoint保存失敗時のモデル復元。
+- 空train/validationとTokenizer未指定の拒否。
+- 監査ログへの学習結果の記録。
+- NaN / Infinity / boolを含む改善閾値の拒否。
+- baseline validation lossの非有限値拒否。
+- training loss列の非有限値拒否。
+- 監査ログ書込み失敗時に既存checkpointの元バイト列と既存ログの長さを復元。
+- 監査ログ書込み失敗時に新規checkpoint・新規ログを削除。
 
-実行: python -m unittest tests.test_training_gate -v
-依存: unittest、copy、tempfile、pathlib、unittest.mock、CharacterTokenizer、TransformerLanguageModel、training_gate、experiment_registry。
-注意: validation lossを基準とした動作検証であり、未知データへの汎化・事実性・安全性を保証しません。
+## 実行
+`python -m unittest tests.test_training_gate -v`
+
+## 注意
+テストは小規模Transformerと一時ファイルを使用します。プロセス強制終了、電源断、複数writer競合などの分散トランザクション性は保証しません。
