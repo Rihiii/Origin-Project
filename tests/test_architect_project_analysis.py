@@ -89,6 +89,21 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         impact = analyze_architect_symbol_impact("python", before, after)
         self.assertIn("client.py", impact["affected_files"])
 
+    def test_removed_python_symbol_still_marks_previous_importers(self):
+        before = {
+            "core.py": "def run():\\n    return 1\\n",
+            "client.py": "from core import run\\ndef main(): return run()\\n",
+        }
+        after = {
+            "core.py": "def replacement():\\n    return 2\\n",
+            "client.py": "from core import run\\ndef main(): return run()\\n",
+        }
+        impact = analyze_architect_symbol_impact("python", before, after)
+        self.assertIn("client.py", impact["affected_files"])
+        file_impact = analyze_architect_change_impact("python", before, after)
+        self.assertIn("client.py", file_impact["requires_regression_tests"])
+        self.assertEqual(file_impact["symbol_impact"]["status"], "analyzed")
+
     def test_symbol_impact_validates_paths_and_reports_unsupported_languages(self):
         with self.assertRaises(ValueError):
             analyze_architect_symbol_impact(
