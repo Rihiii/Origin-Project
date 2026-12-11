@@ -118,6 +118,51 @@ class ArchitectProjectAnalysisTests(unittest.TestCase):
         project = analyze_architect_project("java", {"A.java": "class A {}"})
         self.assertEqual(project["symbol_analysis"]["status"], "not_supported")
 
+    def test_regression_test_prioritization_orders_relevant_tests_but_requires_full_suite(self):
+        test_source = (
+            "def test_unrelated():\\n"
+            "    assert 1 + 1 == 2\\n"
+            "def test_calculate_boundary():\\n"
+            "    from core import calculate\\n"
+            "    assert calculate(0) == 0\\n"
+            "def test_service_integration():\\n"
+            "    from service import execute\\n"
+            "    assert execute(3) == 6\\n"
+        )
+        impact = {
+            "changed_symbols": [{"file": "core.py", "name": "calculate", "kind": "function"}],
+            "affected_symbols": [{"file": "service.py", "symbol": "execute"}],
+        }
+        report = select_architect_regression_tests(
+            "python", test_source, symbol_impact=impact, changed_files=["core.py"]
+        )
+        self.assertEqual(report["status"], "prioritized")
+        self.assertEqual(
+            [item["name"] for item in report["priority_tests"]],
+            ["test_calculate_boundary", "test_service_integration"],
+        )
+        self.assertTrue(report["must_run_full_suite"])
+        self.assertEqual(len(report["all_tests"]), 3)
+
+    def test_regression_test_prioritization_falls_back_to_full_suite_on_parse_error(self):
+        report = select_architect_regression_tests(
+            "python", "def test_broken(:\\n    pass\\n",
+            symbol_impact={"changed_symbols": [{"name": "calculate"}]},
+        )
+        self.assertEqual(report["status"], "parse_error")
+        self.assertTrue(report["must_run_full_suite"])
+        self.assertEqual(report["priority_tests"], [])
+
+    def test_change_impact_includes_test_prioritization_without_hiding_full_suite(self):
+        before = {"core.py": "def calculate():\\n    return 1\\n"}
+        after = {"core.py": "def calculate():\\n    return 2\\n"}
+        test_source = "def test_calculate():\\n    assert True\\n"
+        report = analyze_architect_change_impact(
+            "python", before, after, test_source=test_source
+        )
+        self.assertEqual(report["test_prioritization"]["status"], "prioritized")
+        self.assertTrue(report["test_prioritization"]["must_run_full_suite"])
+
     def test_detects_python_dependency_cycle(self):
         report = analyze_architect_project("python", {
             "a.py": "import b\n",
