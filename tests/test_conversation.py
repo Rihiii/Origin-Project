@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from src.origin import (
-    CharacterTokenizer, ConversationSession, MemoryStore,
+    CharacterTokenizer, ConversationSession, MemoryStore, KnowledgeStore,
     TransformerLanguageModel,
 )
 
@@ -95,6 +95,25 @@ class ConversationSessionTests(unittest.TestCase):
         )
         self.assertTrue(result["retrieved_memories"])
         self.assertIn("ORIGINはWindowsで開発する", result["prompt"])
+
+    def test_knowledge_retrieval_is_injected_as_reference_context(self):
+        knowledge_path = Path(self.temp.name) / "knowledge.jsonl"
+        knowledge_path.write_text(
+            '{"id":"python-def","title":"Python関数","category":"programming-language",'
+            '"language":"python","tags":["Python","関数"],'
+            '"content":"Pythonではdefで関数を定義します。",'
+            '"source":"ORIGIN test","license":"CC0-1.0","version":1}\\n',
+            encoding="utf-8",
+        )
+        knowledge = KnowledgeStore(knowledge_path)
+        session = ConversationSession(self.model, self.tokenizer)
+        result = session.reply(
+            "Pythonの関数について", knowledge_store=knowledge,
+            max_new_tokens=1, temperature=0, seed=9, stop_sequences=(),
+        )
+        self.assertTrue(result["retrieved_knowledge"])
+        self.assertIn("参考知識", result["prompt"])
+        self.assertIn("Pythonではdefで関数を定義します", result["prompt"])
 
     def test_byte_bpe_conversation_keeps_generated_text_valid_utf8(self):
         from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
