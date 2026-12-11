@@ -198,3 +198,26 @@ tests. The next implementation stage must create code candidates, then obtain
 independent host-controlled acceptance tests or explicit human review before
 any result can be labelled verified. No repository files are written by this
 endpoint.
+
+
+## Shared knowledge retrieval
+
+The native Transformer engine loads a shared, read-only knowledge pack from
+`knowledge/base_ja.jsonl` by default. Set `ORIGIN_KNOWLEDGE_PATH` to use a
+different JSONL pack. Retrieved knowledge is added as reference context to
+native chat prompts (up to three lexical matches per request). Knowledge is
+shared across API keys; personal conversation history and explicit memories
+remain isolated per key.
+
+The initial pack contains original Japanese conversation guidance, programming
+fundamentals, Python/Java/C#/C++ notes and small original code examples. Its
+records are versioned and marked `CC0-1.0`. It is an initial starter set, not
+an exhaustive encyclopedia or a substitute for current official language and
+framework documentation.
+
+Knowledge retrieval currently uses deterministic lexical matching (English
+tokens and Japanese character bigrams). It does not require a GPU, does not
+update model weights, and is not semantic vector search. A retrieved record
+is reference context, not proof that the model has learned or correctly
+understood it. The PyTorch SFT API path is not yet connected to this knowledge
+retriever.
