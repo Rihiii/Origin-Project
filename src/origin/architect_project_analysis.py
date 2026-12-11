@@ -570,7 +570,12 @@ def select_architect_regression_tests(
     tests = []
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
-            names = set()
+            # Test function names are useful labels too (e.g. test_calculate_boundary).
+            # Treat their suffix tokens as weak hints, never as execution evidence.
+            names = {
+                token for token in re.split(r"[^A-Za-z0-9]+", node.name.removeprefix("test_"))
+                if token
+            }
             for child in ast.walk(node):
                 if isinstance(child, ast.Name):
                     names.add(child.id)
