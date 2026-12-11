@@ -24,7 +24,7 @@
     "cpp": 8
   },
   "topics": 96,
-  "dataset_git_blob_sha": "58d3c53089e5da12a76a71addc99e8ea13992bdb",
+  "dataset_git_blob_sha": "a0b495a118cbe829b190867903cfec350449d858",
   "source": "knowledge/base_ja.jsonl",
   "generation_method": "12 controlled prompt/response variations per knowledge record; answers remain grounded in the corresponding source record.",
   "training_objective": "assistant-only causal next-token prediction; tokenizer learns subword/token continuation patterns from dialogue context.",
