@@ -15,7 +15,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 _COMPONENTS = {"architect", "reasoning", "oracle"}
-_EVALUATION_SOURCES = {"host_independent", "model_self_report", "human_subjective"}
+_EVALUATION_SOURCES = {"host_independent", "model_self_report", "human_subjective", "not_run"}
 _STATUSES = {"proposed", "evaluated", "accepted", "rejected"}
 _REVIEW_STATUSES = {"pending", "advisory_only", "approved", "rejected"}
 _HASH_FIELDS = (
@@ -114,6 +114,10 @@ def build_experiment_record(
         raise ValueError("human subjective evaluation must remain advisory_only")
     if source == "model_self_report" and human_review_status != "pending":
         raise ValueError("model self-reports cannot set human review status")
+    if source == "not_run" and passed is not None:
+        raise ValueError("not_run evaluations must not claim a pass/fail result")
+    if source == "not_run" and human_review_status != "pending":
+        raise ValueError("not_run evaluations must remain pending")
     timestamp = created_at or datetime.now(timezone.utc).isoformat()
     try:
         parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))

@@ -238,6 +238,70 @@ class ArchitectImprovementTests(unittest.TestCase):
         )
         self.assertEqual(selected["baseline_source_sha256"], evidence["baseline_source_sha256"])
 
+    def test_architect_cycle_writes_selected_and_rejected_experiments(self):
+        import tempfile
+        from pathlib import Path
+        from src.origin.improvement_experiment_ledger import read_experiment_ledger
+
+        with tempfile.TemporaryDirectory() as directory:
+            ledger_path = str(Path(directory) / "architect.jsonl")
+            report = run_architect_improvement_cycle(
+                self.task(), self.files(),
+                planner=lambda task, baseline: self.plans(2),
+                implementer=lambda plan, baseline, result, index: {
+                    "solution.cpp": (
+                        "int add(int a, int b) { return a + b; }"
+                        if index == 0 else "int add(int a, int b) { return a - b; }"
+                    )
+                },
+                evaluator=lambda language, files, **kwargs: {
+                    "passed": "return a + b" in files["solution.cpp"],
+                    "status": "passed" if "return a + b" in files["solution.cpp"] else "compile_or_test_failed",
+                    "quality_score": 0.9 if "return a + b" in files["solution.cpp"] else 0.1,
+                },
+                experiment_ledger_path=ledger_path,
+            )
+            records = read_experiment_ledger(ledger_path)
+            self.assertTrue(report["accepted"])
+            self.assertEqual(report["experiment_ledger"]["records_written"], 2)
+            self.assertEqual(len(records), 2)
+            self.assertEqual({record["component"] for record in records}, {"architect"})
+            self.assertEqual(
+                {record["status"] for record in records}, {"accepted", "rejected"}
+            )
+            self.assertTrue(all(record["evaluation"]["source"] == "host_independent"
+                                for record in records))
+            accepted = next(record for record in records if record["status"] == "accepted")
+            self.assertTrue(accepted["evaluation"]["passed"])
+            self.assertEqual(
+                accepted["evidence"]["baseline_sha256"],
+                report["evidence"]["baseline_source_sha256"],
+            )
+
+    def test_architect_ledger_marks_invalid_candidate_as_not_run(self):
+        import tempfile
+        from pathlib import Path
+        from src.origin.improvement_experiment_ledger import read_experiment_ledger
+
+        with tempfile.TemporaryDirectory() as directory:
+            ledger_path = str(Path(directory) / "architect.jsonl")
+            run_architect_improvement_cycle(
+                self.task(), self.files(),
+                planner=lambda task, baseline: self.plans(1),
+                implementer=lambda *args: {
+                    "__origin_tests__/origin_tests.cpp": "int main() { return 0; }"
+                },
+                evaluator=lambda *args, **kwargs: {
+                    "passed": False, "status": "compile_or_test_failed"
+                },
+                experiment_ledger_path=ledger_path,
+            )
+            record = read_experiment_ledger(ledger_path)[0]
+            self.assertEqual(record["status"], "rejected")
+            self.assertEqual(record["evaluation"]["source"], "not_run")
+            self.assertIsNone(record["evaluation"]["passed"])
+            self.assertEqual(record["human_review_status"], "pending")
+
     def test_candidate_fingerprint_changes_when_source_changes(self):
         fingerprints = []
         for source in (

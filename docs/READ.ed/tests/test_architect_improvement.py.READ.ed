@@ -38,3 +38,9 @@ unittestと`src.origin.architect_improvement`。テスト内では評価器・Pl
 - 候補ごとのソースハッシュが異なる変更を識別し、同一ハーネスハッシュを保持することを確認します。
 - 選択候補の証拠ハッシュが候補一覧の対応行と一致することを確認します。
 - 実行: `python -m unittest tests.test_architect_improvement -v`。
+
+
+## Architect実験台帳接続テスト
+- 改善サイクルで採用候補と却下候補が別々のJSONLレコードとして記録されることを検証します。
+- 実装が不正でホスト評価器を実行できない候補は、合否を付けず `not_run` として記録されることを確認します。
+- 実行: `python -m unittest tests.test_architect_improvement -v`。

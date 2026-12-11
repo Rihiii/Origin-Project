@@ -9,11 +9,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import uuid
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from .code_tasks import validate_code_tasks
 from .polyglot_runner import TEST_PREFIX, validate_polyglot_project
+from .improvement_experiment_ledger import append_experiment_record
 
 MAX_CANDIDATES = 5
 MAX_PLAN_TEXT = 800
@@ -220,6 +222,7 @@ def run_architect_improvement_cycle(
     evaluator: Callable[..., Mapping[str, Any]],
     max_candidates: int = 3,
     timeout_seconds: float = 20.0,
+    experiment_ledger_path: str | None = None,
 ) -> dict[str, Any]:
     """Plan, implement, and independently evaluate isolated project alternatives.
 
@@ -230,6 +233,8 @@ def run_architect_improvement_cycle(
     evaluator supplies a strictly higher quality_score. Without such a score,
     an already-passing baseline is preserved.
     """
+    if experiment_ledger_path is not None and (not isinstance(experiment_ledger_path, str) or not experiment_ledger_path.strip()):
+        raise ValueError("experiment_ledger_path must be non-empty text when provided")
     if not callable(planner) or not callable(implementer) or not callable(evaluator):
         raise TypeError("planner, implementer, and evaluator must be callable")
     if (isinstance(max_candidates, bool) or not isinstance(max_candidates, int)
@@ -380,6 +385,81 @@ def run_architect_improvement_cycle(
             "baseline_preserved_no_verified_improvement"
             if baseline_passed else "no_candidate_passed"
         )
+
+    if experiment_ledger_path is not None:
+        selected_id = (
+            base_report.get("selected_candidate", {}).get("candidate_id")
+            if base_report["accepted"] else None
+        )
+        experiment_ids = []
+        for row in base_report["candidates"]:
+            candidate_id = row["candidate_id"]
+            evaluation = row.get("evaluation")
+            was_selected = candidate_id == selected_id
+            if evaluation is None:
+                source = "not_run"
+                passed = None
+                metrics = {}
+                summary = row.get("diagnostic", row.get("status", "Candidate was not evaluated."))
+            else:
+                source = "host_independent"
+                passed = evaluation["passed"]
+                metrics = (
+                    {"quality_score": evaluation["quality_score"]}
+                    if evaluation.get("quality_score") is not None else {}
+                )
+                summary = evaluation.get("diagnostic") or evaluation["status"]
+            infrastructure_unavailable = (
+                evaluation is not None
+                and evaluation.get("status") in _INFRASTRUCTURE_STATES
+            )
+            status = (
+                "accepted" if was_selected
+                else "rejected" if source == "not_run"
+                else "evaluated" if infrastructure_unavailable
+                else "rejected" if passed is False
+                else "evaluated"
+            )
+            reasons = []
+            if status == "rejected":
+                reasons = [str(summary)[:1000] or "Candidate did not pass host evaluation."]
+            candidate_hash = row.get("candidate_source_sha256") or _evidence_hash({
+                "candidate_id": candidate_id,
+                "plan_sha256": row["plan_sha256"],
+                "diagnostic": row.get("diagnostic", ""),
+            })
+            experiment = {
+                "experiment_id": f"architect-{uuid.uuid4().hex}",
+                "component": "architect",
+                "evidence": {
+                    "baseline_sha256": baseline_source_sha256,
+                    "task_sha256": task_sha256,
+                    "evaluation_sha256": _evidence_hash(
+                        evaluation if evaluation is not None else {
+                            "status": row.get("status"),
+                            "diagnostic": row.get("diagnostic", ""),
+                        }
+                    ),
+                    "candidate_sha256": candidate_hash,
+                },
+                "evaluation": {
+                    "source": source,
+                    "passed": passed,
+                    "metrics": metrics,
+                    "summary": str(summary)[:2000],
+                },
+                "status": status,
+                "rejection_reasons": reasons,
+                "human_review_status": "pending",
+            }
+            append_experiment_record(experiment_ledger_path, experiment)
+            experiment_ids.append(experiment["experiment_id"])
+        base_report["experiment_ledger"] = {
+            "path": experiment_ledger_path,
+            "records_written": len(experiment_ids),
+            "experiment_ids": experiment_ids,
+            "evaluation_source": "host_independent_or_not_run",
+        }
     return base_report
 
 

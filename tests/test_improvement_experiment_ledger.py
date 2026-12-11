@@ -109,6 +109,18 @@ class ImprovementExperimentLedgerTests(unittest.TestCase):
                 append_experiment_record(path, changed)
             self.assertEqual(len(read_experiment_ledger(path)), 1)
 
+    def test_not_run_source_cannot_claim_pass_or_fail(self):
+        with self.assertRaisesRegex(ValueError, "must not claim"):
+            self.record(
+                evaluation={"source": "not_run", "passed": False},
+                status="rejected", rejection_reasons=["implementation rejected"],
+            )
+        record = self.record(
+            evaluation={"source": "not_run", "passed": None},
+            status="rejected", rejection_reasons=["candidate validation failed"],
+        )
+        self.assertIsNone(record["evaluation"]["passed"])
+
     def test_reader_rejects_duplicate_ids_and_malformed_json(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "experiments.jsonl"
