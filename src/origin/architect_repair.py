@@ -80,7 +80,7 @@ def build_architect_repair_prompt(
         f"Original requirements:\n{requirements}\n\n"
         "Current source files:\n"
         + "\n\n".join(rendered_files)
-        + "\n\nSafe compiler diagnostics:\n"
+        + "\n\nStatic project architecture (heuristic):\n"
         + json.dumps(architecture, ensure_ascii=False, indent=2)[:7000]
         + "\n\nSafe compiler diagnostics:\n"
         + json.dumps(diagnostic, ensure_ascii=False, indent=2)
