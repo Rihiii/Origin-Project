@@ -64,6 +64,23 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("ORIGIN Developer Console", response.text)
 
+    def test_architect_task_catalog_requires_authentication(self):
+        response = self.client.get("/v1/architect/tasks")
+        self.assertEqual(response.status_code, 401)
+
+    def test_architect_task_catalog_returns_clear_unconfigured_status(self):
+        with patch.dict(os.environ, {"ORIGIN_ARCHITECT_TASKS_PATH": str(Path(self.temp_dir.name) / "missing.jsonl")}):
+            client = TestClient(create_app(engine=FakeEngine(), key_store=self.store))
+            try:
+                response = client.get(
+                    "/v1/architect/tasks",
+                    headers={"Authorization": f"Bearer {self.key}"},
+                )
+            finally:
+                client.close()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("not configured", response.json()["detail"])
+
     def test_chat_requires_api_key(self):
         response = self.client.post(
             "/v1/chat/completions",
