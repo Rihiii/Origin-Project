@@ -14,7 +14,7 @@ from .generation import generate_text
 from .reasoning import ReasoningEngine
 from .architect_languages import format_architect_language_guidance
 from .architect_plan_validation import validate_architect_reasoning_plan
-from .architect_project_analysis import analyze_architect_project
+from .architect_project_analysis import analyze_architect_project, analyze_architect_symbols
 
 
 def _format_execution_feedback(result: Mapping[str, Any]) -> dict[str, Any]:
@@ -243,7 +243,8 @@ def create_reasoning_architect_handler(
             try:
                 candidate_files = parse_json_object(candidate["answer"], "Architect candidate")
                 project_architecture = analyze_architect_project(language_id, candidate_files)
-                architecture_context = json.dumps(project_architecture, ensure_ascii=False)[:5000]
+                symbol_context = analyze_architect_symbols(language_id, candidate_files)
+                architecture_context = json.dumps({"files": project_architecture, "symbols": symbol_context}, ensure_ascii=False)[:7000]
             except (KeyError, ValueError, TypeError):
                 architecture_context = "Static dependency analysis unavailable for this candidate."
             prompt = (
@@ -365,6 +366,7 @@ def create_reasoning_architect_handler(
             visible_files = {}
 
         project_analysis = analyze_architect_project(language_id, visible_files) if visible_files else None
+        symbol_analysis = analyze_architect_symbols(language_id, visible_files) if visible_files else None
         accepted = result["status"] == "accepted"
         status = result["evaluation"].get("status", "unknown")
         answer = (
@@ -384,6 +386,7 @@ def create_reasoning_architect_handler(
             "reasoning": result,
             "project_files": visible_files,
             "project_analysis": project_analysis,
+            "symbol_analysis": symbol_analysis,
             "verification_note": (
                 "ホスト提供テストに対する結果です。テスト範囲外の正しさや安全性を保証しません。"
             ),
