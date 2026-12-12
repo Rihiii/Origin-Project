@@ -233,7 +233,7 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
             planner_prompt = next(prompt for prompt in prompts if "Reasoning Planner" in prompt)
             self.assertIn("Multi-language principle candidates", planner_prompt)
             self.assertIn("behavior_mismatch", planner_prompt)
-            self.assertIn("python, java, csharp", planner_prompt)
+            self.assertIn("csharp, java, python", planner_prompt)
             self.assertIn("PROPOSED HYPOTHESIS ONLY", planner_prompt)
             self.assertIn("counterexample", planner_prompt)
 

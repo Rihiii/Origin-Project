@@ -517,6 +517,93 @@ class ArchitectLessonStore:
             -item["successful_evaluation_count"], -item["distinct_lesson_count"], item["failure_class"]))
         return hypotheses[:max_hypotheses]
 
+    def propose_principle_challenges(
+        self, *, max_tasks: int = 20, min_distinct_languages: int = 2,
+        min_successes: int = 3,
+    ) -> list[dict[str, Any]]:
+        """Turn evidence-backed principle hypotheses into falsifiable test proposals.
+
+        These are specifications for fresh host-evaluated tasks, not executable
+        tests and never verified knowledge.
+        """
+        if isinstance(max_tasks, bool) or not isinstance(max_tasks, int) or not 1 <= max_tasks <= 50:
+            raise ValueError("max_tasks must be between 1 and 50")
+        hypotheses = self.propose_principle_hypotheses(
+            min_distinct_languages=min_distinct_languages,
+            min_successes=min_successes,
+            max_hypotheses=max_tasks,
+        )
+        challenge_templates = {
+            "syntax": [
+                ("minimal_valid_program", "Keep the required behavior but remove unrelated syntax.", "The smallest valid form compiles without unrelated edits."),
+                ("nearby_invalid_variant", "Introduce one controlled syntax violation.", "The evaluator distinguishes the invalid variant from the valid program."),
+            ],
+            "missing_symbol": [
+                ("scope_boundary", "Place a similarly named symbol outside the required scope.", "Only the correctly scoped declaration resolves."),
+                ("dependency_boundary", "Remove or rename one declared dependency.", "The build identifies the missing dependency without accepting an unrelated symbol."),
+            ],
+            "type_mismatch": [
+                ("boundary_type", "Use a boundary value at the public interface.", "The implementation preserves the declared type contract."),
+                ("invalid_conversion", "Use an incompatible type that must not be silently coerced.", "The evaluator rejects or safely handles the incompatible value as specified."),
+            ],
+            "behavior_mismatch": [
+                ("boundary_behavior", "Exercise empty, minimum, maximum, or boundary input.", "The output follows the specification at the boundary."),
+                ("alternate_branch", "Choose an input that exercises a different conditional branch.", "The alternate branch follows the same stated contract."),
+                ("near_miss_counterexample", "Use a superficially similar input with a meaningfully different expected result.", "The implementation does not overgeneralize from the original passing example."),
+            ],
+            "runtime_error": [
+                ("empty_or_null_state", "Exercise empty or nullable state where the contract permits it.", "No invalid access or lifetime violation occurs."),
+                ("range_boundary", "Exercise the first and last valid index and one invalid boundary.", "Valid boundaries work and invalid access is handled according to contract."),
+            ],
+            "performance_or_timeout": [
+                ("scaled_input", "Increase input size while preserving the same semantic requirements.", "Correctness is preserved within declared resource limits."),
+                ("repeated_work", "Use data that exposes repeated computation.", "The implementation avoids pathological repeated work without changing results."),
+            ],
+            "build_configuration": [
+                ("clean_build", "Build using only declared files and the configured toolchain.", "A clean isolated build succeeds."),
+                ("entry_point_boundary", "Verify the declared entry point and file inclusion independently.", "The build uses the intended entry point and source set."),
+            ],
+            "unclassified": [
+                ("minimal_reproducer", "Reduce the case to the smallest input that still reproduces the issue.", "The result is stable and produces a discriminating diagnostic."),
+                ("controlled_variation", "Change one input factor at a time.", "The observed outcome distinguishes competing explanations."),
+            ],
+        }
+        tasks = []
+        for hypothesis in hypotheses:
+            failure_class = hypothesis["failure_class"]
+            cases = challenge_templates.get(failure_class, challenge_templates["unclassified"])
+            tasks.append({
+                "challenge_id": hashlib.sha256(
+                    ("challenge|" + hypothesis["hypothesis_id"]).encode()
+                ).hexdigest()[:16],
+                "task_type": "falsify_principle_hypothesis",
+                "hypothesis_id": hypothesis["hypothesis_id"],
+                "source_lesson_ids": list(hypothesis["source_lesson_ids"]),
+                "target_languages": list(hypothesis["source_languages"]),
+                "failure_class": failure_class,
+                "principle_under_test": hypothesis["principle"],
+                "challenge_cases": [
+                    {
+                        "case_id": case_id,
+                        "variation": variation,
+                        "expected_property": expected,
+                    }
+                    for case_id, variation, expected in cases
+                ],
+                "required_evaluation": [
+                    "Generate fresh target-language tasks from each challenge case.",
+                    "Keep the trusted test harness separate from model-generated source code.",
+                    "Run every case through the independent host evaluator.",
+                    "Treat any reproducible counterexample as evidence against the proposed generalization.",
+                    "Do not promote or rewrite verified lessons from this proposal alone.",
+                ],
+                "proposal_status": "proposed_unverified",
+                "hypothesis_status": "proposed_unverified",
+                "is_verified": False,
+                "automatic_execution": False,
+            })
+        return tasks[:max_tasks]
+
     def retrieve_for_task(
         self, *, language: str, category: str, limit: int = 5
     ) -> list[dict[str, Any]]:

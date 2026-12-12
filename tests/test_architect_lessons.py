@@ -318,6 +318,35 @@ class ArchitectLessonStoreTests(unittest.TestCase):
             path.write_text(json.dumps(payload), encoding="utf-8")
             self.assertEqual(store.propose_principle_hypotheses(), [])
 
+    def test_principle_challenges_generate_falsifiable_cases_without_verifying_hypothesis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            common = {"category": "fundamentals", "evaluator_result": {"passed": True, "status": "passed", "return_code": 0}}
+            for language in ("python", "java", "csharp"):
+                store.add_verified_lesson(
+                    language=language,
+                    diagnostic="AssertionError: expected 4 actual 5",
+                    **common,
+                )
+            tasks = store.propose_principle_challenges()
+            self.assertEqual(len(tasks), 1)
+            task = tasks[0]
+            self.assertEqual(task["task_type"], "falsify_principle_hypothesis")
+            self.assertEqual(task["failure_class"], "behavior_mismatch")
+            self.assertEqual(task["target_languages"], ["csharp", "java", "python"])
+            self.assertGreaterEqual(len(task["challenge_cases"]), 2)
+            self.assertTrue(any(case["case_id"] == "near_miss_counterexample" for case in task["challenge_cases"]))
+            self.assertEqual(task["proposal_status"], "proposed_unverified")
+            self.assertFalse(task["is_verified"])
+            self.assertFalse(task["automatic_execution"])
+            self.assertTrue(any("counterexample" in item for item in task["required_evaluation"]))
+
+    def test_principle_challenge_task_limit_is_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            with self.assertRaisesRegex(ValueError, "max_tasks"):
+                store.propose_principle_challenges(max_tasks=0)
+
     def test_principle_hypothesis_thresholds_are_bounded(self):
         with tempfile.TemporaryDirectory() as directory:
             store = ArchitectLessonStore(Path(directory) / "lessons.json")

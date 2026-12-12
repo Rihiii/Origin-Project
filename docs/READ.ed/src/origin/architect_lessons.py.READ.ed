@@ -73,3 +73,9 @@ Python標準ライブラリ（hashlib、json、os、re、tempfile、pathlib）�
 - 原則候補には証拠となったLesson ID、言語、カテゴリ、成功評価回数、反例仮説、独立評価要件を含めます。
 - 出力は常に proposed_unverified / is_verified_principle=False です。複数の成功例だけで原則を確定せず、対象言語の新規課題と反例をホスト評価器で検証します。
 - これは決定的な証拠集約であり、モデル自身の自己評価や重み学習を意味しません。
+
+## 反例ベースの原則チャレンジ提案（2026-12-12）
+- propose_principle_challenges() は、複数言語の新鮮で矛盾のないホスト評価済み証拠から作られた原則仮説を、反証可能なチャレンジ仕様へ変換します。
+- 失敗分類ごとに境界値・別分岐・near-miss・型境界・クリーンビルド等の検査ケースを決定的に生成します。
+- 返すのはテスト課題の仕様であり、実行可能コードや評価済み結果ではありません。
+- 各提案は proposed_unverified / is_verified=False / automatic_execution=False を維持し、実行には独立ホスト評価器を要求します。
