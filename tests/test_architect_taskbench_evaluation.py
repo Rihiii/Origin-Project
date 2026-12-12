@@ -294,12 +294,12 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
     def test_logic_counterexample_must_satisfy_premises_and_falsify_conclusion(self):
         task = record("ce", "logic_entailment",
                       {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
-                      '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')
+                      '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')
         path = self.root / "counterexample.jsonl"
         path.write_text(json.dumps(task) + "\n", encoding="utf-8")
         predictions = self.root / "counterexample-predictions.jsonl"
         predictions.write_text(json.dumps({"id":"ce","output":
-            '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}) + "\n",
+            '{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}) + "\n",
             encoding="utf-8")
         self.assertEqual(evaluate(path, predictions_path=predictions)["passed"], 1)
         predictions.write_text(json.dumps({"id":"ce","output":
