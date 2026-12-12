@@ -61,3 +61,9 @@ python -m unittest tests.test_architect_revision_verification -v
 - 生成に失敗した候補は評価器に渡さず、generation_failedとして扱うことを確認します。
 - 実行許可フラグがtrueの生成結果は拒否し、評価を開始しないことを確認します。
 - テスト用評価器はスタブです。実際のモデル生成品質・Docker隔離・評価器の独立性は証明しません。
+
+
+## CI修正（2026-12-12）
+- 初回CIで追加したフィードバックループ3テストがNameErrorになったため、テストモジュールのimport一覧へ run_architect_revision_feedback_loop を追加しました。
+- 失敗ログで確認した原因は関数のimport漏れです。実装コードの失敗とは区別して修正しています。
+- 修正後は同じ単体テストと全体CIで再確認します。
