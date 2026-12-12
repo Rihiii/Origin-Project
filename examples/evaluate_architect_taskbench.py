@@ -162,6 +162,96 @@ def _predicate_entails(spec):
         return _predicate_formula_value(conclusion, predicates, domain, {})
     return True
 
+def _logic_canonical(tree):
+    return ast.dump(tree.body if isinstance(tree, ast.Expression) else tree, include_attributes=False)
+
+
+def _logic_implication_parts(tree):
+    node = tree.body if isinstance(tree, ast.Expression) else tree
+    if not (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) == 2):
+        return None
+    left, right = node.values
+    if isinstance(left, ast.UnaryOp) and isinstance(left.op, ast.Not):
+        return left.operand, right
+    if isinstance(right, ast.UnaryOp) and isinstance(right.op, ast.Not):
+        return right.operand, left
+    return None
+
+
+def _verify_logic_proof(expected, observed):
+    if not isinstance(expected, dict) or not isinstance(expected.get("premises"), list) or not expected["premises"]:
+        return False, "proof specification requires non-empty premises"
+    if not isinstance(expected.get("conclusion"), str):
+        return False, "proof specification requires a conclusion"
+    if not isinstance(observed, dict) or not isinstance(observed.get("steps"), list) or not observed["steps"]:
+        return False, "candidate must provide a non-empty steps array"
+    try:
+        premises = [_logic_tree(item)[0] for item in expected["premises"]]
+        target = _logic_tree(expected["conclusion"])[0]
+    except (ValueError, SyntaxError, TypeError) as error:
+        return False, f"invalid proof specification: {error}"
+    known = {}
+    for position, step in enumerate(observed["steps"]):
+        if not isinstance(step, dict) or not isinstance(step.get("id"), str) or not step["id"].strip():
+            return False, f"step {position} requires a non-empty id"
+        if step["id"] in known:
+            return False, "duplicate proof step id"
+        if not isinstance(step.get("formula"), str):
+            return False, f"step {step['id']} requires a formula"
+        try:
+            formula = _logic_tree(step["formula"])[0]
+        except (ValueError, SyntaxError, TypeError) as error:
+            return False, f"invalid formula in step {step['id']}: {error}"
+        rule = step.get("rule")
+        refs = step.get("from")
+        if not isinstance(refs, list) or any(not isinstance(item, str) for item in refs):
+            return False, f"step {step['id']} requires a from list"
+        if len(set(refs)) != len(refs) or any(item not in known for item in refs):
+            return False, f"step {step['id']} references duplicate or unavailable earlier steps"
+        sources = [known[item] for item in refs]
+        valid = False
+        if rule == "premise":
+            index = step.get("premise_index")
+            valid = (not refs and isinstance(index, int) and not isinstance(index, bool)
+                     and 0 <= index < len(premises)
+                     and _logic_canonical(formula) == _logic_canonical(premises[index]))
+        elif rule == "and_intro" and len(sources) >= 2:
+            node = formula.body if isinstance(formula, ast.Expression) else formula
+            valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
+                     and sorted(_logic_canonical(item) for item in node.values)
+                     == sorted(_logic_canonical(item) for item in sources))
+        elif rule == "and_elim" and len(sources) == 1:
+            node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
+            valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
+                     and any(_logic_canonical(item) == _logic_canonical(formula) for item in node.values))
+        elif rule in ("modus_ponens", "modus_tollens") and len(sources) == 2:
+            for implication, companion in ((sources[0], sources[1]), (sources[1], sources[0])):
+                parts = _logic_implication_parts(implication)
+                if parts is None:
+                    continue
+                antecedent, consequent = parts
+                companion_node = companion.body if isinstance(companion, ast.Expression) else companion
+                formula_node = formula.body if isinstance(formula, ast.Expression) else formula
+                if rule == "modus_ponens":
+                    valid = (_logic_canonical(companion) == _logic_canonical(antecedent)
+                             and _logic_canonical(formula) == _logic_canonical(consequent))
+                else:
+                    valid = (isinstance(companion_node, ast.UnaryOp)
+                             and isinstance(companion_node.op, ast.Not)
+                             and _logic_canonical(companion_node.operand) == _logic_canonical(consequent)
+                             and isinstance(formula_node, ast.UnaryOp)
+                             and isinstance(formula_node.op, ast.Not)
+                             and _logic_canonical(formula_node.operand) == _logic_canonical(antecedent))
+                if valid:
+                    break
+        if not valid:
+            return False, f"invalid application of rule {rule!r} at step {step['id']}"
+        known[step["id"]] = formula
+    if _logic_canonical(known[observed["steps"][-1]["id"]]) != _logic_canonical(target):
+        return False, "last proof step does not derive the required conclusion"
+    return True, "proof steps verified with bounded propositional inference rules"
+
+
 def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tuple[bool | None, str]:
     if method == "exact_match":
         return actual.strip() == str(expected), "exact string comparison"
@@ -249,6 +339,12 @@ def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tupl
         if _logic_value(conclusion, candidate_witness):
             return False, "counterexample does not falsify the conclusion"
         return True, "valid counterexample satisfies premises and falsifies conclusion"
+    if method == "logic_proof":
+        try:
+            observed = json.loads(actual)
+        except json.JSONDecodeError:
+            return False, "candidate proof must be valid JSON"
+        return _verify_logic_proof(expected, observed)
     if method == "predicate_entailment":
         try:
             observed = json.loads(actual)
