@@ -1,26 +1,13 @@
-# READ.ed — examples/validate_architect_taskbench.py
+# READ.ed — validate_architect_taskbench.py
 
 ## 目的
-Architect用Taskbench JSONLの構造、出典情報、検証メタデータ、回答文字列の完全一致再利用率を検査する。
+Taskbench JSONLの構造、出典、回答重複率を検査する。
 
-## 主な処理
-- レコードID、トピック、タスク種別、レビュー状態を検証する。
-- 出典種別・参照情報・ライセンス・作成者を検証する。
-- user/assistantメッセージが各1件であることを検証する。
-- exact_match、numeric_tolerance、json_value、code_tests、not_machine_verifiableの整合性を検証する。
-- 回答本文のSHA-256を集計し、完全一致の再利用率を算出する。
-- 既定25%の構造的多様性ゲートと制約事項をJSON出力する。
+## 対応する検証方式
+exact_match、numeric_tolerance、json_value、python_ast、code_tests、not_machine_verifiable。
 
-## 安全性と限界
-- 完全一致のみを検出し、言い換えや意味的重複は検出しない。
-- expected値の正しさ、事実性、コードの安全性、自然言語品質を評価しない。
-- 任意コードやテストコマンドは実行しない。
-- 品質承認は行わず、human_review_required=true、automatic_quality_approval=false、production_deployment_allowed=falseを維持する。
+## python_ast
+必須関数名・必須識別子・禁止importの制約をJSON形式で受け付ける。任意コードは実行しない。
 
-## 実行例
-```powershell
-python -m examples.validate_architect_taskbench --input data/dialogues/architect_taskbench_ja.jsonl
-```
-
-## 依存関係
-Python標準ライブラリのみ。
+## 制約
+構造監査は意味の正しさやコードの実行時動作を保証しない。人間レビュー必須、自動品質承認なし、本番デプロイ不可。
