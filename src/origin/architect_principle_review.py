@@ -289,9 +289,9 @@ def compare_principle_revision_candidates(
             decision = "rejected_counterexample"
         elif inconclusive:
             decision = "inconclusive"
-        elif not comparable_task_set:
+        elif len(task_digests) > 1:
             decision = "incomparable_task_sets"
-        elif all(len(coverage[key]) >= min_independent_evaluators for key in expected):
+        elif comparable_task_set and all(len(coverage[key]) >= min_independent_evaluators for key in expected):
             decision = "supported_provisionally"
         else:
             decision = "insufficient_evidence"
