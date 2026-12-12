@@ -135,6 +135,61 @@ class ArchitectHypothesisPlanningTests(unittest.TestCase):
         self.assertFalse(decision["cause_proven"])
         self.assertFalse(decision["repair_authorized"])
 
+    def test_trusted_host_verifier_can_complete_review_without_human(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        results = [
+            {"check_id": item["check_id"], "actual_outcome": next(iter(item["expected_outcomes"].values())),
+             "evidence_ref": f"trusted-run-{item['check_id']}"}
+            for item in plan["selected_checks"]
+        ]
+        evaluation = evaluate_discriminating_check_results(self.analysis, plan, results)
+        decision = decide_hypothesis_investigation_next_step(
+            self.analysis, plan, evaluation,
+            minimum_support=1, minimum_margin=0, minimum_pair_coverage=0,
+            trusted_evidence_verifier=lambda _evaluation, _plan: True,
+        )
+        self.assertEqual(decision["decision"], "autonomous_review_complete")
+        self.assertTrue(decision["trusted_evidence_verified"])
+        self.assertFalse(decision["human_review_required"])
+        self.assertFalse(decision["cause_proven"])
+        self.assertFalse(decision["repair_authorized"])
+        self.assertFalse(decision["execution_authorized"])
+
+    def test_trusted_verifier_failure_keeps_human_review_required(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        results = [
+            {"check_id": item["check_id"], "actual_outcome": next(iter(item["expected_outcomes"].values())),
+             "evidence_ref": f"run-{item['check_id']}"}
+            for item in plan["selected_checks"]
+        ]
+        evaluation = evaluate_discriminating_check_results(self.analysis, plan, results)
+        decision = decide_hypothesis_investigation_next_step(
+            self.analysis, plan, evaluation,
+            minimum_support=1, minimum_margin=0, minimum_pair_coverage=0,
+            trusted_evidence_verifier=lambda _evaluation, _plan: False,
+        )
+        self.assertEqual(decision["decision"], "provisional_candidate_for_human_review")
+        self.assertTrue(decision["human_review_required"])
+        self.assertFalse(decision["trusted_evidence_verified"])
+
+    def test_trusted_verifier_exception_fails_closed(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        results = [
+            {"check_id": item["check_id"], "actual_outcome": next(iter(item["expected_outcomes"].values())),
+             "evidence_ref": f"run-{item['check_id']}"}
+            for item in plan["selected_checks"]
+        ]
+        evaluation = evaluate_discriminating_check_results(self.analysis, plan, results)
+        def broken_verifier(_evaluation, _plan):
+            raise RuntimeError("verifier unavailable")
+        decision = decide_hypothesis_investigation_next_step(
+            self.analysis, plan, evaluation,
+            minimum_support=1, minimum_margin=0, minimum_pair_coverage=0,
+            trusted_evidence_verifier=broken_verifier,
+        )
+        self.assertTrue(decision["human_review_required"])
+        self.assertFalse(decision["trusted_evidence_verified"])
+
     def test_decision_rejects_invalid_thresholds(self):
         plan = plan_discriminating_checks(self.analysis, self.checks)
         evaluation = evaluate_discriminating_check_results(self.analysis, plan, [])

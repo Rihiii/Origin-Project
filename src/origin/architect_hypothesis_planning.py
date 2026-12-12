@@ -6,7 +6,7 @@ It never executes checks or authenticates their results.
 from __future__ import annotations
 
 import math
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 MAX_CHECKS = 100
 MAX_PLAN_SIZE = 10
@@ -143,7 +143,8 @@ def plan_discriminating_checks(
         "execution_authorized": False,
         "cause_proven": False,
         "evidence_authority": "caller_supplied_check_estimates_not_authenticated",
-        "human_review_required": True,
+        "human_review_required": not trusted_evidence_verified,
+        "trusted_evidence_verified": trusted_evidence_verified,
     }
 
 
@@ -216,6 +217,8 @@ def evaluate_discriminating_check_results(
 
     evaluation = evaluate_failure_hypothesis_evidence(analysis, observations)
     return {
+        "format": "origin-architect-hypothesis-evaluation",
+        "version": 1,
         "evaluation_state": evaluation["evaluation_state"],
         "ranked_hypotheses": evaluation["ranked_hypotheses"],
         "result_summary": {
@@ -242,6 +245,7 @@ def decide_hypothesis_investigation_next_step(
     minimum_support: int = 2,
     minimum_margin: int = 1,
     minimum_pair_coverage: float = 0.75,
+    trusted_evidence_verifier: Callable[[Mapping[str, Any], Mapping[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
     """Recommend whether to continue, replan, or request human review.
 
@@ -326,7 +330,20 @@ def decide_hypothesis_investigation_next_step(
         and margin >= minimum_margin
         and coverage >= coverage_threshold
     )
-    if sufficient:
+    trusted_evidence_verified = False
+    if sufficient and trusted_evidence_verifier is not None:
+        if not callable(trusted_evidence_verifier):
+            raise ValueError("trusted_evidence_verifier must be callable")
+        try:
+            verifier_result = trusted_evidence_verifier(evaluation, plan)
+        except Exception:
+            verifier_result = False
+        trusted_evidence_verified = verifier_result is True
+
+    if sufficient and trusted_evidence_verified:
+        decision = "autonomous_review_complete"
+        reason = "trusted_host_verifier_confirmed_evidence_integrity"
+    elif sufficient:
         decision = "provisional_candidate_for_human_review"
         reason = "caller_reported_evidence_meets_thresholds_but_is_not_authenticated"
     elif unreported:
