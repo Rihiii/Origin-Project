@@ -1,0 +1,172 @@
+"""Validate provenance and machine-checkable metadata for Architect taskbench JSONL.
+
+This checks schema consistency and exact response reuse only. It never approves
+semantic quality, factuality, safety, or production readiness.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from collections import Counter
+from pathlib import Path
+
+TASK_TYPES = {
+    "explanation", "comparison", "procedure", "math", "programming",
+    "debugging", "structured_output", "counterexample",
+}
+VERIFICATION_METHODS = {
+    "exact_match", "numeric_tolerance", "json_value", "code_tests",
+    "not_machine_verifiable",
+}
+REVIEW_STATUSES = {
+    "synthetic_draft_requires_human_review",
+    "reviewed_by_human",
+}
+
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
+    prefix = f"line {line_number}: "
+    _require(isinstance(row, dict), prefix + "record must be an object")
+    metadata = row.get("metadata")
+    _require(isinstance(metadata, dict), prefix + "metadata must be an object")
+    for key in ("id", "topic_id", "task_type", "review_status"):
+        _require(isinstance(metadata.get(key), str) and metadata[key].strip(),
+                 prefix + f"metadata.{key} must be a non-empty string")
+    _require(metadata["task_type"] in TASK_TYPES,
+             prefix + "metadata.task_type is unsupported")
+    _require(metadata["review_status"] in REVIEW_STATUSES,
+             prefix + "metadata.review_status is unsupported")
+
+    provenance = metadata.get("provenance")
+    _require(isinstance(provenance, dict), prefix + "metadata.provenance is required")
+    for key in ("source_type", "source_reference", "license", "created_by"):
+        _require(isinstance(provenance.get(key), str) and provenance[key].strip(),
+                 prefix + f"metadata.provenance.{key} must be non-empty")
+    _require(provenance["source_type"] in {"synthetic_original", "public_reference"},
+             prefix + "unsupported provenance.source_type")
+    if metadata["review_status"] == "reviewed_by_human":
+        _require(isinstance(metadata.get("review"), dict),
+                 prefix + "human-reviewed records require metadata.review")
+        review = metadata["review"]
+        _require(bool(review.get("reviewer")) and bool(review.get("reviewed_at")),
+                 prefix + "metadata.review requires reviewer and reviewed_at")
+
+    messages = row.get("messages")
+    _require(isinstance(messages, list), prefix + "messages must be a list")
+    users = [m.get("content") for m in messages
+             if isinstance(m, dict) and m.get("role") == "user"]
+    assistants = [m.get("content") for m in messages
+                  if isinstance(m, dict) and m.get("role") == "assistant"]
+    _require(len(users) == 1 and isinstance(users[0], str) and users[0].strip(),
+             prefix + "exactly one non-empty user message is required")
+    _require(len(assistants) == 1 and isinstance(assistants[0], str)
+             and assistants[0].strip(),
+             prefix + "exactly one non-empty assistant message is required")
+
+    verification = row.get("verification")
+    _require(isinstance(verification, dict), prefix + "verification is required")
+    method = verification.get("method")
+    _require(method in VERIFICATION_METHODS, prefix + "unsupported verification.method")
+    machine_verifiable = method != "not_machine_verifiable"
+    if machine_verifiable:
+        _require("expected" in verification and verification["expected"] is not None,
+                 prefix + "machine-verifiable records require verification.expected")
+    if method == "numeric_tolerance":
+        tolerance = verification.get("tolerance")
+        _require(isinstance(tolerance, (int, float)) and not isinstance(tolerance, bool)
+                 and tolerance >= 0,
+                 prefix + "numeric_tolerance requires a non-negative numeric tolerance")
+    if method == "code_tests":
+        tests = verification.get("tests")
+        _require(isinstance(tests, list) and len(tests) > 0,
+                 prefix + "code_tests requires a non-empty verification.tests list")
+    if method == "json_value":
+        _require(isinstance(verification["expected"], (dict, list, str, int, float, bool)),
+                 prefix + "json_value expected must be JSON data")
+
+    answer = assistants[0].strip()
+    digest = hashlib.sha256(answer.encode("utf-8")).hexdigest()
+    return metadata["id"], digest, machine_verifiable
+
+
+def validate_taskbench(path: str | Path, max_exact_answer_reuse_ratio: float = 0.25) -> dict:
+    _require(0 <= max_exact_answer_reuse_ratio <= 1,
+             "max_exact_answer_reuse_ratio must be between 0 and 1")
+    ids: set[str] = set()
+    answer_hashes: list[str] = []
+    machine_count = 0
+    task_counts: Counter[str] = Counter()
+    review_counts: Counter[str] = Counter()
+    records = 0
+
+    with Path(path).open("r", encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError as error:
+                raise ValueError(f"line {line_number}: invalid JSON") from error
+            record_id, answer_hash, machine_verifiable = validate_record(row, line_number)
+            if record_id in ids:
+                raise ValueError(f"line {line_number}: duplicate metadata.id {record_id!r}")
+            ids.add(record_id)
+            answer_hashes.append(answer_hash)
+            machine_count += int(machine_verifiable)
+            task_counts[row["metadata"]["task_type"]] += 1
+            review_counts[row["metadata"]["review_status"]] += 1
+            records += 1
+
+    _require(records > 0, "taskbench must not be empty")
+    unique_answers = len(set(answer_hashes))
+    reuse_ratio = (records - unique_answers) / records
+    return {
+        "report_type": "architect_taskbench_structure_audit",
+        "classification": "structural_and_provenance_diagnostic_only",
+        "records": records,
+        "unique_exact_answers": unique_answers,
+        "exact_answer_reuse_ratio": round(reuse_ratio, 6),
+        "machine_verifiable_records": machine_count,
+        "non_machine_verifiable_records": records - machine_count,
+        "task_type_counts": dict(sorted(task_counts.items())),
+        "review_status_counts": dict(sorted(review_counts.items())),
+        "diversity_gate": {
+            "maximum_exact_answer_reuse_ratio": max_exact_answer_reuse_ratio,
+            "passed": reuse_ratio <= max_exact_answer_reuse_ratio,
+            "meaning": "exact-string reuse threshold only; not a quality score",
+        },
+        "human_review_required": True,
+        "automatic_quality_approval": False,
+        "production_deployment_allowed": False,
+        "limitations": [
+            "Exact answer hashes do not detect paraphrases or semantic duplication.",
+            "Machine-verifiable metadata does not prove that expected answers are correct.",
+            "A passed diversity gate is not evidence of factuality, usefulness, safety, or language quality.",
+            "Synthetic records remain drafts and are not human-reviewed by this tool.",
+        ],
+    }
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", required=True)
+    parser.add_argument("--output", default="reports/architect-taskbench-audit.json")
+    parser.add_argument("--max-exact-answer-reuse-ratio", type=float, default=0.25)
+    args = parser.parse_args(argv)
+    report = validate_taskbench(args.input, args.max_exact_answer_reuse_ratio)
+    destination = Path(args.output)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                           encoding="utf-8")
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0 if report["diversity_gate"]["passed"] else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
