@@ -191,6 +191,8 @@ def _predicate_substitute(formula, variable, individual):
             raise ValueError(f"{operator} requires a variable")
         if value["var"] == variable:
             return formula
+        if value["var"] == individual:
+            raise ValueError("substitution would capture a bound variable")
         return {operator: {**value, "formula": _predicate_substitute(value.get("formula"), variable, individual)}}
     raise ValueError("unsupported predicate proof operator")
 
