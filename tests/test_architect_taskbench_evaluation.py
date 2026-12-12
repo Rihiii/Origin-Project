@@ -500,26 +500,23 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         pred=self.root/"pbc-leak-pred.jsonl"; pred.write_text(json.dumps({"id":"pbc-leak","output":json.dumps(proof)})+"\n",encoding="utf-8")
         self.assertEqual(evaluate(path,predictions_path=pred)["failed"],1)
 
-    def test_logic_proof_supports_disjunction_elimination_and_rejects_bad_case(self):
+    def test_logic_proof_rejects_unscoped_disjunction_elimination(self):
         expected = {"premises":["p or q","(not p) or r","(not q) or r"],"conclusion":"r"}
-        valid = {"steps":[
+        proof = {"steps":[
             {"id":"d","formula":"p or q","rule":"premise","premise_index":0,"from":[]},
             {"id":"pc","formula":"(not p) or r","rule":"premise","premise_index":1,"from":[]},
             {"id":"qc","formula":"(not q) or r","rule":"premise","premise_index":2,"from":[]},
             {"id":"result","formula":"r","rule":"or_elim","from":["d","pc","qc"]},
         ]}
-        invalid = {**valid, "steps":[*valid["steps"][:-1],
-            {"id":"result","formula":"s","rule":"or_elim","from":["d","pc","qc"]}]}
-        for suffix, proof, passed in (("valid", valid, 1), ("invalid", invalid, 0)):
-            task = record(f"or-elim-{suffix}", "logic_proof", expected, json.dumps(proof))
-            path = self.root / f"or-elim-{suffix}.jsonl"
-            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
-            predictions = self.root / f"or-elim-{suffix}-predictions.jsonl"
-            predictions.write_text(json.dumps({"id":f"or-elim-{suffix}","output":json.dumps(proof)}) + "\n",
-                                   encoding="utf-8")
-            result = evaluate(path, predictions_path=predictions)
-            self.assertEqual(result["passed"], passed)
-            self.assertEqual(result["failed"], 1 - passed)
+        task = record("or-elim-unscoped", "logic_proof", expected, json.dumps(proof))
+        path = self.root / "or-elim-unscoped.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "or-elim-unscoped-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"or-elim-unscoped","output":json.dumps(proof)}) + "\n",
+                               encoding="utf-8")
+        result = evaluate(path, predictions_path=predictions)
+        self.assertEqual(result["passed"], 0)
+        self.assertEqual(result["failed"], 1)
 
 
     def test_logic_proof_supports_scoped_disjunction_elimination(self):
