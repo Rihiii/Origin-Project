@@ -18,7 +18,7 @@ on:
 
 concurrency:
   group: architect-experimental-checkpoint-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -74,7 +74,10 @@ jobs:
             --batch-size 16 \
             --learning-rate 0.0003 \
             --device cpu \
-            --precision fp32
+            --precision fp32 \
+            --max-train-samples 2048 \
+            --max-validation-samples 512 \
+            --max-test-samples 512
 
       - name: Require an accepted validation-gated update
         run: |
