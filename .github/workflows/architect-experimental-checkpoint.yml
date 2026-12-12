@@ -14,6 +14,7 @@ on:
       - "examples/train_origin_torch_sft.py"
       - "src/origin/**"
       - "tests/test_architect_experimental_training.py"
+      - "tests/test_prepared_dialogues.py"
       - "docs/ORIGIN_ARCHITECT_EXPERIMENTAL_TRAINING.md"
   workflow_dispatch:
 
