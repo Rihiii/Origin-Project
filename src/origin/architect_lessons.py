@@ -307,6 +307,28 @@ class ArchitectLessonStore:
                 })
         return conflicted, conflicts
 
+
+    @staticmethod
+    def _stale_ids(
+        lessons: list[dict[str, Any]], *, max_age_days: int = 90,
+        now: datetime | None = None,
+    ) -> set[str]:
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now must be a timezone-aware datetime")
+        current = current.astimezone(timezone.utc)
+        stale = set()
+        for item in lessons:
+            verified_at = item.get("verified_at")
+            if verified_at is None:
+                stale.add(str(item.get("id", "")))
+                continue
+            timestamp = datetime.fromisoformat(verified_at).astimezone(timezone.utc)
+            age = current - timestamp
+            if age > timedelta(days=max_age_days) or age < timedelta(0):
+                stale.add(str(item.get("id", "")))
+        return stale
+
     def audit_knowledge(self, *, max_age_days: int = 90, now: datetime | None = None) -> dict[str, Any]:
         """Report stale and contradictory lessons; never silently refresh evidence."""
         if isinstance(max_age_days, bool) or not isinstance(max_age_days, int) or not 1 <= max_age_days <= 3650:
@@ -316,21 +338,16 @@ class ArchitectLessonStore:
             raise ValueError("now must be a timezone-aware datetime")
         current = current.astimezone(timezone.utc)
         lessons = self._read()
-        stale = []
-        for item in lessons:
-            verified_at = item.get("verified_at")
-            is_stale = verified_at is None
-            if verified_at is not None:
-                timestamp = datetime.fromisoformat(verified_at).astimezone(timezone.utc)
-                age = current - timestamp
-                is_stale = age > timedelta(days=max_age_days) or age < timedelta(0)
-            if is_stale:
-                stale.append({
-                    "lesson_id": item.get("id", ""),
-                    "language": item.get("language", ""),
-                    "failure_class": item.get("failure_class", ""),
-                    "reason": "missing_verification_timestamp" if verified_at is None else "verification_expired_or_future",
-                })
+        stale_ids = self._stale_ids(lessons, max_age_days=max_age_days, now=current)
+        stale = [
+            {
+                "lesson_id": item.get("id", ""),
+                "language": item.get("language", ""),
+                "failure_class": item.get("failure_class", ""),
+                "reason": "missing_verification_timestamp" if item.get("verified_at") is None else "verification_expired_or_future",
+            }
+            for item in lessons if str(item.get("id", "")) in stale_ids
+        ]
         quarantined, conflicts = self._contradictory_ids(lessons)
         return {
             "total_lessons": len(lessons),
@@ -356,11 +373,13 @@ class ArchitectLessonStore:
         category = _text(category, "category").lower()
         all_lessons = self._read()
         quarantined, _ = self._contradictory_ids(all_lessons)
+        stale = self._stale_ids(all_lessons)
         lessons = [
             item for item in all_lessons
             if item.get("verified") is True
             and item.get("language") == language
             and item.get("id", "") not in quarantined
+            and item.get("id", "") not in stale
         ]
         lessons.sort(key=lambda item: (
             item.get("category") != category,
@@ -395,12 +414,14 @@ class ArchitectLessonStore:
         category = _text(category, "category").lower()
         all_lessons = self._read()
         quarantined, _ = self._contradictory_ids(all_lessons)
+        stale = self._stale_ids(all_lessons)
         source_lessons = [
             item for item in all_lessons
             if item.get("verified") is True
             and item.get("language") != language
             and item.get("failure_class") in _TRANSFER_PRINCIPLES
             and item.get("id", "") not in quarantined
+            and item.get("id", "") not in stale
         ]
         source_lessons.sort(key=lambda item: (
             item.get("category") != category,
@@ -444,11 +465,15 @@ class ArchitectLessonStore:
             raise ValueError("limit must be between 1 and 10")
         lessons = self._read()
         failure_class = classify_failure(diagnostic)
+        quarantined, _ = self._contradictory_ids(lessons)
+        stale = self._stale_ids(lessons)
         matches = [
             item for item in lessons
             if item.get("verified") is True
             and item.get("language") == language.lower()
             and item.get("failure_class") == failure_class
+            and item.get("id", "") not in quarantined
+            and item.get("id", "") not in stale
         ]
         matches.sort(key=lambda item: (item.get("category") != category.lower(), item.get("id", "")))
         return [

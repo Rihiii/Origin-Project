@@ -145,7 +145,7 @@ class ArchitectLessonStoreTests(unittest.TestCase):
             audit = store.audit_knowledge()
             self.assertEqual(len(audit["stale_lessons"]), 1)
             self.assertEqual(audit["stale_lessons"][0]["reason"], "missing_verification_timestamp")
-            self.assertEqual(len(store.retrieve_for_task(language="python", category="fundamentals")), 1)
+            self.assertEqual(store.retrieve_for_task(language="python", category="fundamentals"), [])
 
     def test_contradictory_lessons_are_quarantined_from_retrieval(self):
         with tempfile.TemporaryDirectory() as directory:
