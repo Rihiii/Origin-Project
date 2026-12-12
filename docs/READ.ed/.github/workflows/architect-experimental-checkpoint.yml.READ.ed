@@ -20,3 +20,5 @@ No deployment, production model registration, or Origin-Chat integration. Neithe
 
 ## Artifact
 Upload checkpoint, audit, training/generation reports, and fixed splits for 14 days.
+
+- 次の比較実験ではDropout 0.1を指定し、その他の学習設定は固定して正則化の影響を切り分ける。
