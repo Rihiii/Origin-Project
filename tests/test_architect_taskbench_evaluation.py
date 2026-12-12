@@ -467,5 +467,38 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         predictions.write_text(json.dumps({"id":"deep-scope","output":json.dumps(proof)})+"\n",encoding="utf-8")
         self.assertEqual(evaluate(path,predictions_path=predictions)["failed"],1)
 
+    def test_logic_proof_supports_proof_by_contradiction(self):
+        expected={"premises":["p"],"conclusion":"p"}
+        proof={"steps":[{"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},{"id":"a1","formula":"not p","rule":"assumption","scope":"s1","from":[]},{"id":"c1","formula":"False","rule":"contradiction","from":["p1","a1"]},{"id":"r1","formula":"p","rule":"proof_by_contradiction","discharge":"a1","from":["c1"]}]}
+        task=record("pbc","logic_proof",expected,json.dumps(proof))
+        path=self.root/"pbc.jsonl"; path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"pbc-pred.jsonl"; pred.write_text(json.dumps({"id":"pbc","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        result=evaluate(path,predictions_path=pred)
+        self.assertEqual(result["passed"],1); self.assertEqual(result["failed"],0)
+
+    def test_logic_proof_rejects_non_complementary_contradiction_sources(self):
+        expected={"premises":["p","q"],"conclusion":"p"}
+        proof={"steps":[{"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},{"id":"p2","formula":"q","rule":"premise","premise_index":1,"from":[]},{"id":"a1","formula":"not p","rule":"assumption","scope":"s1","from":[]},{"id":"c1","formula":"False","rule":"contradiction","from":["p2","a1"]},{"id":"r1","formula":"p","rule":"proof_by_contradiction","discharge":"a1","from":["c1"]}]}
+        task=record("bad-pair","logic_proof",expected,json.dumps(proof))
+        path=self.root/"bad-pair.jsonl"; path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"bad-pair-pred.jsonl"; pred.write_text(json.dumps({"id":"bad-pair","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        self.assertEqual(evaluate(path,predictions_path=pred)["failed"],1)
+
+    def test_logic_proof_rejects_wrong_assumption_for_contradiction_discharge(self):
+        expected={"premises":["p"],"conclusion":"p"}
+        proof={"steps":[{"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},{"id":"a1","formula":"q","rule":"assumption","scope":"s1","from":[]},{"id":"c1","formula":"False","rule":"contradiction","from":["p1","a1"]},{"id":"r1","formula":"p","rule":"proof_by_contradiction","discharge":"a1","from":["c1"]}]}
+        task=record("bad-discharge","logic_proof",expected,json.dumps(proof))
+        path=self.root/"bad-discharge.jsonl"; path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"bad-discharge-pred.jsonl"; pred.write_text(json.dumps({"id":"bad-discharge","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        self.assertEqual(evaluate(path,predictions_path=pred)["failed"],1)
+
+    def test_logic_proof_cannot_reuse_contradiction_from_closed_scope(self):
+        expected={"premises":["p"],"conclusion":"p"}
+        proof={"steps":[{"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},{"id":"a1","formula":"not p","rule":"assumption","scope":"s1","from":[]},{"id":"c1","formula":"False","rule":"contradiction","from":["p1","a1"]},{"id":"r1","formula":"p","rule":"proof_by_contradiction","discharge":"a1","from":["c1"]},{"id":"leak","formula":"False","rule":"and_elim","from":["c1"]}]}
+        task=record("pbc-leak","logic_proof",expected,json.dumps(proof))
+        path=self.root/"pbc-leak.jsonl"; path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"pbc-leak-pred.jsonl"; pred.write_text(json.dumps({"id":"pbc-leak","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        self.assertEqual(evaluate(path,predictions_path=pred)["failed"],1)
+
 if __name__ == "__main__":
     unittest.main()
