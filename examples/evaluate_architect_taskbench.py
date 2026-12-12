@@ -177,6 +177,77 @@ def _predicate_relation_properties(raw_properties, relations, relation_arities, 
     return properties
 
 
+def _predicate_relation_operations(raw_inverses, raw_compositions, raw_inclusions, relations, relation_arities):
+    """Validate explicit inverse, composition, and subrelation declarations."""
+    if raw_inverses is None:
+        raw_inverses = {}
+    if not isinstance(raw_inverses, dict):
+        raise ValueError("relation_inverses must be an object mapping inverse names to source names")
+    inverses = {}
+    for inverse, source in raw_inverses.items():
+        if (not isinstance(inverse, str) or not isinstance(source, str)
+                or inverse not in relations or source not in relations
+                or relation_arities.get(inverse) != relation_arities.get(source)):
+            raise ValueError("relation_inverses must reference declared relations with matching arities")
+        expected = {tuple(reversed(row)) for row in relations[source]}
+        if relations[inverse] != expected:
+            raise ValueError("declared inverse relation does not match the reversed source extension")
+        inverses[inverse] = source
+
+    if raw_compositions is None:
+        raw_compositions = []
+    if not isinstance(raw_compositions, list):
+        raise ValueError("relation_compositions must be a list")
+    compositions = []
+    seen_compositions = set()
+    for item in raw_compositions:
+        if (not isinstance(item, dict) or set(item) != {"result", "left", "right"}
+                or any(not isinstance(item.get(key), str) for key in ("result", "left", "right"))):
+            raise ValueError("each relation composition requires result, left, and right relation names")
+        result, left, right = item["result"], item["left"], item["right"]
+        if any(name not in relations for name in (result, left, right)):
+            raise ValueError("relation composition references an undeclared relation")
+        if any(relation_arities.get(name) != 2 for name in (result, left, right)):
+            raise ValueError("relation composition is supported only for explicitly typed binary relations")
+        key = (result, left, right)
+        if key in seen_compositions:
+            raise ValueError("duplicate relation composition declaration")
+        seen_compositions.add(key)
+        expected = {
+            (a, c)
+            for a, b in relations[left]
+            for middle, c in relations[right]
+            if b == middle
+        }
+        if relations[result] != expected:
+            raise ValueError("declared relation composition does not match the finite extensions")
+        compositions.append(key)
+
+    if raw_inclusions is None:
+        raw_inclusions = []
+    if not isinstance(raw_inclusions, list):
+        raise ValueError("relation_inclusions must be a list")
+    inclusions = []
+    seen_inclusions = set()
+    for item in raw_inclusions:
+        if (not isinstance(item, dict) or set(item) != {"subrelation", "superrelation"}
+                or any(not isinstance(item.get(key), str) for key in ("subrelation", "superrelation"))):
+            raise ValueError("each relation inclusion requires subrelation and superrelation names")
+        sub, super_relation = item["subrelation"], item["superrelation"]
+        if sub not in relations or super_relation not in relations:
+            raise ValueError("relation inclusion references an undeclared relation")
+        if relation_arities.get(sub) != relation_arities.get(super_relation):
+            raise ValueError("included relations must have matching arities")
+        key = (sub, super_relation)
+        if key in seen_inclusions:
+            raise ValueError("duplicate relation inclusion declaration")
+        seen_inclusions.add(key)
+        if not relations[sub].issubset(relations[super_relation]):
+            raise ValueError("declared subrelation is not contained in its superrelation")
+        inclusions.append(key)
+    return {"inverses": inverses, "compositions": compositions, "inclusions": inclusions}
+
+
 def _predicate_formula_value(formula, predicates, domain, environment, relations=None, relation_arities=None):
     if relations is None:
         relations = {}
@@ -444,6 +515,12 @@ def _verify_predicate_proof(expected, observed):
         relation_properties = _predicate_relation_properties(
             expected.get("relation_properties", {}), relations, relation_arities, domain
         )
+        relation_operations = _predicate_relation_operations(
+            expected.get("relation_inverses", {}),
+            expected.get("relation_compositions", []),
+            expected.get("relation_inclusions", []),
+            relations, relation_arities
+        )
         for formula in [*expected["premises"], expected["conclusion"]]:
             _predicate_formula_value(formula, predicates, domain, {}, relations, relation_arities)
     except (ValueError, TypeError, KeyError) as error:
@@ -659,6 +736,49 @@ def _verify_predicate_proof(expected, observed):
                 left_args, right_args = left_formula["atom"]["args"], right_formula["atom"]["args"]
                 valid = (left_args[1] == right_args[0]
                          and formula == {"atom": {"predicate": relation, "args": [left_args[0], right_args[1]]}})
+        elif rule == "relation_inverse" and len(refs) == 1:
+            source_relation = step.get("relation")
+            inverse_relation = step.get("inverse")
+            source = sources[0]
+            if (isinstance(source_relation, str) and isinstance(inverse_relation, str)
+                    and relation_operations["inverses"].get(inverse_relation) == source_relation
+                    and isinstance(source, dict) and len(source) == 1 and "atom" in source
+                    and isinstance(source["atom"], dict)
+                    and source["atom"].get("predicate") == source_relation
+                    and isinstance(source["atom"].get("args"), list)):
+                args = source["atom"]["args"]
+                valid = formula == {"atom": {"predicate": inverse_relation, "args": list(reversed(args))}}
+        elif rule == "relation_composition" and len(refs) == 2:
+            result_relation = step.get("relation")
+            left_relation = step.get("left_relation")
+            right_relation = step.get("right_relation")
+            left_formula, right_formula = sources
+            declaration = (result_relation, left_relation, right_relation)
+            if (declaration in relation_operations["compositions"]
+                    and all(isinstance(item, dict) and len(item) == 1 and "atom" in item
+                            and isinstance(item["atom"], dict)
+                            and isinstance(item["atom"].get("args"), list)
+                            and len(item["atom"]["args"]) == 2
+                            for item in (left_formula, right_formula))
+                    and left_formula["atom"].get("predicate") == left_relation
+                    and right_formula["atom"].get("predicate") == right_relation):
+                a, b = left_formula["atom"]["args"]
+                middle, c = right_formula["atom"]["args"]
+                valid = (b == middle and formula == {
+                    "atom": {"predicate": result_relation, "args": [a, c]}
+                })
+        elif rule == "relation_inclusion" and len(refs) == 1:
+            subrelation = step.get("subrelation")
+            superrelation = step.get("superrelation")
+            source = sources[0]
+            if ((subrelation, superrelation) in relation_operations["inclusions"]
+                    and isinstance(source, dict) and len(source) == 1 and "atom" in source
+                    and isinstance(source["atom"], dict)
+                    and source["atom"].get("predicate") == subrelation
+                    and isinstance(source["atom"].get("args"), list)):
+                valid = formula == {
+                    "atom": {"predicate": superrelation, "args": source["atom"]["args"]}
+                }
         elif rule == "equality_intro" and not refs:
             term = step.get("term")
             valid = (
