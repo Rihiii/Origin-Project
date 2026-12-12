@@ -17,6 +17,7 @@ from .code_tasks import validate_code_tasks
 from .polyglot_runner import TEST_PREFIX, validate_polyglot_project
 from .improvement_experiment_ledger import append_experiment_record
 from .architect_capability import assess_architect_capabilities
+from .architect_capability_trends import analyze_architect_capability_trends
 
 MAX_CANDIDATES = 5
 MAX_PLAN_TEXT = 800
@@ -624,9 +625,15 @@ def create_model_backed_improvement_handler(
             if oracle_report is not None:
                 oracle_advisory = build_oracle_improvement_advisory(oracle_report)
         capability_reports = []
+        capability_trend = None
         if capability_report_store_path is not None:
-            from .architect_capability_store import read_host_evaluated_capability_reports
-            capability_reports.extend(read_host_evaluated_capability_reports(capability_report_store_path))
+            from .architect_capability_store import (
+                read_host_evaluated_capability_entries,
+                read_host_evaluated_capability_reports,
+            )
+            stored_entries = read_host_evaluated_capability_entries(capability_report_store_path)
+            capability_reports.extend(entry["report"] for entry in stored_entries)
+            capability_trend = analyze_architect_capability_trends(stored_entries)
         if capability_reports_provider is not None:
             supplied_reports = capability_reports_provider(dict(task), dict(baseline_files))
             if supplied_reports is not None and (
@@ -649,6 +656,8 @@ def create_model_backed_improvement_handler(
                 f"Language: {language_id}\nRequirements: {task['prompt']}\n"
                 f"Baseline evaluation and capability diagnosis: {json.dumps(dict(baseline_result), ensure_ascii=False)}\n"
                 "Use capability_assessment only as historical diagnostic context. Prioritize repeated, evidenced weaknesses; treat not_evaluated and insufficient_evidence as unknown, never as failures.\n"
+                f"Verified same-task-set capability trend (diagnostic only): {json.dumps(capability_trend, ensure_ascii=False)}\n"
+                "Prioritize verified regressions and recurring weaknesses; never infer progress from different benchmark sets.\n"
                 f"Oracle advisory (planning hints only): {json.dumps(oracle_advisory, ensure_ascii=False)}\n"
                 "Treat Oracle observations as subjective reviewer signals, not correctness labels. Do not claim they prove a change is better.\n"
                 f"Current source files: {json.dumps({k:v for k,v in baseline_files.items() if not k.startswith(TEST_PREFIX)}, ensure_ascii=False)}\n"
@@ -699,6 +708,7 @@ def create_model_backed_improvement_handler(
             "improvement": report,
             "oracle_advisory": oracle_advisory,
             "capability_assessment": report["capability_assessment"],
+            "capability_trend": capability_trend,
             "project_files": visible,
             "verification_note": "ホスト提供テストと設定済み評価器の範囲に限る結果です。一般的な正しさや安全性は保証しません。",
         }
