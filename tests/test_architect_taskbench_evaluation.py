@@ -192,5 +192,45 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         predictions.write_text(json.dumps({"id":"steps","output":json.dumps(output)}) + "\n", encoding="utf-8")
         self.assertEqual(evaluate(task_path, predictions_path=predictions)["failed"], 1)
 
+
+    def test_logic_entailment_accepts_modus_ponens_and_rejects_invalid_inference(self):
+        tasks = self.root / "logic.jsonl"
+        tasks.write_text("\n".join([
+            json.dumps(record("mp", "logic_entailment",
+                              {"premises":["rain","(not rain) or wet"],"conclusion":"wet"},
+                              '{"entailed":true}')),
+            json.dumps(record("affirm", "logic_entailment",
+                              {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
+                              '{"entailed":false}')),
+        ]) + "\n", encoding="utf-8")
+        predictions = self.root / "logic-predictions.jsonl"
+        predictions.write_text("\n".join([
+            json.dumps({"id":"mp","output":'{"entailed":true}'}),
+            json.dumps({"id":"affirm","output":'{"entailed":false}'}),
+        ]) + "\n", encoding="utf-8")
+        result = evaluate(tasks, predictions_path=predictions)
+        self.assertEqual(result["passed"], 2)
+        self.assertEqual(result["failed"], 0)
+
+    def test_logic_entailment_rejects_wrong_claim_and_unsafe_syntax(self):
+        tasks = self.root / "logic.jsonl"
+        tasks.write_text(json.dumps(record(
+            "logic", "logic_entailment",
+            {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
+            '{"entailed":false}')) + "\n", encoding="utf-8")
+        predictions = self.root / "logic-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"logic","output":'{"entailed":true}'}) + "\n",
+                               encoding="utf-8")
+        self.assertEqual(evaluate(tasks, predictions_path=predictions)["failed"], 1)
+        unsafe = self.root / "unsafe.jsonl"
+        unsafe.write_text(json.dumps(record(
+            "unsafe", "logic_entailment",
+            {"premises":["__import__('os').system('true')"],"conclusion":"p"},
+            '{"entailed":false}')) + "\n", encoding="utf-8")
+        unsafe_predictions = self.root / "unsafe-predictions.jsonl"
+        unsafe_predictions.write_text(json.dumps({"id":"unsafe","output":'{"entailed":false}'}) + "\n",
+                                      encoding="utf-8")
+        self.assertEqual(evaluate(unsafe, predictions_path=unsafe_predictions)["failed"], 1)
+
 if __name__ == "__main__":
     unittest.main()
