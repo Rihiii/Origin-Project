@@ -20,3 +20,6 @@ Generate bounded, traceable samples from an experimental PyTorch checkpoint usin
 
 ## Verification
 - Unit tests cover repeated-character detection, varied-output behavior, bounded prompt count, and diagnostic-only classification.
+
+## Threshold note
+A single generated sample is not treated as evidence of repeated-output collapse; the duplicate-output gate requires at least two outputs and a strong majority match.
