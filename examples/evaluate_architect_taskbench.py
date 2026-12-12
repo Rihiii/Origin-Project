@@ -258,7 +258,7 @@ def _predicate_formula_key(formula):
 
 
 def _verify_predicate_proof(expected, observed):
-    """Verify a small, scope-free predicate proof using quantifier rules."""
+    """Verify a bounded predicate proof with explicit existential witness scopes."""
     if not isinstance(expected, dict) or not isinstance(expected.get("premises"), list) or not expected["premises"]:
         return False, "predicate proof requires non-empty premises"
     if not isinstance(expected.get("conclusion"), dict):
@@ -288,7 +288,20 @@ def _verify_predicate_proof(expected, observed):
     if len(observed["steps"]) > 128:
         return False, "predicate proof exceeds the 128-step limit"
 
+    proof_domain = list(domain)
     known = {}
+    active_scopes = []
+    scope_assumptions = {}
+    closed_scopes = set()
+    used_witnesses = set()
+
+    def visible(entry):
+        path = entry["scope_path"]
+        return len(path) <= len(active_scopes) and active_scopes[:len(path)] == list(path)
+
+    def witness_occurs_in(formula, witness):
+        return _predicate_term_occurs(formula, witness)
+
     for position, step in enumerate(observed["steps"]):
         if not isinstance(step, dict) or not isinstance(step.get("id"), str) or not step["id"].strip():
             return False, f"step {position} requires a non-empty id"
@@ -297,7 +310,7 @@ def _verify_predicate_proof(expected, observed):
             return False, "duplicate predicate proof step id"
         formula = step.get("formula")
         try:
-            _predicate_formula_value(formula, predicates, domain, {})
+            _predicate_formula_value(formula, predicates, proof_domain, {})
         except (ValueError, TypeError, KeyError) as error:
             return False, f"invalid formula in step {step_id}: {error}"
         rule, refs = step.get("rule"), step.get("from")
@@ -305,14 +318,56 @@ def _verify_predicate_proof(expected, observed):
             return False, f"step {step_id} requires a from list"
         if len(set(refs)) != len(refs) or any(ref not in known for ref in refs):
             return False, f"step {step_id} references duplicate or unavailable earlier steps"
+        if any(not visible(known[ref]) for ref in refs):
+            return False, f"step {step_id} references a line outside the active assumption scopes"
+        sources = [known[ref]["formula"] for ref in refs]
         valid = False
+        closes_scope = None
+        opens_scope = None
+
         if rule == "premise":
             index = step.get("premise_index")
             valid = (not refs and isinstance(index, int) and not isinstance(index, bool)
                      and 0 <= index < len(expected["premises"])
                      and _predicate_formula_key(formula) == _predicate_formula_key(expected["premises"][index]))
+        elif rule == "exists_assumption" and len(refs) == 1:
+            source = sources[0]
+            scope_id = step.get("scope")
+            witness = step.get("witness")
+            if (len(active_scopes) < 8 and isinstance(scope_id, str) and scope_id.strip()
+                    and scope_id not in scope_assumptions and scope_id not in closed_scopes
+                    and isinstance(witness, str) and witness.isidentifier()
+                    and witness not in domain and witness not in used_witnesses
+                    and not any(witness_occurs_in(premise, witness) for premise in expected["premises"])
+                    and not witness_occurs_in(expected["conclusion"], witness)
+                    and isinstance(source, dict) and len(source) == 1 and "exists" in source):
+                quantifier = source["exists"]
+                if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
+                    try:
+                        instantiated = _predicate_substitute(quantifier.get("formula"), quantifier["var"], witness)
+                        valid = _predicate_formula_key(instantiated) == _predicate_formula_key(formula)
+                    except ValueError:
+                        valid = False
+                    if valid:
+                        opens_scope = (scope_id, witness, refs[0], formula)
+        elif rule == "exists_elim" and len(refs) == 2:
+            existential_ref, branch_ref = refs
+            scope_id = step.get("discharge")
+            scope_id_active = active_scopes[-1] if active_scopes else None
+            assumption = scope_assumptions.get(scope_id) if isinstance(scope_id, str) else None
+            branch = known[branch_ref]
+            if (scope_id_active is not None and scope_id == scope_id_active
+                    and assumption is not None and assumption["existential_ref"] == existential_ref
+                    and assumption["step_id"] in known
+                    and _predicate_formula_key(sources[0]) == _predicate_formula_key(known[existential_ref]["formula"])
+                    and _predicate_formula_key(sources[1]) == _predicate_formula_key(formula)
+                    and branch["scope_path"] == tuple(active_scopes)
+                    and not witness_occurs_in(formula, assumption["witness"])
+                    and not any(witness_occurs_in(premise, assumption["witness"]) for premise in expected["premises"])):
+                closes_scope = scope_id
+                valid = True
         elif rule == "forall_elim" and len(refs) == 1:
-            source = known[refs[0]]
+            source = sources[0]
             if isinstance(source, dict) and len(source) == 1 and "forall" in source:
                 quantifier = source["forall"]
                 if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
@@ -324,12 +379,18 @@ def _verify_predicate_proof(expected, observed):
                         except ValueError:
                             valid = False
         elif rule == "forall_intro" and len(refs) == 1:
-            source = known[refs[0]]
+            source = sources[0]
             individual = step.get("individual")
             variable = step.get("variable")
-            if (isinstance(individual, str) and individual in domain
+            undischarged_assumption_uses = any(
+                witness_occurs_in(scope_assumptions[scope_id]["formula"], individual)
+                for scope_id in active_scopes
+                if isinstance(individual, str) and scope_id in scope_assumptions
+            )
+            if (isinstance(individual, str) and individual in proof_domain
                     and isinstance(variable, str) and variable.isidentifier()
-                    and not any(_predicate_term_occurs(premise, individual) for premise in expected["premises"])
+                    and not any(witness_occurs_in(premise, individual) for premise in expected["premises"])
+                    and not undischarged_assumption_uses
                     and isinstance(formula, dict) and len(formula) == 1 and "forall" in formula):
                 quantifier = formula["forall"]
                 if isinstance(quantifier, dict) and quantifier.get("var") == variable:
@@ -339,12 +400,12 @@ def _verify_predicate_proof(expected, observed):
                     except ValueError:
                         valid = False
         elif rule == "exists_intro" and len(refs) == 1:
-            source = known[refs[0]]
+            source = sources[0]
             if isinstance(formula, dict) and len(formula) == 1 and "exists" in formula:
                 quantifier = formula["exists"]
                 if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
                     individual = step.get("individual")
-                    if isinstance(individual, str) and individual in domain:
+                    if isinstance(individual, str) and individual in proof_domain:
                         try:
                             derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
                             valid = _predicate_formula_key(derived) == _predicate_formula_key(source)
@@ -352,12 +413,32 @@ def _verify_predicate_proof(expected, observed):
                             valid = False
         if not valid:
             return False, f"invalid {rule!r} derivation at step {step_id}"
-        known[step_id] = formula
 
-    if _predicate_formula_key(observed["steps"][-1].get("formula")) != _predicate_formula_key(expected["conclusion"]):
+        if closes_scope is not None:
+            active_scopes.pop()
+            closed_scopes.add(closes_scope)
+        if opens_scope is not None:
+            scope_id, witness, existential_ref, assumption_formula = opens_scope
+            active_scopes.append(scope_id)
+            proof_domain.append(witness)
+            predicates.update({name: set(members) for name, members in predicates.items()})
+            used_witnesses.add(witness)
+            scope_assumptions[scope_id] = {
+                "step_id": step_id,
+                "formula": assumption_formula,
+                "witness": witness,
+                "existential_ref": existential_ref,
+            }
+        known[step_id] = {
+            "formula": formula,
+            "scope_path": tuple(active_scopes),
+        }
+
+    if active_scopes:
+        return False, "predicate proof ended with an open assumption scope"
+    if _predicate_formula_key(known[observed["steps"][-1]["id"]]["formula"]) != _predicate_formula_key(expected["conclusion"]):
         return False, "final predicate proof step does not match the conclusion"
     return True, "valid bounded predicate quantifier proof trace"
-
 
 
 def _logic_canonical(tree):
