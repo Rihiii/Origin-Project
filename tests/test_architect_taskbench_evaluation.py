@@ -232,5 +232,43 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                                       encoding="utf-8")
         self.assertEqual(evaluate(unsafe, predictions_path=unsafe_predictions)["failed"], 1)
 
+
+    def test_predicate_entailment_handles_universal_and_existential_quantifiers(self):
+        atom = lambda predicate, term: {"atom":{"predicate":predicate,"args":[term]}}
+        universal = {"forall":{"var":"x","formula":{"implies":[atom("human","x"),atom("mortal","x")]}}}
+        existential = {"exists":{"var":"x","formula":atom("student","x")}}
+        tasks = self.root / "predicate.jsonl"
+        tasks.write_text("\n".join([
+            json.dumps(record("forall", "predicate_entailment", {
+                "domain":["Socrates","Plato"],
+                "predicates":{"human":["Socrates"],"mortal":["Socrates","Plato"]},
+                "premises":[universal,atom("human","Socrates")],
+                "conclusion":atom("mortal","Socrates")}, '{"entailed":true}')),
+            json.dumps(record("exists", "predicate_entailment", {
+                "domain":["A","B"],"predicates":{"student":["A"]},
+                "premises":[existential],
+                "conclusion":{"forall":{"var":"x","formula":atom("student","x")}}
+            }, '{"entailed":false}')),
+        ]) + "\n", encoding="utf-8")
+        predictions = self.root / "predicate-predictions.jsonl"
+        predictions.write_text("\n".join([
+            json.dumps({"id":"forall","output":'{"entailed":true}'}),
+            json.dumps({"id":"exists","output":'{"entailed":false}'}),
+        ]) + "\n", encoding="utf-8")
+        result = evaluate(tasks, predictions_path=predictions)
+        self.assertEqual(result["passed"], 2)
+        self.assertEqual(result["failed"], 0)
+
+    def test_predicate_entailment_rejects_unbounded_domain_and_bad_formula(self):
+        tasks = self.root / "predicate.jsonl"
+        tasks.write_text(json.dumps(record("bad", "predicate_entailment", {
+            "domain":["A"],"predicates":{},
+            "premises":[{"call":"unsafe"}],"conclusion":{"atom":{"predicate":"P","args":["A"]}}
+        }, '{"entailed":false}')) + "\n", encoding="utf-8")
+        predictions = self.root / "predicate-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"bad","output":'{"entailed":false}'}) + "\n",
+                               encoding="utf-8")
+        self.assertEqual(evaluate(tasks, predictions_path=predictions)["failed"], 1)
+
 if __name__ == "__main__":
     unittest.main()
