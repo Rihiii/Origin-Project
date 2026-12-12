@@ -67,7 +67,7 @@ def _logic_value(node, assignment):
     raise ValueError("unsupported logic syntax")
 
 
-def _logic_entails(spec):
+def _logic_counterexample(spec):
     if not isinstance(spec, dict) or not isinstance(spec.get("premises"), list) or not spec["premises"]:
         raise ValueError("logic_entailment requires non-empty premises")
     if not isinstance(spec.get("conclusion"), str):
@@ -81,8 +81,12 @@ def _logic_entails(spec):
         assignment = {name: bool(mask & (1 << index)) for index, name in enumerate(variables)}
         if all(_logic_value(tree, assignment) for tree, _ in parsed):
             if not _logic_value(conclusion, assignment):
-                return False
-    return True
+                return assignment
+    return None
+
+
+def _logic_entails(spec):
+    return _logic_counterexample(spec) is None
 
 
 def _predicate_formula_value(formula, predicates, domain, environment):
@@ -220,12 +224,31 @@ def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tupl
     if method == "logic_entailment":
         try:
             observed = json.loads(actual)
-            expected_entailment = _logic_entails(expected)
+            witness = _logic_counterexample(expected)
         except (json.JSONDecodeError, ValueError, SyntaxError) as error:
             return False, f"invalid logic output or specification: {error}"
         if not isinstance(observed, dict) or not isinstance(observed.get("entailed"), bool):
             return False, "candidate output must contain boolean entailed"
-        return observed["entailed"] is expected_entailment, "bounded propositional entailment"
+        expected_entailment = witness is None
+        if observed["entailed"] is not expected_entailment:
+            return False, "incorrect entailment result"
+        candidate_witness = observed.get("counterexample", None)
+        if expected_entailment:
+            if candidate_witness is not None:
+                return False, "counterexample must be null when entailment holds"
+            return True, "bounded propositional entailment; no counterexample exists"
+        if not isinstance(candidate_witness, dict):
+            return False, "candidate must provide a counterexample assignment"
+        variables = set(witness)
+        if set(candidate_witness) != variables or any(type(value) is not bool for value in candidate_witness.values()):
+            return False, "counterexample must assign every proposition exactly once"
+        parsed = [_logic_tree(item)[0] for item in expected["premises"]]
+        conclusion = _logic_tree(expected["conclusion"])[0]
+        if not all(_logic_value(tree, candidate_witness) for tree in parsed):
+            return False, "counterexample does not satisfy every premise"
+        if _logic_value(conclusion, candidate_witness):
+            return False, "counterexample does not falsify the conclusion"
+        return True, "valid counterexample satisfies premises and falsifies conclusion"
     if method == "predicate_entailment":
         try:
             observed = json.loads(actual)
