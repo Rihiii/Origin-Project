@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from examples.audit_architect_experimental_corpus import audit_corpus
+from examples.evaluate_origin_torch_dialogues import evaluate_checkpoint
+
+
+class ExperimentalCorpusAuditTests(unittest.TestCase):
+    def _record(self, record_id="seed-1"):
+        return {
+            "messages": [
+                {"role": "system", "content": "You are ORIGIN Architect."},
+                {"role": "user", "content": "Explain a queue."},
+                {"role": "assistant", "content": "A queue is a FIFO data structure."},
+            ],
+            "metadata": {
+                "id": record_id,
+                "topic_id": "cs-queue",
+                "category": "computer-science",
+                "source": "derived_from_origin_foundational_knowledge",
+                "license": "CC0-1.0",
+                "generation": "template_augmented_original",
+                "review_status": "synthetic_draft_requires_human_review",
+            },
+        }
+
+    def test_audit_marks_valid_seed_as_experimental_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "seed.jsonl"
+            path.write_text(json.dumps(self._record()) + "\n", encoding="utf-8")
+            report = audit_corpus(path)
+        self.assertTrue(report["ready_for_experimental_training"])
+        self.assertEqual(report["training_classification"], "experimental_only")
+        self.assertTrue(report["human_review_required"])
+        self.assertFalse(report["automatic_quality_approval"])
+        self.assertFalse(report["production_deployment_allowed"])
+
+    def test_audit_rejects_changed_review_status(self):
+        record = self._record()
+        record["metadata"]["review_status"] = "reviewed"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "seed.jsonl"
+            path.write_text(json.dumps(record) + "\n", encoding="utf-8")
+            report = audit_corpus(path)
+        self.assertFalse(report["ready_for_experimental_training"])
+        self.assertTrue(any("unexpected_review_status" in item for item in report["errors"]))
+
+    def test_audit_rejects_duplicate_ids(self):
+        rows = [self._record("same"), self._record("same")]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "seed.jsonl"
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            report = audit_corpus(path)
+        self.assertFalse(report["ready_for_experimental_training"])
+        self.assertTrue(any("duplicate_id" in item for item in report["errors"]))
+
+
+class ExperimentalGenerationDiagnosticTests(unittest.TestCase):
+    def test_report_is_diagnostic_only_and_records_hashes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkpoint = root / "candidate.pt"
+            checkpoint.write_bytes(b"test-checkpoint")
+            split = root / "test.jsonl"
+            dialogue = {
+                "messages": [
+                    {"role": "system", "content": "You are ORIGIN Architect."},
+                    {"role": "user", "content": "Explain a stack."},
+                    {"role": "assistant", "content": "A stack is LIFO."},
+                ]
+            }
+            split.write_text(json.dumps(dialogue) + "\n", encoding="utf-8")
+            output = root / "report.json"
+
+            def loader(path, device):
+                return object(), object()
+
+            def generator(model, tokenizer, prompt, **kwargs):
+                self.assertIn("Explain a stack.", prompt)
+                self.assertEqual(kwargs["temperature"], 0.0)
+                yield "experimental output"
+
+            report = evaluate_checkpoint(
+                checkpoint, split, output,
+                model_loader=loader, text_generator=generator,
+            )
+            saved = json.loads(output.read_text(encoding="utf-8"))
+
+        self.assertEqual(report["checkpoint_sha256"], saved["checkpoint_sha256"])
+        self.assertEqual(report["prompts_evaluated"], 1)
+        self.assertEqual(report["examples"][0]["generated_answer"], "experimental output")
+        self.assertEqual(report["evaluation_classification"], "experimental_diagnostic_only")
+        self.assertTrue(report["human_review_required"])
+        self.assertFalse(report["automatic_quality_approval"])
+        self.assertFalse(report["production_ready"])
+
+    def test_prompt_count_is_bounded(self):
+        with self.assertRaises(ValueError):
+            evaluate_checkpoint("missing.pt", "missing.jsonl", "out.json", max_prompts=33)
+
+
+if __name__ == "__main__":
+    unittest.main()
