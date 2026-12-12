@@ -60,3 +60,12 @@ API: create_reasoning_architect_handler(model, tokenizer, task_provider, ...) �
 - Plannerへ原則候補、証拠言語・Lesson ID・成功評価回数・反例仮説を渡します。
 - すべて未検証の仮説と明記し、反例を検討して対象タスクで独立検証するよう指示します。
 - Plannerへの提示は知識の昇格・保存を行わず、対象言語のホスト評価を置き換えません。
+
+
+## 反例レビューをPlannerへ接続（2026-12-12）
+- create_reasoning_architect_handlerに任意のprinciple_review_store引数を追加。パス指定またはArchitectPrincipleReviewStoreを受け付けます。
+- LessonStoreから現在の原則チャレンジを再生成し、各仮説に対応するレビュー結果を照合します。
+- 反例が確認されたchallenged仮説はPlanner入力から除外します。
+- レビュー履歴の破損・読み取り不能・課題の結び付け不備がある仮説もフェイルクローズで除外します。
+- supported_provisionally / inconclusive / insufficient_evidenceはレビュー状態として表示しますが、いずれも未検証仮説のままです。
+- レビュー機能は任意です。未指定時は従来互換で動作します。自動知識昇格やLesson書換えは行いません。

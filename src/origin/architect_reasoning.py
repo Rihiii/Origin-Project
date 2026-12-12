@@ -73,6 +73,7 @@ def create_reasoning_architect_handler(
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
     lesson_store: Any = None,
     memory_store: Any = None,
+    principle_review_store: Any = None,
 ) -> Callable[..., dict[str, Any]]:
     """Create an Architect handler that plans, compares, tests, and revises.
 
@@ -82,6 +83,7 @@ def create_reasoning_architect_handler(
     """
     from pathlib import Path
     from .architect_lessons import ArchitectLessonStore
+    from .architect_principle_review import ArchitectPrincipleReviewStore
     from .code_tasks import validate_code_tasks
     from .polyglot_runner import (
         TEST_PREFIX,
@@ -99,6 +101,15 @@ def create_reasoning_architect_handler(
         lesson_store = ArchitectLessonStore(lesson_store)
     elif lesson_store is not None and not isinstance(lesson_store, ArchitectLessonStore):
         raise TypeError("lesson_store must be an ArchitectLessonStore, path, or None")
+    if isinstance(principle_review_store, (str, Path)):
+        if lesson_store is None:
+            raise ValueError("principle_review_store requires lesson_store")
+        principle_review_store = ArchitectPrincipleReviewStore(principle_review_store, lesson_store)
+    elif principle_review_store is not None:
+        if not isinstance(principle_review_store, ArchitectPrincipleReviewStore):
+            raise TypeError("principle_review_store must be an ArchitectPrincipleReviewStore, path, or None")
+        if lesson_store is None or principle_review_store.lesson_store is not lesson_store:
+            raise ValueError("principle_review_store must use the same lesson_store instance")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be between 1 and 8192")
     if (isinstance(temperature, bool) or not isinstance(temperature, (int, float))
@@ -205,15 +216,53 @@ def create_reasoning_architect_handler(
             and callable(getattr(lesson_store, "propose_principle_hypotheses", None))
             else []
         )
+        principle_review_summaries = []
+        if principle_review_store is not None and principle_hypotheses:
+            challenges = lesson_store.propose_principle_challenges(max_tasks=50)
+            challenge_by_hypothesis = {}
+            for challenge in challenges:
+                challenge_by_hypothesis.setdefault(challenge["hypothesis_id"], []).append(challenge)
+            eligible_hypotheses = []
+            for hypothesis in principle_hypotheses:
+                linked = challenge_by_hypothesis.get(hypothesis["hypothesis_id"], [])
+                if not linked:
+                    principle_review_summaries.append({"hypothesis_id": hypothesis["hypothesis_id"], "decision": "insufficient_challenge_binding"})
+                    continue
+                decisions, review_error = [], None
+                for challenge in linked:
+                    try:
+                        decisions.append(principle_review_store.assess(challenge["challenge_id"])["decision"])
+                    except (OSError, TypeError, ValueError) as error:
+                        review_error = type(error).__name__
+                        break
+                if review_error is not None:
+                    principle_review_summaries.append({"hypothesis_id": hypothesis["hypothesis_id"], "decision": "review_unavailable", "error": review_error})
+                    continue
+                if "challenged" in decisions:
+                    principle_review_summaries.append({"hypothesis_id": hypothesis["hypothesis_id"], "decision": "challenged"})
+                    continue
+                if "inconclusive" in decisions:
+                    review_status = "inconclusive"
+                elif decisions and all(item == "supported_provisionally" for item in decisions):
+                    review_status = "supported_provisionally"
+                else:
+                    review_status = "insufficient_evidence"
+                reviewed = dict(hypothesis)
+                reviewed["review_status"] = review_status
+                reviewed["is_verified_principle"] = False
+                eligible_hypotheses.append(reviewed)
+                principle_review_summaries.append({"hypothesis_id": hypothesis["hypothesis_id"], "decision": review_status})
+            principle_hypotheses = eligible_hypotheses
         principle_guidance = "\\n".join(
-            "- [{}] {} (evidence languages: {}; successes: {}; counterexample: {}; STATUS: PROPOSED HYPOTHESIS ONLY)".format(
+            "- [{}] {} (evidence languages: {}; successes: {}; counterexample: {}; REVIEW: {}; STATUS: PROPOSED HYPOTHESIS ONLY)".format(
                 item["failure_class"], item["principle"],
                 ", ".join(item["source_languages"]),
                 item["successful_evaluation_count"],
                 item["counterexample_hypothesis"],
+                item.get("review_status", "not_reviewed"),
             )
             for item in principle_hypotheses
-        ) or "No multi-language principle hypotheses meet the evidence threshold."
+        ) or "No eligible multi-language principle hypotheses remain after evidence and review gates."
 
         transfer_guidance = "\n".join(
             (
@@ -249,8 +298,9 @@ def create_reasoning_architect_handler(
                 f"{lesson_guidance}\n"
                 "Cross-language principles (hypotheses only; source-language success does NOT verify this target language):\n"
                 f"{transfer_guidance}\n"
-                "Multi-language principle candidates are hypotheses only; challenge them with counterexamples, never assume universal truth:\n"
+                "Multi-language principle candidates are hypotheses only; challenge them with counterexamples, never assume universal truth. Challenged hypotheses and hypotheses with missing/corrupt review history are excluded. Provisional support is not proof and never authorizes automatic knowledge promotion:\n"
                 f"{principle_guidance}\n"
+                f"Principle review decisions (diagnostic only): {json.dumps(principle_review_summaries, ensure_ascii=False)}\n"
                 "Previously verified reasoning experiences (use only when relevant; independently re-check):\n"
                 f"{memory_guidance}\n"
             )

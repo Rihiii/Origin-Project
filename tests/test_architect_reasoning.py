@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -6,6 +7,7 @@ from pathlib import Path
 from src.origin import CharacterTokenizer, TransformerLanguageModel
 from src.origin.architect_reasoning import create_reasoning_architect_handler
 from src.origin.architect_lessons import ArchitectLessonStore
+from src.origin.architect_principle_review import ArchitectPrincipleReviewStore
 
 
 class ReasoningArchitectIntegrationTests(unittest.TestCase):
@@ -236,6 +238,81 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
             self.assertIn("csharp, java, python", planner_prompt)
             self.assertIn("PROPOSED HYPOTHESIS ONLY", planner_prompt)
             self.assertIn("counterexample", planner_prompt)
+
+    def test_challenged_principle_is_excluded_from_planner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lessons = ArchitectLessonStore(Path(directory) / "lessons.json")
+            common = {"category": "fundamentals", "diagnostic": "AssertionError: expected 4 actual 5",
+                "evaluator_result": {"passed": True, "status": "passed", "return_code": 0}}
+            for language in ("python", "java", "csharp"):
+                lessons.add_verified_lesson(language=language, **common)
+            review = ArchitectPrincipleReviewStore(Path(directory) / "reviews.jsonl", lessons)
+            challenge = lessons.propose_principle_challenges()[0]
+            review.record_evaluation({
+                "evaluation_source": "host_independent", "challenge_id": challenge["challenge_id"],
+                "hypothesis_id": challenge["hypothesis_id"], "language": challenge["target_languages"][0],
+                "case_id": challenge["challenge_cases"][0]["case_id"], "evaluator_id": "trusted-adapter-A",
+                "status": "counterexample_found", "task_set_sha256": hashlib.sha256(b"fixed-task-set").hexdigest(),
+                "result_digest": hashlib.sha256(b"reproduced-counterexample").hexdigest(),
+                "evaluated_at": "2026-12-12T10:00:00+09:00"})
+            prompts = []
+            def fake_generator(model, tokenizer, prompt, **settings):
+                prompts.append(prompt)
+                if "Reasoning Planner" in prompt:
+                    response = {"objective": "Implement addition", "constraints": [], "unknowns": [],
+                        "acceptance_criteria": ["trusted tests pass"], "steps": ["implement", "verify"]}
+                elif "Adversarial Reviewer" in prompt:
+                    response = {"strengths": [], "concerns": [], "assumptions": [], "suggested_checks": []}
+                else:
+                    response = {"main.py": "def add(a, b): return a + b"}
+                return prompt + json.dumps(response)
+            handler = create_reasoning_architect_handler(
+                self.model, self.tokenizer,
+                task_provider=lambda message, *, language, history: {"id": "challenged", "language": "python",
+                    "category": "fundamentals", "prompt": message, "tests": "trusted tests"},
+                generator=fake_generator,
+                evaluator=lambda *args, **kwargs: {"passed": True, "status": "passed", "return_code": 0},
+                lesson_store=lessons, principle_review_store=review)
+            result = handler("加算関数を作って", language="python", history=[])
+            planner_prompt = next(item for item in prompts if "Reasoning Planner" in item)
+            self.assertTrue(result["verified"])
+            self.assertIn('"decision": "challenged"', planner_prompt)
+            self.assertIn("No eligible multi-language principle hypotheses", planner_prompt)
+            self.assertNotIn("STATUS: PROPOSED HYPOTHESIS ONLY", planner_prompt)
+
+    def test_corrupt_principle_review_history_fails_closed_in_planner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lessons = ArchitectLessonStore(Path(directory) / "lessons.json")
+            common = {"category": "fundamentals", "diagnostic": "AssertionError: expected 4 actual 5",
+                "evaluator_result": {"passed": True, "status": "passed", "return_code": 0}}
+            for language in ("python", "java", "csharp"):
+                lessons.add_verified_lesson(language=language, **common)
+            review_path = Path(directory) / "reviews.jsonl"
+            review_path.write_text("{broken-json", encoding="utf-8")
+            review = ArchitectPrincipleReviewStore(review_path, lessons)
+            prompts = []
+            def fake_generator(model, tokenizer, prompt, **settings):
+                prompts.append(prompt)
+                if "Reasoning Planner" in prompt:
+                    response = {"objective": "Implement addition", "constraints": [], "unknowns": [],
+                        "acceptance_criteria": ["trusted tests pass"], "steps": ["implement", "verify"]}
+                elif "Adversarial Reviewer" in prompt:
+                    response = {"strengths": [], "concerns": [], "assumptions": [], "suggested_checks": []}
+                else:
+                    response = {"main.py": "def add(a, b): return a + b"}
+                return prompt + json.dumps(response)
+            handler = create_reasoning_architect_handler(
+                self.model, self.tokenizer,
+                task_provider=lambda message, *, language, history: {"id": "corrupt-review", "language": "python",
+                    "category": "fundamentals", "prompt": message, "tests": "trusted tests"},
+                generator=fake_generator,
+                evaluator=lambda *args, **kwargs: {"passed": True, "status": "passed", "return_code": 0},
+                lesson_store=lessons, principle_review_store=review)
+            result = handler("加算関数を作って", language="python", history=[])
+            planner_prompt = next(item for item in prompts if "Reasoning Planner" in item)
+            self.assertTrue(result["verified"])
+            self.assertIn('"decision": "review_unavailable"', planner_prompt)
+            self.assertIn("No eligible multi-language principle hypotheses", planner_prompt)
 
     def test_untrusted_model_test_files_are_rejected(self):
         def fake_generator(model, tokenizer, prompt, **settings):
