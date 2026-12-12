@@ -14,7 +14,7 @@ function cors(req: Request): HeadersInit {
   return {
     "access-control-allow-origin": origin,
     "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers": "authorization, content-type, x-origin-admin-key",
+    "access-control-allow-headers": "authorization, apikey, content-type, x-client-info, x-origin-admin-key",
     "access-control-max-age": "600",
     "vary": "Origin",
   };
@@ -151,6 +151,17 @@ Deno.serve(async (req: Request) => {
       if (!/^org_live_[A-Za-z0-9_-]{6,24}$/.test(prefix)) return response({ error: "invalid_key_prefix" }, 422, headers);
       const revoked = await call<boolean>(db, "origin_api_revoke_key", { p_key_prefix: prefix });
       return response({ revoked }, revoked ? 200 : 404, headers);
+    }
+
+    if (route === "/v1/models" && req.method === "GET") {
+      const raw = clientKey(req);
+      if (!raw) return response({ error: "missing_or_invalid_bearer_key" }, 401, headers);
+      const keyHash = await hash(raw);
+      const valid = await call<boolean>(db, "origin_api_validate_key", { p_key_hash: keyHash });
+      if (!valid) return response({ error: "invalid_api_key" }, 401, headers);
+
+      // No checkpoint-backed models are advertised until the inference runtime is connected.
+      return response({ object: "list", data: [] }, 200, headers);
     }
 
     if (route === "/v1/usage" && req.method === "GET") {
