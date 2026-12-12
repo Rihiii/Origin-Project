@@ -1,0 +1,18 @@
+# READ.ed — architect_model_generation.py
+
+## 役割
+ORIGIN自身のチェックポイント・Tokenizerを使い、Architectの改訂候補から構造化仕様と実装ソースを生成するバックエンドです。外部LLM APIには接続しません。
+
+## 主なAPI
+- `create_model_backed_revision_generation_pipeline(model, tokenizer, ...)`: 仕様生成器・ソース生成器をORIGINの既存generate_textへ接続し、既存の仕様検証・成果物検証パイプラインを返します。
+- 生成結果はJSONオブジェクトとして厳密に解析します。壊れたJSONを自動修復して採用することはありません。
+- 候補ID・言語・検証ケースIDの一致、ソース拡張子、相対パス、テスト領域の分離、ファイル数・サイズ、SHA-256は既存ビルダーで検証します。
+
+## 信頼境界
+モデル出力はすべて未検証です。コード実行、テスト合格の主張、実行許可、検証済み化、自動知識昇格は行いません。信頼済みテストは別のホスト管理カタログから供給し、独立評価器で実行する必要があります。
+
+## 制限
+小型または未学習のチェックポイントでは、仕様やコードを正しくJSON生成できない場合があります。コンテキスト超過やJSON不正はfail closedでエラーになります。合格率やモデル能力をこのモジュール単体で証明するものではありません。
+
+## テスト
+`python -m unittest tests.test_architect_model_generation -v`
