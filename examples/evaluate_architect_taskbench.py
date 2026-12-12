@@ -268,6 +268,8 @@ def _verify_logic_proof(expected, observed):
                 known[step_id] = {
                     "formula": formula,
                     "scope_path": tuple(active_scopes),
+                    "rule": "implication_intro",
+                    "discharged_formula": scope_assumptions[scope_id]["formula"],
                 }
                 continue
         elif rule == "contradiction" and len(sources) == 2:
@@ -308,9 +310,15 @@ def _verify_logic_proof(expected, observed):
                 left, right = disjuncts
                 left_implications = _logic_implication_parts(sources[1])
                 right_implications = _logic_implication_parts(sources[2])
+                left_case = known[refs[1]]
+                right_case = known[refs[2]]
                 if left_implications is not None and right_implications is not None:
                     valid = (
-                        _logic_canonical(left_implications[0]) == _logic_canonical(left)
+                        left_case.get("rule") == "implication_intro"
+                        and right_case.get("rule") == "implication_intro"
+                        and _logic_canonical(left_case.get("discharged_formula")) == _logic_canonical(left)
+                        and _logic_canonical(right_case.get("discharged_formula")) == _logic_canonical(right)
+                        and _logic_canonical(left_implications[0]) == _logic_canonical(left)
                         and _logic_canonical(right_implications[0]) == _logic_canonical(right)
                         and _logic_canonical(left_implications[1]) == _logic_canonical(formula)
                         and _logic_canonical(right_implications[1]) == _logic_canonical(formula)
@@ -350,6 +358,7 @@ def _verify_logic_proof(expected, observed):
         known[step_id] = {
             "formula": formula,
             "scope_path": tuple(active_scopes),
+            "rule": rule,
         }
 
     if active_scopes:
