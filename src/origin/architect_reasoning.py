@@ -191,6 +191,24 @@ def create_reasoning_architect_handler(
             )
             for item in prior_lessons
         ) or "No verified repair lessons are stored for this task yet."
+        transfer_hints = (
+            lesson_store.retrieve_transfer_hints_for_task(
+                language=language_id, category=normalized["category"], limit=5
+            )
+            if lesson_store is not None
+            and callable(getattr(lesson_store, "retrieve_transfer_hints_for_task", None))
+            else []
+        )
+        transfer_guidance = "\n".join(
+            (
+                f"- [{item['failure_class']}] {item['principle']} "
+                f"(source languages: {', '.join(item['source_languages'])}; "
+                f"source successes: {item['source_evidence_count']}; "
+                "verified in source language only; NOT verified for target language)"
+            )
+            for item in transfer_hints
+        ) or "No cross-language principle hints are available."
+
 
         def planner(problem: str, context: Mapping[str, Any]) -> Mapping[str, Any]:
             experiences = context.get("verified_experiences", [])
@@ -211,8 +229,10 @@ def create_reasoning_architect_handler(
                 f"Starter code:\n{normalized['starter_code']}\n"
                 f"Trusted test harness summary: {len(normalized['tests'])} characters; "
                 "the harness is host-supplied and must not be modified.\n"
-                "Verified historical repair lessons (guidance only; re-test every suggestion):\n"
-                f"{lesson_guidance}\n"
+                "Verified historical repair lessons for this language (guidance only; re-test every suggestion):\\n"
+                f"{lesson_guidance}\\n"
+                "Cross-language principles (hypotheses only; source-language success does NOT verify this target language):\\n"
+                f"{transfer_guidance}\\n"
                 "Previously verified reasoning experiences (use only when relevant; independently re-check):\n"
                 f"{memory_guidance}\n"
             )
