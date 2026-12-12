@@ -113,10 +113,14 @@ def _predicate_interpretation(raw_predicates, raw_relations, domain):
                 or name in predicates or not isinstance(tuples, list) or len(tuples) > 256):
             raise ValueError("invalid or conflicting relation extension")
         normalized = set()
+        relation_arity = None
         for row in tuples:
             if (not isinstance(row, list) or not 2 <= len(row) <= 4
                     or any(not isinstance(term, str) or term not in domain for term in row)):
                 raise ValueError("relation tuples require 2 to 4 known domain individuals")
+            if relation_arity is not None and len(row) != relation_arity:
+                raise ValueError("all tuples in one relation must have the same arity")
+            relation_arity = len(row)
             key = tuple(row)
             if key in normalized:
                 raise ValueError("relation extension contains duplicate tuples")
@@ -150,7 +154,10 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
             return individuals[0] in predicates.get(predicate, set())
         if predicate in predicates:
             raise ValueError("unary predicate requires exactly one argument")
-        return individuals in relations.get(predicate, set())
+        extension = relations.get(predicate, set())
+        if extension and len(individuals) != len(next(iter(extension))):
+            raise ValueError("relation atom arity does not match its declared extension")
+        return individuals in extension
     if operator == "false":
         if value is not True:
             raise ValueError("false operator must be true")
