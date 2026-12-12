@@ -545,5 +545,29 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertEqual(result["passed"],1)
         self.assertEqual(result["failed"],0)
 
+
+    def test_logic_proof_rejects_case_discharge_for_wrong_disjunct(self):
+        expected={"premises":["p or q","(not p) or r","(not q) or r"],"conclusion":"r"}
+        proof={"steps":[
+            {"id":"d","formula":"p or q","rule":"premise","premise_index":0,"from":[]},
+            {"id":"pc","formula":"(not p) or r","rule":"premise","premise_index":1,"from":[]},
+            {"id":"qc","formula":"(not q) or r","rule":"premise","premise_index":2,"from":[]},
+            {"id":"ap","formula":"p","rule":"assumption","scope":"case-p","from":[]},
+            {"id":"rp","formula":"r","rule":"modus_ponens","from":["ap","pc"]},
+            {"id":"ip","formula":"(not q) or r","rule":"implication_intro","discharge":"ap","from":["rp"]},
+            {"id":"aq","formula":"q","rule":"assumption","scope":"case-q","from":[]},
+            {"id":"rq","formula":"r","rule":"modus_ponens","from":["aq","qc"]},
+            {"id":"iq","formula":"(not q) or r","rule":"implication_intro","discharge":"aq","from":["rq"]},
+            {"id":"result","formula":"r","rule":"or_elim","from":["d","ip","iq"]},
+        ]}
+        task=record("bad-scoped-or-elim","logic_proof",expected,json.dumps(proof))
+        path=self.root/"bad-scoped-or-elim.jsonl"
+        path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"bad-scoped-or-elim-pred.jsonl"
+        pred.write_text(json.dumps({"id":"bad-scoped-or-elim","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        result=evaluate(path,predictions_path=pred)
+        self.assertEqual(result["passed"],0)
+        self.assertEqual(result["failed"],1)
+
 if __name__ == "__main__":
     unittest.main()
