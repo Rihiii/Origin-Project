@@ -1,0 +1,25 @@
+# READ.ed — examples/analyze_architect_corpus_diversity.py
+
+## 目的
+Architectの会話コーパスに含まれる、回答本文の完全な再利用や定型導入の偏りを測定する診断スクリプト。
+
+## 主な処理
+- JSONLを読み込み、各レコードのユーザー発話・アシスタント回答を検証する。
+- 既知の4種類の定型導入文を回答先頭から除外し、残った回答本文をSHA-256でグループ化する。
+- 質問文、完全な回答文、導入除去後の回答本文のユニーク数を集計する。
+- トピック単位の会話数、質問数、回答本文数を集計する。
+- JSONレポートを出力する。
+
+## 安全性と限界
+- 構造上の完全一致を測る診断であり、意味的な類似・言い換えは検出しない。
+- 正確性、コードの正しさ、有用性、安全性、日本語の自然さは評価しない。
+- 品質承認や本番採用の判定には使用しない。
+- human_review_required=true、automatic_quality_approval=false、production_deployment_allowed=falseを明示する。
+
+## 実行例
+```powershell
+python -m examples.analyze_architect_corpus_diversity --input data/dialogues/architect_foundation_ja.jsonl --output reports/architect-corpus-diversity.json
+```
+
+## 依存関係
+Python標準ライブラリのみ。
