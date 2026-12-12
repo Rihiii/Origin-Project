@@ -108,6 +108,10 @@ def _predicate_formula_value(formula, predicates, domain, environment):
         if individual not in domain:
             raise ValueError("predicate term is outside the finite domain")
         return individual in predicates.get(predicate, set())
+    if operator == "false":
+        if value is not True:
+            raise ValueError("false must be represented as {\\"false\\": true}")
+        return False
     if operator == "not":
         return not _predicate_formula_value(value, predicates, domain, environment)
     if operator in ("and", "or"):
@@ -395,6 +399,57 @@ def _verify_predicate_proof(expected, observed):
                     and _predicate_formula_key(formula["implies"][1]) == _predicate_formula_key(sources[1])):
                 closes_scope = scope_id
                 valid = True
+        elif rule == "contradiction" and len(refs) == 2:
+            left, right = sources
+            left_is_not = isinstance(left, dict) and len(left) == 1 and "not" in left
+            right_is_not = isinstance(right, dict) and len(right) == 1 and "not" in right
+            complementary = (
+                left_is_not and _predicate_formula_key(left["not"]) == _predicate_formula_key(right)
+            ) or (
+                right_is_not and _predicate_formula_key(right["not"]) == _predicate_formula_key(left)
+            )
+            valid = formula == {"false": True} and complementary
+        elif rule == "proof_by_contradiction" and len(refs) == 1:
+            scope_id = step.get("discharge")
+            assumption = scope_assumptions.get(scope_id) if isinstance(scope_id, str) else None
+            branch = known[refs[0]]
+            if (active_scopes and scope_id == active_scopes[-1]
+                    and assumption is not None and assumption["kind"] == "assumption"
+                    and branch["scope_path"] == tuple(active_scopes)
+                    and branch["formula"] == {"false": True}
+                    and isinstance(assumption["formula"], dict)
+                    and len(assumption["formula"]) == 1 and "not" in assumption["formula"]
+                    and _predicate_formula_key(assumption["formula"]["not"]) == _predicate_formula_key(formula)):
+                closes_scope = scope_id
+                valid = True
+        elif rule == "double_negation_intro" and len(refs) == 1:
+            valid = (
+                isinstance(formula, dict) and len(formula) == 1 and "not" in formula
+                and isinstance(formula["not"], dict) and len(formula["not"]) == 1
+                and "not" in formula["not"]
+                and _predicate_formula_key(formula["not"]["not"]) == _predicate_formula_key(sources[0])
+            )
+        elif rule == "double_negation_elim" and len(refs) == 1:
+            source = sources[0]
+            valid = (
+                isinstance(source, dict) and len(source) == 1 and "not" in source
+                and isinstance(source["not"], dict) and len(source["not"]) == 1
+                and "not" in source["not"]
+                and _predicate_formula_key(source["not"]["not"]) == _predicate_formula_key(formula)
+            )
+        elif rule == "modus_tollens" and len(refs) == 2:
+            implication, negated_consequent = sources
+            if (isinstance(implication, dict) and len(implication) == 1
+                    and "implies" in implication and isinstance(implication["implies"], list)
+                    and len(implication["implies"]) == 2
+                    and isinstance(negated_consequent, dict) and len(negated_consequent) == 1
+                    and "not" in negated_consequent
+                    and isinstance(formula, dict) and len(formula) == 1 and "not" in formula):
+                antecedent, consequent = implication["implies"]
+                valid = (
+                    _predicate_formula_key(negated_consequent["not"]) == _predicate_formula_key(consequent)
+                    and _predicate_formula_key(formula["not"]) == _predicate_formula_key(antecedent)
+                )
         elif rule == "modus_ponens" and len(refs) == 2:
             implication = sources[0]
             if (isinstance(implication, dict) and len(implication) == 1
