@@ -187,6 +187,8 @@ def _verify_logic_proof(expected, observed):
         return False, "proof specification requires a conclusion"
     if not isinstance(observed, dict) or not isinstance(observed.get("steps"), list) or not observed["steps"]:
         return False, "candidate must provide a non-empty steps array"
+    if len(observed["steps"]) > 128:
+        return False, "proof exceeds the 128-step limit"
     try:
         premises = [_logic_tree(item)[0] for item in expected["premises"]]
         target = _logic_tree(expected["conclusion"])[0]
@@ -233,7 +235,8 @@ def _verify_logic_proof(expected, observed):
                      and _logic_canonical(formula) == _logic_canonical(premises[index]))
         elif rule == "assumption":
             scope_id = step.get("scope")
-            valid = (not refs and isinstance(scope_id, str) and bool(scope_id.strip())
+            valid = (not refs and len(active_scopes) < 8
+                     and isinstance(scope_id, str) and bool(scope_id.strip())
                      and scope_id not in scope_assumptions and scope_id not in closed_scopes)
             if valid:
                 active_scopes.append(scope_id)
