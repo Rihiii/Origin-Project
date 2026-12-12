@@ -20,7 +20,7 @@ python -m pip install -r requirements-torch.txt
 python -m examples.audit_architect_experimental_corpus --input data/dialogues/architect_foundation_ja.jsonl --output reports/architect-experimental-corpus-audit.json
 ```
 
-会話単位でtrain / validation / testを固定分割し、trainだけでTokenizerを作成します。
+metadata.topic_idがあるデータはテーマ単位でtrain / validation / testを固定分割し、同じテーマのテンプレート違いが別splitへ漏れないようにします。topic_idがない一般データは完全一致する会話を同じグループにまとめます。Tokenizerはtrainだけで作成します。
 
 ```powershell
 python -m examples.prepare_origin_dialogues data/dialogues/architect_foundation_ja.jsonl --output-dir data/architect_experimental/splits --seed 42
@@ -72,3 +72,10 @@ Samplingで文字列の多様性が増えても、回答品質が向上したこ
 ## デコード方式の比較
 
 生成診断は同じheld-out質問に対し、greedy decodingとsamplingを両方実行します。出力は別々に保存し、文字の反復傾向を個別に測定します。どちらかが多様でも、意味的な正しさや日本語の自然さを保証しません。CIは両方の崩壊状態を確認します。
+
+
+## テーマ単位のデータ分割とリーク防止
+
+Architectの基礎コーパスは、同じtopic_idに対して質問文のテンプレート違いを複数作っています。会話本文の完全一致だけで分割すると、同じ知識項目の言い換えがtrainとvalidation/testにまたがり、評価値が過大になる可能性があります。
+
+`src/origin/prepared_dialogues.py` はmetadata.topic_idをグループキーとして分割し、topic_idがない一般データでは会話fingerprintにフォールバックします。分割レポートにはsplitごとのグループ数とtopicグループ数を記録します。これはテーマリークを減らす措置であり、同一テーマ内の重複表現や意味的な類似性をすべて検出するものではありません。
