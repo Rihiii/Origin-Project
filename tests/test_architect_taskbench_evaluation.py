@@ -654,6 +654,61 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(result["failed"], 1 - should_pass)
 
 
+    def test_predicate_proof_supports_bounded_connective_rules(self):
+        atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
+        conjunction = {"and": [atom_a, atom_b]}
+        disjunction = {"or": [atom_a, atom_b]}
+        cases = [
+            ("predicate-and-intro",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a, atom_b], "conclusion": conjunction},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "b", "formula": atom_b, "rule": "premise", "premise_index": 1, "from": []},
+                 {"id": "ab", "formula": conjunction, "rule": "and_intro", "from": ["a", "b"]},
+             ]}, 1),
+            ("predicate-and-elim",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [conjunction], "conclusion": atom_b},
+             {"steps": [
+                 {"id": "ab", "formula": conjunction, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "b", "formula": atom_b, "rule": "and_elim", "from": ["ab"]},
+             ]}, 1),
+            ("predicate-or-intro",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a], "conclusion": disjunction},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "or", "formula": disjunction, "rule": "or_intro", "from": ["a"]},
+             ]}, 1),
+            ("predicate-and-intro-wrong",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a, atom_b], "conclusion": {"and": [atom_a, atom_a]}},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "b", "formula": atom_b, "rule": "premise", "premise_index": 1, "from": []},
+                 {"id": "bad", "formula": {"and": [atom_a, atom_a]}, "rule": "and_intro", "from": ["a", "b"]},
+             ]}, 0),
+            ("predicate-or-intro-wrong",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a], "conclusion": disjunction},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "bad", "formula": {"or": [atom_b]}, "rule": "or_intro", "from": ["a"]},
+             ]}, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
+
     def test_predicate_proof_supports_universal_intro_with_eigenvariable_checks(self):
         human_a = {"atom": {"predicate": "Human", "args": ["a"]}}
         human_x = {"atom": {"predicate": "Human", "args": ["x"]}}
