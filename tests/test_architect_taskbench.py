@@ -186,5 +186,29 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         }
         self.assertTrue(validate_record(row, 1)[2])
 
+
+    def test_relation_properties_require_declared_binary_relation_and_valid_extension(self):
+        row = make_record(method="predicate_proof")
+        row["metadata"]["task_type"] = "predicate_reasoning"
+        row["verification"]["expected"] = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": [["a", "a"], ["b", "b"], ["a", "b"], ["b", "a"]]},
+            "relation_properties": {"R": ["reflexive", "symmetric"]},
+            "premises": [{"atom": {"predicate": "R", "args": ["a", "b"]}}],
+            "conclusion": {"atom": {"predicate": "R", "args": ["b", "a"]}},
+        }
+        self.assertTrue(validate_record(row, 1)[2])
+        row["verification"]["expected"]["relation_properties"] = {"Missing": ["symmetric"]}
+        with self.assertRaisesRegex(ValueError, "relation properties"):
+            validate_record(row, 1)
+        row["verification"]["expected"]["relation_properties"] = {"R": ["symmetric", "symmetric"]}
+        with self.assertRaisesRegex(ValueError, "relation properties"):
+            validate_record(row, 1)
+        row["verification"]["expected"]["relation_properties"] = {"R": ["reflexive"]}
+        row["verification"]["expected"]["relations"] = {"R": [["a", "b"]]}
+        with self.assertRaisesRegex(ValueError, "not reflexive"):
+            validate_record(row, 1)
+
 if __name__ == "__main__":
     unittest.main()
