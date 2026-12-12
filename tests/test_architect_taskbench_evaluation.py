@@ -435,5 +435,37 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         predictions.write_text(json.dumps({"id":"scope-leak","output":json.dumps(proof)})+"\n",encoding="utf-8")
         self.assertEqual(evaluate(path,predictions_path=predictions)["failed"],1)
 
+
+    def test_logic_proof_supports_nested_assumption_scopes(self):
+        expected={"premises":["r"],"conclusion":"(not p) or ((not q) or r)"}
+        proof={"steps":[
+            {"id":"p1","formula":"r","rule":"premise","premise_index":0,"from":[]},
+            {"id":"a1","formula":"p","rule":"assumption","scope":"outer","from":[]},
+            {"id":"a2","formula":"q","rule":"assumption","scope":"inner","from":[]},
+            {"id":"i1","formula":"(not q) or r","rule":"implication_intro","discharge":"a2","from":["p1"]},
+            {"id":"i2","formula":"(not p) or ((not q) or r)","rule":"implication_intro","discharge":"a1","from":["i1"]},
+        ]}
+        task=record("nested-proof","logic_proof",expected,json.dumps(proof))
+        path=self.root/"nested-proof.jsonl"
+        path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        predictions=self.root/"nested-proof-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"nested-proof","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        result=evaluate(path,predictions_path=predictions)
+        self.assertEqual(result["passed"],1)
+        self.assertEqual(result["failed"],0)
+
+    def test_logic_proof_enforces_scope_depth_limit(self):
+        expected={"premises":["p"],"conclusion":"p"}
+        steps=[{"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]}]
+        for index in range(9):
+            steps.append({"id":f"a{index}","formula":f"p{index}","rule":"assumption","scope":f"s{index}","from":[]})
+        proof={"steps":steps}
+        task=record("deep-scope","logic_proof",expected,json.dumps(proof))
+        path=self.root/"deep-scope.jsonl"
+        path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        predictions=self.root/"deep-scope-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"deep-scope","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        self.assertEqual(evaluate(path,predictions_path=predictions)["failed"],1)
+
 if __name__ == "__main__":
     unittest.main()
