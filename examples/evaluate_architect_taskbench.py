@@ -416,8 +416,15 @@ def _verify_predicate_proof(expected, observed):
                         and isinstance(item["implies"], list) and len(item["implies"]) == 2
                         for item in (left_imp, right_imp))):
                     left_parts, right_parts = left_imp["implies"], right_imp["implies"]
+                    left_assumption = known.get(left_branch.get("discharged_assumption"))
+                    right_assumption = known.get(right_branch.get("discharged_assumption"))
                     valid = (
-                        _predicate_formula_key(left_parts[1]) == _predicate_formula_key(formula)
+                        left_assumption is not None and right_assumption is not None
+                        and left_assumption.get("rule") == "assumption"
+                        and right_assumption.get("rule") == "assumption"
+                        and _predicate_formula_key(left_assumption["formula"]) == _predicate_formula_key(left_parts[0])
+                        and _predicate_formula_key(right_assumption["formula"]) == _predicate_formula_key(right_parts[0])
+                        and _predicate_formula_key(left_parts[1]) == _predicate_formula_key(formula)
                         and _predicate_formula_key(right_parts[1]) == _predicate_formula_key(formula)
                         and {
                             _predicate_formula_key(left_parts[0]),
