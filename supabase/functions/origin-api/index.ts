@@ -170,9 +170,24 @@ Deno.serve(async (req: Request) => {
     }
 
     if (route === "/v1/chat/completions" && req.method === "POST") {
+      const raw = clientKey(req);
+      if (!raw) return response({ error: "missing_or_invalid_bearer_key" }, 401, headers);
+      const keyHash = await hash(raw);
+      const valid = await call<boolean>(db, "origin_api_validate_key", { p_key_hash: keyHash });
+      if (!valid) return response({ error: "invalid_api_key" }, 401, headers);
+      const requestedLimit = Number(Deno.env.get("ORIGIN_RATE_LIMIT_PER_MINUTE") ?? "60");
+      const limit = Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 10000 ? requestedLimit : 60;
+      const allowed = await call<boolean>(db, "origin_api_consume_rate_limit", {
+        p_key_hash: keyHash,
+        p_limit: limit,
+      });
+      if (!allowed) {
+        const retry = 60 - Math.floor((Date.now() / 1000) % 60);
+        return response({ error: "rate_limit_exceeded" }, 429, { ...headers, "retry-after": String(retry) });
+      }
       return response({
         error: "inference_runtime_not_connected",
-        message: "APIキー基盤はありますが、ORIGIN Architectの推論ランタイムは未接続です。",
+        message: "APIキー認証は通過しましたが、ORIGIN Architectの推論ランタイムは未接続です。",
       }, 503, headers);
     }
 
