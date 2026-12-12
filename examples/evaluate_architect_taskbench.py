@@ -140,8 +140,8 @@ def _predicate_relation_properties(raw_properties, relations, domain):
     for name, declared in raw_properties.items():
         if (not isinstance(name, str) or name not in relations
                 or not isinstance(declared, list) or not declared
-                or len(set(declared)) != len(declared)
-                or any(item not in allowed for item in declared)):
+                or any(not isinstance(item, str) or item not in allowed for item in declared)
+                or len(set(declared)) != len(declared)):
             raise ValueError("relation properties must name declared relations and unique supported laws")
         extension = relations[name]
         if any(len(row) != 2 for row in extension):
