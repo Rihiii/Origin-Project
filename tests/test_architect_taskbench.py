@@ -133,5 +133,33 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "12-variable"):
             validate_record(row, 1)
 
+
+    def test_predicate_entailment_accepts_bounded_quantifier_contract(self):
+        row = make_record(method="predicate_entailment")
+        row["metadata"]["task_type"] = "predicate_reasoning"
+        row["verification"]["expected"] = {
+            "domain": ["A", "B"], "predicates": {"student": ["A"]},
+            "premises": [{"exists": {"var": "x", "formula": {
+                "atom": {"predicate": "student", "args": ["x"]}
+            }}}],
+            "conclusion": {"forall": {"var": "x", "formula": {
+                "atom": {"predicate": "student", "args": ["x"]}
+            }}}
+        }
+        self.assertTrue(validate_record(row, 1)[2])
+
+    def test_predicate_entailment_rejects_formula_complexity_overflow(self):
+        row = make_record(method="predicate_entailment")
+        row["metadata"]["task_type"] = "predicate_reasoning"
+        formula = {"atom": {"predicate": "P", "args": ["A"]}}
+        for _ in range(18):
+            formula = {"not": formula}
+        row["verification"]["expected"] = {
+            "domain": ["A"], "predicates": {}, "premises": [formula],
+            "conclusion": {"atom": {"predicate": "P", "args": ["A"]}}
+        }
+        with self.assertRaisesRegex(ValueError, "complexity"):
+            validate_record(row, 1)
+
 if __name__ == "__main__":
     unittest.main()
