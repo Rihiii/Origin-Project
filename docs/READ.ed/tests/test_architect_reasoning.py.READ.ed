@@ -7,3 +7,7 @@
 実行: python -m unittest tests.test_architect_reasoning -v
 依存: unittest、tempfile、pathlib、json、Tokenizer・TransformerLanguageModel、architect_reasoning、architect_lessons。
 注意: 小規模モデルやテスト用関数を使うため、実運用モデルの知能や全言語ビルドを保証しません。
+
+
+## 構造化推論統合テスト（2026-12-12）
+- Architect Plannerが生成した仮説・反例・検証手順がReasoning結果に保持されることを確認します。
