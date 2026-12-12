@@ -397,6 +397,47 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         ]}
         self.assertTrue(_verify_predicate_proof(expected, proof)[0])
 
+    def test_predicate_proof_quantifier_scopes_support_binary_relations(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+        atom = lambda left, right: {
+            "atom": {"predicate": "Knows", "args": [left, right]}
+        }
+        universal_x = {"forall": {"var": "x", "formula": atom("x", "B")}}
+        universal_y = {"forall": {"var": "y", "formula": atom("y", "B")}}
+        existential_x = {"exists": {"var": "x", "formula": atom("x", "B")}}
+        witness_atom = atom("fresh_witness", "B")
+        interpretation = {
+            "domain": ["A", "B"], "predicates": {},
+            "relations": {"Knows": [["A", "B"], ["B", "B"]]},
+        }
+        universal_expected = {
+            **interpretation, "premises": [universal_x], "conclusion": universal_y,
+        }
+        universal_proof = {"steps": [
+            {"id": "u", "formula": universal_x, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "i", "formula": atom("A", "B"), "rule": "forall_elim",
+             "individual": "A", "from": ["u"]},
+            {"id": "g", "formula": universal_y, "rule": "forall_intro",
+             "individual": "A", "variable": "y", "from": ["i"]},
+        ]}
+        self.assertTrue(_verify_predicate_proof(universal_expected, universal_proof)[0])
+
+        existential_expected = {
+            **interpretation, "premises": [existential_x], "conclusion": existential_x,
+        }
+        existential_proof = {"steps": [
+            {"id": "e", "formula": existential_x, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "w", "formula": witness_atom, "rule": "exists_assumption",
+             "witness": "fresh_witness", "scope": "witness-scope", "from": ["e"]},
+            {"id": "branch", "formula": existential_x, "rule": "exists_intro",
+             "individual": "fresh_witness", "from": ["w"]},
+            {"id": "out", "formula": existential_x, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["e", "branch"]},
+        ]}
+        self.assertTrue(_verify_predicate_proof(existential_expected, existential_proof)[0])
+
     def test_predicate_entailment_rejects_unbounded_domain_and_bad_formula(self):
         tasks = self.root / "predicate.jsonl"
         tasks.write_text(json.dumps(record("bad", "predicate_entailment", {
