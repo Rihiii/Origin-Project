@@ -709,6 +709,53 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(result["failed"], 1 - should_pass)
 
 
+    def test_predicate_proof_supports_scoped_implication_and_or_elimination(self):
+        atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
+        atom_c = {"atom": {"predicate": "Human", "args": ["c"]}}
+        disjunction = {"or": [atom_a, atom_b]}
+        a_to_c = {"implies": [atom_a, atom_c]}
+        b_to_c = {"implies": [atom_b, atom_c]}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {"Human": ["a", "b", "c"]},
+            "premises": [disjunction, a_to_c, b_to_c],
+            "conclusion": atom_c,
+        }
+        valid = {"steps": [
+            {"id": "d", "formula": disjunction, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "ac", "formula": a_to_c, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "bc", "formula": b_to_c, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "assume-a", "formula": atom_a, "rule": "assumption", "scope": "case-a", "from": []},
+            {"id": "derive-c-a", "formula": atom_c, "rule": "modus_ponens", "from": ["ac", "assume-a"]},
+            {"id": "a-implies-c", "formula": a_to_c, "rule": "implication_intro",
+             "discharge": "case-a", "from": ["assume-a", "derive-c-a"]},
+            {"id": "assume-b", "formula": atom_b, "rule": "assumption", "scope": "case-b", "from": []},
+            {"id": "derive-c-b", "formula": atom_c, "rule": "modus_ponens", "from": ["bc", "assume-b"]},
+            {"id": "b-implies-c", "formula": b_to_c, "rule": "implication_intro",
+             "discharge": "case-b", "from": ["assume-b", "derive-c-b"]},
+            {"id": "result", "formula": atom_c, "rule": "or_elim", "from": ["d", "a-implies-c", "b-implies-c"]},
+        ]}
+        forged = json.loads(json.dumps(valid))
+        forged["steps"][5] = {
+            "id": "a-implies-c", "formula": a_to_c, "rule": "premise",
+            "premise_index": 1, "from": [],
+        }
+        cases = [
+            ("predicate-scoped-or-elim-valid", valid, 1),
+            ("predicate-scoped-or-elim-forged-branch", forged, 0),
+        ]
+        for task_id, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
+
     def test_predicate_proof_supports_universal_intro_with_eigenvariable_checks(self):
         human_a = {"atom": {"predicate": "Human", "args": ["a"]}}
         human_x = {"atom": {"predicate": "Human", "args": ["x"]}}
