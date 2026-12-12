@@ -620,6 +620,16 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                  {"id":"i","formula":{"atom":{"predicate":"Human","args":["b"]}},
                   "rule":"forall_elim","individual":"a","from":["u"]},
              ]}, 0),
+            ("capture", {"domain":["y","b"],"predicates":{"Human":["y","b"]},
+             "premises":[{"forall":{"var":"x","formula":{"forall":{"var":"y","formula":
+                 {"atom":{"predicate":"Human","args":["x"]}}}}}],
+             "conclusion":{"forall":{"var":"y","formula":{"atom":{"predicate":"Human","args":["y"]}}}},
+             {"steps":[
+                 {"id":"u","formula":{"forall":{"var":"x","formula":{"forall":{"var":"y","formula":
+                     {"atom":{"predicate":"Human","args":["x"]}}}}},"rule":"premise","premise_index":0,"from":[]},
+                 {"id":"i","formula":{"forall":{"var":"y","formula":{"atom":{"predicate":"Human","args":["y"]}}}},
+                  "rule":"forall_elim","individual":"y","from":["u"]},
+             ]}, 0),
         ]
         for task_id, expected, proof, should_pass in cases:
             task=record(task_id,"predicate_proof",expected,json.dumps(proof))
