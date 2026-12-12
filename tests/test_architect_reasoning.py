@@ -186,7 +186,7 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
             self.assertIn("successful approaches observed", planner_prompts[1])
             self.assertIn("modular implementation", planner_prompts[1])
             self.assertIn("Cross-language principles", planner_prompts[1])
-            self.assertIn("Java", planner_prompts[1])
+            self.assertIn("java", planner_prompts[1])
             self.assertIn("NOT verified for target language", planner_prompts[1])
             self.assertNotIn("java-only approach", planner_prompts[1])
 
