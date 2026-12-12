@@ -373,6 +373,61 @@ def _verify_predicate_proof(expected, observed):
                     and not any(witness_occurs_in(premise, assumption["witness"]) for premise in expected["premises"])):
                 closes_scope = scope_id
                 valid = True
+        elif rule == "assumption" and not refs:
+            scope_id = step.get("scope")
+            if (len(active_scopes) < 8 and isinstance(scope_id, str) and scope_id.strip()
+                    and scope_id not in scope_assumptions and scope_id not in closed_scopes
+                    and isinstance(formula, dict)):
+                opens_scope = (scope_id, None, None, formula)
+                valid = True
+        elif rule == "implication_intro" and len(refs) == 2:
+            assumption_ref, branch_ref = refs
+            scope_id = step.get("discharge")
+            assumption = scope_assumptions.get(scope_id) if isinstance(scope_id, str) else None
+            branch = known[branch_ref]
+            if (active_scopes and scope_id == active_scopes[-1]
+                    and assumption is not None and assumption["step_id"] == assumption_ref
+                    and assumption["kind"] == "assumption"
+                    and branch["scope_path"] == tuple(active_scopes)
+                    and isinstance(formula, dict) and len(formula) == 1 and "implies" in formula
+                    and isinstance(formula["implies"], list) and len(formula["implies"]) == 2
+                    and _predicate_formula_key(formula["implies"][0]) == _predicate_formula_key(assumption["formula"])
+                    and _predicate_formula_key(formula["implies"][1]) == _predicate_formula_key(sources[1])):
+                closes_scope = scope_id
+                valid = True
+        elif rule == "modus_ponens" and len(refs) == 2:
+            implication = sources[0]
+            if (isinstance(implication, dict) and len(implication) == 1
+                    and "implies" in implication and isinstance(implication["implies"], list)
+                    and len(implication["implies"]) == 2):
+                antecedent, consequent = implication["implies"]
+                valid = (_predicate_formula_key(antecedent) == _predicate_formula_key(sources[1])
+                         and _predicate_formula_key(consequent) == _predicate_formula_key(formula))
+        elif rule == "or_elim" and len(refs) == 3:
+            disjunction = sources[0]
+            left_branch, right_branch = known[refs[1]], known[refs[2]]
+            if (isinstance(disjunction, dict) and len(disjunction) == 1
+                    and "or" in disjunction and isinstance(disjunction["or"], list)
+                    and len(disjunction["or"]) == 2
+                    and left_branch.get("rule") == "implication_intro"
+                    and right_branch.get("rule") == "implication_intro"):
+                left_imp, right_imp = sources[1], sources[2]
+                if (all(isinstance(item, dict) and len(item) == 1 and "implies" in item
+                        and isinstance(item["implies"], list) and len(item["implies"]) == 2
+                        for item in (left_imp, right_imp))):
+                    left_parts, right_parts = left_imp["implies"], right_imp["implies"]
+                    valid = (
+                        _predicate_formula_key(left_parts[1]) == _predicate_formula_key(formula)
+                        and _predicate_formula_key(right_parts[1]) == _predicate_formula_key(formula)
+                        and {
+                            _predicate_formula_key(left_parts[0]),
+                            _predicate_formula_key(right_parts[0]),
+                        } == {
+                            _predicate_formula_key(disjunction["or"][0]),
+                            _predicate_formula_key(disjunction["or"][1]),
+                        }
+                        and left_branch.get("discharged_assumption") != right_branch.get("discharged_assumption")
+                    )
         elif rule == "and_intro" and len(refs) >= 2:
             if isinstance(formula, dict) and len(formula) == 1 and "and" in formula:
                 parts = formula["and"]
@@ -440,22 +495,28 @@ def _verify_predicate_proof(expected, observed):
         if not valid:
             return False, f"invalid {rule!r} derivation at step {step_id}"
 
+        discharged_assumption = None
         if closes_scope is not None:
+            discharged_assumption = scope_assumptions[closes_scope]["step_id"]
             active_scopes.pop()
             closed_scopes.add(closes_scope)
         if opens_scope is not None:
             scope_id, witness, existential_ref, assumption_formula = opens_scope
             active_scopes.append(scope_id)
-            used_witnesses.add(witness)
+            if witness is not None:
+                used_witnesses.add(witness)
             scope_assumptions[scope_id] = {
                 "step_id": step_id,
                 "formula": assumption_formula,
                 "witness": witness,
                 "existential_ref": existential_ref,
+                "kind": "existential" if witness is not None else "assumption",
             }
         known[step_id] = {
             "formula": formula,
             "scope_path": tuple(active_scopes),
+            "rule": rule,
+            "discharged_assumption": discharged_assumption,
         }
 
     if active_scopes:
