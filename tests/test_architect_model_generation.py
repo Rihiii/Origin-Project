@@ -147,5 +147,77 @@ class ModelBackedRevisionGenerationTests(unittest.TestCase):
             pipeline(self.candidate, "python")
 
 
+    def _generator_for_files(self, files):
+        import json
+
+        def generator(model, tokenizer, prompt, **kwargs):
+            if "SPECIFICATION" in prompt:
+                return prompt + json.dumps({
+                    "candidate_id": "candidate-1",
+                    "language": "python",
+                    "objective": ["Fix boundary handling"],
+                    "affected_files": ["src/example.py"],
+                    "target_symbols": ["solve"],
+                    "preconditions": ["Input is a sequence"],
+                    "postconditions": ["Boundary values are handled"],
+                    "constraints": ["Preserve public API"],
+                    "validation_case_ids": ["case-positive", "case-negative"],
+                    "unresolved_assumptions": [],
+                })
+            return prompt + json.dumps({"files": files})
+
+        return generator
+
+    def test_rejects_noncanonical_paths(self):
+        for unsafe_path in ("src//example.py", "src/./example.py", "C:/temp/example.py"):
+            with self.subTest(path=unsafe_path):
+                pipeline = create_model_backed_revision_generation_pipeline(
+                    FakeModel(), FakeTokenizer(),
+                    generator=self._generator_for_files({unsafe_path: "pass"}),
+                )
+                with self.assertRaisesRegex(ValueError, "project root"):
+                    pipeline(self.candidate, "python")
+
+    def test_rejects_case_insensitive_path_collisions(self):
+        pipeline = create_model_backed_revision_generation_pipeline(
+            FakeModel(), FakeTokenizer(),
+            generator=self._generator_for_files({
+                "src/Example.py": "pass",
+                "src/example.py": "pass",
+            }),
+        )
+        with self.assertRaisesRegex(ValueError, "case-insensitive"):
+            pipeline(self.candidate, "python")
+
+    def test_rejects_oversized_single_source_file(self):
+        pipeline = create_model_backed_revision_generation_pipeline(
+            FakeModel(), FakeTokenizer(),
+            generator=self._generator_for_files({"src/example.py": "x" * 128_001}),
+        )
+        with self.assertRaisesRegex(ValueError, "max_file_bytes"):
+            pipeline(self.candidate, "python")
+
+    def test_rejects_more_than_twenty_validation_cases(self):
+        candidate = dict(self.candidate)
+        candidate["validation_cases"] = self.candidate["validation_cases"] * 11
+        pipeline = create_model_backed_revision_generation_pipeline(
+            FakeModel(), FakeTokenizer(), generator=lambda *args, **kwargs: "{}"
+        )
+        with self.assertRaisesRegex(ValueError, "20 validation cases"):
+            pipeline(candidate, "python")
+
+    def test_rejects_duplicate_validation_case_ids(self):
+        candidate = dict(self.candidate)
+        candidate["validation_cases"] = [
+            dict(self.candidate["validation_cases"][0]),
+            dict(self.candidate["validation_cases"][0]),
+        ]
+        pipeline = create_model_backed_revision_generation_pipeline(
+            FakeModel(), FakeTokenizer(), generator=lambda *args, **kwargs: "{}"
+        )
+        with self.assertRaisesRegex(ValueError, "unique"):
+            pipeline(candidate, "python")
+
+
 if __name__ == "__main__":
     unittest.main()
