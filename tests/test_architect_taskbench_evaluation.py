@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from examples.evaluate_architect_taskbench import evaluate, _verify_predicate_proof
+from examples.evaluate_architect_taskbench import evaluate, _predicate_entails, _verify_predicate_proof
 
 
 def record(task_id, method, expected, answer):
@@ -1258,6 +1258,19 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             {"id": "s", "formula": atom("b", "a"), "rule": "relation_symmetry",
              "relation": "R", "from": ["p"]},
         ]}
+        semantic_spec = {
+            **expected,
+            "premises": [{"equals": ["a", "a"]}],
+            "conclusion": atom("a", "b"),
+        }
+        self.assertFalse(_predicate_entails(semantic_spec))
+        bad_arity_spec = {
+            **semantic_spec,
+            "conclusion": atom("a", "b", "a"),
+        }
+        with self.assertRaisesRegex(ValueError, "arity"):
+            _predicate_entails(bad_arity_spec)
+
         passed, reason = _verify_predicate_proof(expected, valid)
         self.assertTrue(passed, reason)
 
