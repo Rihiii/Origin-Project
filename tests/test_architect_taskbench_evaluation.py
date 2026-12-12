@@ -270,5 +270,34 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                                encoding="utf-8")
         self.assertEqual(evaluate(tasks, predictions_path=predictions)["failed"], 1)
 
+
+    def test_logic_counterexample_must_satisfy_premises_and_falsify_conclusion(self):
+        task = record("ce", "logic_entailment",
+                      {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
+                      '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')
+        path = self.root / "counterexample.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "counterexample-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"ce","output":
+            '{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}) + "\n",
+            encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["passed"], 1)
+        predictions.write_text(json.dumps({"id":"ce","output":
+            '{"entailed":false,"counterexample":{"rain":true,"wet":true}}'}) + "\n",
+            encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
+
+    def test_logic_entailment_requires_null_counterexample_when_valid(self):
+        task = record("valid", "logic_entailment",
+                      {"premises":["rain","(not rain) or wet"],"conclusion":"wet"},
+                      '{"entailed":true,"counterexample":null}')
+        path = self.root / "valid-logic.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "valid-logic-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"valid","output":
+            '{"entailed":true,"counterexample":{"rain":true,"wet":true}}'}) + "\n",
+            encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
+
 if __name__ == "__main__":
     unittest.main()
