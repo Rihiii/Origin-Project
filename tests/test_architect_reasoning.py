@@ -98,6 +98,13 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
         self.assertTrue(any("Reasoning Planner" in p for p in generated_prompts))
         self.assertTrue(any("Python" in p and "unittest" in p for p in generated_prompts))
         self.assertTrue(any("Python" in p and "type hints" in p for p in generated_prompts))
+        candidate_prompts = [p for p in generated_prompts if "Approach to explore:" in p]
+        self.assertEqual(len(candidate_prompts), 2)
+        self.assertTrue(all("Counterexample-driven checks" in p for p in candidate_prompts))
+        self.assertTrue(all("Failure-causality discipline" in p for p in candidate_prompts))
+        self.assertTrue(all("Zero and negative operands" in p for p in candidate_prompts))
+        self.assertTrue(all("Test positive, zero, negative values" in p for p in candidate_prompts))
+        self.assertTrue(all("never infer causation from log order alone" in p for p in candidate_prompts))
 
     def test_verified_repair_is_saved_and_reused_on_next_task(self):
         with tempfile.TemporaryDirectory() as directory:
