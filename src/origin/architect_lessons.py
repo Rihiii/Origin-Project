@@ -166,6 +166,18 @@ def _signature(language: str, failure_class: str, diagnostic: str) -> str:
     return hashlib.sha256(f"{language}|{failure_class}|{stable}".encode()).hexdigest()
 
 
+_REVALIDATION_COUNTEREXAMPLES = {
+    "syntax": "A minimal valid program with the same required behavior must still compile; reject fixes that only silence one parser message.",
+    "missing_symbol": "A similarly named but out-of-scope symbol must not be accepted as the required declaration or dependency.",
+    "type_mismatch": "Boundary values and incompatible input types must not be silently coerced into an incorrect result.",
+    "behavior_mismatch": "At least one boundary or alternate-branch case must distinguish the intended behavior from a superficially passing example.",
+    "runtime_error": "Empty, null, or boundary state must not trigger an invalid access or lifetime violation.",
+    "performance_or_timeout": "A larger representative input must preserve correctness without exceeding the evaluator's resource limits.",
+    "build_configuration": "A clean build with only declared source files and the configured toolchain must still succeed.",
+    "unclassified": "A minimal reproducer and a deliberately varied input must produce enough evidence to distinguish competing explanations.",
+}
+
+
 class ArchitectLessonStore:
     """Small JSON knowledge base containing only verified repair patterns."""
 
@@ -360,17 +372,6 @@ class ArchitectLessonStore:
         }
 
 
-
-_REVALIDATION_COUNTEREXAMPLES = {
-    "syntax": "A minimal valid program with the same required behavior must still compile; reject fixes that only silence one parser message.",
-    "missing_symbol": "A similarly named but out-of-scope symbol must not be accepted as the required declaration or dependency.",
-    "type_mismatch": "Boundary values and incompatible input types must not be silently coerced into an incorrect result.",
-    "behavior_mismatch": "At least one boundary or alternate-branch case must distinguish the intended behavior from a superficially passing example.",
-    "runtime_error": "Empty, null, or boundary state must not trigger an invalid access or lifetime violation.",
-    "performance_or_timeout": "A larger representative input must preserve correctness without exceeding the evaluator's resource limits.",
-    "build_configuration": "A clean build with only declared source files and the configured toolchain must still succeed.",
-    "unclassified": "A minimal reproducer and a deliberately varied input must produce enough evidence to distinguish competing explanations.",
-}
 
 
     def propose_revalidation_tasks(
