@@ -9,8 +9,45 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any, Callable
+from collections import Counter
 
 from src.origin.dialogue_data import format_dialogue_prompt, iter_dialogue_dataset
+
+
+def _generation_health(examples: list[dict[str, Any]]) -> dict[str, Any]:
+    """Detect obvious token/character collapse without claiming semantic quality."""
+    outputs = [str(item.get("generated_answer", "")) for item in examples]
+    nonempty = [value for value in outputs if value.strip()]
+    char_ratios = []
+    distinct_ratios = []
+    for value in nonempty:
+        counts = Counter(value)
+        char_ratios.append(max(counts.values()) / len(value))
+        distinct_ratios.append(len(counts) / len(value))
+    identical_ratio = (
+        max(Counter(nonempty).values()) / len(nonempty) if nonempty else 1.0
+    )
+    mean_max_char_ratio = sum(char_ratios) / len(char_ratios) if char_ratios else 1.0
+    mean_distinct_ratio = sum(distinct_ratios) / len(distinct_ratios) if distinct_ratios else 0.0
+    collapsed = (
+        not nonempty
+        or mean_max_char_ratio >= 0.55
+        or mean_distinct_ratio <= 0.30
+        or identical_ratio >= 0.50
+    )
+    return {
+        "status": "collapsed" if collapsed else "not_obviously_collapsed",
+        "mean_max_character_frequency_ratio": mean_max_char_ratio,
+        "mean_distinct_character_ratio": mean_distinct_ratio,
+        "most_common_output_ratio": identical_ratio,
+        "warnings": ([
+            "Obvious generation collapse detected; do not use this checkpoint for chat."
+        ] if collapsed else []),
+        "limitations": [
+            "This heuristic detects obvious repetition only.",
+            "Passing does not establish semantic correctness, helpfulness, safety, or fluent Japanese.",
+        ],
+    }
 
 
 def evaluate_checkpoint(
@@ -63,6 +100,7 @@ def evaluate_checkpoint(
             "empty_generation": not bool(generated.strip()),
         })
 
+    generation_health = _generation_health(examples)
     report = {
         "format": "origin-architect-torch-dialogue-diagnostic",
         "version": 1,
@@ -76,6 +114,8 @@ def evaluate_checkpoint(
             sum(item["generated_characters"] for item in examples) / len(examples)
         ),
         "examples": examples,
+        "generation_health": generation_health,
+        "candidate_generation_usable": generation_health["status"] == "not_obviously_collapsed",
         "evaluation_classification": "experimental_diagnostic_only",
         "semantic_quality_score": None,
         "human_review_required": True,
@@ -119,6 +159,8 @@ def main(argv=None) -> int:
         "checkpoint_sha256": report["checkpoint_sha256"],
         "evaluation_classification": report["evaluation_classification"],
         "production_ready": report["production_ready"],
+        "generation_health": report["generation_health"],
+        "candidate_generation_usable": report["candidate_generation_usable"],
         "report": args.output,
     }, ensure_ascii=False, indent=2))
     return 0
