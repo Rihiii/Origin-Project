@@ -201,12 +201,12 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                               '{"entailed":true,"counterexample":null}')),
             json.dumps(record("affirm", "logic_entailment",
                               {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
-                              '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')),
+                              '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')),
         ]) + "\n", encoding="utf-8")
         predictions = self.root / "logic-predictions.jsonl"
         predictions.write_text("\n".join([
             json.dumps({"id":"mp","output":'{"entailed":true,"counterexample":null}'}),
-            json.dumps({"id":"affirm","output":'{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}),
+            json.dumps({"id":"affirm","output":'{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}),
         ]) + "\n", encoding="utf-8")
         result = evaluate(tasks, predictions_path=predictions)
         self.assertEqual(result["passed"], 2)
@@ -217,7 +217,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         tasks.write_text(json.dumps(record(
             "logic", "logic_entailment",
             {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
-            '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')) + "\n", encoding="utf-8")
+            '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')) + "\n", encoding="utf-8")
         predictions = self.root / "logic-predictions.jsonl"
         predictions.write_text(json.dumps({"id":"logic","output":'{"entailed":true,"counterexample":null}'}) + "\n",
                                encoding="utf-8")
@@ -226,9 +226,9 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         unsafe.write_text(json.dumps(record(
             "unsafe", "logic_entailment",
             {"premises":["__import__('os').system('true')"],"conclusion":"p"},
-            '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')) + "\n", encoding="utf-8")
+            '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')) + "\n", encoding="utf-8")
         unsafe_predictions = self.root / "unsafe-predictions.jsonl"
-        unsafe_predictions.write_text(json.dumps({"id":"unsafe","output":'{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}) + "\n",
+        unsafe_predictions.write_text(json.dumps({"id":"unsafe","output":'{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}) + "\n",
                                       encoding="utf-8")
         self.assertEqual(evaluate(unsafe, predictions_path=unsafe_predictions)["failed"], 1)
 
@@ -248,12 +248,12 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 "domain":["A","B"],"predicates":{"student":["A"]},
                 "premises":[existential],
                 "conclusion":{"forall":{"var":"x","formula":atom("student","x")}}
-            }, '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')),
+            }, '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')),
         ]) + "\n", encoding="utf-8")
         predictions = self.root / "predicate-predictions.jsonl"
         predictions.write_text("\n".join([
             json.dumps({"id":"forall","output":'{"entailed":true,"counterexample":null}'}),
-            json.dumps({"id":"exists","output":'{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}),
+            json.dumps({"id":"exists","output":'{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}),
         ]) + "\n", encoding="utf-8")
         result = evaluate(tasks, predictions_path=predictions)
         self.assertEqual(result["passed"], 2)
@@ -264,22 +264,42 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         tasks.write_text(json.dumps(record("bad", "predicate_entailment", {
             "domain":["A"],"predicates":{},
             "premises":[{"call":"unsafe"}],"conclusion":{"atom":{"predicate":"P","args":["A"]}}
-        }, '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')) + "\n", encoding="utf-8")
+        }, '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')) + "\n", encoding="utf-8")
         predictions = self.root / "predicate-predictions.jsonl"
-        predictions.write_text(json.dumps({"id":"bad","output":'{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}) + "\n",
+        predictions.write_text(json.dumps({"id":"bad","output":'{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}) + "\n",
                                encoding="utf-8")
         self.assertEqual(evaluate(tasks, predictions_path=predictions)["failed"], 1)
 
 
+
+    def test_predicate_countermodel_must_satisfy_premises_and_falsify_conclusion(self):
+        atom = lambda predicate, term: {"atom":{"predicate":predicate,"args":[term]}}
+        task = record("countermodel", "predicate_entailment", {
+            "domain":["A","B"], "predicates":{"student":["A"]},
+            "premises":[{"exists":{"var":"x","formula":atom("student","x")}}],
+            "conclusion":{"forall":{"var":"x","formula":atom("student","x")}}
+        }, '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')
+        path = self.root / "predicate-countermodel.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "predicate-countermodel-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"countermodel","output":
+            '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}) + "\n",
+            encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["passed"], 1)
+        predictions.write_text(json.dumps({"id":"countermodel","output":
+            '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A","B"]}}}'}) + "\n",
+            encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
+
     def test_logic_counterexample_must_satisfy_premises_and_falsify_conclusion(self):
         task = record("ce", "logic_entailment",
                       {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
-                      '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')
+                      '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')
         path = self.root / "counterexample.jsonl"
         path.write_text(json.dumps(task) + "\n", encoding="utf-8")
         predictions = self.root / "counterexample-predictions.jsonl"
         predictions.write_text(json.dumps({"id":"ce","output":
-            '{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}) + "\n",
+            '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}) + "\n",
             encoding="utf-8")
         self.assertEqual(evaluate(path, predictions_path=predictions)["passed"], 1)
         predictions.write_text(json.dumps({"id":"ce","output":
