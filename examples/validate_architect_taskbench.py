@@ -32,6 +32,63 @@ def _require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
+def _validate_relation_operations(spec, relations, relation_arities, prefix):
+    inverses = spec.get("relation_inverses", {})
+    _require(isinstance(inverses, dict),
+             prefix + "relation_inverses must be an object mapping inverse names to source names")
+    for inverse, source in inverses.items():
+        _require(isinstance(inverse, str) and isinstance(source, str)
+                 and inverse in relations and source in relations
+                 and relation_arities.get(inverse) == relation_arities.get(source),
+                 prefix + "relation_inverses must reference declared relations with matching arities")
+        expected = {tuple(reversed(row)) for row in relations[source]}
+        _require({tuple(row) for row in relations[inverse]} == expected,
+                 prefix + "declared inverse relation does not match the reversed source extension")
+
+    compositions = spec.get("relation_compositions", [])
+    _require(isinstance(compositions, list), prefix + "relation_compositions must be a list")
+    seen_compositions = set()
+    for item in compositions:
+        _require(isinstance(item, dict) and set(item) == {"result", "left", "right"}
+                 and all(isinstance(item.get(key), str) for key in ("result", "left", "right")),
+                 prefix + "each relation composition requires result, left, and right relation names")
+        result, left, right = item["result"], item["left"], item["right"]
+        _require(all(name in relations for name in (result, left, right)),
+                 prefix + "relation composition references an undeclared relation")
+        _require(all(relation_arities.get(name) == 2 for name in (result, left, right)),
+                 prefix + "relation composition is supported only for explicitly typed binary relations")
+        key = (result, left, right)
+        _require(key not in seen_compositions, prefix + "duplicate relation composition declaration")
+        seen_compositions.add(key)
+        expected = {
+            (a, c)
+            for a, b in (tuple(row) for row in relations[left])
+            for middle, c in (tuple(row) for row in relations[right])
+            if b == middle
+        }
+        _require({tuple(row) for row in relations[result]} == expected,
+                 prefix + "declared relation composition does not match the finite extensions")
+
+    inclusions = spec.get("relation_inclusions", [])
+    _require(isinstance(inclusions, list), prefix + "relation_inclusions must be a list")
+    seen_inclusions = set()
+    for item in inclusions:
+        _require(isinstance(item, dict) and set(item) == {"subrelation", "superrelation"}
+                 and all(isinstance(item.get(key), str) for key in ("subrelation", "superrelation")),
+                 prefix + "each relation inclusion requires subrelation and superrelation names")
+        sub, super_relation = item["subrelation"], item["superrelation"]
+        _require(sub in relations and super_relation in relations,
+                 prefix + "relation inclusion references an undeclared relation")
+        _require(relation_arities.get(sub) == relation_arities.get(super_relation),
+                 prefix + "included relations must have matching arities")
+        key = (sub, super_relation)
+        _require(key not in seen_inclusions, prefix + "duplicate relation inclusion declaration")
+        seen_inclusions.add(key)
+        _require({tuple(row) for row in relations[sub]}.issubset(
+                     {tuple(row) for row in relations[super_relation]}),
+                 prefix + "declared subrelation is not contained in its superrelation")
+
+
 def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
     prefix = f"line {line_number}: "
     _require(isinstance(row, dict), prefix + "record must be an object")
@@ -256,6 +313,7 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                              for left, middle in extension
                              for start, end in extension if middle == start),
                          prefix + "declared transitive relation is not transitive")
+        _validate_relation_operations(spec, relations, normalized_arities, prefix)
         premises = spec.get("premises")
         _require(isinstance(premises, list) and premises, prefix + "predicate_entailment requires premises")
         _require(isinstance(spec.get("conclusion"), dict), prefix + "predicate_entailment requires conclusion")
