@@ -85,5 +85,33 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         self.assertEqual(report["non_machine_verifiable_records"], 1)
 
 
+
+    def test_numeric_steps_requires_unique_named_finite_steps(self):
+        row = make_record(method="numeric_steps")
+        row["verification"]["expected"] = {
+            "steps": [{"name": "subtotal", "value": 10},
+                      {"name": "subtotal", "value": 20}],
+            "final": 30,
+        }
+        with self.assertRaisesRegex(ValueError, "unique"):
+            validate_record(row, 1)
+
+    def test_numeric_steps_rejects_non_finite_expected_values(self):
+        row = make_record(method="numeric_steps")
+        row["verification"]["expected"] = {
+            "steps": [{"name": "subtotal", "value": float("nan")}],
+            "final": 30,
+        }
+        with self.assertRaisesRegex(ValueError, "finite"):
+            validate_record(row, 1)
+
+    def test_numeric_steps_requires_final_value(self):
+        row = make_record(method="numeric_steps")
+        row["verification"]["expected"] = {
+            "steps": [{"name": "subtotal", "value": 10}],
+        }
+        with self.assertRaisesRegex(ValueError, "expected.final"):
+            validate_record(row, 1)
+
 if __name__ == "__main__":
     unittest.main()
