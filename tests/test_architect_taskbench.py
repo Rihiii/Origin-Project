@@ -230,5 +230,43 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "binary relations"):
             validate_record(row, 1)
 
+    def test_relation_inverse_composition_and_inclusion_metadata_are_checked(self):
+        row = make_record(method="predicate_proof")
+        row["metadata"]["task_type"] = "predicate_reasoning"
+        row["verification"]["expected"] = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "relations": {
+                "R": [["a", "b"], ["b", "c"]],
+                "R_inv": [["b", "a"], ["c", "b"]],
+                "T": [["a", "c"]],
+                "U": [["a", "c"], ["b", "a"]],
+            },
+            "relation_arities": {"R": 2, "R_inv": 2, "T": 2, "U": 2},
+            "relation_inverses": {"R_inv": "R"},
+            "relation_compositions": [{"result": "T", "left": "R", "right": "R"}],
+            "relation_inclusions": [{"subrelation": "T", "superrelation": "U"}],
+            "premises": [{"atom": {"predicate": "R", "args": ["a", "b"]}}],
+            "conclusion": {"atom": {"predicate": "R_inv", "args": ["b", "a"]}},
+        }
+        self.assertTrue(validate_record(row, 1)[2])
+
+        spec = row["verification"]["expected"]
+        spec["relations"]["R_inv"] = [["a", "b"]]
+        with self.assertRaisesRegex(ValueError, "inverse relation"):
+            validate_record(row, 1)
+        spec["relations"]["R_inv"] = [["b", "a"], ["c", "b"]]
+        spec["relations"]["T"] = [["a", "b"]]
+        with self.assertRaisesRegex(ValueError, "composition"):
+            validate_record(row, 1)
+        spec["relations"]["T"] = [["a", "c"]]
+        spec["relations"]["U"] = [["b", "a"]]
+        with self.assertRaisesRegex(ValueError, "subrelation"):
+            validate_record(row, 1)
+        spec["relations"]["U"] = [["a", "c"], ["b", "a"]]
+        spec["relation_compositions"] = [{"result": "Missing", "left": "R", "right": "R"}]
+        with self.assertRaisesRegex(ValueError, "undeclared relation"):
+            validate_record(row, 1)
+
 if __name__ == "__main__":
     unittest.main()
