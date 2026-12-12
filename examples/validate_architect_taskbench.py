@@ -18,7 +18,7 @@ TASK_TYPES = {
     "debugging", "structured_output", "counterexample", "predicate_reasoning",
 }
 VERIFICATION_METHODS = {
-    "exact_match", "numeric_tolerance", "numeric_steps", "logic_entailment", "logic_proof", "predicate_entailment", "json_value", "python_ast", "code_tests",
+    "exact_match", "numeric_tolerance", "numeric_steps", "logic_entailment", "logic_proof", "predicate_entailment", "predicate_proof", "json_value", "python_ast", "code_tests",
     "not_machine_verifiable",
 }
 REVIEW_STATUSES = {
@@ -177,7 +177,7 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
             variables.update(node.id for node in ast.walk(ast.parse(formula, mode="eval"))
                              if isinstance(node, ast.Name))
         _require(len(variables) <= 12, prefix + "logic formula exceeds 12-variable limit")
-    if method == "predicate_entailment":
+    if method in ("predicate_entailment", "predicate_proof"):
         spec = verification.get("expected")
         _require(isinstance(spec, dict), prefix + "predicate_entailment requires expected object")
         domain = spec.get("domain")
