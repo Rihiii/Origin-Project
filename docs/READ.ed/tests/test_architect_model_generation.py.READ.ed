@@ -1,0 +1,13 @@
+# READ.ed — test_architect_model_generation.py
+
+## 役割
+ORIGIN自身のTransformerを使うArchitect改訂生成パイプラインの契約テストです。
+
+## 検証内容
+- 仕様JSONとソースファイルJSONの2段階生成が行われること
+- 候補ID・言語・検証ケースIDの結び付けが維持されること
+- 生成物がgenerated_unverifiedのままで、実行許可・知識昇格が付与されないこと
+- JSON不正、検証ケース不一致、危険な相対パス、コンテキスト超過を拒否すること
+
+## テスト方式と制約
+Fake generatorを使用して生成境界と検証契約を確認します。実チェックポイントの生成品質、Docker実行、コンパイル成功、意味的正しさを検証するテストではありません。
