@@ -1,0 +1,128 @@
+"""Generate a small, traceable diagnostic sample from a PyTorch checkpoint.
+
+The report is deliberately not a semantic quality score or approval decision.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from typing import Any, Callable
+
+from src.origin.dialogue_data import format_dialogue_prompt, iter_dialogue_dataset
+
+
+def evaluate_checkpoint(
+    checkpoint_path: str | Path,
+    split_path: str | Path,
+    output_path: str | Path,
+    *,
+    max_prompts: int = 16,
+    max_new_tokens: int = 64,
+    device: str = "cpu",
+    model_loader: Callable[..., Any] | None = None,
+    text_generator: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    if isinstance(max_prompts, bool) or not isinstance(max_prompts, int) or not 1 <= max_prompts <= 32:
+        raise ValueError("max_prompts must be between 1 and 32")
+    if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 128:
+        raise ValueError("max_new_tokens must be between 1 and 128")
+    checkpoint = Path(checkpoint_path)
+    split = Path(split_path)
+    if not checkpoint.is_file() or not split.is_file():
+        raise FileNotFoundError("checkpoint and held-out split must both exist")
+    if model_loader is None:
+        from src.origin.torch_backend import load_torch_checkpoint
+        model_loader = load_torch_checkpoint
+    if text_generator is None:
+        from src.origin.torch_backend import iter_generate_torch_text
+        text_generator = iter_generate_torch_text
+
+    model, tokenizer = model_loader(str(checkpoint), device=device)
+    dialogues = list(iter_dialogue_dataset(split))[:max_prompts]
+    if not dialogues:
+        raise ValueError("held-out dialogue split is empty")
+    examples = []
+    for index, dialogue in enumerate(dialogues):
+        messages = dialogue["messages"]
+        prompt = format_dialogue_prompt(messages[:-1], include_final_assistant_prefix=True)
+        generated = "".join(text_generator(
+            model, tokenizer, prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=0.0,
+            top_k=1,
+            seed=42 + index,
+        ))
+        examples.append({
+            "index": index,
+            "prompt": messages[-2]["content"],
+            "reference_answer": messages[-1]["content"],
+            "generated_answer": generated,
+            "generated_characters": len(generated),
+            "empty_generation": not bool(generated.strip()),
+        })
+
+    report = {
+        "format": "origin-architect-torch-dialogue-diagnostic",
+        "version": 1,
+        "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+        "held_out_split_sha256": hashlib.sha256(split.read_bytes()).hexdigest(),
+        "device": device,
+        "prompts_evaluated": len(examples),
+        "max_new_tokens": max_new_tokens,
+        "empty_generations": sum(item["empty_generation"] for item in examples),
+        "mean_generated_characters": (
+            sum(item["generated_characters"] for item in examples) / len(examples)
+        ),
+        "examples": examples,
+        "evaluation_classification": "experimental_diagnostic_only",
+        "semantic_quality_score": None,
+        "human_review_required": True,
+        "automatic_quality_approval": False,
+        "production_ready": False,
+        "limitations": [
+            "The held-out prompts come from the same synthetic draft corpus family.",
+            "Generated text is not automatically judged for factuality, usefulness, safety, or Japanese fluency.",
+            "This report does not establish programming pass rate or general reasoning ability.",
+            "Do not use this diagnostic to promote or deploy a checkpoint.",
+        ],
+    }
+    destination = Path(output_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return report
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", required=True)
+    parser.add_argument("--split", required=True)
+    parser.add_argument("--output", default="reports/architect-experimental-generation.json")
+    parser.add_argument("--max-prompts", type=int, default=16)
+    parser.add_argument("--max-new-tokens", type=int, default=64)
+    parser.add_argument("--device", default="cpu")
+    args = parser.parse_args(argv)
+    report = evaluate_checkpoint(
+        args.checkpoint, args.split, args.output,
+        max_prompts=args.max_prompts,
+        max_new_tokens=args.max_new_tokens,
+        device=args.device,
+    )
+    print(json.dumps({
+        "prompts_evaluated": report["prompts_evaluated"],
+        "empty_generations": report["empty_generations"],
+        "mean_generated_characters": report["mean_generated_characters"],
+        "checkpoint_sha256": report["checkpoint_sha256"],
+        "evaluation_classification": report["evaluation_classification"],
+        "production_ready": report["production_ready"],
+        "report": args.output,
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
