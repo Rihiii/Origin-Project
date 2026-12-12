@@ -323,6 +323,68 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertEqual(result["passed"], 2)
         self.assertEqual(result["failed"], 0)
 
+    def test_predicate_entailment_supports_binary_relations_and_quantifiers(self):
+        atom = lambda *terms: {"atom": {"predicate": "Likes", "args": list(terms)}}
+        universal = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": atom("x", "y")}
+        }}}
+        expected = {
+            "domain": ["A", "B"],
+            "predicates": {},
+            "relations": {"Likes": [["A", "B"], ["B", "A"]]},
+            "premises": [universal],
+            "conclusion": {"exists": {"var": "y", "formula": atom("A", "y")}},
+        }
+        tasks = self.root / "binary-relations.jsonl"
+        tasks.write_text(json.dumps(record(
+            "binary-entails", "predicate_entailment", expected,
+            '{"entailed":true,"counterexample":null}'
+        )) + "\\n", encoding="utf-8")
+        predictions = self.root / "binary-relations-predictions.jsonl"
+        predictions.write_text(json.dumps({
+            "id": "binary-entails",
+            "output": '{"entailed":true,"counterexample":null}'
+        }) + "\\n", encoding="utf-8")
+        result = evaluate(tasks, predictions_path=predictions)
+        self.assertEqual(result["passed"], 1)
+        self.assertEqual(result["failed"], 0)
+
+    def test_predicate_entailment_rejects_malformed_relation_tuples(self):
+        from examples.evaluate_architect_taskbench import _predicate_entails
+        malformed = (
+            {"Likes": [["A"]]},
+            {"Likes": [["A", "UNKNOWN"]]},
+            {"Likes": [["A", "B", "A", "B", "A"]]},
+            {"Likes": [["A", "B"], ["A", "B"]]},
+        )
+        for relations in malformed:
+            with self.subTest(relations=relations):
+                spec = {
+                    "domain": ["A", "B"], "predicates": {}, "relations": relations,
+                    "premises": [{"atom": {"predicate": "Likes", "args": ["A", "B"]}}],
+                    "conclusion": {"atom": {"predicate": "Likes", "args": ["A", "B"]}},
+                }
+                with self.assertRaises(ValueError):
+                    _predicate_entails(spec)
+
+    def test_predicate_proof_supports_binary_relation_atoms(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+        relation = {"atom": {"predicate": "Likes", "args": ["A", "B"]}}
+        existential = {"exists": {"var": "y", "formula": {
+            "atom": {"predicate": "Likes", "args": ["A", "y"]}
+        }}}
+        expected = {
+            "domain": ["A", "B"], "predicates": {},
+            "relations": {"Likes": [["A", "B"]]},
+            "premises": [relation], "conclusion": existential,
+        }
+        proof = {"steps": [
+            {"id": "p", "formula": relation, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "e", "formula": existential, "rule": "exists_intro",
+             "individual": "B", "from": ["p"]},
+        ]}
+        self.assertTrue(_verify_predicate_proof(expected, proof)[0])
+
     def test_predicate_entailment_rejects_unbounded_domain_and_bad_formula(self):
         tasks = self.root / "predicate.jsonl"
         tasks.write_text(json.dumps(record("bad", "predicate_entailment", {
