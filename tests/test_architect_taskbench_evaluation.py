@@ -653,5 +653,59 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(result["passed"], should_pass)
             self.assertEqual(result["failed"], 1 - should_pass)
 
+
+    def test_predicate_proof_supports_universal_intro_with_eigenvariable_checks(self):
+        human_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        human_x = {"atom": {"predicate": "Human", "args": ["x"]}}
+        human_y = {"atom": {"predicate": "Human", "args": ["y"]}}
+        universal_x = {"forall": {"var": "x", "formula": human_x}}
+        universal_y = {"forall": {"var": "y", "formula": human_y}}
+        nested_universal = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "atom": {"predicate": "Human", "args": ["x"]}
+            }}
+        }}}
+        nested_target = {"forall": {"var": "y", "formula": {
+            "forall": {"var": "y", "formula": human_y}
+        }}}
+        cases = [
+            ("forall-intro-valid",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [universal_x], "conclusion": universal_y},
+             {"steps": [
+                 {"id": "u", "formula": universal_x, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "i", "formula": human_a, "rule": "forall_elim", "individual": "a", "from": ["u"]},
+                 {"id": "g", "formula": universal_y, "rule": "forall_intro",
+                  "individual": "a", "variable": "y", "from": ["i"]},
+             ]}, 1),
+            ("forall-intro-eigen-used",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [human_a], "conclusion": universal_y},
+             {"steps": [
+                 {"id": "p", "formula": human_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "g", "formula": universal_y, "rule": "forall_intro",
+                  "individual": "a", "variable": "y", "from": ["p"]},
+             ]}, 0),
+            ("forall-intro-capture",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [nested_universal], "conclusion": nested_target},
+             {"steps": [
+                 {"id": "u", "formula": nested_universal, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "i", "formula": {"forall": {"var": "y", "formula": human_a}},
+                  "rule": "forall_elim", "individual": "a", "from": ["u"]},
+                 {"id": "g", "formula": nested_target, "rule": "forall_intro",
+                  "individual": "a", "variable": "y", "from": ["i"]},
+             ]}, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
 if __name__ == "__main__":
     unittest.main()
