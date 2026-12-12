@@ -438,6 +438,66 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         ]}
         self.assertTrue(_verify_predicate_proof(existential_expected, existential_proof)[0])
 
+    def test_predicate_equality_and_inequality_semantics(self):
+        from examples.evaluate_architect_taskbench import _predicate_entails
+        equality = {"equals": ["x", "A"]}
+        inequality = {"not_equals": ["A", "B"]}
+        spec = {
+            "domain": ["A", "B"], "predicates": {},
+            "relations": {"Knows": [["A", "B"]]},
+            "premises": [
+                {"forall": {"var": "x", "formula": {
+                    "implies": [equality, {"atom": {"predicate": "Knows", "args": ["x", "B"]}}]
+                }}},
+                inequality,
+            ],
+            "conclusion": {"atom": {"predicate": "Knows", "args": ["A", "B"]}},
+        }
+        self.assertTrue(_predicate_entails(spec))
+        spec["conclusion"] = {"equals": ["A", "B"]}
+        self.assertFalse(_predicate_entails(spec))
+
+    def test_predicate_proof_supports_reflexive_equality_and_substitution(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+        equality = {"equals": ["A", "B"]}
+        source = {"atom": {"predicate": "Likes", "args": ["A", "C"]}}
+        conclusion = {"atom": {"predicate": "Likes", "args": ["B", "C"]}}
+        expected = {
+            "domain": ["A", "B", "C"], "predicates": {},
+            "relations": {"Likes": [["A", "C"], ["B", "C"]]},
+            "premises": [equality, source], "conclusion": conclusion,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "like", "formula": source, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "sub", "formula": conclusion, "rule": "equality_elim", "from": ["eq", "like"]},
+        ]}
+        self.assertTrue(_verify_predicate_proof(expected, proof)[0])
+        reflexive = {
+            "domain": ["A"], "predicates": {}, "relations": {},
+            "premises": [{"equals": ["A", "A"]}], "conclusion": {"equals": ["A", "A"]},
+        }
+        reflexive_proof = {"steps": [
+            {"id": "refl", "formula": {"equals": ["A", "A"]},
+             "rule": "equality_intro", "term": "A", "from": []},
+        ]}
+        self.assertTrue(_verify_predicate_proof(reflexive, reflexive_proof)[0])
+
+    def test_predicate_equality_substitution_rejects_capture_and_bad_terms(self):
+        from examples.evaluate_architect_taskbench import _predicate_replace_term, _predicate_entails
+        quantified = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "Human", "args": ["A"]}
+        }}}
+        with self.assertRaises(ValueError):
+            _predicate_replace_term(quantified, "A", "y")
+        malformed = {
+            "domain": ["A", "B"], "predicates": {}, "relations": {},
+            "premises": [{"equals": ["A", "UNKNOWN"]}],
+            "conclusion": {"equals": ["A", "A"]},
+        }
+        with self.assertRaises(ValueError):
+            _predicate_entails(malformed)
+
     def test_predicate_entailment_rejects_unbounded_domain_and_bad_formula(self):
         tasks = self.root / "predicate.jsonl"
         tasks.write_text(json.dumps(record("bad", "predicate_entailment", {
