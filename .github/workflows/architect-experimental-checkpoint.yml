@@ -42,7 +42,7 @@ jobs:
       - name: Test experimental corpus audit and generation diagnostics
         run: |
           python -m py_compile examples/audit_architect_experimental_corpus.py examples/evaluate_origin_torch_dialogues.py
-          python -m unittest tests.test_architect_experimental_training -v
+          python -m unittest tests.test_architect_experimental_training tests.test_prepared_dialogues -v
       - name: Audit source corpus and provenance classification
         run: |
           python -m examples.audit_architect_experimental_corpus \
