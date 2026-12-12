@@ -199,6 +199,22 @@ def create_reasoning_architect_handler(
             and callable(getattr(lesson_store, "retrieve_transfer_hints_for_task", None))
             else []
         )
+        principle_hypotheses = (
+            lesson_store.propose_principle_hypotheses(max_hypotheses=8)
+            if lesson_store is not None
+            and callable(getattr(lesson_store, "propose_principle_hypotheses", None))
+            else []
+        )
+        principle_guidance = "\\n".join(
+            "- [{}] {} (evidence languages: {}; successes: {}; counterexample: {}; STATUS: PROPOSED HYPOTHESIS ONLY)".format(
+                item["failure_class"], item["principle"],
+                ", ".join(item["source_languages"]),
+                item["successful_evaluation_count"],
+                item["counterexample_hypothesis"],
+            )
+            for item in principle_hypotheses
+        ) or "No multi-language principle hypotheses meet the evidence threshold."
+
         transfer_guidance = "\n".join(
             (
                 f"- [{item['failure_class']}] {item['principle']} "
@@ -233,6 +249,8 @@ def create_reasoning_architect_handler(
                 f"{lesson_guidance}\n"
                 "Cross-language principles (hypotheses only; source-language success does NOT verify this target language):\n"
                 f"{transfer_guidance}\n"
+                "Multi-language principle candidates are hypotheses only; challenge them with counterexamples, never assume universal truth:\n"
+                f"{principle_guidance}\n"
                 "Previously verified reasoning experiences (use only when relevant; independently re-check):\n"
                 f"{memory_guidance}\n"
             )

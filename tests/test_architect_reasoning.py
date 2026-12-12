@@ -190,6 +190,53 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
             self.assertIn("NOT verified for target language", planner_prompts[1])
             self.assertNotIn("java-only approach", planner_prompts[1])
 
+    def test_planner_receives_multi_language_principle_candidates_as_unverified_hypotheses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            common = {
+                "category": "fundamentals",
+                "diagnostic": "AssertionError: expected 4 actual 5",
+                "evaluator_result": {"passed": True, "status": "passed", "return_code": 0},
+            }
+            for language in ("python", "java", "csharp"):
+                store.add_verified_lesson(language=language, **common)
+            prompts = []
+
+            def fake_generator(model, tokenizer, prompt, **settings):
+                prompts.append(prompt)
+                if "Reasoning Planner" in prompt:
+                    response = {
+                        "objective": "Implement addition", "constraints": [],
+                        "unknowns": [], "acceptance_criteria": ["trusted tests pass"],
+                        "steps": ["implement", "verify"],
+                    }
+                elif "Adversarial Reviewer" in prompt:
+                    response = {"strengths": [], "concerns": [], "assumptions": [], "suggested_checks": []}
+                else:
+                    response = {"main.py": "def add(a, b): return a + b"}
+                return prompt + json.dumps(response)
+
+            handler = create_reasoning_architect_handler(
+                self.model, self.tokenizer,
+                task_provider=lambda message, *, language, history: {
+                    "id": "principle-task", "language": "python", "category": "fundamentals",
+                    "prompt": message, "tests": "trusted tests",
+                },
+                generator=fake_generator,
+                evaluator=lambda *args, **kwargs: {
+                    "passed": True, "status": "passed", "return_code": 0,
+                },
+                lesson_store=store,
+            )
+            result = handler("加算関数を作って", language="python", history=[])
+            self.assertTrue(result["verified"])
+            planner_prompt = next(prompt for prompt in prompts if "Reasoning Planner" in prompt)
+            self.assertIn("Multi-language principle candidates", planner_prompt)
+            self.assertIn("behavior_mismatch", planner_prompt)
+            self.assertIn("python, java, csharp", planner_prompt)
+            self.assertIn("PROPOSED HYPOTHESIS ONLY", planner_prompt)
+            self.assertIn("counterexample", planner_prompt)
+
     def test_untrusted_model_test_files_are_rejected(self):
         def fake_generator(model, tokenizer, prompt, **settings):
             if "Adversarial Reviewer" in prompt:
