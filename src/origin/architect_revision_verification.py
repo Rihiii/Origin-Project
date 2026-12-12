@@ -381,6 +381,8 @@ def create_revision_generation_pipeline(
             raise ValueError("specification must remain proposed_unverified")
         if specification.get("execution_authorized") is not False:
             raise ValueError("specification must not authorize execution")
+        if not _HEX.fullmatch(str(specification.get("specification_sha256", ""))):
+            raise ValueError("specification must include a valid SHA-256 digest")
         enriched_candidate = dict(candidate)
         enriched_candidate["implementation_specification"] = dict(specification)
         artifact = artifact_builder(enriched_candidate, language)
@@ -392,6 +394,11 @@ def create_revision_generation_pipeline(
             raise ValueError("generated artifact must remain generated_unverified")
         if artifact.get("execution_authorized") is not False:
             raise ValueError("generated artifact must not authorize execution")
+        if not _HEX.fullmatch(str(artifact.get("artifact_sha256", ""))):
+            raise ValueError("generated artifact must include a valid SHA-256 digest")
+        implementation_files = artifact.get("implementation_files")
+        if not isinstance(implementation_files, Mapping) or not implementation_files:
+            raise ValueError("generated artifact must include implementation files")
         return {
             "candidate_id": candidate_id,
             "language": language,

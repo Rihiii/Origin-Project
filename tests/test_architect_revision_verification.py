@@ -427,6 +427,7 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
         good_spec = {
             "candidate_id": proposal["candidate_id"], "language": "python",
             "specification_status": "proposed_unverified", "execution_authorized": False,
+            "specification_sha256": "a" * 64,
         }
         bad_artifact_pipeline = create_revision_generation_pipeline(
             lambda *_: good_spec,

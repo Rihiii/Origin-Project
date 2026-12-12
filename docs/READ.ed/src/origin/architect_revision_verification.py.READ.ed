@@ -64,3 +64,5 @@ python -m unittest tests.test_architect_revision_verification -v
 - 実装成果物も候補ID・言語・generated_unverified状態・実行禁止を満たさなければ拒否します。
 - 戻り値は仕様書と成果物を別々に保持し、pipeline_statusもgenerated_unverifiedに固定します。
 - コード実行、テスト、正しさの認定、知識昇格は行いません。生成バックエンドは呼び出し側が注入する必要があります。
+
+- パイプラインは仕様書と実装成果物それぞれのSHA-256形式を再検査し、実装ファイル辞書が空または欠落した成果物も拒否します。
