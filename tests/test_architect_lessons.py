@@ -286,5 +286,47 @@ class ArchitectLessonStoreTests(unittest.TestCase):
 
 
 
+    def test_principle_hypotheses_require_multi_language_fresh_evidence_and_stay_unverified(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            common = {"category": "fundamentals", "evaluator_result": {"passed": True, "status": "passed", "return_code": 0}}
+            store.add_verified_lesson(language="python", diagnostic="AssertionError: expected 4 actual 5", **common)
+            store.add_verified_lesson(language="java", diagnostic="AssertionError: expected 4 actual 5", **common)
+            store.add_verified_lesson(language="csharp", diagnostic="AssertionError: expected 4 actual 5", **common)
+            candidates = store.propose_principle_hypotheses()
+            self.assertEqual(len(candidates), 1)
+            candidate = candidates[0]
+            self.assertEqual(candidate["failure_class"], "behavior_mismatch")
+            self.assertEqual(candidate["source_languages"], ["csharp", "java", "python"])
+            self.assertEqual(candidate["successful_evaluation_count"], 3)
+            self.assertEqual(candidate["hypothesis_status"], "proposed_unverified")
+            self.assertFalse(candidate["is_verified_principle"])
+            self.assertTrue(candidate["counterexample_hypothesis"])
+            self.assertTrue(any("counterexample" in item for item in candidate["verification_requirements"]))
+
+    def test_principle_hypotheses_exclude_stale_and_conflicting_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lessons.json"
+            store = ArchitectLessonStore(path)
+            common = {"category": "fundamentals", "evaluator_result": {"passed": True, "status": "passed", "return_code": 0}}
+            store.add_verified_lesson(language="python", diagnostic="AssertionError: expected 4 actual 5", **common)
+            store.add_verified_lesson(language="java", diagnostic="AssertionError: expected 4 actual 5", **common)
+            store.add_verified_lesson(language="csharp", diagnostic="AssertionError: expected 4 actual 5", **common)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["lessons"][0].pop("verified_at")
+            payload["lessons"][1]["repair_strategy"] = "Conflicting strategy"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            self.assertEqual(store.propose_principle_hypotheses(), [])
+
+    def test_principle_hypothesis_thresholds_are_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            with self.assertRaisesRegex(ValueError, "min_distinct_languages"):
+                store.propose_principle_hypotheses(min_distinct_languages=1)
+            with self.assertRaisesRegex(ValueError, "min_successes"):
+                store.propose_principle_hypotheses(min_successes=1)
+            with self.assertRaisesRegex(ValueError, "max_hypotheses"):
+                store.propose_principle_hypotheses(max_hypotheses=0)
+
 if __name__ == "__main__":
     unittest.main()

@@ -464,6 +464,59 @@ class ArchitectLessonStore:
         return tasks[:max_tasks]
 
 
+    def propose_principle_hypotheses(
+        self, *, min_distinct_languages: int = 2, min_successes: int = 3,
+        max_hypotheses: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Aggregate fresh, non-conflicting evidence into unverified principles."""
+        for name, value, minimum, maximum in (
+            ("min_distinct_languages", min_distinct_languages, 2, 10),
+            ("min_successes", min_successes, 2, 100000),
+            ("max_hypotheses", max_hypotheses, 1, 50),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+                raise ValueError(f"{name} is outside the supported range")
+        lessons = self._read()
+        quarantined, _ = self._contradictory_ids(lessons)
+        stale = self._stale_ids(lessons)
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for item in lessons:
+            failure_class = item.get("failure_class", "unclassified")
+            if (item.get("verified") is True and item.get("id", "") not in quarantined
+                    and item.get("id", "") not in stale and failure_class in _TRANSFER_PRINCIPLES):
+                groups.setdefault(failure_class, []).append(item)
+        hypotheses = []
+        for failure_class, evidence in groups.items():
+            languages = sorted({item.get("language", "") for item in evidence if item.get("language")})
+            success_count = sum(item.get("success_count", 1) for item in evidence)
+            if len(languages) < min_distinct_languages or success_count < min_successes:
+                continue
+            lesson_ids = sorted({str(item.get("id", "")) for item in evidence})
+            categories = sorted({item.get("category", "") for item in evidence if item.get("category")})
+            hypothesis_id = hashlib.sha256(
+                (failure_class + "|" + "|".join(languages) + "|" + "|".join(lesson_ids)).encode()
+            ).hexdigest()[:16]
+            hypotheses.append({
+                "hypothesis_id": hypothesis_id, "failure_class": failure_class,
+                "principle": _TRANSFER_PRINCIPLES[failure_class],
+                "source_languages": languages, "categories": categories,
+                "source_lesson_ids": lesson_ids, "distinct_lesson_count": len(lesson_ids),
+                "successful_evaluation_count": success_count,
+                "counterexample_hypothesis": _REVALIDATION_COUNTEREXAMPLES.get(
+                    failure_class, _REVALIDATION_COUNTEREXAMPLES["unclassified"]),
+                "verification_requirements": [
+                    "Generate fresh tasks that exercise this principle in each target language.",
+                    "Include a counterexample or boundary case that could falsify the principle.",
+                    "Evaluate each target-language task with its trusted host evaluator.",
+                    "Keep this candidate unverified unless independent evaluator evidence supports it.",
+                ],
+                "evidence_status": "source_lessons_host_verified",
+                "hypothesis_status": "proposed_unverified", "is_verified_principle": False,
+            })
+        hypotheses.sort(key=lambda item: (
+            -item["successful_evaluation_count"], -item["distinct_lesson_count"], item["failure_class"]))
+        return hypotheses[:max_hypotheses]
+
     def retrieve_for_task(
         self, *, language: str, category: str, limit: int = 5
     ) -> list[dict[str, Any]]:
