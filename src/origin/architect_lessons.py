@@ -148,6 +148,21 @@ class ArchitectLessonStore:
         for lesson in lessons:
             if not isinstance(lesson, dict) or lesson.get("verified") is not True:
                 raise ValueError("lesson store contains an unverified entry")
+            # Backward-compatible defaults for lessons written before outcome
+            # aggregation was introduced.
+            lesson.setdefault("success_count", 1)
+            lesson.setdefault("successful_approaches", [])
+            if (
+                isinstance(lesson["success_count"], bool)
+                or not isinstance(lesson["success_count"], int)
+                or lesson["success_count"] < 1
+                or not isinstance(lesson["successful_approaches"], list)
+                or any(
+                    not isinstance(item, str) or not item.strip() or len(item) > 160
+                    for item in lesson["successful_approaches"]
+                )
+            ):
+                raise ValueError("lesson store contains invalid success history")
         return lessons
 
     def add_verified_lesson(
@@ -157,6 +172,7 @@ class ArchitectLessonStore:
         category: str,
         diagnostic: str,
         evaluator_result: Mapping[str, Any],
+        approach: str = "unspecified",
     ) -> dict[str, Any]:
         if not isinstance(evaluator_result, Mapping) or evaluator_result.get("passed") is not True:
             raise ValueError("only evaluator-passing repairs can become reusable lessons")
@@ -165,6 +181,7 @@ class ArchitectLessonStore:
         language = _text(language, "language").lower()
         category = _text(category, "category").lower()
         diagnostic = _text(diagnostic, "diagnostic")
+        approach = _text(approach, "approach")[:160]
         failure_class = classify_failure(diagnostic)
         signature = _signature(language, failure_class, diagnostic)
         lesson = {
@@ -174,6 +191,8 @@ class ArchitectLessonStore:
             "failure_class": failure_class,
             "failure_signature": signature,
             "repair_strategy": _STRATEGIES[failure_class],
+            "success_count": 1,
+            "successful_approaches": [approach],
             "verification": {
                 "status": "passed",
                 "return_code": evaluator_result.get("return_code"),
@@ -181,8 +200,21 @@ class ArchitectLessonStore:
             "verified": True,
         }
         lessons = self._read()
-        if not any(item.get("failure_signature") == signature and item.get("language") == language for item in lessons):
+        existing = next((
+            item for item in lessons
+            if item.get("failure_signature") == signature
+            and item.get("language") == language
+            and item.get("category") == category
+        ), None)
+        if existing is None:
             lessons.append(lesson)
+        else:
+            existing["success_count"] = min(100000, existing["success_count"] + 1)
+            approaches = existing["successful_approaches"]
+            if approach not in approaches:
+                approaches.append(approach)
+                existing["successful_approaches"] = approaches[-8:]
+            existing["verification"] = lesson["verification"]
         lessons = lessons[-MAX_LESSONS:]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(prefix=f".{self.path.name}.", suffix=".tmp", dir=self.path.parent)
@@ -223,6 +255,8 @@ class ArchitectLessonStore:
             {
                 "failure_class": item["failure_class"],
                 "repair_strategy": item["repair_strategy"],
+                "success_count": item.get("success_count", 1),
+                "successful_approaches": list(item.get("successful_approaches", [])),
                 "verification": dict(item["verification"]),
                 "category_match": item["category"] == category,
             }
@@ -245,7 +279,9 @@ class ArchitectLessonStore:
             {
                 "failure_class": item["failure_class"],
                 "repair_strategy": item["repair_strategy"],
-                "verification": item["verification"],
+                "success_count": item.get("success_count", 1),
+                "successful_approaches": list(item.get("successful_approaches", [])),
+                "verification": dict(item["verification"]),
             }
             for item in matches[:limit]
         ]

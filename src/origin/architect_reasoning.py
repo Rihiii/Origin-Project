@@ -184,7 +184,11 @@ def create_reasoning_architect_handler(
             if lesson_store is not None else []
         )
         lesson_guidance = "\n".join(
-            f"- [{item['failure_class']}] {item['repair_strategy']}"
+            (
+                f"- [{item['failure_class']}] {item['repair_strategy']} "
+                f"(verified successes: {item['success_count']}; "
+                f"successful approaches observed: {', '.join(item['successful_approaches']) or 'unspecified'})"
+            )
             for item in prior_lessons
         ) or "No verified repair lessons are stored for this task yet."
 
@@ -323,7 +327,7 @@ def create_reasoning_architect_handler(
                 evidence.append(f"duration_seconds={result.get('duration_seconds')}")
             if not passed:
                 last_failure_diagnostic = feedback_data["diagnostic"][:1200]
-            elif lesson_store is not None and last_failure_diagnostic:
+            elif lesson_store is not None and passed and status == "passed" and last_failure_diagnostic:
                 lesson_store.add_verified_lesson(
                     language=language_id,
                     category=normalized["category"],
@@ -332,6 +336,7 @@ def create_reasoning_architect_handler(
                         "passed": True, "status": status,
                         "return_code": result.get("return_code"),
                     },
+                    approach=str(candidate.get("approach", "unspecified")),
                 )
                 last_failure_diagnostic = ""
             retryable = status not in {
@@ -340,7 +345,14 @@ def create_reasoning_architect_handler(
             }
             repair_guidance = (
                 " ".join(
-                    item["repair_strategy"]
+                    (
+                        item["repair_strategy"]
+                        + (
+                            " Previously successful approaches (not guaranteed): "
+                            + ", ".join(item.get("successful_approaches", []))
+                            if item.get("successful_approaches") else ""
+                        )
+                    )
                     for item in lesson_store.retrieve(
                         language=language_id,
                         category=normalized["category"],

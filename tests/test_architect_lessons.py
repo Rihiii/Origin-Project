@@ -65,6 +65,29 @@ class ArchitectLessonStoreTests(unittest.TestCase):
             payload = json.loads(store.path.read_text(encoding="utf-8"))
             self.assertEqual(len(payload["lessons"]), 1)
 
+    def test_repeated_verified_successes_accumulate_approach_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            common = dict(
+                language="python", category="fundamentals",
+                diagnostic="AssertionError: expected 4 actual 5",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+            )
+            store.add_verified_lesson(**common, approach="direct implementation")
+            store.add_verified_lesson(**common, approach="boundary-first implementation")
+            store.add_verified_lesson(**common, approach="direct implementation")
+
+            found = store.retrieve_for_task(
+                language="python", category="fundamentals"
+            )
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0]["success_count"], 3)
+            self.assertEqual(
+                found[0]["successful_approaches"],
+                ["direct implementation", "boundary-first implementation"],
+            )
+            self.assertEqual(found[0]["verification"]["status"], "passed")
+
     def test_task_retrieval_prefers_exact_category_and_only_verified_lessons(self):
         with tempfile.TemporaryDirectory() as directory:
             store = ArchitectLessonStore(Path(directory) / "lessons.json")

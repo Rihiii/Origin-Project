@@ -164,6 +164,11 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(len(lessons), 1)
             self.assertEqual(lessons[0]["failure_class"], "behavior_mismatch")
+            self.assertEqual(lessons[0]["success_count"], 1)
+            self.assertIn(
+                "modular implementation: separate responsibilities and make validation and edge cases explicit",
+                lessons[0]["successful_approaches"],
+            )
 
             run_number["value"] = 2
             second = handler("別の加算関数を作って", language="python", history=[])
@@ -172,6 +177,8 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
             self.assertEqual(len(planner_prompts), 2)
             self.assertIn("Verified historical repair lessons", planner_prompts[1])
             self.assertIn("Re-derive the required behavior", planner_prompts[1])
+            self.assertIn("successful approaches observed", planner_prompts[1])
+            self.assertIn("modular implementation", planner_prompts[1])
 
     def test_untrusted_model_test_files_are_rejected(self):
         def fake_generator(model, tokenizer, prompt, **settings):
