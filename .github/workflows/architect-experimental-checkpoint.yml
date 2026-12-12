@@ -14,6 +14,7 @@ on:
       - "examples/train_origin_torch_sft.py"
       - "src/origin/**"
       - "tests/test_architect_experimental_training.py"
+      - "docs/ORIGIN_ARCHITECT_EXPERIMENTAL_TRAINING.md"
   workflow_dispatch:
 
 concurrency:
@@ -30,36 +31,30 @@ jobs:
     steps:
       - name: Check out isolated experimental branch
         uses: actions/checkout@v4
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
       - name: Install CPU-only PyTorch
         run: |
           python -m pip install --upgrade pip
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-
       - name: Test experimental corpus audit and generation diagnostics
         run: |
           python -m py_compile examples/audit_architect_experimental_corpus.py examples/evaluate_origin_torch_dialogues.py
           python -m unittest tests.test_architect_experimental_training -v
-
       - name: Audit source corpus and provenance classification
         run: |
           python -m examples.audit_architect_experimental_corpus \
             --input data/dialogues/architect_foundation_ja.jsonl \
             --output reports/architect-experimental-corpus-audit.json
-
       - name: Prepare fixed train, validation and test splits
         run: |
           python -m examples.prepare_origin_dialogues \
             data/dialogues/architect_foundation_ja.jsonl \
             --output-dir data/architect_experimental/splits \
             --seed 42
-
-      - name: Train isolated PyTorch candidate
+      - name: Train isolated PyTorch candidate with expanded token coverage
         run: |
           python -m examples.train_origin_torch_sft \
             --split-dir data/architect_experimental/splits \
@@ -75,10 +70,9 @@ jobs:
             --learning-rate 0.0003 \
             --device cpu \
             --precision fp32 \
-            --max-train-samples 4096 \
-            --max-validation-samples 1024 \
-            --max-test-samples 1024
-
+            --max-train-samples 16384 \
+            --max-validation-samples 4096 \
+            --max-test-samples 4096
       - name: Require an accepted validation-gated update
         run: |
           python - <<'PY'
@@ -93,12 +87,12 @@ jobs:
           print(json.dumps({
               "accepted": report["accepted"],
               "best_epoch": report.get("best_epoch"),
+              "sample_counts": report.get("sample_counts"),
               "validation": report.get("final_validation"),
               "test": report.get("test"),
               "checkpoint_bytes": checkpoint.stat().st_size,
           }, ensure_ascii=False, indent=2))
           PY
-
       - name: Generate held-out diagnostic samples
         run: |
           python -m examples.evaluate_origin_torch_dialogues \
@@ -108,7 +102,6 @@ jobs:
             --max-prompts 16 \
             --max-new-tokens 64 \
             --device cpu
-
       - name: Verify experimental-only artifact classification
         run: |
           python - <<'PY'
@@ -122,10 +115,12 @@ jobs:
           assert audit["production_deployment_allowed"] is False
           assert generation["evaluation_classification"] == "experimental_diagnostic_only"
           assert generation["production_ready"] is False
-          if generation["generation_health"]["status"] == "collapsed":
-              print("::warning::Generation collapse detected; checkpoint is retained for research only and must not be connected to chat.")
+          for name in ("generation_health", "sampling_generation_health"):
+              if generation[name]["status"] == "collapsed":
+                  print(f"::warning::{name} detected generation collapse; checkpoint remains research-only.")
+          if not generation.get("candidate_generation_usable", False):
+              print("::warning::At least one decoding strategy shows obvious collapse; do not connect this checkpoint to chat.")
           PY
-
       - name: Upload experimental candidate and evidence
         uses: actions/upload-artifact@v4
         with:
