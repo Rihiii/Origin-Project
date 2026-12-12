@@ -226,6 +226,8 @@ def _predicate_generalize(formula, individual, variable):
             raise ValueError(f"{operator} requires a variable")
         if value["var"] == variable:
             raise ValueError("generalization would capture a bound variable")
+        if value["var"] == individual:
+            raise ValueError("eigen-individual is shadowed by a bound variable")
         return {operator: {
             **value,
             "formula": _predicate_generalize(value.get("formula"), individual, variable),
