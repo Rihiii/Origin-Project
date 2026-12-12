@@ -158,6 +158,15 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
         if extension and len(individuals) != len(next(iter(extension))):
             raise ValueError("relation atom arity does not match its declared extension")
         return individuals in extension
+    if operator in ("equals", "not_equals"):
+        if (not isinstance(value, list) or len(value) != 2
+                or any(not isinstance(term, str) for term in value)):
+            raise ValueError(f"{operator} requires exactly two string terms")
+        terms = [environment.get(term, term) for term in value]
+        if any(term not in domain for term in terms):
+            raise ValueError("equality term is outside the finite domain")
+        equal = terms[0] == terms[1]
+        return equal if operator == "equals" else not equal
     if operator == "false":
         if value is not True:
             raise ValueError("false operator must be true")
@@ -209,6 +218,53 @@ def _predicate_entails(spec):
     if all(_predicate_formula_value(item, predicates, domain, {}, relations) for item in premises):
         return _predicate_formula_value(conclusion, predicates, domain, {}, relations)
     return True
+
+
+def _predicate_replace_term(formula, old_term, new_term, bound=None):
+    """Capture-avoiding replacement of a free individual/term in a formula."""
+    if bound is None:
+        bound = set()
+    if not isinstance(formula, dict) or len(formula) != 1:
+        raise ValueError("invalid formula during equality substitution")
+    operator, value = next(iter(formula.items()))
+    if operator == "atom":
+        if not isinstance(value, dict) or not isinstance(value.get("args"), list):
+            raise ValueError("invalid atom during equality substitution")
+        replaced = dict(value)
+        replaced["args"] = [
+            new_term if term == old_term and term not in bound else term
+            for term in value["args"]
+        ]
+        return {"atom": replaced}
+    if operator in ("equals", "not_equals"):
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("equality formula requires two terms")
+        return {operator: [
+            new_term if term == old_term and term not in bound else term
+            for term in value
+        ]}
+    if operator == "false":
+        return {"false": value}
+    if operator == "not":
+        return {"not": _predicate_replace_term(value, old_term, new_term, bound)}
+    if operator in ("and", "or", "implies"):
+        return {operator: [
+            _predicate_replace_term(item, old_term, new_term, bound)
+            for item in value
+        ]}
+    if operator in ("forall", "exists"):
+        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
+            raise ValueError("invalid quantifier during equality substitution")
+        variable = value["var"]
+        if variable == old_term:
+            return formula
+        if variable == new_term:
+            raise ValueError("equality substitution would capture a bound variable")
+        return {operator: {
+            **value,
+            "formula": _predicate_replace_term(value.get("formula"), old_term, new_term, bound | {variable}),
+        }}
+    raise ValueError("unsupported formula during equality substitution")
 
 
 def _predicate_substitute(formula, variable, individual):
@@ -494,6 +550,28 @@ def _verify_predicate_proof(expected, observed):
                 antecedent, consequent = implication["implies"]
                 valid = (_predicate_formula_key(antecedent) == _predicate_formula_key(sources[1])
                          and _predicate_formula_key(consequent) == _predicate_formula_key(formula))
+        elif rule == "equality_intro" and not refs:
+            term = step.get("term")
+            valid = (
+                isinstance(term, str) and term in current_domain
+                and formula == {"equals": [term, term]}
+            )
+        elif rule == "equality_elim" and len(refs) == 2:
+            equality, source_formula = sources
+            if (isinstance(equality, dict) and len(equality) == 1
+                    and "equals" in equality and isinstance(equality["equals"], list)
+                    and len(equality["equals"]) == 2
+                    and all(isinstance(term, str) and term in current_domain for term in equality["equals"])):
+                left, right = equality["equals"]
+                try:
+                    forward = _predicate_replace_term(source_formula, left, right)
+                    backward = _predicate_replace_term(source_formula, right, left)
+                    valid = (
+                        _predicate_formula_key(formula) == _predicate_formula_key(forward)
+                        or _predicate_formula_key(formula) == _predicate_formula_key(backward)
+                    )
+                except ValueError:
+                    valid = False
         elif rule == "or_elim" and len(refs) == 3:
             disjunction = sources[0]
             left_branch, right_branch = known[refs[1]], known[refs[2]]
