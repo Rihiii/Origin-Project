@@ -8,6 +8,7 @@ from pathlib import Path
 from examples.audit_architect_experimental_corpus import audit_corpus
 from examples.evaluate_origin_torch_dialogues import evaluate_checkpoint, _generation_health
 from examples.train_origin_torch_sft import _bounded_sample_stream
+from src.origin.dialogue_data import iter_dialogue_samples, ROLE_PREFIX
 
 
 class ExperimentalCorpusAuditTests(unittest.TestCase):
@@ -134,6 +135,35 @@ class ExperimentalGenerationDiagnosticTests(unittest.TestCase):
     def test_prompt_count_is_bounded(self):
         with self.assertRaises(ValueError):
             evaluate_checkpoint("missing.pt", "missing.jsonl", "out.json", max_prompts=33)
+
+
+class DialogueFormattingRegressionTests(unittest.TestCase):
+    class RecordingTokenizer:
+        eos_token_id = 99
+
+        def __init__(self):
+            self.encoded = []
+
+        def add_special_tokens(self, tokens):
+            self.special_tokens = list(tokens)
+
+        def encode(self, text):
+            self.encoded.append(text)
+            return [1]
+
+    def test_non_assistant_messages_use_real_newline_not_literal_backslash_n(self):
+        tokenizer = self.RecordingTokenizer()
+        dialogue = {"messages": [
+            {"role": "user", "content": "質問です"},
+            {"role": "assistant", "content": "回答です"},
+        ]}
+        list(iter_dialogue_samples(tokenizer, [dialogue], context_size=8))
+        self.assertIn("質問です" + "\n", tokenizer.encoded)
+        self.assertNotIn("質問です" + "\\" + "n", tokenizer.encoded)
+
+    def test_training_role_prefixes_match_prompt_formatter(self):
+        self.assertEqual(ROLE_PREFIX["user"], "### ユーザー:" + "\n")
+        self.assertEqual(ROLE_PREFIX["assistant"], "### ORIGIN:" + "\n")
 
 
 if __name__ == "__main__":

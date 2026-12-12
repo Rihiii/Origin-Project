@@ -58,3 +58,10 @@ python -m examples.evaluate_origin_torch_dialogues --checkpoint checkpoints/orig
 ## 現在の拡張実験設定
 
 前回の小規模候補は生成崩壊が確認されたため、次の実験では語彙上限1,024、モデル次元96、3層、6 epoch、train 4,096 / validation 1,024 / test 1,024サンプルへ拡張します。CPU時間を抑えながら、モデル容量と学習窓数の影響を比較するための実験設定です。結果が改善する保証はなく、生成診断が崩壊を示す場合は引き続きチャット接続しません。
+
+
+## 学習サンプルの改行形式
+
+`src/origin/dialogue_data.py` は、system/user発話本文の末尾に実際の改行文字（LF）を付けてトークン化します。バックスラッシュと n の2文字を学習入力に混入させてはいけません。プロンプト生成の `format_dialogue_prompt` と同じ役割プレフィックス・改行形式を使います。
+
+この形式を変更した場合は `DialogueFormattingRegressionTests` を実行し、学習時と推論時の入力差を検出します。修正後のチェックポイントは別の実験成果物として評価し、以前のチェックポイントを上書き・本番昇格しません。
