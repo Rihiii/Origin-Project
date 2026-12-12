@@ -19,3 +19,10 @@ python -m unittest tests.test_architect_revision_verification -v
 
 ## 制約
 テスト用アダプターは関数境界と判定ロジックを検証するスタブです。実際のDocker実行、評価器の独立性、署名・本人確認、OSレベルの隔離を証明するものではありません。
+
+
+## Polyglot Runner接続テスト（2026-12-12）
+- 既存Runnerの言語別テストファイル契約を使い、Python・Java・C#・C++の4言語へディスパッチできることを確認します（実行関数はテスト用スタブ）。
+- コンパイル・テスト失敗は既定でinconclusiveになり、原則の反例として誤分類しないことを確認します。
+- 明示的に注入された信頼済み分類器だけがcounterexample_foundを返せることを確認します。
+- Dockerの実機起動や4言語コンパイラーそのものはこの単体テストでは検証しません。

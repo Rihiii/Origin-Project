@@ -25,3 +25,11 @@ python -m unittest tests.test_architect_revision_verification -v
 - evaluator_id は設定者が付ける信頼ラベルであり、暗号学的認証ではありません。異なるIDを指定しただけで評価器の独立性が証明されるわけではありません。
 - アダプターは独立した実行環境・評価者であることを運用側が保証する必要があります。
 - この呼び出しは明示的な実行要求によるもので、自動実行・自動採用・自動知識昇格は行いません。
+
+
+## 4言語Polyglot Runner接続（2026-12-12）
+- create_polyglot_revision_adapter() は既存のpolyglot_runnerを使い、Python / Java / C# / C++ の候補プロジェクトを実行します。
+- 信頼済みtask_materializerが候補と検証ケースからソース一式および言語別テストハーネスを用意します。必須テストパスは既存Runnerの契約に従います。
+- task_set_sha256はケース情報とテストハーネス内容から作り、候補実装コードは含めません。同じテスト内容で候補同士を比較するためです。
+- 実行成功はsupportsにできますが、ビルド・テスト失敗だけでは原則の反例と断定せず、既定ではinconclusiveにします。counterexample_foundを返すには、信頼済みresult_classifierが結果を精査する必要があります。
+- Docker未導入・タイムアウト・実行失敗は成功証拠に変換しません。Docker隔離は防御層であり、Dockerデーモン・ホストカーネル・コンパイラーイメージは信頼境界に残ります。
