@@ -27,3 +27,5 @@ Python標準ライブラリ（hashlib、json、os、re、tempfile、pathlib）�
 - 原因を確定事項として扱わず、`is_proven=False` を常に返します。
 - sandbox未起動など評価基盤の状態は、ソースコードの失敗推測より優先します。
 - この診断は修復の手掛かりであり、ホスト評価器の合否判定を置き換えません。
+
+- 追加の境界条件: `sandbox_unavailable` と `evaluator_error` はコードの診断文字列より優先し、インフラ障害として分類します。インフラ障害のログ文言をコード不具合の根拠に混ぜません。
