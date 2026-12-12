@@ -10,8 +10,26 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 from collections import Counter
+from difflib import SequenceMatcher
 
 from src.origin.dialogue_data import format_dialogue_prompt, iter_dialogue_dataset
+
+
+def _reference_character_similarity(reference: str, generated: str) -> float:
+    """Measure character-level surface overlap; this is not a semantic metric."""
+    return SequenceMatcher(None, reference, generated, autojunk=False).ratio()
+
+
+def _mean_reference_similarity(examples: list[dict[str, Any]]) -> float:
+    if not examples:
+        return 0.0
+    return sum(
+        _reference_character_similarity(
+            str(item.get("reference_answer", "")),
+            str(item.get("generated_answer", "")),
+        )
+        for item in examples
+    ) / len(examples)
 
 
 def _generation_health(examples: list[dict[str, Any]]) -> dict[str, Any]:
@@ -78,6 +96,9 @@ def _generate_examples(
             "reference_answer": messages[-1]["content"],
             "generated_answer": generated,
             "generated_characters": len(generated),
+            "reference_character_similarity": _reference_character_similarity(
+                messages[-1]["content"], generated
+            ),
             "empty_generation": not bool(generated.strip()),
         })
     return examples
@@ -146,7 +167,13 @@ def evaluate_checkpoint(
         "generation_health": generation_health,
         "sampling_examples": sampled_examples,
         "sampling_generation_health": sampling_health,
-        "candidate_generation_usable": (
+        "reference_similarity_diagnostic": {
+            "metric": "difflib.SequenceMatcher.ratio over Unicode characters",
+            "greedy_mean": _mean_reference_similarity(greedy_examples),
+            "sampling_mean": _mean_reference_similarity(sampled_examples),
+            "interpretation": "Surface-form overlap only; not semantic correctness, factuality, usefulness, safety, or Japanese fluency.",
+        },
+        "candidate_not_obviously_collapsed": (
             generation_health["status"] == "not_obviously_collapsed"
             and sampling_health["status"] == "not_obviously_collapsed"
         ),
@@ -196,7 +223,8 @@ def main(argv=None) -> int:
         "production_ready": report["production_ready"],
         "greedy_generation_health": report["generation_health"],
         "sampling_generation_health": report["sampling_generation_health"],
-        "candidate_generation_usable": report["candidate_generation_usable"],
+        "reference_similarity_diagnostic": report["reference_similarity_diagnostic"],
+        "candidate_not_obviously_collapsed": report["candidate_not_obviously_collapsed"],
         "report": args.output,
     }, ensure_ascii=False, indent=2))
     return 0
