@@ -1199,5 +1199,45 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(result["passed"], should_pass)
             self.assertEqual(result["failed"], 1 - should_pass)
 
+
+    def test_predicate_proof_supports_only_declared_relation_laws(self):
+        def atom(left, right):
+            return {"atom": {"predicate": "R", "args": [left, right]}}
+
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "relations": {"R": [[left, right] for left in ["a", "b", "c"]
+                                  for right in ["a", "b", "c"]]},
+            "relation_properties": {"R": ["reflexive", "symmetric", "transitive"]},
+            "premises": [atom("a", "b"), atom("b", "c")],
+            "conclusion": atom("a", "c"),
+        }
+        valid = {"steps": [
+            {"id": "ab", "formula": atom("a", "b"), "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "bc", "formula": atom("b", "c"), "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "aa", "formula": atom("a", "a"), "rule": "relation_reflexivity",
+             "relation": "R", "individual": "a", "from": []},
+            {"id": "ba", "formula": atom("b", "a"), "rule": "relation_symmetry",
+             "relation": "R", "from": ["ab"]},
+            {"id": "ac", "formula": atom("a", "c"), "rule": "relation_transitivity",
+             "relation": "R", "from": ["ab", "bc"]},
+        ]}
+        cases = [
+            ("relation-laws-valid", expected, valid, 1),
+            ("relation-laws-undeclared", {**expected, "relation_properties": {}}, valid, 0),
+            ("relation-laws-invalid-extension",
+             {**expected, "relations": {"R": [["a", "b"], ["b", "c"]]}}, valid, 0),
+        ]
+        for task_id, spec, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", spec, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
 if __name__ == "__main__":
     unittest.main()
