@@ -1260,21 +1260,21 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         ]}
         task = record("empty-relation-arity", "predicate_proof", expected, json.dumps(valid))
         task_path = self.root / "empty-relation.jsonl"
-        task_path.write_text(json.dumps(task) + "\\n", encoding="utf-8")
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
         prediction_path = self.root / "empty-relation-pred.jsonl"
         prediction_path.write_text(json.dumps({
             "id": "empty-relation-arity", "output": json.dumps(valid)
-        }) + "\\n", encoding="utf-8")
+        }) + "\n", encoding="utf-8")
         result = evaluate(task_path, predictions_path=prediction_path)
         self.assertEqual(result["passed"], 1)
 
         invalid = json.loads(json.dumps(valid))
         invalid["steps"][0]["formula"] = atom("a", "b", "a")
         task["messages"][1]["content"] = json.dumps(invalid)
-        task_path.write_text(json.dumps(task) + "\\n", encoding="utf-8")
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
         prediction_path.write_text(json.dumps({
             "id": "empty-relation-arity", "output": json.dumps(invalid)
-        }) + "\\n", encoding="utf-8")
+        }) + "\n", encoding="utf-8")
         result = evaluate(task_path, predictions_path=prediction_path)
         self.assertEqual(result["failed"], 1)
 
