@@ -18,7 +18,7 @@ TASK_TYPES = {
     "debugging", "structured_output", "counterexample", "predicate_reasoning",
 }
 VERIFICATION_METHODS = {
-    "exact_match", "numeric_tolerance", "numeric_steps", "logic_entailment", "predicate_entailment", "json_value", "python_ast", "code_tests",
+    "exact_match", "numeric_tolerance", "numeric_steps", "logic_entailment", "logic_proof", "predicate_entailment", "json_value", "python_ast", "code_tests",
     "not_machine_verifiable",
 }
 REVIEW_STATUSES = {
@@ -109,6 +109,40 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                      and not isinstance(spec["final_tolerance"], bool)
                      and math.isfinite(spec["final_tolerance"]) and spec["final_tolerance"] >= 0,
                      prefix + "final_tolerance must be finite and non-negative")
+    if method == "logic_proof":
+        spec = verification.get("expected")
+        _require(isinstance(spec, dict), prefix + "logic_proof requires expected object")
+        premises = spec.get("premises")
+        _require(isinstance(premises, list) and len(premises) > 0
+                 and all(isinstance(item, str) and item.strip() for item in premises),
+                 prefix + "logic_proof requires non-empty string premises")
+        _require(isinstance(spec.get("conclusion"), str) and spec["conclusion"].strip(),
+                 prefix + "logic_proof requires a conclusion formula")
+        for formula in premises + [spec["conclusion"]]:
+            try:
+                tree = ast.parse(formula, mode="eval")
+            except SyntaxError as error:
+                raise ValueError(prefix + "invalid proof formula") from error
+            def check_proof_formula(node):
+                if isinstance(node, ast.Expression):
+                    check_proof_formula(node.body)
+                elif isinstance(node, ast.Name):
+                    return
+                elif isinstance(node, ast.Constant) and isinstance(node.value, bool):
+                    return
+                elif isinstance(node, ast.BoolOp) and isinstance(node.op, (ast.And, ast.Or)):
+                    for value in node.values:
+                        check_proof_formula(value)
+                elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+                    check_proof_formula(node.operand)
+                else:
+                    raise ValueError(prefix + "unsupported proof formula syntax")
+            check_proof_formula(tree)
+        variables = set()
+        for formula in premises + [spec["conclusion"]]:
+            variables.update(node.id for node in ast.walk(ast.parse(formula, mode="eval"))
+                             if isinstance(node, ast.Name))
+        _require(len(variables) <= 12, prefix + "logic_proof exceeds the 12-variable limit")
     if method == "logic_entailment":
         spec = verification.get("expected")
         _require(isinstance(spec, dict), prefix + "logic_entailment requires expected object")
