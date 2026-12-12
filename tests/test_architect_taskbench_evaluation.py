@@ -250,6 +250,30 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertEqual(result["passed"], 1)
         self.assertEqual(result["failed"], 0)
 
+
+    def test_logic_proof_supports_and_rules_and_modus_tollens(self):
+        expected = {
+            "premises":["p","q","(not rain) or wet","not wet"],
+            "conclusion":"not rain",
+        }
+        proof = {"steps":[
+            {"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},
+            {"id":"p2","formula":"q","rule":"premise","premise_index":1,"from":[]},
+            {"id":"and","formula":"p and q","rule":"and_intro","from":["p1","p2"]},
+            {"id":"extract","formula":"p","rule":"and_elim","from":["and"]},
+            {"id":"imp","formula":"(not rain) or wet","rule":"premise","premise_index":2,"from":[]},
+            {"id":"not_wet","formula":"not wet","rule":"premise","premise_index":3,"from":[]},
+            {"id":"mt","formula":"not rain","rule":"modus_tollens","from":["imp","not_wet"]}
+        ]}
+        task = record("proof-rules", "logic_proof", expected, json.dumps(proof))
+        path = self.root / "proof-rules.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "proof-rules-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"proof-rules","output":json.dumps(proof)}) + "\n", encoding="utf-8")
+        result = evaluate(path, predictions_path=predictions)
+        self.assertEqual(result["passed"], 1)
+        self.assertEqual(result["failed"], 0)
+
     def test_logic_proof_rejects_invalid_rule_and_forward_reference(self):
         expected = {"premises":["rain","(not rain) or wet"],"conclusion":"wet"}
         invalid = {"steps":[
