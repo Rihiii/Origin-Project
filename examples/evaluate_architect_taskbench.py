@@ -1282,6 +1282,11 @@ def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tupl
                 "domain": candidate_model["domain"],
                 "predicates": candidate_model["predicates"],
                 "relations": candidate_model.get("relations", {}),
+                "relation_arities": expected.get("relation_arities", {}),
+                "relation_properties": expected.get("relation_properties", {}),
+                "relation_inverses": expected.get("relation_inverses", {}),
+                "relation_compositions": expected.get("relation_compositions", []),
+                "relation_inclusions": expected.get("relation_inclusions", []),
                 "premises": expected["premises"],
                 "conclusion": expected["conclusion"],
             }
