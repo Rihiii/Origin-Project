@@ -200,11 +200,14 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                      and isinstance(tuples, list) and len(tuples) <= 256,
                      prefix + "invalid or conflicting relation extension")
             normalized = []
+            relation_arity = None
             for row in tuples:
                 _require(isinstance(row, list) and 2 <= len(row) <= 4
                          and all(isinstance(term, str) and term in domain for term in row)
-                         and tuple(row) not in normalized,
-                         prefix + "relation tuples require 2-4 known individuals and no duplicates")
+                         and tuple(row) not in normalized
+                         and (relation_arity is None or len(row) == relation_arity),
+                         prefix + "relation tuples require one consistent arity (2-4), known individuals, and no duplicates")
+                relation_arity = len(row)
                 normalized.append(tuple(row))
         premises = spec.get("premises")
         _require(isinstance(premises, list) and premises, prefix + "predicate_entailment requires premises")
@@ -224,6 +227,15 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                 _require(isinstance(args, list) and 1 <= len(args) <= 4
                          and all(isinstance(term, str) and (term in bound or term in domain) for term in args),
                          prefix + "atoms require 1-4 bound variables or domain constants")
+                if len(args) == 1:
+                    _require(value["predicate"] not in relations,
+                             prefix + "relation atoms require at least two arguments")
+                else:
+                    _require(value["predicate"] not in predicates,
+                             prefix + "unary predicate atoms require exactly one argument")
+                    declared_arities = {len(row) for row in relations.get(value["predicate"], [])}
+                    _require(not declared_arities or declared_arities == {len(args)},
+                             prefix + "relation atom arity does not match its extension")
             elif op == "not":
                 check_formula(value, bound, depth + 1)
             elif op in ("and", "or"):
