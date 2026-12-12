@@ -1,0 +1,89 @@
+"""Tests for evidence-gated Architect principle reviews."""
+import hashlib, json, tempfile, unittest
+from pathlib import Path
+from src.origin.architect_lessons import ArchitectLessonStore
+from src.origin.architect_principle_review import ArchitectPrincipleReviewStore, assess_principle_evidence
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+class ArchitectPrincipleReviewTests(unittest.TestCase):
+    def _store(self, directory):
+        lessons = ArchitectLessonStore(Path(directory) / "lessons.json")
+        common = {"category": "fundamentals", "evaluator_result": {"passed": True, "status": "passed", "return_code": 0}}
+        for language in ("python", "java", "csharp"):
+            lessons.add_verified_lesson(language=language, diagnostic="AssertionError: expected 4 actual 5", **common)
+        review = ArchitectPrincipleReviewStore(Path(directory) / "reviews.jsonl", lessons)
+        return review, lessons.propose_principle_challenges()[0]
+
+    def _evaluation(self, challenge, language, case_id, evaluator, status="supports"):
+        return {"evaluation_source": "host_independent", "challenge_id": challenge["challenge_id"],
+            "hypothesis_id": challenge["hypothesis_id"], "language": language, "case_id": case_id,
+            "evaluator_id": evaluator, "status": status, "task_set_sha256": digest("fixed-task-set"),
+            "result_digest": digest(f"{language}|{case_id}|{evaluator}|{status}"),
+            "evaluated_at": "2026-12-12T10:00:00+09:00"}
+
+    def test_model_self_report_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            review, challenge = self._store(directory)
+            item = self._evaluation(challenge, "python", "boundary_behavior", "model")
+            item["evaluation_source"] = "model_self_report"
+            with self.assertRaisesRegex(ValueError, "host_independent"):
+                review.record_evaluation(item)
+
+    def test_one_counterexample_challenges_hypothesis_immediately(self):
+        with tempfile.TemporaryDirectory() as directory:
+            review, challenge = self._store(directory)
+            item = self._evaluation(challenge, "python", "boundary_behavior", "evaluator-A", "counterexample_found")
+            result = review.record_evaluation(item)
+            self.assertEqual(result["decision"], "challenged")
+            self.assertFalse(result["is_verified"])
+            self.assertFalse(result["automatic_knowledge_promotion"])
+
+    def test_support_requires_two_evaluators_for_every_language_and_case(self):
+        with tempfile.TemporaryDirectory() as directory:
+            review, challenge = self._store(directory)
+            first = self._evaluation(challenge, "python", "boundary_behavior", "evaluator-A")
+            self.assertEqual(review.record_evaluation(first)["decision"], "insufficient_evidence")
+            for language in challenge["target_languages"]:
+                for case in challenge["challenge_cases"]:
+                    for evaluator in ("evaluator-A", "evaluator-B"):
+                        review.record_evaluation(self._evaluation(challenge, language, case["case_id"], evaluator))
+            result = review.assess(challenge["challenge_id"])
+            self.assertEqual(result["decision"], "supported_provisionally")
+            self.assertFalse(result["is_verified"])
+
+    def test_duplicate_evaluation_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            review, challenge = self._store(directory)
+            item = self._evaluation(challenge, "python", "boundary_behavior", "evaluator-A")
+            review.record_evaluation(item)
+            before = review.path.read_text(encoding="utf-8")
+            review.record_evaluation(item)
+            self.assertEqual(review.path.read_text(encoding="utf-8"), before)
+
+    def test_evaluation_must_bind_to_current_challenge_case(self):
+        with tempfile.TemporaryDirectory() as directory:
+            review, challenge = self._store(directory)
+            item = self._evaluation(challenge, "python", "invented-case", "evaluator-A")
+            with self.assertRaisesRegex(ValueError, "outside the challenge"):
+                review.record_evaluation(item)
+
+    def test_hash_chain_tampering_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            review, challenge = self._store(directory)
+            review.record_evaluation(self._evaluation(challenge, "python", "boundary_behavior", "evaluator-A"))
+            payload = json.loads(review.path.read_text(encoding="utf-8"))
+            payload["status"] = "counterexample_found"
+            review.path.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "integrity"):
+                review.assess(challenge["challenge_id"])
+
+    def test_inconclusive_never_counts_as_support(self):
+        challenge = {"challenge_id": "c1", "hypothesis_id": "h1", "target_languages": ["python"], "challenge_cases": [{"case_id": "case-a"}]}
+        items = [{"language": "python", "case_id": "case-a", "evaluator_id": "A", "status": "supports"},
+            {"language": "python", "case_id": "case-a", "evaluator_id": "B", "status": "inconclusive"}]
+        self.assertEqual(assess_principle_evidence(challenge, items)["decision"], "inconclusive")
+
+if __name__ == "__main__":
+    unittest.main()
