@@ -1,8 +1,9 @@
 """Evaluate candidate outputs against deterministic Architect Taskbench expectations.
 
-No candidate code is executed. This evaluator handles exact_match,
-numeric_tolerance and json_value only; code_tests is deliberately reported as
-unsupported until a separately sandboxed runner exists.
+No candidate code is executed. The evaluator supports bounded numeric, JSON,
+Python-AST contract, propositional logic, finite predicate semantics, and
+proof-trace checks. Arbitrary code_tests remain unsupported until a separately
+sandboxed runner exists.
 """
 from __future__ import annotations
 
