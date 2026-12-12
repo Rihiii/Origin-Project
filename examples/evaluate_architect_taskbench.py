@@ -7,6 +7,7 @@ unsupported until a separately sandboxed runner exists.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import math
 from pathlib import Path
@@ -42,6 +43,28 @@ def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tupl
         except json.JSONDecodeError:
             return False, "candidate output is not valid JSON"
         return observed == expected, "parsed JSON value equality"
+    if method == "python_ast":
+        try:
+            tree = ast.parse(actual)
+        except SyntaxError as error:
+            return False, f"invalid Python syntax: {error.msg}"
+        expected_spec = expected if isinstance(expected, dict) else {}
+        function_names = {node.name for node in ast.walk(tree)
+                          if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module.split(".")[0])
+        missing_functions = sorted(set(expected_spec.get("required_function_names", [])) - function_names)
+        missing_names = sorted(set(expected_spec.get("required_names", [])) - names)
+        forbidden_imports = sorted(set(expected_spec.get("forbidden_imports", [])) & imported)
+        passed = not (missing_functions or missing_names or forbidden_imports)
+        detail = {"missing_function_names": missing_functions,
+                  "missing_names": missing_names, "forbidden_imports": forbidden_imports}
+        return passed, json.dumps(detail, ensure_ascii=False, sort_keys=True)
     if method == "code_tests":
         return None, "deferred: arbitrary code is never executed by this evaluator"
     return None, "not machine-verifiable"
