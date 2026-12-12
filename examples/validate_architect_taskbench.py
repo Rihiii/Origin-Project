@@ -16,7 +16,7 @@ TASK_TYPES = {
     "debugging", "structured_output", "counterexample",
 }
 VERIFICATION_METHODS = {
-    "exact_match", "numeric_tolerance", "json_value", "code_tests",
+    "exact_match", "numeric_tolerance", "json_value", "python_ast", "code_tests",
     "not_machine_verifiable",
 }
 REVIEW_STATUSES = {
@@ -82,6 +82,13 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
         _require(isinstance(tolerance, (int, float)) and not isinstance(tolerance, bool)
                  and tolerance >= 0,
                  prefix + "numeric_tolerance requires a non-negative numeric tolerance")
+    if method == "python_ast":
+        constraints = verification.get("expected")
+        _require(isinstance(constraints, dict), prefix + "python_ast requires an expected constraint object")
+        for key in ("required_function_names", "required_names", "forbidden_imports"):
+            values = constraints.get(key, [])
+            _require(isinstance(values, list) and all(isinstance(item, str) and item for item in values),
+                     prefix + f"python_ast {key} must be a list of non-empty strings")
     if method == "code_tests":
         tests = verification.get("tests")
         _require(isinstance(tests, list) and len(tests) > 0,
