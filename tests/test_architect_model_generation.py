@@ -219,5 +219,24 @@ class ModelBackedRevisionGenerationTests(unittest.TestCase):
             pipeline(candidate, "python")
 
 
+    def test_rejects_reserved_repository_directories(self):
+        for unsafe_path in (".git/config.py", ".github/workflows/inject.py", "__ORIGIN_TESTS__/test.py"):
+            with self.subTest(path=unsafe_path):
+                pipeline = create_model_backed_revision_generation_pipeline(
+                    FakeModel(), FakeTokenizer(),
+                    generator=self._generator_for_files({unsafe_path: "pass"}),
+                )
+                with self.assertRaises(ValueError):
+                    pipeline(self.candidate, "python")
+
+    def test_rejects_nul_bytes_in_generated_source(self):
+        pipeline = create_model_backed_revision_generation_pipeline(
+            FakeModel(), FakeTokenizer(),
+            generator=self._generator_for_files({"src/example.py": "pass\\x00"}),
+        )
+        with self.assertRaisesRegex(ValueError, "NUL"):
+            pipeline(self.candidate, "python")
+
+
 if __name__ == "__main__":
     unittest.main()
