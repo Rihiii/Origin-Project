@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -486,6 +487,24 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         title="ORIGIN API",
         version="0.3.0",
         description="API for the independently developed ORIGIN language model.",
+    )
+
+    # Browser clients must opt in explicitly. Native iOS clients do not use CORS.
+    allowed_origins = [
+        origin.strip().rstrip("/")
+        for origin in os.getenv(
+            "ORIGIN_CORS_ORIGINS",
+            "http://localhost:5173,http://127.0.0.1:5173",
+        ).split(",")
+        if origin.strip()
+    ]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+        max_age=600,
     )
     app.state.key_store = store
     runtime_store = APIUserRuntimeStore(

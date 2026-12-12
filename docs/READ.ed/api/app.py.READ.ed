@@ -1,0 +1,11 @@
+# READ.ed — api/app.py
+
+役割: ORIGINモデルを認証付きHTTP APIとして公開し、APIキーの発行・検証・失効、利用量・レート制限、チャット推論、Architect機能を管理します。
+
+Web連携: ORIGIN_CORS_ORIGINSに許可するWebクライアントのOriginをカンマ区切りで設定します。未設定時は開発用のlocalhost:5173と127.0.0.1:5173のみを許可します。認証ヘッダーAuthorizationとContent-Typeを許可し、資格情報Cookieは許可しません。iOSネイティブ通信はCORS対象外です。
+
+セキュリティ: 本番WebのOriginを明示的に設定し、ワイルドカード許可を使わないでください。ORIGIN_ADMIN_KEYはサーバー環境だけに保存し、クライアントへ渡しません。APIキーは生値ではなくSHA-256ハッシュで保存します。
+
+主要経路: GET /health、GET /v1/models、POST /v1/chat/completions、POST /admin/v1/api-keys、GET /admin/v1/api-keys、POST /admin/v1/api-keys/revoke。
+
+テスト: python -m unittest tests.test_api -v

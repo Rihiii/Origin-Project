@@ -59,6 +59,32 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["service"], "origin-api")
 
+    def test_web_cors_preflight_allows_configured_local_origin_and_auth_headers(self):
+        response = self.client.options(
+            "/v1/chat/completions",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.headers.get("access-control-allow-origin"),
+            "http://localhost:5173",
+        )
+        self.assertIn("authorization", response.headers.get("access-control-allow-headers", "").lower())
+
+    def test_web_cors_rejects_unconfigured_origin(self):
+        response = self.client.options(
+            "/v1/chat/completions",
+            headers={
+                "Origin": "https://untrusted.example",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        self.assertNotIn("access-control-allow-origin", response.headers)
+
     def test_admin_dashboard_is_served(self):
         response = self.client.get("/admin")
         self.assertEqual(response.status_code, 200)

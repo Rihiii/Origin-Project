@@ -1,0 +1,9 @@
+# READ.ed — tests/test_api.py
+
+役割: ORIGIN HTTP APIの認証、モデル一覧、チャット応答、レート制限、APIキー管理、メモリ分離、Architect経路を検証します。
+
+Web連携テスト: localhost:5173からのCORSプリフライトでPOST・Authorization・Content-Typeが許可されること、未登録OriginにはAccess-Control-Allow-Originを返さないことを確認します。
+
+APIキー管理テスト: 管理キー未設定時は発行を拒否し、管理キー認証時だけ発行・一覧・失効できることを検証します。
+
+実行: python -m unittest tests.test_api -v
