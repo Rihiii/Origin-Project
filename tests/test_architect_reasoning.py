@@ -280,6 +280,77 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
             self.assertIn("No eligible multi-language principle hypotheses", planner_prompt)
             self.assertNotIn("STATUS: PROPOSED HYPOTHESIS ONLY", planner_prompt)
 
+    def test_revision_pipeline_auto_discovers_challenged_principles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lessons = ArchitectLessonStore(Path(directory) / "lessons.json")
+            common = {
+                "category": "fundamentals",
+                "diagnostic": "AssertionError: expected 4 actual 5",
+                "evaluator_result": {"passed": True, "status": "passed", "return_code": 0},
+            }
+            for language in ("python", "java", "csharp"):
+                lessons.add_verified_lesson(language=language, **common)
+            review = ArchitectPrincipleReviewStore(Path(directory) / "reviews.jsonl", lessons)
+            challenge = lessons.propose_principle_challenges()[0]
+            review.record_evaluation({
+                "evaluation_source": "host_independent",
+                "challenge_id": challenge["challenge_id"],
+                "hypothesis_id": challenge["hypothesis_id"],
+                "language": challenge["target_languages"][0],
+                "case_id": challenge["challenge_cases"][0]["case_id"],
+                "evaluator_id": "trusted-adapter-A",
+                "status": "counterexample_found",
+                "task_set_sha256": hashlib.sha256(b"fixed-task-set").hexdigest(),
+                "result_digest": hashlib.sha256(b"reproduced-counterexample").hexdigest(),
+                "evaluated_at": "2026-12-12T10:00:00+09:00",
+            })
+
+            def fake_generator(model, tokenizer, prompt, **settings):
+                if "Reasoning Planner" in prompt:
+                    response = {
+                        "objective": "Implement addition", "constraints": [],
+                        "unknowns": [], "acceptance_criteria": ["trusted tests pass"],
+                        "steps": ["implement", "verify"],
+                    }
+                elif "Adversarial Reviewer" in prompt:
+                    response = {"strengths": [], "concerns": [], "assumptions": [],
+                        "suggested_checks": []}
+                else:
+                    response = {"main.py": "def add(a, b): return a + b"}
+                return prompt + json.dumps(response)
+
+            generated = []
+            def pipeline(candidate, language):
+                generated.append((candidate["candidate_id"], language))
+                return {
+                    "pipeline_status": "generated_unverified",
+                    "execution_authorized": False,
+                    "automatic_knowledge_promotion": False,
+                }
+
+            handler = create_reasoning_architect_handler(
+                self.model, self.tokenizer,
+                task_provider=lambda message, *, language, history: {
+                    "id": "auto-revision", "language": "python",
+                    "category": "fundamentals", "prompt": message, "tests": "trusted tests",
+                },
+                generator=fake_generator,
+                evaluator=lambda *args, **kwargs: {
+                    "passed": True, "status": "passed", "return_code": 0,
+                },
+                lesson_store=lessons,
+                principle_review_store=review,
+                revision_generation_pipeline=pipeline,
+            )
+            result = handler("加算関数を作って", language="python", history=[])
+            self.assertTrue(result["verified"])
+            self.assertEqual(result["revision_generation"]["status"], "generated_unverified")
+            self.assertEqual(result["revision_generation"]["candidate_count"], 3)
+            self.assertEqual(len(generated), 9)
+            self.assertEqual({language for _, language in generated}, {"python", "java", "csharp"})
+            self.assertFalse(result["revision_generation"]["execution_authorized"])
+            self.assertFalse(result["revision_generation"]["automatic_knowledge_promotion"])
+
     def test_corrupt_principle_review_history_fails_closed_in_planner(self):
         with tempfile.TemporaryDirectory() as directory:
             lessons = ArchitectLessonStore(Path(directory) / "lessons.json")

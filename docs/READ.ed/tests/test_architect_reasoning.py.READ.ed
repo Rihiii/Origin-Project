@@ -61,3 +61,9 @@
 - Providerとパイプラインを片方だけ指定した場合に初期化を拒否することを確認します。
 - Architectの推論結果をProviderへ渡し、候補の言語ごとに生成パイプラインを呼び出すことを検証します。
 - 生成結果は未検証のまま返り、実行許可・自動知識昇格がFalseであることを確認します。
+
+
+## Architectの反例証拠からのProvider自動構成テスト（2026-12-12）
+- LessonStoreとPrincipleReviewStoreを実データ構造で構成し、反例が確認された原則チャレンジから改良候補を自動発見できることを検証します。
+- revision_candidate_providerを明示指定しなくても、revision_generation_pipelineと両Storeがあれば標準Providerが接続されることを確認します。
+- 3つの修正戦略候補がPython・Java・C#の各言語へ展開され、全成果物が未検証・実行禁止・自動知識昇格禁止で返ることを検証します。
