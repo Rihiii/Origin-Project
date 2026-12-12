@@ -1,0 +1,11 @@
+# READ.ed — api/README.md
+
+役割: ORIGIN APIのローカル起動、デプロイ、APIキー管理、チャット接続の手順を説明します。
+
+永続化: ORIGIN_DATABASE_URLをサーバーに設定すると、APIキー、会話履歴、ユーザーが明示登録したメモリをSupabase PostgreSQLへ保存します。キーごとにSHA-256ハッシュでデータを分離し、会話・メモリはDBのJSONB/通常列へ保存します。通常会話を自動的に長期記憶へ保存する仕様ではありません。
+
+無料Render: render.yamlのplanはfreeです。Renderの作成画面で料金が発生する表示がある場合は作成を中止してください。Freeのローカルファイルは永続化されないため、本番の会話やメモリはSupabaseへ保存します。
+
+秘密情報: ORIGIN_DATABASE_URLとORIGIN_ADMIN_KEYはRenderのサーバー環境変数にのみ設定し、GitHubやWeb/iOSアプリへ保存しないでください。DB接続URLはSupabase DashboardのConnectから取得します。
+
+注意: 学習済みORIGINチェックポイントが未設定の場合、APIは起動しても推論は503になります。API接続テストとモデル推論の完成は別です。

@@ -1,0 +1,13 @@
+# READ.ed — api/postgres_runtime_store.py
+
+役割: APIキー単位で会話履歴と明示保存メモリをSupabase PostgreSQLへ永続化します。
+
+テナント分離: APIキーそのものではなくSHA-256ダイジェストをテナントIDとして使用します。会話テーブルとメモリテーブルはAPIキー表を外部キー参照し、キー失効時には関連データもCASCADEで削除されます。
+
+会話履歴: ConversationSession互換のクラスを使い、会話ターンをJSONBとして保存します。最大履歴ターン数を超えた古い履歴は保存時に切り詰めます。
+
+メモリ: 既存MemoryStoreと同じadd/search/list/get/deleteインターフェースを提供します。ユーザーが明示的に登録したメモリだけを保存し、通常会話を自動的に長期記憶へ登録しません。検索は既存と同じ語句重複・フレーズ一致を使う決定的な字句検索です。
+
+接続: ORIGIN_DATABASE_URLをサーバー環境から読み込み、TLS必須で接続します。生APIキー・DB接続文字列はDBやソースコードへ保存しません。
+
+テスト: python -m unittest discover -s tests -v。実DB接続試験は秘密の接続文字列を設定したホスト環境でのみ行います。

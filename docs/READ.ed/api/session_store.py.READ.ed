@@ -1,0 +1,9 @@
+# READ.ed — api/session_store.py
+
+役割: APIキーごとに会話履歴とメモリの保存先を分離するローカル開発用ストアです。
+
+本番環境: ORIGIN_DATABASE_URLが設定されている場合、api.appはPostgresAPIUserRuntimeStoreを使用し、このファイルベース実装を使いません。未設定時は従来どおりJSONファイルを利用します。
+
+セキュリティ: 生APIキーをファイル名にせず、SHA-256ダイジェストでユーザー領域を分離します。無料Renderの一時ファイル領域を本番の永続保存先として使用しません。
+
+互換性: memory_store()とconversation()のインターフェースはPostgres版と共通です。

@@ -1,11 +1,9 @@
 # READ.ed — api/app.py
 
-役割: ORIGINモデルを認証付きHTTP APIとして公開し、APIキーの発行・検証・失効、利用量・レート制限、チャット推論、Architect機能を管理します。
+役割: 認証付きORIGIN HTTP APIと管理APIを提供します。
 
-DB選択: ORIGIN_DATABASE_URLが設定されている場合はPostgresAPIKeyStoreを使用し、未設定の場合はローカルSQLite APIKeyStoreを使用します。テストではkey_store引数で注入したストアが優先されます。
+保存先の選択: ORIGIN_DATABASE_URLが設定されていれば、PostgresAPIKeyStoreとPostgresAPIUserRuntimeStoreを使用します。APIキー、会話履歴、明示保存メモリをSupabase PostgreSQLへ保存します。ローカル開発やテストで未設定の場合はSQLiteとJSONファイルを使用します。
 
-セキュリティ: 本番DB接続URLとORIGIN_ADMIN_KEYはサーバー環境だけに保存します。APIキーは生値ではなくSHA-256ハッシュで保存します。CORSは許可Originを明示し、認証の代替にはしません。
+セキュリティ: APIキーはSHA-256ハッシュで保存し、会話とメモリはAPIキーのハッシュ単位で分離します。Supabase接続文字列・管理者キーはサーバー環境変数にのみ設定してください。CORSは明示Originのみ許可します。
 
-主要経路: GET /health、GET /v1/models、POST /v1/chat/completions、POST /admin/v1/api-keys、GET /admin/v1/api-keys、POST /admin/v1/api-keys/revoke。
-
-テスト: python -m unittest tests.test_api -v
+モデル状態: チェックポイントが存在しない場合、モデルを利用可能と偽装せず503を返します。

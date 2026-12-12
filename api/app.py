@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from src.origin.conversation import ConversationSession
 from api.session_store import APIUserRuntimeStore
 from api.postgres_key_store import PostgresAPIKeyStore
+from api.postgres_runtime_store import PostgresAPIUserRuntimeStore
 from api.architect_catalog import TrustedArchitectTaskCatalog
 from src.origin.model_family import list_model_profiles
 from src.origin.transformer_language_model import TransformerLanguageModel
@@ -514,8 +515,10 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         max_age=600,
     )
     app.state.key_store = store
-    runtime_store = APIUserRuntimeStore(
-        os.getenv("ORIGIN_API_USER_DATA_DIR", "data/api_users")
+    runtime_store = (
+        PostgresAPIUserRuntimeStore(database_url)
+        if database_url
+        else APIUserRuntimeStore(os.getenv("ORIGIN_API_USER_DATA_DIR", "data/api_users"))
     )
     app.state.runtime_store = runtime_store
     app.state.architect_handler_factory = architect_handler_factory
