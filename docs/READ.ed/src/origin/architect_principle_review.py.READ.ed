@@ -33,3 +33,11 @@ python -m unittest tests.test_architect_principle_review -v
 - 元の原則仮説・チャレンジ・評価履歴は変更しません。修正案は反例条件を除外する未検証候補です。
 - 単一評価器の反例は単一評価器観測として明示し、再現済み・確定済みとは扱いません。
 - 修正案は proposed_unverified / is_verified=False / automatic_execution=False / automatic_knowledge_promotion=False を維持します。新しい正例・負例を複数言語の独立ホスト評価器で検証する必要があります。
+
+
+## 複数修正候補の生成と証拠比較（2026-12-12）
+- propose_principle_revisions() は各反例に対して、適用範囲の限定・明示的前提条件・例外境界の3種類の修正候補を生成します。具体的な条件や原因を反例1件から捏造しません。
+- 各候補は対象言語ごとの新しい正例・負例ケースIDを持ちます。ケースの実行可能な定義は信頼済みホストアダプターが新規作成する必要があります。
+- compare_principle_revision_candidates() は候補IDに紐付く host_independent 評価だけを比較します。反例1件で候補を棄却し、全言語・正負ケースで2者以上の独立評価器が支持した場合だけ supported_provisionally とします。
+- 課題セットSHA-256が候補内で一致しない場合は incomparable_task_sets とし、異なる課題セットの成績を混ぜません。
+- 結果は証拠状態の順位であり、真実の証明・検証済み候補の選出・自動採用・知識昇格は行いません。
