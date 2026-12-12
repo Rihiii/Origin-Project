@@ -622,11 +622,11 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
              ]}, 0),
             ("capture", {"domain":["y","b"],"predicates":{"Human":["y","b"]},
              "premises":[{"forall":{"var":"x","formula":{"forall":{"var":"y","formula":
-                 {"atom":{"predicate":"Human","args":["x"]}}}}}],
+                 {"atom":{"predicate":"Human","args":["x"]}}}}}}],
              "conclusion":{"forall":{"var":"y","formula":{"atom":{"predicate":"Human","args":["y"]}}}},
              {"steps":[
                  {"id":"u","formula":{"forall":{"var":"x","formula":{"forall":{"var":"y","formula":
-                     {"atom":{"predicate":"Human","args":["x"]}}}}},"rule":"premise","premise_index":0,"from":[]},
+                     {"atom":{"predicate":"Human","args":["x"]}}}}}},"rule":"premise","premise_index":0,"from":[]},
                  {"id":"i","formula":{"forall":{"var":"y","formula":{"atom":{"predicate":"Human","args":["y"]}}}},
                   "rule":"forall_elim","individual":"y","from":["u"]},
              ]}, 0),
