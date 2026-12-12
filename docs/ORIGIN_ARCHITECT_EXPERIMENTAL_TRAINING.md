@@ -1,0 +1,55 @@
+# ORIGIN Architect 実験用チェックポイント作成
+
+この手順は、既存のテンプレート拡張済み日本語会話コーパスから、**実験専用のPyTorchチェックポイント候補**を作成するものです。製品用モデルを作成・承認する工程ではありません。
+
+## データの状態
+
+`data/dialogues/architect_foundation_ja.jsonl` は96件の基礎知識から1,152件の会話例を生成したデータです。各レコードの状態は `synthetic_draft_requires_human_review` で、独立した専門家が作成・確認した会話ではありません。したがって、このワークフローでは明示的に実験用データとしてのみ扱います。
+
+- 人間レビュー済みとは記録しません。
+- 自動レビューで正解・安全性を証明したとは扱いません。
+- チェックポイントを本番APIへ自動配置しません。
+- 学習・評価の成功をArchitectの能力完成とは扱いません。
+
+## ローカル実行
+
+PyTorch CPU版を導入し、コーパスの宣言情報と形式を監査します。
+
+```powershell
+python -m pip install -r requirements-torch.txt
+python -m examples.audit_architect_experimental_corpus --input data/dialogues/architect_foundation_ja.jsonl --output reports/architect-experimental-corpus-audit.json
+```
+
+会話単位でtrain / validation / testを固定分割し、trainだけでTokenizerを作成します。
+
+```powershell
+python -m examples.prepare_origin_dialogues data/dialogues/architect_foundation_ja.jsonl --output-dir data/architect_experimental/splits --seed 42
+```
+
+実験候補をCPUで学習します。
+
+```powershell
+python -m examples.train_origin_torch_sft --split-dir data/architect_experimental/splits --checkpoint checkpoints/origin-architect-experimental.pt --report reports/architect-experimental-training.json --vocab-size 512 --context-size 128 --model-dimension 64 --heads 4 --layers 2 --epochs 3 --batch-size 16 --learning-rate 0.0003 --device cpu --precision fp32
+```
+
+Validation Lossの品質ゲートが更新を採用しなかった場合、保存されるのは初期ベースラインです。その場合は学習済み候補として扱わず、ワークフローも成果物を公開しません。
+
+## 生成診断
+
+Test splitから最大16件を選び、モデルの生成結果を記録します。
+
+```powershell
+python -m examples.evaluate_origin_torch_dialogues --checkpoint checkpoints/origin-architect-experimental.pt --split data/architect_experimental/splits/test.jsonl --output reports/architect-experimental-generation.json --max-prompts 16 --max-new-tokens 64 --device cpu
+```
+
+この診断は生成テキストを保存するだけで、意味的正しさを自動判定しません。最終的なコード能力の測定には、別系統の信頼できる課題・テストセットが必要です。
+
+## GitHub Actions
+
+`.github/workflows/architect-experimental-checkpoint.yml` は専用ブランチへの変更、または手動実行で同じ処理を行い、チェックポイントとレポートを14日間のArtifactとして保存します。デプロイや本番モデル登録は行いません。
+
+## 成果物の分類
+
+成功時のArtifact名は `ORIGIN-Architect-Experimental-Candidate` です。チェックポイントにはSHA-256を付け、学習レポート・コーパス監査・生成診断と一緒に保管します。
+
+本番採用には、データの品質・権利・内容を別途確認し、独立した課題セットで改善と回帰を測定する必要があります。Validation Lossだけで採用しません。
