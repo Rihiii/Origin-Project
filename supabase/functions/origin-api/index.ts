@@ -98,7 +98,12 @@ Deno.serve(async (req: Request) => {
   const headers = cors(req);
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers });
 
-  const route = new URL(req.url).pathname.replace(/^\/functions\/v1\/origin-api/, "") || "/";
+  const pathname = new URL(req.url).pathname;
+  const functionMarker = "/origin-api";
+  const markerIndex = pathname.indexOf(functionMarker);
+  const routePath = markerIndex >= 0 ? pathname.slice(markerIndex + functionMarker.length) : pathname;
+  const route = routePath.replace(/\/+$/, "") || "/";
+  console.log("ORIGIN route", req.method, route);
   const db = dbClient();
 
   if (req.method === "GET" && route === "/health") {
