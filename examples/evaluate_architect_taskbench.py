@@ -129,6 +129,33 @@ def _predicate_interpretation(raw_predicates, raw_relations, domain):
     return predicates, relations
 
 
+def _predicate_relation_properties(raw_properties, relations, domain):
+    """Validate explicitly declared binary relation laws against the finite extension."""
+    if raw_properties is None:
+        raw_properties = {}
+    if not isinstance(raw_properties, dict):
+        raise ValueError("relation_properties must be an object")
+    allowed = {"reflexive", "symmetric", "transitive"}
+    properties = {}
+    for name, declared in raw_properties.items():
+        if (not isinstance(name, str) or name not in relations
+                or not isinstance(declared, list) or not declared
+                or len(set(declared)) != len(declared)
+                or any(item not in allowed for item in declared)):
+            raise ValueError("relation properties must name declared relations and unique supported laws")
+        extension = relations[name]
+        if any(len(row) != 2 for row in extension):
+            raise ValueError("relation properties are supported only for binary relations")
+        if "reflexive" in declared and any((item, item) not in extension for item in domain):
+            raise ValueError("declared reflexive relation is not reflexive over the finite domain")
+        if "symmetric" in declared and any((right, left) not in extension for left, right in extension):
+            raise ValueError("declared symmetric relation is not symmetric")
+        if "transitive" in declared and any((left, end) not in extension for left, middle in extension for start, end in extension if middle == start):
+            raise ValueError("declared transitive relation is not transitive")
+        properties[name] = set(declared)
+    return properties
+
+
 def _predicate_formula_value(formula, predicates, domain, environment, relations=None):
     if relations is None:
         relations = {}
@@ -209,6 +236,7 @@ def _predicate_entails(spec):
     predicates, relations = _predicate_interpretation(
         spec.get("predicates"), spec.get("relations", {}), domain
     )
+    _predicate_relation_properties(spec.get("relation_properties", {}), relations, domain)
     premises = spec.get("premises")
     if not isinstance(premises, list) or not premises:
         raise ValueError("predicate_entailment requires non-empty premises")
@@ -384,6 +412,9 @@ def _verify_predicate_proof(expected, observed):
     try:
         predicates, relations = _predicate_interpretation(
             expected.get("predicates"), expected.get("relations", {}), domain
+        )
+        relation_properties = _predicate_relation_properties(
+            expected.get("relation_properties", {}), relations, domain
         )
         for formula in [*expected["premises"], expected["conclusion"]]:
             _predicate_formula_value(formula, predicates, domain, {}, relations)
@@ -573,6 +604,33 @@ def _verify_predicate_proof(expected, observed):
                 antecedent, consequent = implication["implies"]
                 valid = (_predicate_formula_key(antecedent) == _predicate_formula_key(sources[1])
                          and _predicate_formula_key(consequent) == _predicate_formula_key(formula))
+        elif rule == "relation_reflexivity" and not refs:
+            relation = step.get("relation")
+            individual = step.get("individual")
+            valid = (isinstance(relation, str) and "reflexive" in relation_properties.get(relation, set())
+                     and isinstance(individual, str) and individual in domain
+                     and formula == {"atom": {"predicate": relation, "args": [individual, individual]}})
+        elif rule == "relation_symmetry" and len(refs) == 1:
+            relation = step.get("relation")
+            source = sources[0]
+            if (isinstance(relation, str) and "symmetric" in relation_properties.get(relation, set())
+                    and isinstance(source, dict) and len(source) == 1 and "atom" in source
+                    and isinstance(source["atom"], dict) and source["atom"].get("predicate") == relation
+                    and isinstance(source["atom"].get("args"), list) and len(source["atom"]["args"]) == 2):
+                left, right = source["atom"]["args"]
+                valid = formula == {"atom": {"predicate": relation, "args": [right, left]}}
+        elif rule == "relation_transitivity" and len(refs) == 2:
+            relation = step.get("relation")
+            left_formula, right_formula = sources
+            if (isinstance(relation, str) and "transitive" in relation_properties.get(relation, set())
+                    and all(isinstance(item, dict) and len(item) == 1 and "atom" in item
+                            and isinstance(item["atom"], dict)
+                            and item["atom"].get("predicate") == relation
+                            and isinstance(item["atom"].get("args"), list)
+                            and len(item["atom"]["args"]) == 2 for item in (left_formula, right_formula))):
+                left_args, right_args = left_formula["atom"]["args"], right_formula["atom"]["args"]
+                valid = (left_args[1] == right_args[0]
+                         and formula == {"atom": {"predicate": relation, "args": [left_args[0], right_args[1]]}})
         elif rule == "equality_intro" and not refs:
             term = step.get("term")
             valid = (
