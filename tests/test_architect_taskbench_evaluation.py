@@ -1239,5 +1239,45 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(result["passed"], should_pass)
             self.assertEqual(result["failed"], 1 - should_pass)
 
+    def test_empty_relation_uses_explicit_arity_for_properties_and_atoms(self):
+        def atom(*terms):
+            return {"atom": {"predicate": "R", "args": list(terms)}}
+
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": []},
+            "relation_arities": {"R": 2},
+            "relation_properties": {"R": ["symmetric", "transitive"]},
+            "premises": [atom("a", "b")],
+            "conclusion": atom("b", "a"),
+        }
+        valid = {"steps": [
+            {"id": "p", "formula": atom("a", "b"), "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "s", "formula": atom("b", "a"), "rule": "relation_symmetry",
+             "relation": "R", "from": ["p"]},
+        ]}
+        task = record("empty-relation-arity", "predicate_proof", expected, json.dumps(valid))
+        task_path = self.root / "empty-relation.jsonl"
+        task_path.write_text(json.dumps(task) + "\\n", encoding="utf-8")
+        prediction_path = self.root / "empty-relation-pred.jsonl"
+        prediction_path.write_text(json.dumps({
+            "id": "empty-relation-arity", "output": json.dumps(valid)
+        }) + "\\n", encoding="utf-8")
+        result = evaluate(task_path, predictions_path=prediction_path)
+        self.assertEqual(result["passed"], 1)
+
+        invalid = json.loads(json.dumps(valid))
+        invalid["steps"][0]["formula"] = atom("a", "b", "a")
+        task["messages"][1]["content"] = json.dumps(invalid)
+        task_path.write_text(json.dumps(task) + "\\n", encoding="utf-8")
+        prediction_path.write_text(json.dumps({
+            "id": "empty-relation-arity", "output": json.dumps(invalid)
+        }) + "\\n", encoding="utf-8")
+        result = evaluate(task_path, predictions_path=prediction_path)
+        self.assertEqual(result["failed"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
