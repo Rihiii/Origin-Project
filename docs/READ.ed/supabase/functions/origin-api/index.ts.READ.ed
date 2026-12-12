@@ -17,5 +17,10 @@ Supabase Edge Functions上でORIGIN APIキーの発行・検証・失効・利�
 GET /health、POST/GET /admin/v1/api-keys、POST /admin/v1/api-keys/revoke、GET /v1/usage。
 POST /v1/chat/completionsは推論未接続を明示する503。
 
+## ルーティング修正
+- Supabase Edge Runtimeから渡されるURLパスを文字列処理で正規化し、`/origin-api`より後ろをAPIルートとして判定する。
+- 末尾スラッシュを除去し、GET /healthなどのルート判定が実際の受信パスと一致するようにする。
+- メソッドと正規化済みルートのみを診断ログへ出し、秘密値・本文・APIキーは記録しない。
+
 ## 未対応
 Architect推論、会話履歴、長期メモリはまだ移植していない。
