@@ -197,7 +197,10 @@ def create_reasoning_architect_handler(
             prompt = (
                 "You are ORIGIN Reasoning Planner. Analyze the programming task before coding.\n"
                 "Return ONLY JSON with keys: objective, constraints (array), unknowns (array), "
-                "acceptance_criteria (array), steps (array). Do not write source code.\n"
+                "acceptance_criteria (array), steps (array), hypotheses (array), "
+                "counterexamples (array), verification_steps (array). Do not write source code.\n"
+                "For each important hypothesis, state a plausible counterexample and a concrete check. "
+                "If none applies, use an empty array; never invent evidence.\n"
                 f"{language_guidance}\nTask: {problem}\n"
                 f"Starter code:\n{normalized['starter_code']}\n"
                 f"Trusted test harness summary: {len(normalized['tests'])} characters; "

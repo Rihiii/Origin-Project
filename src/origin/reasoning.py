@@ -40,12 +40,21 @@ def _validate_plan(plan: Any) -> dict[str, Any]:
         allow_empty=False,
     )
     steps = _string_list(plan.get("steps"), "plan.steps", allow_empty=False)
+    hypotheses = _string_list(plan.get("hypotheses", []), "plan.hypotheses")
+    counterexamples = _string_list(plan.get("counterexamples", []), "plan.counterexamples")
+    verification_steps = _string_list(plan.get("verification_steps", []), "plan.verification_steps")
+    for field, items in (("hypotheses", hypotheses), ("counterexamples", counterexamples), ("verification_steps", verification_steps)):
+        if len(items) > 20 or any(len(item) > 2000 for item in items):
+            raise ValueError(f"plan.{field} must contain at most 20 items of at most 2000 characters")
     return {
         "objective": objective,
         "constraints": constraints,
         "unknowns": unknowns,
         "acceptance_criteria": criteria,
         "steps": steps,
+        "hypotheses": hypotheses,
+        "counterexamples": counterexamples,
+        "verification_steps": verification_steps,
     }
 
 
@@ -57,6 +66,9 @@ def _copy_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
         "unknowns": list(plan["unknowns"]),
         "acceptance_criteria": list(plan["acceptance_criteria"]),
         "steps": list(plan["steps"]),
+        "hypotheses": list(plan.get("hypotheses", [])),
+        "counterexamples": list(plan.get("counterexamples", [])),
+        "verification_steps": list(plan.get("verification_steps", [])),
     }
 
 
