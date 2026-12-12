@@ -1,0 +1,18 @@
+# READ.ed — .github/workflows/architect-taskbench-validation.yml
+
+## 目的
+Architect Taskbenchの構造検査器とユニットテストを、学習ジョブとは分離してCPU環境で検証する。
+
+## 実行条件
+- architect/experimental-checkpoint-pipelineブランチの対象ファイル変更時
+- workflow_dispatchによる手動実行
+
+## 実行内容
+- Python 3.11をセットアップする。
+- バリデーターをpy_compileで構文検査する。
+- tests.test_architect_taskbenchを実行する。
+
+## 安全性
+- PyTorchをインストールしない。
+- 学習・チェックポイント生成・本番デプロイ・Origin-Chat接続を行わない。
+- GitHub contents権限はreadのみ。
