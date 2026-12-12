@@ -292,7 +292,7 @@ def create_model_backed_revision_generation_pipeline(
         for raw_path, source in generated.items():
             if not isinstance(raw_path, str) or not raw_path.strip():
                 raise ValueError("generated paths must be non-empty strings")
-            if "\\\\" in raw_path or "\\x00" in raw_path:
+            if "\\" in raw_path or "\x00" in raw_path:
                 raise ValueError("generated path contains an unsafe character")
             parsed = PurePosixPath(raw_path)
             if parsed.is_absolute() or any(part in {"", ".", ".."} for part in parsed.parts):
