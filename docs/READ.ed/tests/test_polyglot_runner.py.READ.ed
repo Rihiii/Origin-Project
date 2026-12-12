@@ -1,0 +1,9 @@
+# READ.ed — tests/test_polyglot_runner.py
+
+4言語のプロジェクト構造検証とDocker実行コマンドの構成を検証します。
+
+確認項目: Python・Java・C#・C++のテスト契約、C#／C++別名、危険な相対パス拒否、テストハーネス必須、拡張子・言語検証、Docker image選択、network無効・read-only・capability drop・resource limit等の起動引数。
+
+実行: python -m unittest tests.test_polyglot_runner -v
+依存: unittest、types.SimpleNamespace、unittest.mock、polyglot_runner。
+注意: Docker呼び出しの多くはmockで検証します。実コンテナの隔離性能や全コンパイラの正常稼働を保証するものではありません。

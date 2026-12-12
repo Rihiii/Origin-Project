@@ -1,0 +1,9 @@
+# READ.ed — tests/test_request_router.py
+
+ユーザー依頼の会話／Architect振り分けと対象言語推定を検証します。
+
+確認項目: 挨拶と一般言語質問は会話へ送ること、Python実装・Javaレビュー・C#修正・C++ファイル修正はArchitectへ送ること、言語名が説明文に現れるだけなら会話に留めること、空文字と非文字列の拒否。
+
+実行: python -m unittest tests.test_request_router -v
+依存: unittest、src.origin.request_router.route_request。
+注意: 正規表現ベースのルーターの境界テストです。未知表現や複雑な複合意図の全パターンを網羅するものではありません。

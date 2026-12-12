@@ -1,0 +1,25 @@
+# READ.ed — tests/test_architect_project_analysis.py
+
+## 役割
+Architectの静的プロジェクト解析・シンボル影響解析・回帰テスト優先順位付けを検証する単体テスト群です。
+
+## 主な検証領域
+- Python import依存グラフと複数段階の影響伝播
+- ASTによる関数・クラス定義とimport alias参照の追跡
+- 関数スコープ間でimport aliasが漏れないこと
+- モジュール・シンボルの変更や削除時に以前の利用者を影響対象に含めること
+- Java / C# / C++の限定的なファイル依存解析
+- 未解決外部import、循環依存、予約テスト領域の扱い
+- 危険なパス、未対応言語、構文エラー時の安全なフォールバック
+- 関連するテストを優先しても全テスト実行フラグを維持すること
+
+## 実行方法
+```powershell
+python -m unittest tests.test_architect_project_analysis -v
+```
+
+## 依存関係
+Python標準ライブラリの `unittest` と、`src.origin.architect_project_analysis` の公開解析関数を使用します。
+
+## 注意点
+テストは小規模な合成ソースを入力して静的解析の期待結果を検証します。実際の大規模外部プロジェクト、動的言語機能、各言語コンパイラによるビルド成功を保証するものではありません。

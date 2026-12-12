@@ -1,0 +1,11 @@
+# READ.ed — src/origin/generation.py
+
+Tokenizer-awareなテキスト生成と簡易生成品質診断を提供します。
+
+主なAPI: generate_text(model, tokenizer, prompt, max_new_tokens, temperature, top_k, seed, stop_on_eos, repetition_penalty, repetition_window)はプロンプトをID列へ変換し、モデルのcontext_sizeに合わせて左側paddingまたは末尾切り詰めを行い、続きを生成して元のpromptと結合した文字列を返します。EOS IDがあれば停止し、Byte-BPE用のUTF-8バイト情報もモデルへ渡します。
+
+evaluate_generation(text)は文字・n-gramのdistinct率、反復率、置換文字数、最長同一文字連続数を返します。compare_generation_to_referencesは参照文との文字n-gram precision/recall/F1相当の重なりを計算します。
+
+依存: math、tokenizer.TokenizerProtocol。診断関数はCounterを内部利用します。
+テスト: python -m unittest tests.test_generation -v
+注意: 診断指標は反復や表層的な重なりの検出であり、意味の正しさ、文法、事実性、安全性を評価しません。max_new_tokensは文字数ではなくトークン数です。

@@ -1,0 +1,11 @@
+# READ.ed — src/origin/polyglot_runner.py
+
+Architectが生成した複数ファイルプロジェクトをPython・Java・C#・C++のDockerイメージでビルド／テストする実行器です。
+
+主なAPI: normalize_languageは言語名と別名を正規化します。validate_polyglot_projectは相対パス、拡張子、予約テストディレクトリ、テストハーネス、ファイル数・合計サイズを検証します。evaluate_polyglot_project_sandboxedは言語別固定runnerとDockerイメージで評価し、evaluate_polyglot_tasksは課題集合をまとめて処理します。
+
+言語別テスト契約: Pythonは__origin_tests__/test_project.py、JavaはOriginTests.java、C#はOriginTests.cs、C++はorigin_tests.cppです。現在の上限はファイル64件、ソース合計48,000 bytes、テスト32,000 bytesです。
+
+依存: sandbox_runnerの出力・timeout定数、json、math、os、shutil、subprocess、tempfile。
+テスト: python -m unittest tests.test_polyglot_runner -v
+安全上の制約: 候補コードとテストは同じコンテナ内にあり、隠しテストの改ざん耐性はありません。Docker daemon・ホストkernel・compiler imageを信頼する必要があります。敵対的なマルチテナント実行には専用VM/microVMが必要です。

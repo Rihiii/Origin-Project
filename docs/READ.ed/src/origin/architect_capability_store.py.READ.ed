@@ -1,0 +1,25 @@
+# READ.ed — src/origin/architect_capability_store.py
+
+## 役割
+Architectの能力診断に使うホスト独立評価済みベンチマークレポートをJSONL形式で永続化します。
+
+## API
+- `append_host_evaluated_capability_report`: レポート形式を検証して追記。同一レポートの再登録は冪等。
+- `read_host_evaluated_capability_entries`: 評価元、評価器ID、レポート内容ハッシュを検証した監査エントリーを返す。
+- `read_host_evaluated_capability_reports`: 診断へ渡すレポート本体を返す。
+
+## 信頼境界・制約
+- `host_independent` 以外の評価元は登録できません。モデル自己申告・主観評価は測定値にしません。
+- SHA-256で内容の変更を検出します。ただし評価器IDは呼び出し元の申告であり、署名認証ではありません。
+- JSON破損、形式不正、重複ID、ハッシュ不一致は読み込みを停止します。
+- 複数プロセス間ロック、電源断時の原子性、リモート同期は未実装です。学習・重み更新・デプロイは行いません。
+
+## 検証
+`tests/test_architect_improvement.py` のストア回帰テスト。
+
+
+## ベンチマークCLIとの連携・保存データ最小化
+- `examples/benchmark_origin_architect_polyglot.py` は `--capability-history` と `--evaluator-id` を指定すると、完了したホスト評価レポートを自動登録します。
+- 未完了レポートは保存しません。評価器IDなしで履歴保存を有効にすることもできません。
+- ストアには診断に必要な課題ID・言語・カテゴリ・難易度・タスク種別・合否・状態と、評価分割・課題セットハッシュだけを残します。生成ソース、標準出力、標準エラーなどは保存しません。
+- evaluator_idは実行者が指定する監査ラベルであり、評価器の暗号学的認証ではありません。

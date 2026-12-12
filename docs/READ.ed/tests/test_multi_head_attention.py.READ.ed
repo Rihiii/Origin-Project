@@ -1,0 +1,11 @@
+# READ.ed
+
+MultiHeadSelfAttentionのforward、headごとの確率分布、causal mask、学習更新、再構成損失低下、次元不整合を検証します。
+
+今回追加したケース:
+- NaN学習率を更新前に拒否し、出力射影行列が変わらないこと
+- 巨大な教師値による損失オーバーフローを検出し、出力射影行列を更新しないこと
+
+実行: python -m unittest tests.test_multi_head_attention -v
+依存: unittest、src.origin.multi_head_attention。
+注意: 有限回の小規模テストであり、あらゆるモデル寸法・学習率での収束保証ではありません。

@@ -1,0 +1,81 @@
+# READ.ed — src/origin/architect_improvement.py
+
+## 役割
+Architectの改善候補を複数生成し、候補ごとに独立実装・ホスト評価を行い、検証済み候補だけを採用する制御付き改善サイクルです。
+
+## 主な機能
+- 最大5件の改善計画を検証し、仮説・変更・期待効果・リスク・検証観点を必須化。
+- 計画の重複、空欄、文字数超過を拒否。
+- 各候補を同一のBaselineから独立に作成し、候補間の変更混入を防止。
+- ホスト評価器の `passed` と `status == "passed"` を確認し、Baselineが既に合格している場合は信頼済み品質スコアの厳密な改善を要求。
+- 評価基盤の利用不能・タイムアウト等では安全に停止。
+- モデル自身の自己採点を採用根拠にしない。
+
+## 主なAPI
+`run_architect_improvement_cycle(...)` が改善計画、実装候補、独立評価、採用結果をまとめたレポートを返します。`create_model_backed_improvement_handler(...)` はORIGINモデルを計画・実装担当として接続するためのファクトリーです。
+
+## 入力・依存関係
+課題、Baselineのファイル辞書、planner / implementer / evaluatorのコールバックを受け取ります。`code_tasks` と `polyglot_runner` の検証機能に依存します。
+
+## 検証
+`tests/test_architect_improvement.py`。実行: `python -m unittest tests.test_architect_improvement -v`
+
+## 制約
+合格はホスト評価器と与えられたテストの範囲に限られます。セキュリティ・仕様完全性・未知環境での動作を保証しません。モデル重みの学習処理ではありません。
+
+## Oracle評価との安全な連携
+- `build_oracle_improvement_advisory(...)` は人間評価方式のOracleレポートから、最低ペアケース数と差分閾値を満たす比較だけを抽出します。
+- `create_model_backed_improvement_handler(...)` の任意の `oracle_report_provider` は課題情報とBaselineのソースファイルを受け取り、Oracleレポートまたは `None` を返します。
+- 抽出結果はArchitectの計画プロンプトへ参考情報として渡します。主観的評価であり、正解ラベル・学習データとして扱いません。
+- ホスト評価器のテストと品質ゲートが採用の根拠です。Oracle連携は学習・重み更新・コード採用・デプロイを行いません。
+- 関連テスト: `tests/test_architect_improvement.py`。
+
+## Oracleペア比較の整合性検証
+- 候補名とペア名、`delta_definition` がOracleの定義と一致することを検証します。
+- `paired_case_count` と `per_case` の件数、ケースIDの一意性、ケース別レビュー数の合計と `paired_review_count` の一致を検証します。
+- 各次元の全体平均がケース別平均を等重みで再集計した値と一致しなければ拒否します。
+- 閾値未満の比較も構造・整合性を検証してから参考情報から除外します。
+
+## 改善候補の証拠フィンガープリント
+- 各サイクル開始時にBaseline全ファイル、保護テストハーネス、正規化済み課題データのSHA-256を計算し、レポートの evidence に記録します。
+- 各候補には計画内容のSHA-256、同一BaselineのSHA-256、保護ハーネスのSHA-256、検証後ソース全体のSHA-256を記録します。
+- 候補の保護ハーネスがBaselineと一致したことを candidate row に明示し、採用候補にも対応するハッシュを転記します。
+- ハッシュは再現性・変更検出用の識別子であり、コードの安全性、実行内容、評価器が本当にそのファイルを実行したことを暗号学的に証明するものではありません。
+
+
+## Architect改善サイクルと実験台帳の接続
+- `run_architect_improvement_cycle(..., experiment_ledger_path=...)` を指定すると、各候補の最終判定をJSONL実験台帳へ自動追記します。
+- 候補ごとにBaseline・正規化課題・評価結果・候補ソースのSHA-256、評価元、品質スコア、状態を保存します。
+- 選択候補は `accepted`、不合格候補は `rejected`、合格したが選択されなかった候補は `evaluated` として記録します。
+- 実装失敗や保護テスト改変など、評価器を実行できなかった候補は `not_run` として記録し、合否を捏造しません。
+- 台帳への追記に失敗した場合は例外を返します。改善結果だけを成功扱いにして監査記録の欠落を隠しません。
+- この接続は記録のみであり、学習・モデル重み変更・自動デプロイは実行しません。
+
+## 証拠ベース能力診断の改善サイクル統合
+- `run_architect_improvement_cycle(..., capability_reports=...)` は過去の完全なホスト評価レポートを集約し、`capability_assessment` として改善レポートへ添付します。
+- 同じ診断をPlannerの第2引数にも追加し、改善計画が言語別の失敗傾向・課題カテゴリを参照できるようにします。既存のPlannerコールバック互換性を保つため、従来のBaseline評価フィールドは維持します。
+- モデル駆動ハンドラーでは任意の `capability_reports_provider(task, baseline_files)` から履歴レポートを受け取り、診断結果を計画プロンプトへ渡します。
+- `not_evaluated` と `insufficient_evidence` は未知として扱い、失敗と決めつけないようPlannerへ明示します。
+- 診断は計画の参考情報であり、採用可否は引き続き独立したホスト評価だけで決定します。
+- 新規検証: 診断のサイクル添付、Plannerへの伝達、不正入力拒否、モデル駆動ハンドラーへの履歴診断注入。
+
+- 診断レポートが未指定の場合も、最低証拠数パラメータを正の整数として検証します。
+
+
+## 能力診断の永続履歴
+- `capability_report_store_path` を指定すると、モデル駆動ハンドラーがホスト独立評価済みJSONL履歴を自動読込します。
+- 既存の `capability_reports_provider` の追加データと併用できます。
+- 不正形式・破損・ハッシュ不一致は無視せず停止します。ストアがない場合は空履歴です。
+- 履歴登録には `append_host_evaluated_capability_report` を使用します。評価器IDは呼び出し元の申告であり、暗号学的な真正性証明ではありません。
+
+
+## 同一ベンチマーク条件での能力トレンド連携（2026-12-12）
+- `create_model_backed_improvement_handler(..., capability_report_store_path=...)` は永続履歴の検証済みエントリーを読み込み、`analyze_architect_capability_trends(...)` で前回評価との傾向を算出します。
+- 比較条件は同一のtask_set_sha256・evaluation_split・タスクID集合・言語/カテゴリ/タスク種別です。条件が違う評価同士を成長・退化として比較しません。
+- 言語別・カテゴリ別・タスク種別ごとに合格率差を算出し、改善・退化・横ばい・証拠不足に分類します。
+- 傾向はPlannerへの診断情報として渡し、採用判断は従来どおり独立ホスト評価だけに限定します。
+- 新規テスト: 改善・退化・横ばい、異なる問題セットの比較拒否、少数サンプル、メタデータ変更、ハッシュ改ざん、自己申告評価拒否。
+- 関連実装: `src/origin/architect_capability_trends.py`。関連テスト: `tests/test_architect_capability_trends.py`。
+- 日本語READ.ed: 本体・テスト双方に追加。
+- commit: `94d0db066da811fd3fcd0f7acb4f1a6dadf657c5`。
+- CI結果はこのcommit向けのrunを確認後に追記します。

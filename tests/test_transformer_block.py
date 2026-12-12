@@ -8,6 +8,22 @@ from src.origin.transformer_block import TransformerBlock, layer_normalize
 class TransformerBlockTests(unittest.TestCase):
     def setUp(self) -> None:
         self.inputs = [[1.0, 0.0, 0.5, -0.5], [0.0, 1.0, -0.5, 0.5], [0.5, 0.5, 1.0, 0.0]]
+    
+    def _parameter_snapshot(self, block):
+        return copy.deepcopy((
+            block.attention.query_weights,
+            block.attention.key_weights,
+            block.attention.value_weights,
+            block.attention.output_weights,
+            block.feed_forward_in,
+            block.feed_forward_in_bias,
+            block.feed_forward_out,
+            block.feed_forward_out_bias,
+            block.attention_gamma,
+            block.attention_beta,
+            block.ffn_gamma,
+            block.ffn_beta,
+        ))
 
     def test_layer_norm_centers_and_scales_each_row(self) -> None:
         result = layer_normalize([[1.0, 2.0, 3.0, 4.0]])
@@ -199,6 +215,41 @@ class TransformerBlockTests(unittest.TestCase):
                 self.inputs, [[0.0] * 4 for _ in self.inputs],
                 max_gradient_norm=0.0,
             )
+
+    def test_train_sequence_rejects_nan_learning_rate_without_mutation(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, seed=131)
+        before = self._parameter_snapshot(block)
+        with self.assertRaises(ValueError):
+            block.train_sequence(
+                self.inputs, [[0.1, -0.2, 0.3, -0.1] for _ in self.inputs],
+                learning_rate=float("nan"),
+            )
+        self.assertEqual(self._parameter_snapshot(block), before)
+
+    def test_train_sequence_rejects_infinite_clip_threshold(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, seed=132)
+        before = self._parameter_snapshot(block)
+        with self.assertRaises(ValueError):
+            block.train_sequence(
+                self.inputs, [[0.1, -0.2, 0.3, -0.1] for _ in self.inputs],
+                max_gradient_norm=float("inf"),
+            )
+        self.assertEqual(self._parameter_snapshot(block), before)
+
+    def test_train_sequence_rejects_non_finite_gradients_without_mutation(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, seed=133)
+        before = self._parameter_snapshot(block)
+        huge = [[1e308, -1e308, 1e308, -1e308] for _ in self.inputs]
+        with self.assertRaises(FloatingPointError):
+            block.train_sequence(self.inputs, huge, max_gradient_norm=None)
+        self.assertEqual(self._parameter_snapshot(block), before)
+
+    def test_train_last_rejects_nan_learning_rate_without_mutation(self) -> None:
+        block = TransformerBlock(model_dimension=4, num_heads=2, seed=134)
+        before = self._parameter_snapshot(block)
+        with self.assertRaises(ValueError):
+            block.train_last(self.inputs, [0.1, -0.2, 0.3, -0.1], learning_rate=float("nan"))
+        self.assertEqual(self._parameter_snapshot(block), before)
 
     def test_train_sequence_rejects_mismatched_gradient_shape(self) -> None:
         block = TransformerBlock(model_dimension=4, num_heads=2)

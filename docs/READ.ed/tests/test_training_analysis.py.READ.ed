@@ -1,0 +1,14 @@
+# READ.ed
+
+training_analysis.pyのユニットテストです。過学習兆候の検出、validationデータ欠落時の判定、SVG/CSV出力、実験保存・読込・比較、履歴数値の検証を確認します。
+
+今回追加した検証:
+- bool epoch、重複epoch、逆順epochを拒否する
+- 過学習判定閾値のNaN/Infinityを拒否する
+- NaNメタデータの保存を拒否し、既存ファイルを保持する
+- os.replace失敗時に既存実験ファイルを保持し、一時ファイルを残さない
+- 読込時に非有限メタデータを拒否する
+
+実行: python -m unittest tests.test_training_analysis -v
+依存: unittest、tempfile、unittest.mock、xml.etree.ElementTree、src.origin.training_analysis。
+注意: 一時ディレクトリを使った小規模テストであり、異なるOS・ファイルシステム全てでのクラッシュ耐性を保証するものではありません。

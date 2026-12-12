@@ -1,0 +1,13 @@
+# READ.ed
+
+TransformerLanguageModelの統合テストです。予測確率、評価時の非更新、SGD/Adam学習、複数Blockの更新、生成制約、checkpoint互換性、optimizer再開、fitのvalidation履歴を検証します。
+
+今回追加したcheckpoint堅牢性テスト:
+- NaNを含む重みを保存しようとした場合に拒否し、既存ファイルを維持する
+- Infinityを含むcheckpointをロード時に拒否する
+- os.replaceが失敗しても既存checkpointを保持し、一時ファイルを残さない
+- NaN learning_rateをモデル初期化時に拒否する
+
+実行: python -m unittest tests.test_transformer_language_model -v
+依存: unittest、tempfile、pathlib、json、unittest.mock、CharacterTokenizer、TransformerLanguageModel。
+注意: 一時ディレクトリと置換失敗mockによるローカルテストです。実際の電源断・ファイルシステム障害・異なるOSの全挙動を完全に再現するものではありません。

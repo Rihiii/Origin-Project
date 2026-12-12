@@ -1,0 +1,11 @@
+# READ.ed — src/origin/sandbox_runner.py
+
+Python候補コードとテストをDockerコンテナ内で実行するためのリソース制限付き評価器です。
+
+API: evaluate_python_solution_sandboxed(code, tests, timeout_seconds, docker_executable)は空入力・型・ソースサイズ・timeoutを検証し、Docker CLIがなければsandbox_unavailableを返します。実行時はnetwork none、read-only root filesystem、capability drop、no-new-privileges、memory/CPU/PID/ulimit制限、一時tmpfs、非rootユーザーを指定します。stdout/stderrは末尾のみを返し、timeout時はcontainer IDを使って停止・削除を試みます。
+
+定数: SANDBOX_IMAGE、MAX_SOURCE_BYTES、MAX_TIMEOUT_SECONDS、MAX_OUTPUT_BYTES。_tailはログ末尾をUTF-8置換デコードします。
+
+依存: json、os、shutil、subprocess、tempfile、time、pathlib。
+関連テスト: tests/test_code_tasks.py と tests/test_polyglot_runner.pyで実行器境界・timeout・Docker引数の一部を確認します。専用の直接テストファイルは見当たりません。
+注意: Dockerは防御の多層化であり、ホストdaemon・kernel・imageを信頼します。完全な隔離ではなく、悪意あるコードを扱う本番マルチテナント環境にはVM/microVM等の追加境界が必要です。

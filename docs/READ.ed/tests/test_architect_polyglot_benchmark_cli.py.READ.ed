@@ -1,0 +1,14 @@
+# READ.ed — tests/test_architect_polyglot_benchmark_cli.py
+
+## 役割
+Architectの多言語ベンチマークCLIの引数、出力、終了コード、能力履歴への自動登録を検証します。
+
+## 主な確認
+- チェックポイント評価レポートと生成ソースの出力。
+- 評価が完了したレポートのみを能力履歴へ登録。
+- 評価器IDの必須化。
+- 保存された履歴に生成ソースや標準出力ログが含まれないこと。
+- 評価失敗・未完了時の終了コード。
+
+## 実行
+`python -m unittest tests.test_architect_polyglot_benchmark_cli -v`

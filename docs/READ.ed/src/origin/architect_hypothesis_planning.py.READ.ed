@@ -1,0 +1,12 @@
+# READ.ed — architect_hypothesis_planning.py
+
+役割: Architectの原因仮説に対する識別チェックを計画し、報告結果を予測と照合し、調査の次段階を決定します。
+
+主なAPI:
+- plan_discriminating_checks: 呼び出し側が用意したチェックを推定コストと仮説ペア分離数で選択します。実行はしません。
+- evaluate_discriminating_check_results: 報告された結果を予測と比較します。証拠の真正性は認証しません。
+- decide_hypothesis_investigation_next_step: 調査継続・再計画・暫定候補・証拠レビュー完了を判定します。
+
+信頼境界: ホスト注入の検証器が厳密なTrueを返した場合のみ、証拠完全性レビューを自動完了できます。その場合、返却値のhuman_review_requiredはFalse、trusted_evidence_verifiedはTrueになります。検証器がない・False・例外の場合は人間レビュー必須です。この完了は原因の証明、修復許可、コード実行許可、知識の自動昇格を意味しません。
+
+テスト: python -m unittest tests.test_architect_hypothesis_planning -v

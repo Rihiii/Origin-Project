@@ -1,0 +1,30 @@
+# READ.ed — tools/audit_read_ed.py
+
+## 役割
+ORIGINリポジトリ内のファイルについて、日本語の個別説明書（READ.ed）が存在するかを調べる監査ツールです。
+
+## 主な機能
+- Git管理下のファイル一覧を `git ls-files` で取得します。
+- Gitが利用できない場合は、作業ディレクトリを走査します。
+- 各ファイルに対応する `docs/READ.ed/<元の相対パス>.READ.ed` を探します。
+- 総数、整備済み数、不足数、整備率を表示します。
+- `--json` で機械可読レポートを出力し、`--strict` で不足時に終了コード1を返します。
+
+## 入力・出力
+- 入力: リポジトリルート（`--root`）と任意の監査対象パス一覧。
+- 出力: 件数、整備率、整備済み・未整備パスを含む辞書。CLIではテキストまたはJSON。
+- ファイルの作成・変更・削除は行いません。
+
+## 依存関係
+Python標準ライブラリのみを使用します。テストは `tests/test_read_ed_audit.py` にあります。
+
+## 実行方法
+```powershell
+python tools/audit_read_ed.py
+python tools/audit_read_ed.py --json
+python tools/audit_read_ed.py --strict
+python -m unittest tests.test_read_ed_audit -v
+```
+
+## 制約
+説明書の存在だけを検査し、内容の正確性や説明の十分さまでは判定しません。Git外のファイルを含めるかどうかは実行環境に依存します。CIで必須化する前に既存ファイルの説明書を整備してください。

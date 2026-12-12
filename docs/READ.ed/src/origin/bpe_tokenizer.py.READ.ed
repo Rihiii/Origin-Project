@@ -1,0 +1,9 @@
+# READ.ed — src/origin/bpe_tokenizer.py
+
+学習コーパスから頻出文字ペアを段階的に結合し、サブワード語彙を構築するUnicode文字ベースBPE Tokenizerです。
+
+主な機能: BPETokenizerは未知文字用<UNK>とコーパス内の基底文字から開始し、頻度がmin_frequency以上のペアを決定的に選んでmergeします。vocab_sizeは上限です。encode/decode、merge_rules、vocabulary、eos_token_id、add_special_tokens、to_dict/from_dictを提供します。
+
+依存: collections.Counter、collections.abc.Iterable。
+テスト: python -m unittest tests.test_bpe_tokenizer -v
+注意: 学習コーパスにないUnicode文字は<UNK>に置換され、元の文字へ復元できません。未知文字を損失なく扱う必要がある場合はByteBPETokenizerを使います。Tokenizerの語彙とモデルの語彙サイズを一致させてください。

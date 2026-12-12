@@ -1,0 +1,91 @@
+# READ.ed — src/origin/architect_reasoning.py
+
+Architect ReasoningはORIGINのReasoningEngineと生成モデルを接続し、計画・複数候補生成・独立評価・修正を行うハンドラーを構築します。
+
+API: create_reasoning_architect_handler(model, tokenizer, task_provider, ...) は呼び出し可能なArchitectハンドラーを返します。task_providerはホスト管理の課題情報と信頼済みテストを供給します。_format_execution_feedbackは実行器の状態や診断を長さ制限付きの修正フィードバックに変換します。
+
+設計: 候補はホスト評価器で検証し、モデル作成テストを独立評価に使いません。Tokenizerでcontext_sizeを確認し、生成token数・試行数・候補数・timeoutに上限を設けます。temperatureとtimeoutはNaN・Infinity・boolを拒否し、有限値だけを受け付けます。静的プロジェクト解析、言語ガイダンス、検証済みLessonStoreとMemoryStoreを利用できます。
+
+依存: generation、reasoning、architect_languages、architect_plan_validation、architect_project_analysis、architect_lessons、code_tasks、polyglot_runner。
+テスト: python -m unittest tests.test_architect_reasoning -v
+注意: Dockerは防御層であり形式的なVM境界ではありません。モデル自身のレビューだけで正しさを認定しません。
+
+
+## 推論計画の強化（2026-12-12）
+- Plannerに仮説・反例・検証手順を出力させるよう変更。
+- ReasoningEngineを通じて各段階へ渡し、候補生成と敵対的レビューで利用できるようにしました。
+- 仮説はモデルの提案であり、検証済み事実ではありません。ホスト評価器が唯一の採用ゲートです。
+
+
+## 根本原因診断の統合（2026-12-12）
+- 評価器の診断ログを分類し、推定原因・信頼度・根拠シグナル・推奨確認手順を修復プロンプトに追加します。
+- 診断は仮説として提示し、確定した原因と誤認しないようにします。
+- ReasoningEngineの評価結果と決定トレースへ診断構造を渡します。
+
+- 評価基盤が利用不能・内部エラーの場合は、その状態をコードの根本原因と混同しないように優先診断します。
+
+
+## 複数アプローチの多様化（2026-12-12）
+- 候補生成プロンプトの方針を、最小実装・モジュール分割・アルゴリズム代替・境界条件優先・反復/状態ベースの5種類に拡張。
+- 候補ごとに異なる設計を検討させ、他候補の正しさを前提にしないよう指示。
+- 最終採用はReasoningEngineのホスト評価優先順位に従います。
+
+
+## 反例駆動・因果関係の検討（2026-12-12）
+- solverプロンプトに計画のcounterexamplesとverification_stepsを明示し、候補実装で考慮するよう指示します。
+- 過去の失敗診断について、観測事実と仮説を分離し、可能な場合は「起点候補→中間障害→観測症状」の因果仮説を検討させます。
+- ログの出現順だけで因果関係を断定しないよう制約し、主仮説を反証できる確認方法を求めます。
+- これは候補生成への指示であり、原因の確定や合格判定ではありません。採用には従来どおりホスト評価が必要です。
+
+
+## 成功アプローチの経験蓄積（2026-12-12）
+- 失敗後にホスト評価status=passedで合格した候補のapproachラベルをLessonStoreへ渡します。
+- 同じ診断パターンの過去の成功回数・成功アプローチをPlannerと修復フィードバックに提示します。
+- statusがpassed以外の結果は、passedフラグだけで検証済みLessonへ登録しません。
+- 過去の成功方針は参考情報であり、現タスクの正しさを保証しません。
+
+
+- LessonStoreへの記録は、候補比較完了後に最終採用候補のapproachを用いて行います。個別候補の処理順に依存しません。
+- evaluatorのstatusが厳密にpassedである場合のみ、検証済み修復知識として保存します。
+
+
+## 他言語の知識を使う際の証拠境界（2026-12-12）
+- LessonStoreから対象言語と異なる言語で成功したLessonに対応する、決定的な一般原則ヒントを取得します。
+- Plannerには元言語と成功回数を示し、「元言語のみ検証済み・対象言語では未検証」と明記します。
+- 元言語固有の修正アプローチを対象言語の確定知識として提示しません。
+- 対象言語での採用可否は、引き続き対象言語用のホスト評価器で判定します。
+
+## 複数言語の原則候補をPlannerへ供給（2026-12-12）
+- LessonStoreのpropose_principle_hypotheses()から、鮮度があり矛盾のない複数言語の成功証拠を満たす原則候補を取得します。
+- Plannerへ原則候補、証拠言語・Lesson ID・成功評価回数・反例仮説を渡します。
+- すべて未検証の仮説と明記し、反例を検討して対象タスクで独立検証するよう指示します。
+- Plannerへの提示は知識の昇格・保存を行わず、対象言語のホスト評価を置き換えません。
+
+
+## 反例レビューをPlannerへ接続（2026-12-12）
+- create_reasoning_architect_handlerに任意のprinciple_review_store引数を追加。パス指定またはArchitectPrincipleReviewStoreを受け付けます。
+- LessonStoreから現在の原則チャレンジを再生成し、各仮説に対応するレビュー結果を照合します。
+- 反例が確認されたchallenged仮説はPlanner入力から除外します。
+- レビュー履歴の破損・読み取り不能・課題の結び付け不備がある仮説もフェイルクローズで除外します。
+- supported_provisionally / inconclusive / insufficient_evidenceはレビュー状態として表示しますが、いずれも未検証仮説のままです。
+- レビュー機能は任意です。未指定時は従来互換で動作します。自動知識昇格やLesson書換えは行いません。
+
+
+## Architect改良生成パイプラインの推論統合（2026-12-12）
+- create_reasoning_architect_handlerに任意のrevision_candidate_providerとrevision_generation_pipelineを追加しました。両方を同時に指定する必要があります。
+- 通常の課題推論・候補比較が終わった後、Providerが返した最大8件の未検証改良候補を、各候補の検証対象言語（最大4言語）ごとにパイプラインへ渡します。
+- パイプライン出力がgenerated_unverified、execution_authorized=False、automatic_knowledge_promotion=Falseを満たす場合だけ成果物一覧へ追加します。
+- 例外・不正な戻り値が発生した場合はgeneration_failedとして成果物を破棄し、コード実行や知識昇格は行いません。
+- Providerと生成パイプラインはホストから注入する必要があります。標準状態で改良候補やコードを自律生成する機能が有効になるわけではありません。
+
+
+## 証拠駆動の改良候補Provider自動接続（2026-12-12）
+- revision_generation_pipelineが指定され、revision_candidate_providerが省略された場合、lesson_storeとprinciple_review_storeの両方があれば標準Providerを自動構成します。
+- Providerは反例確認済みの原則チャレンジからのみ候補を取得します。レビュー機能やLessonStoreがない場合は、曖昧な候補を作らず初期化時にエラーとします。
+- Providerを明示指定した場合の既存拡張方法も維持します。
+
+
+## 原因分析をArchitectの修正フィードバックへ接続（2026-12-12）
+- _format_execution_feedback() は単一の推定原因だけでなく、観測事実・主要仮説・代替仮説・識別チェックをPlanner向けフィードバックへ含めます。
+- 原因は未証明であることを明示し、識別チェックの実施後に修正を選ぶよう指示します。
+- 既存のホスト評価ログと元の信頼済みテストを保持し、テスト弱体化を禁止します。

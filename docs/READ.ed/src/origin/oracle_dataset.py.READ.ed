@@ -1,0 +1,9 @@
+# READ.ed — src/origin/oracle_dataset.py
+
+Origin Oracle用の会話データを検証し、出典情報とレビュー状態を確認したうえでtrain / validation / testへ分割するデータセット準備モジュールです。
+
+主なAPI: validate_oracle_conversationは会話のrole構造、カテゴリ、ID、provenanceのsource・license・authoring_method・review_statusを検証します。load_oracle_sourceはJSONLを読み込み、空データ・不正JSON・重複IDを拒否します。prepare_oracle_splitsは会話単位の重複排除とseed付きハッシュによる決定的分割を行います。audit_oracle_splitsは分割間の重複やレビュー状態などを監査し、export_oracle_sft_splitsは条件を満たす分割をSFT形式へ出力します。
+
+依存: dialogue_data、oracle_evaluation、hashlib、json、sqlite3、tempfile等。
+テスト: python -m unittest tests.test_oracle_dataset -v
+注意: 未レビュー・却下・出典情報不足のデータは学習用出力をブロックします。分割は会話単位で行います。データ準備の成功は学習実行やモデル品質を意味しません。個人情報・著作物は利用権限と適切な同意を別途確認してください。

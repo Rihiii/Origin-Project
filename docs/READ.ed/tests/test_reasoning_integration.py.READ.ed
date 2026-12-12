@@ -1,0 +1,9 @@
+# READ.ed — tests/test_reasoning_integration.py
+
+ReasoningEngine搭載OriginAssistantファクトリーが会話履歴、プログラミング経路、永続記憶、ホスト評価を正しく接続するか検証します。
+
+確認項目: プログラミング依頼のArchitectルーティング、候補比較とホスト評価、検証済み経験のMemoryStore保存、会話ターンの記録、task_provider必須などの入力条件。
+
+実行: python -m unittest tests.test_reasoning_integration -v
+依存: unittest、json、tempfile、pathlib、src.originのTokenizer・ConversationSession・MemoryStore・モデル。
+注意: テスト用生成器と評価器を注入するため、実モデル性能やサンドボックス安全性は保証しません。

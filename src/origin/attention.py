@@ -14,6 +14,10 @@ Matrix = Sequence[Vector]
 
 def positional_encoding(sequence_length: int, model_dimension: int) -> list[list[float]]:
     """Sin/Cos位置エンコーディングを [sequence, dimension] で返す。"""
+    if not isinstance(sequence_length, int) or isinstance(sequence_length, bool):
+        raise TypeError("sequence_length must be an integer")
+    if not isinstance(model_dimension, int) or isinstance(model_dimension, bool):
+        raise TypeError("model_dimension must be an integer")
     if sequence_length < 0:
         raise ValueError("sequence_length must not be negative")
     if model_dimension <= 0:
@@ -38,8 +42,12 @@ def _validate_matrix(name: str, matrix: Matrix) -> tuple[int, int]:
         raise ValueError(f"{name} vectors must not be empty")
     if any(len(row) != width for row in matrix):
         raise ValueError(f"{name} must be rectangular")
-    if any(not math.isfinite(float(value)) for row in matrix for value in row):
-        raise ValueError(f"{name} values must be finite")
+    for row in matrix:
+        for value in row:
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(f"{name} values must be real numbers")
+            if not math.isfinite(float(value)):
+                raise ValueError(f"{name} values must be finite")
     return len(matrix), width
 
 
@@ -75,19 +83,33 @@ def scaled_dot_product_attention(
             if causal and key_index > query_index:
                 scores.append(float("-inf"))
             else:
-                scores.append(
-                    sum(float(q) * float(k) for q, k in zip(query_vector, key_vector))
-                    / scale
-                )
+                try:
+                    score = math.fsum(
+                        float(q) * float(k)
+                        for q, k in zip(query_vector, key_vector)
+                    ) / scale
+                except OverflowError as error:
+                    raise FloatingPointError("attention score overflowed") from error
+                if not math.isfinite(score):
+                    raise FloatingPointError("attention score is not finite")
+                scores.append(score)
 
         maximum = max(scores)
         exponentials = [math.exp(score - maximum) for score in scores]
-        denominator = sum(exponentials)
+        denominator = math.fsum(exponentials)
         weights = [weight / denominator for weight in exponentials]
-        output = [
-            sum(weights[index] * float(value[index][dimension]) for index in range(key_length))
-            for dimension in range(value_dimension)
-        ]
+        output = []
+        for dimension in range(value_dimension):
+            try:
+                component = math.fsum(
+                    weights[index] * float(value[index][dimension])
+                    for index in range(key_length)
+                )
+            except OverflowError as error:
+                raise FloatingPointError("attention output overflowed") from error
+            if not math.isfinite(component):
+                raise FloatingPointError("attention output is not finite")
+            output.append(component)
         all_weights.append(weights)
         outputs.append(output)
 

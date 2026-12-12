@@ -1,0 +1,9 @@
+# READ.ed — src/origin/self_improvement.py
+
+ORIGINの予測誤差をトークン単位で診断し、弱点に対応する学習サンプルを限定的に再サンプリングして品質ゲート付き学習へ渡す機能です。
+
+主なAPI: analyze_model_weaknessesはラベル付きサンプルに対するtoken別正解率、平均loss、予測confidence、誤予測傾向を集計し、弱いtoken候補を返します。build_targeted_training_samplesは弱いtokenをtargetとするサンプルのみ、max_repeatsとmax_extra_samplesの上限内で追加します。run_self_improvement_cycleはtrainデータで弱点を診断し、対象サンプルを増やし、training_gate.train_with_quality_gateでvalidation lossによる採否を決めます。
+
+依存: math、collections.defaultdict、training_gate（実行時import）。
+テスト: python -m unittest tests.test_self_improvement -v
+注意: 診断はトークン予測統計であり意味理解の評価ではありません。弱点診断はtrainデータに対して行い、testデータは使用しない設計です。再サンプリングはデータ量を増やすだけで、知能向上を保証しません。

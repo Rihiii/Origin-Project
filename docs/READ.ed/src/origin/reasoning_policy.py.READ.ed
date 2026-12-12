@@ -1,0 +1,10 @@
+# READ.ed — src/origin/reasoning_policy.py
+
+Reasoning Policyは入力文をreasoning（推論）、reference（定義・仕様・参照情報）、conversation（通常会話）の3モードに分類する軽量ルーターです。
+
+API: classify_response_mode(message)。空でない文字列を受け取り、正規表現パターンによりモードを返します。推論パターンを先に判定し、次に参照パターン、いずれにも一致しなければconversationです。
+
+依存: Python標準ライブラリreのみ。
+専用テストファイルは現在の一覧で確認できていません。日本語・英語の境界例、複数意図の優先順位、空入力のテスト追加を推奨します。
+
+注意: キーワードと正規表現によるヒューリスティックであり、文脈や意味を完全に理解するものではありません。

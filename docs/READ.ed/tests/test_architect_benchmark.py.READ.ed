@@ -1,0 +1,9 @@
+# READ.ed — tests/test_architect_benchmark.py
+
+Architectベンチマークの再現性、入力制約、集計、レポート保存・比較を検証します。
+
+確認項目: 課題セットとチェックポイントのハッシュ、カテゴリ別内訳、不明な課題IDの拒否、有限かつ上限内のtimeout、evaluation_split制約、解答不足やsandbox unavailableを不完全評価として扱うこと。
+
+実行: python -m unittest tests.test_architect_benchmark -v
+依存: unittest、tempfile、pathlib、json、architect_benchmark。
+注意: fake evaluatorを使用するためDockerの実性能や分離強度は測定しません。

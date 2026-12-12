@@ -1,0 +1,18 @@
+# READ.ed
+
+training_analysis.pyは学習履歴の検証、過学習兆候の診断、SVGグラフ・CSV出力、実験JSONの保存・読込・比較を行います。
+
+主要API:
+- analyze_overfitting: validation lossの最良epoch以降にtrain lossが低下し、validation lossが指定閾値を超えて上昇した場合に兆候を返します。Validationデータがない場合は検出しません。
+- export_training_graphs: train/validation lossとlearning rateをSVGで出力します。
+- save_experiment / load_experiment: format/version付きJSON実験記録を保存・検証します。
+- compare_experiments: validation lossの昇順で複数実験を比較します。
+- export_history_csv: 表計算ソフト向けCSVをUTF-8 BOM付きで出力します。
+
+履歴は正の整数epochが厳密な昇順であること、train_lossが有限値であること、validation_loss/learning_rateが有限値またはNoneであることを要求します。boolは数値として受け入れません。過学習閾値も有限かつ非負でなければなりません。
+
+実験保存はJSONのNaN/Infinityを拒否し、同じディレクトリの一時ファイルへ書込み・flush・fsync後にos.replaceで置換します。保存途中で失敗しても既存ファイルを保護します。load_experimentもメタデータ内の非有限値や形式不整合を拒否します。
+
+依存: Python標準ライブラリ（csv、html、json、math、os、tempfile、pathlib）。
+テスト: python -m unittest tests.test_training_analysis -v
+注意: 過学習診断はloss推移に基づく簡易ヒューリスティックです。事実性・汎化性能・モデル品質を保証しません。

@@ -36,6 +36,49 @@ class ReasoningEngineTests(unittest.TestCase):
         self.assertEqual(result["attempts_used"], 1)
         self.assertEqual(result["decision_trace"][0]["candidates"][0]["score"], 0.4)
 
+
+    def test_candidate_comparison_uses_evaluator_first_and_review_only_as_tiebreaker(self):
+        def solver(problem, plan, index, attempt, feedback):
+            return {"approach": f"candidate-{index}", "answer": f"answer-{index}"}
+
+        def reviewer(problem, plan, candidate):
+            return {
+                "concerns": ["risk-a", "risk-b"] if candidate["answer"] == "answer-0" else [],
+                "suggested_checks": [],
+            }
+
+        def evaluator(problem, plan, candidate):
+            return {"passed": True, "score": 1.0, "evidence": ["host tests passed"]}
+
+        result = ReasoningEngine(
+            valid_plan, solver, evaluator, reviewer=reviewer, candidate_count=2
+        ).solve("Compare two passing approaches")
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["answer"], "answer-1")
+        comparison = result["candidate_comparison"]
+        self.assertEqual([item["rank"] for item in comparison], [1, 2])
+        self.assertEqual(comparison[0]["approach"], "candidate-1")
+        self.assertTrue(comparison[0]["selected"])
+        self.assertFalse(comparison[1]["selected"])
+        self.assertIn("advisory_review", result["selected_candidate"]["selection_policy"])
+
+    def test_evaluator_result_outranks_reviewer_preference(self):
+        def solver(problem, plan, index, attempt, feedback):
+            return {"approach": f"candidate-{index}", "answer": f"answer-{index}"}
+
+        def reviewer(problem, plan, candidate):
+            return {"concerns": []}
+
+        def evaluator(problem, plan, candidate):
+            passed = candidate["answer"] == "answer-0"
+            return {"passed": passed, "score": 1.0 if passed else 0.0}
+
+        result = ReasoningEngine(
+            valid_plan, solver, evaluator, reviewer=reviewer, candidate_count=2
+        ).solve("Evaluator must decide correctness")
+        self.assertEqual(result["answer"], "answer-0")
+        self.assertTrue(result["candidate_comparison"][0]["evaluator_passed"])
+
     def test_revises_after_failed_round_with_feedback(self):
         seen_feedback = []
 
@@ -174,6 +217,47 @@ class ReasoningEngineTests(unittest.TestCase):
             self.assertEqual(len(store.list_memories(category="reasoning_verified")), 0)
             self.assertEqual(len(store.list_memories(category="reasoning_diagnostics")), 1)
 
+    def test_structured_hypotheses_counterexamples_and_checks_reach_all_callbacks(self):
+        received = []
+        def planner(problem, context):
+            return {**valid_plan(problem, context),
+                    "hypotheses": ["The input is sorted"],
+                    "counterexamples": ["A descending input disproves the assumption"],
+                    "verification_steps": ["Test ascending and descending inputs"]}
+        def solver(problem, plan, index, attempt, feedback):
+            received.append(("solver", plan["counterexamples"][:]))
+            return {"answer": "candidate"}
+        def reviewer(problem, plan, candidate):
+            received.append(("reviewer", plan["verification_steps"][:]))
+            return {}
+        def evaluator(problem, plan, candidate):
+            received.append(("evaluator", plan["hypotheses"][:]))
+            return {"passed": True, "score": 1.0, "evidence": ["both input orders tested"]}
+        result = ReasoningEngine(
+            planner, solver, evaluator, reviewer=reviewer, candidate_count=1
+        ).solve("Check sorting assumptions")
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["plan"]["hypotheses"], ["The input is sorted"])
+        self.assertEqual(result["plan"]["counterexamples"], ["A descending input disproves the assumption"])
+        self.assertEqual(result["plan"]["verification_steps"], ["Test ascending and descending inputs"])
+        self.assertEqual(received, [
+            ("solver", ["A descending input disproves the assumption"]),
+            ("reviewer", ["Test ascending and descending inputs"]),
+            ("evaluator", ["The input is sorted"]),
+        ])
+
+    def test_structured_reasoning_lists_are_bounded(self):
+        for field, value in (("hypotheses", ["x"] * 21),
+                             ("counterexamples", ["x" * 2001]),
+                             ("verification_steps", ["x"] * 21)):
+            with self.subTest(field=field):
+                def planner(problem, context):
+                    return {**valid_plan(problem, context), field: value}
+                engine = ReasoningEngine(planner, lambda *args: {"answer": "x"},
+                                         lambda *args: {"passed": True, "score": 1.0})
+                with self.assertRaises(ValueError):
+                    engine.solve("bounded plan")
+
     def test_planner_must_supply_acceptance_criteria(self):
         engine = ReasoningEngine(
             lambda *args: {"objective": "x", "steps": ["do it"]},
@@ -182,6 +266,66 @@ class ReasoningEngineTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             engine.solve("x")
+
+    def test_rejects_non_boolean_retryable_and_empty_status(self):
+        for invalid in ("yes", 1, None):
+            with self.subTest(retryable=invalid):
+                engine = ReasoningEngine(
+                    valid_plan,
+                    lambda *args: {"answer": "x"},
+                    lambda *args: {
+                        "passed": False, "score": 0.2, "retryable": invalid
+                    },
+                )
+                with self.assertRaises(ValueError):
+                    engine.solve("x")
+        engine = ReasoningEngine(
+            valid_plan,
+            lambda *args: {"answer": "x"},
+            lambda *args: {
+                "passed": False, "score": 0.2, "status": "  "
+            },
+        )
+        with self.assertRaises(ValueError):
+            engine.solve("x")
+
+    def test_callbacks_receive_isolated_plan_copies(self):
+        observed = []
+
+        def solver(problem, plan, index, attempt, feedback):
+            observed.append(list(plan["constraints"]))
+            plan["constraints"].append("solver mutation")
+            return {"answer": f"candidate-{index}"}
+
+        def evaluator(problem, plan, candidate):
+            observed.append(list(plan["constraints"]))
+            plan["constraints"].clear()
+            return {
+                "passed": candidate["answer"] == "candidate-1",
+                "score": 1.0 if candidate["answer"] == "candidate-1" else 0.1,
+            }
+
+        result = ReasoningEngine(
+            valid_plan, solver, evaluator, candidate_count=2
+        ).solve("isolation test")
+        expected = ["Keep the public interface unchanged"]
+        self.assertEqual(observed, [expected, expected, expected, expected])
+        self.assertEqual(result["plan"]["constraints"], expected)
+
+    def test_evaluation_diagnosis_is_validated_and_preserved(self):
+        diagnosis = {
+            "failure_class": "behavior_mismatch",
+            "suspected_root_cause": "Boundary behavior may differ",
+            "confidence": "low", "supporting_signals": ["expected"],
+            "recommended_checks": ["Test boundary values"], "is_proven": False,
+        }
+        engine = ReasoningEngine(
+            valid_plan, lambda *args: {"answer": "candidate"},
+            lambda *args: {"passed": False, "score": 0.0, "diagnosis": diagnosis},
+        )
+        result = engine.solve("diagnose failure")
+        self.assertEqual(result["evaluation"]["diagnosis"], diagnosis)
+        self.assertEqual(result["decision_trace"][0]["candidates"][0]["diagnosis"], diagnosis)
 
     def test_rejects_invalid_evaluator_score(self):
         engine = ReasoningEngine(

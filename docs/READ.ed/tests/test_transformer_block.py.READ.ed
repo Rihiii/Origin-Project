@@ -1,0 +1,7 @@
+# READ.ed
+
+TransformerBlockとlayer_normalizeのテストです。正規化統計、forward形状、cacheと公開forwardの一致、Attention重み、causal mask、無効寸法を検証します。さらにtrain_sequenceの更新、train_lastとの最終位置勾配一致、有限差分による入力・パラメータ勾配照合、apply_updates=Falseの非更新、ゼロ勾配、勾配クリッピング、勾配形状エラーを確認します。NaN学習率、Infinity clipping閾値、非有限勾配による更新拒否と、失敗時にパラメータが一切変更されないことも検証します。
+
+実行: python -m unittest tests.test_transformer_block -v
+依存: unittest、copy、src.origin.transformer_block。
+注意: 有限差分照合は限定された小型モデル・パラメータに対するテストです。全パラメータ・全入力領域での数学的正しさを証明するものではありません。

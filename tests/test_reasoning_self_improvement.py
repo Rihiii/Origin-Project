@@ -25,14 +25,14 @@ class ReasoningSelfImprovementTests(unittest.TestCase):
             evaluation_split="validation",
         ) | {"checkpoint_sha256": "a" * 64}
 
-    def candidate(self, answer="correct", checkpoint="b" * 64):
+    def candidate(self, answer="correct", checkpoint="b" * 64, summary=None):
         report = run_reasoning_benchmark(
             self.tasks, lambda task: answer,
             evaluation_split="validation",
         ) | {"checkpoint_sha256": checkpoint}
         return {
             "candidate_id": "candidate-1",
-            "change_summary": "Improve multi-step answer consistency",
+            "change_summary": summary or "Improve multi-step answer consistency",
             "candidate_report": report,
         }
 
@@ -95,6 +95,41 @@ class ReasoningSelfImprovementTests(unittest.TestCase):
             rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
             self.assertEqual(len(rows), 1)
             self.assertEqual(first["proposals"][0]["proposal_id"], second["proposals"][0]["proposal_id"])
+
+    def test_store_rejects_same_proposal_id_with_changed_content(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "proposals.jsonl"
+            run_reasoning_improvement_cycle(
+                self.baseline, self.tasks,
+                lambda context: [self.candidate(summary="Original proposal summary")],
+                proposal_store_path=path,
+            )
+            with self.assertRaisesRegex(ValueError, "proposal_id collision"):
+                run_reasoning_improvement_cycle(
+                    self.baseline, self.tasks,
+                    lambda context: [self.candidate(summary="Changed proposal summary")],
+                    proposal_store_path=path,
+                )
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["change_summary"], "Original proposal summary")
+
+    def test_store_rejects_duplicate_ids_already_on_disk(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "proposals.jsonl"
+            record = run_reasoning_improvement_cycle(
+                self.baseline, self.tasks,
+                lambda context: [self.candidate()],
+                proposal_store_path=path,
+            )["proposals"][0]
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record) + "\n")
+            with self.assertRaisesRegex(ValueError, "duplicate proposal_id"):
+                run_reasoning_improvement_cycle(
+                    self.baseline, self.tasks,
+                    lambda context: [self.candidate()],
+                    proposal_store_path=path,
+                )
 
     def test_rejects_test_baseline_and_invalid_candidate_limit(self):
         test_baseline = self.baseline | {"evaluation_split": "test"}

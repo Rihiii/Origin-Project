@@ -1,0 +1,11 @@
+# READ.ed — src/origin/reasoning_runtime.py
+
+Reasoning Runtimeは推論対応ORIGINアシスタントを永続会話履歴、MemoryStore、ArchitectLessonStoreに接続する起動ファクトリーです。
+
+OriginRuntimeはassistant、conversation、memory_store、lesson_store、data_directoryを保持します。create_persistent_reasoning_runtime(...)は保存先、セッション名、履歴上限、記憶件数、試行数、候補数、タイムアウト、生成器・評価器を受け取り、接続済みランタイムを返します。
+
+保存先にはsessions/<session_name>.json、memories.json、architect_lessons.jsonを作成します。セッション名は英数字・アンダースコア・ハイフンのみ1〜64文字。task_providerは必須で、ホスト管理の信頼済みテストを供給します。
+
+依存: architect_lessons、conversation、memory、reasoning_integration、標準ライブラリ。
+テスト: python -m unittest tests.test_reasoning_runtime -v
+注意: 保存データのバックアップ、アクセス権、暗号化はホスト環境で管理してください。

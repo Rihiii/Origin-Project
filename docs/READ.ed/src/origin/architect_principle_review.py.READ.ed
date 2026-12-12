@@ -1,0 +1,49 @@
+# READ.ed — src/origin/architect_principle_review.py
+
+## 役割
+Architectが提案した原則チャレンジに対し、独立ホスト評価器の結果を蓄積し、反例と証拠の充足度を判定します。
+
+## 主な機能
+- assess_principle_evidence(): challenged / insufficient_evidence / inconclusive / supported_provisionally を分類します。
+- ArchitectPrincipleReviewStore: 現在のLessonStoreから課題を再生成し、課題ID・仮説ID・対象言語・ケースIDが一致する評価だけを受理します。
+- 1件でも反例があれば challenged とし、成功例より優先します。
+- 暫定支持には各対象言語×各ケースについて、異なる2つ以上の評価器IDによる成功を要求します。
+- JSONL追記履歴にSHA-256ハッシュチェーンを付け、改変・破損・重複IDを検出します。同一評価は二重記録しません。
+
+## 入力・出力
+evaluation_source=host_independent、challenge_id、hypothesis_id、language、case_id、evaluator_id、status、task_set_sha256、result_digest、タイムゾーン付きevaluated_atを受け取ります。
+
+## 依存関係
+Python標準ライブラリのみ。ArchitectLessonStoreのpropose_principle_challenges()を利用します。
+
+## 検証
+python -m unittest tests.test_architect_principle_review -v
+
+## 安全性・制約
+- モデル自己評価は拒否します。モデルが生成した課題案だけで知識を更新しません。
+- supported_provisionallyは有限のケースでの暫定支持であり、証明・検証済み原則への昇格ではありません。
+- evaluator_idは呼び出し元が付与するラベルで、暗号学的な本人確認ではありません。信頼済みホスト評価アダプターだけがAPIを呼ぶよう接続側で制御する必要があります。
+- ハッシュチェーンは改変検知を補助しますが、同一実行環境からの悪意ある書き換えや複数プロセス間の競合を完全には防ぎません。
+- 原則候補やLesson自体は変更・昇格しません。
+
+
+## 反例に基づく原則修正案（2026-12-12）
+- propose_principle_revisions(challenge_id) は、現在有効な原則チャレンジに結び付いた独立ホスト評価器の反例記録から、修正仮説を提案します。
+- 観測事実（言語、ケース、評価器ID、結果ダイジェスト、課題セットダイジェスト、評価時刻）と未確定の解釈を分離し、因果解釈は自動生成せずnullにします。
+- 元の原則仮説・チャレンジ・評価履歴は変更しません。修正案は反例条件を除外する未検証候補です。
+- 単一評価器の反例は単一評価器観測として明示し、再現済み・確定済みとは扱いません。
+- 修正案は proposed_unverified / is_verified=False / automatic_execution=False / automatic_knowledge_promotion=False を維持します。新しい正例・負例を複数言語の独立ホスト評価器で検証する必要があります。
+
+
+## 複数修正候補の生成と証拠比較（2026-12-12）
+- propose_principle_revisions() は各反例に対して、適用範囲の限定・明示的前提条件・例外境界の3種類の修正候補を生成します。具体的な条件や原因を反例1件から捏造しません。
+- 各候補は対象言語ごとの新しい正例・負例ケースIDを持ちます。ケースの実行可能な定義は信頼済みホストアダプターが新規作成する必要があります。
+- compare_principle_revision_candidates() は候補IDに紐付く host_independent 評価だけを比較します。反例1件で候補を棄却し、全言語・正負ケースで2者以上の独立評価器が支持した場合だけ supported_provisionally とします。
+- 課題セットSHA-256が複数存在する場合は incomparable_task_sets とし、異なる課題セットの成績を混ぜません。評価結果がゼロ件の場合は insufficient_evidence とします。
+- 結果は証拠状態の順位であり、真実の証明・検証済み候補の選出・自動採用・知識昇格は行いません。
+
+
+## 評価分割の固定（2026-12-12）
+- 修正候補の各検証ケースは evaluation_split=principle_revision_validation を明示します。
+- 比較時は候補ID・言語・ケースID・評価分割が一致する評価だけを集計します。別の評価分割の結果は混ぜません。
+- 評価状態は supports / counterexample_found / inconclusive のみを受理します。

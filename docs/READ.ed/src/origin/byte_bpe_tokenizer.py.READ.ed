@@ -1,0 +1,9 @@
+# READ.ed — src/origin/byte_bpe_tokenizer.py
+
+UTF-8の全256バイトを基底語彙に持ち、学習時に見ていないUnicode文字も損失なく符号化できるByte-level BPE Tokenizerです。
+
+主な機能: ByteBPETokenizerはUTF-8バイト列から頻出ペアをmergeします。from_streamは一度しか走査できない入力をSQLiteと一時ファイルで処理し、メモリ常駐のfitと同じmerge結果を目指します。encode/decode、generation_byte_pieces、merge_rules、special token、to_dict/from_dictを提供します。ID 0は互換用予約ID、1〜256が全バイトです。
+
+依存: array、Counter、itertools、struct、sqlite3、tempfile、pathlib、sys。
+テスト: python -m unittest tests.test_byte_bpe_tokenizer -v
+注意: Byte-BPEは文字BPEより基底語彙が大きく、トークン数が増える場合があります。学習・推論時にTokenizerのバイトpiece情報を対応モデルへ正しく渡してください。

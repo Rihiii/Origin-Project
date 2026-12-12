@@ -1,0 +1,9 @@
+# READ.ed — tests/test_code_tasks.py
+
+実行可能プログラミング課題のスキーマ検証、Python解答評価、timeout、集計レポートを検証します。
+
+確認項目: 課題の正規化と重複ID拒否、skill metadataの許可値、未対応言語拒否、正解・不正解コードの判定、無限ループtimeout、未提出課題を含むpass rateと内訳集計。
+
+実行: python -m unittest tests.test_code_tasks -v
+依存: unittest、code_tasks。
+注意: 実行器を使ったテストは現在の実行環境に依存します。subprocess評価単体は完全なセキュリティ境界を証明しません。

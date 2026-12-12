@@ -1,0 +1,11 @@
+# READ.ed — src/origin/memory.py
+
+ORIGINの永続記憶ストアです。MemoryStoreは明示的に追加されたテキスト記憶をJSONへ保存し、上限付きで保持します。
+
+主なAPI: add(content, category, tags, importance, metadata)は同じカテゴリ・同じ内容の記憶を重複登録せず更新します。search(query, limit, category)は英単語と日本語/CJK文字2-gramの重なり、フレーズ一致、重要度で順位付けします。get(memory_id)、delete(memory_id)、list_memories(category)、len(store)も提供します。
+
+保存形式はschema_version付きJSONです。保存時は同じディレクトリの一時ファイルからos.replaceで置換します。最大件数を超えると重要度が低く古い記憶から削除します。importanceは1〜5です。
+
+依存: hashlib、json、os、re、tempfile、datetime、pathlib。
+テスト: python -m unittest tests.test_memory -v
+注意: 意味検索・埋め込み検索ではありません。ファイル破損時はValueErrorになります。複数プロセス同時書き込みのロックや暗号化は実装されていないため、保存先の権限・バックアップをホスト側で管理してください。

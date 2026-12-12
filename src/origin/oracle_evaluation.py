@@ -65,6 +65,7 @@ def validate_oracle_review(record: Any) -> dict[str, Any]:
         raise ValueError("review notes must contain at least 10 non-whitespace characters")
     normalized = dict(record)
     normalized["scores"] = normalized_scores
+    normalized["response"] = record["response"].strip()
     normalized["notes"] = notes.strip()
     return normalized
 
@@ -78,11 +79,92 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
     if not reviews:
         raise ValueError("at least one human-reviewed Oracle response is required")
     seen = set()
+    case_categories = {}
+    candidate_responses = {}
     for item in reviews:
         key = (item["case_id"], item["candidate_id"], item["reviewer"])
         if key in seen:
             raise ValueError(f"duplicate review for case/candidate/reviewer: {key}")
         seen.add(key)
+
+        case_id = item["case_id"]
+        previous_category = case_categories.setdefault(case_id, item["category"])
+        if previous_category != item["category"]:
+            raise ValueError(
+                f"all candidates in case {case_id!r} must use the same category"
+            )
+
+        candidate_key = (case_id, item["candidate_id"])
+        previous_response = candidate_responses.setdefault(
+            candidate_key, item["response"]
+        )
+        if previous_response != item["response"]:
+            raise ValueError(
+                f"response must be identical across reviewers for case/candidate {candidate_key}"
+            )
+
+    # Compare candidates only on reviews paired by both case and reviewer.
+    # Unpaired scores remain descriptive statistics, not relative evidence.
+    paired_values = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    paired_case_keys = set()
+    by_case = defaultdict(lambda: defaultdict(dict))
+    for item in reviews:
+        by_case[item["case_id"]][item["candidate_id"]][item["reviewer"]] = item["scores"]
+
+    for case_id, candidates in by_case.items():
+        candidate_ids = sorted(candidates)
+        for left_index, candidate_a in enumerate(candidate_ids):
+            for candidate_b in candidate_ids[left_index + 1:]:
+                shared_reviewers = sorted(
+                    set(candidates[candidate_a]) & set(candidates[candidate_b])
+                )
+                if not shared_reviewers:
+                    continue
+                pair_key = (candidate_a, candidate_b)
+                paired_case_keys.add(case_id)
+                for reviewer in shared_reviewers:
+                    scores_a = candidates[candidate_a][reviewer]
+                    scores_b = candidates[candidate_b][reviewer]
+                    for dimension in ORACLE_DIMENSIONS:
+                        paired_values[pair_key][case_id][dimension].append(
+                            scores_a[dimension] - scores_b[dimension]
+                        )
+                    paired_values[pair_key][case_id]["overall"].append(
+                        sum(scores_a.values()) / len(ORACLE_DIMENSIONS)
+                        - sum(scores_b.values()) / len(ORACLE_DIMENSIONS)
+                    )
+
+    paired_comparisons = {}
+    for (candidate_a, candidate_b), case_values in sorted(paired_values.items()):
+        per_case = []
+        for case_id, dimensions in sorted(case_values.items()):
+            per_case.append({
+                "case_id": case_id,
+                "paired_review_count": len(dimensions["overall"]),
+                "mean_score_delta": {
+                    dimension: round(sum(values) / len(values), 4)
+                    for dimension, values in dimensions.items()
+                },
+            })
+        # Give each paired case equal weight so a case with many reviewers
+        # cannot dominate the candidate comparison.
+        aggregate_dimensions = {
+            dimension: round(
+                sum(row["mean_score_delta"][dimension] for row in per_case) / len(per_case),
+                4,
+            )
+            for dimension in ("overall", *ORACLE_DIMENSIONS)
+        }
+        paired_comparisons[f"{candidate_a} vs {candidate_b}"] = {
+            "candidate_a": candidate_a,
+            "candidate_b": candidate_b,
+            "delta_definition": "candidate_a minus candidate_b; positive favors candidate_a",
+            "paired_case_count": len(per_case),
+            "paired_review_count": sum(row["paired_review_count"] for row in per_case),
+            "mean_score_delta": aggregate_dimensions,
+            "per_case": per_case,
+            "aggregation": "mean of per-case reviewer means; each case has equal weight",
+        }
 
     dimension_values = defaultdict(list)
     category_values = defaultdict(lambda: defaultdict(list))
@@ -122,13 +204,15 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
             "unique_cases": len({item["case_id"] for item in reviews}),
             "candidates": len(candidate_report),
             "reviewers": len(reviewer_counts),
-            "paired_case_count": sum(len(candidates) > 1 for candidates in case_candidates.values()),
+            "paired_case_count": len(paired_case_keys),
+            "paired_review_count": sum(item["paired_review_count"] for item in paired_comparisons.values()),
             "mean_scores": {dimension: _mean(values) for dimension, values in dimension_values.items()},
         },
         "candidates": candidate_report,
         "categories": category_report,
         "reviewer_counts": dict(sorted(reviewer_counts.items())),
-        "paired_case_count": sum(len(candidates) > 1 for candidates in case_candidates.values()),
+        "paired_case_count": len(paired_case_keys),
+        "paired_comparisons": paired_comparisons,
         "rubric": {
             "scale": "1=poor, 2=weak, 3=adequate, 4=strong, 5=excellent",
             "dimensions": {
@@ -142,6 +226,7 @@ def audit_oracle_reviews(records: Iterable[dict[str, Any]]) -> dict[str, Any]:
         "limitations": [
             "Scores are subjective human judgments and require reviewer calibration.",
             "A high average can hide weak cases; inspect category and per-case results.",
+            "Candidate deltas use only same-case, same-reviewer paired scores; unpaired ratings are excluded from relative comparisons.",
             "This report does not prove factual correctness, safety, or general intelligence.",
             "Do not use private conversations, personal data, or copyrighted material without an appropriate basis and permission.",
             "This evaluator does not mean an Origin Oracle checkpoint has been trained or deployed.",

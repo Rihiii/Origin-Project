@@ -1,0 +1,9 @@
+# READ.ed — tests/test_conversation.py
+
+会話モード分類とConversationSessionの履歴・プロンプト・記憶連携を検証します。
+
+確認項目: reasoningとreferenceの分類優先順位、通常会話の分類、不正・空入力の拒否、既定system prompt、カスタムprompt検証、会話ターンの保存と再ロード、過去ターンの参照、履歴の文脈長制限、任意MemoryStore検索、KnowledgeStore参照など。
+
+実行: python -m unittest tests.test_conversation -v
+依存: unittest、tempfile、pathlib、reasoning_policy、CharacterTokenizer、ConversationSession、MemoryStore、KnowledgeStore、TransformerLanguageModel。
+注意: 小さなテストモデルを使うため、自然な会話品質や大規模モデルの性能は評価しません。

@@ -1,0 +1,20 @@
+# READ.ed — src/origin/oracle_evaluation.py
+
+Origin Oracleの人間レビュー評価ルーブリックを検証・集計するモジュールです。AI judgeや応答長・表層特徴による自動採点は行いません。
+
+評価軸はcoherence、analysis_depth、faithfulness、context_retention、calibrationの5つです。カテゴリはconversation、long_form、deep_analysis、source_synthesis、multi_turn_context、uncertaintyです。
+
+主なAPI: validate_oracle_reviewはレビューJSONの必須項目、カテゴリ、5軸の1〜5整数スコア、10文字以上のレビューノートを検証します。audit_oracle_reviewsは重複レビューを拒否し、同一ケース内のカテゴリ一致と、同じ候補・ケースに対する全レビュアー間の回答本文一致を検証してから、候補・カテゴリ・評価軸別の平均やレビュー数を集計します。回答本文の先頭・末尾空白は正規化します。load_oracle_reviewsとwrite_oracle_reportはJSONL読込とJSONレポート出力を担います。
+
+依存: argparse、json、math、collections、pathlib。
+テスト: python -m unittest tests.test_oracle_evaluation -v
+注意: 人間の主観評価であり、レビュアー間の基準合わせが必要です。高平均は事実性・安全性・一般知能の証明ではありません。個人情報や権利処理されていない著作物を評価データへ使わないでください。
+
+
+## ペア比較の解釈
+- 候補間の相対差分は、同一ケースを同じレビュアーが採点した組だけを使います。
+- レビュアーが候補間で重ならないケースは、候補別の記述統計には含めますが、相対差分には含めません。
+- `paired_comparisons` は candidate_a − candidate_b の平均差を次元別に出力し、正値はcandidate_a側が高いことを示します。
+- 複数レビュアーがいるケースは先にケース内平均を計算し、その後ケースごとに等しい重みで全体平均を出します。レビュアー数の多いケースだけが比較結果を支配しないようにします。
+- `per_case` に各ケースのペア件数と差分を残します。
+- 人間評価は主観的評価であり、正解性・安全性・一般知能の証明ではありません。

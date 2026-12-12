@@ -1,0 +1,9 @@
+# READ.ed — tests/test_origin_assistant.py
+
+OriginAssistantの通常会話／Architect振り分け、共有履歴、生成ハンドラー設定、検証付き経路を検証します。
+
+確認項目: Architect呼び出し時の言語と履歴引き渡し、生成応答の会話履歴保存、未接続時に未生成と返すこと、通常会話のConversationSession利用、空回答・不正な引数の拒否、言語指定・生成上限などの基本ハンドラー検証。
+
+実行: python -m unittest tests.test_origin_assistant -v
+依存: unittest、tempfile、pathlib、Tokenizer、ConversationSession、OriginAssistant、各Architect factory、TransformerLanguageModel。
+注意: 一部はテスト用生成器や注入ハンドラーを使います。実際のコード品質やサンドボックスの強度は別途検証が必要です。

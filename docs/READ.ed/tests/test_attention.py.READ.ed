@@ -1,0 +1,13 @@
+# READ.ed
+
+位置エンコーディングとScaled Dot-Product Attentionのユニットテストです。出力形状、softmax重みの総和、causal mask、入力次元整合性、無効な位置次元を確認します。
+
+追加した検証:
+- 文字列・boolを行列値として拒否する
+- NaNを含む行列を拒否する
+- 極端な有限値の積によってAttention scoreがオーバーフローした場合にFloatingPointErrorを送出する
+- 位置エンコーディングの長さ・次元に整数以外を許可しない
+
+実行: python -m unittest tests.test_attention -v
+依存: unittest、math、src.origin.attention。
+注意: 数値境界のユニットテストであり、全てのCPU/OS/浮動小数点実装に対する完全な数値証明ではありません。

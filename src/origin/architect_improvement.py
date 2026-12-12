@@ -6,12 +6,18 @@ acceptable. Model self-ratings are never used as verification evidence.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
-from collections.abc import Callable, Mapping
+import uuid
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from .code_tasks import validate_code_tasks
 from .polyglot_runner import TEST_PREFIX, validate_polyglot_project
+from .improvement_experiment_ledger import append_experiment_record
+from .architect_capability import assess_architect_capabilities
+from .architect_capability_trends import analyze_architect_capability_trends
 
 MAX_CANDIDATES = 5
 MAX_PLAN_TEXT = 800
@@ -19,6 +25,18 @@ _INFRASTRUCTURE_STATES = {
     "sandbox_unavailable", "resource_limit_or_timeout", "timeout",
     "evaluation_error", "cancelled",
 }
+
+
+def _evidence_hash(value: Any) -> str:
+    """Return a deterministic SHA-256 fingerprint for JSON-compatible evidence."""
+    payload = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _project_hash(files: Mapping[str, str]) -> str:
+    return _evidence_hash({path: files[path] for path in sorted(files)})
 
 
 def _required_text(value: Any, field: str, *, maximum: int = MAX_PLAN_TEXT) -> str:
@@ -76,6 +94,127 @@ def _evaluation_summary(value: Any, label: str) -> dict[str, Any]:
     }
 
 
+def build_oracle_improvement_advisory(
+    oracle_report: Mapping[str, Any],
+    *,
+    minimum_paired_cases: int = 2,
+    minimum_absolute_delta: float = 0.25,
+) -> dict[str, Any]:
+    """Convert a human-reviewed Oracle report into bounded planning hints."""
+    if not isinstance(oracle_report, Mapping):
+        raise TypeError("oracle_report must be a mapping")
+    if oracle_report.get("format") != "origin-oracle-human-evaluation":
+        raise ValueError("unsupported Oracle report format")
+    if oracle_report.get("version") != 1:
+        raise ValueError("unsupported Oracle report version")
+    if oracle_report.get("evaluation_method") != "human_review_only":
+        raise ValueError("Oracle advisory requires human-reviewed evaluation data")
+    if (isinstance(minimum_paired_cases, bool)
+            or not isinstance(minimum_paired_cases, int)
+            or minimum_paired_cases < 2):
+        raise ValueError("minimum_paired_cases must be an integer of at least 2")
+    if (isinstance(minimum_absolute_delta, bool)
+            or not isinstance(minimum_absolute_delta, (int, float))
+            or not math.isfinite(minimum_absolute_delta)
+            or not 0 < minimum_absolute_delta <= 4):
+        raise ValueError("minimum_absolute_delta must be finite and between 0 and 4")
+    comparisons = oracle_report.get("paired_comparisons")
+    if not isinstance(comparisons, Mapping):
+        raise ValueError("Oracle report paired_comparisons must be a mapping")
+    observations = []
+    dimensions = ("overall", "coherence", "analysis_depth", "faithfulness",
+                  "context_retention", "calibration")
+    for pair_name, comparison in sorted(comparisons.items()):
+        if not isinstance(pair_name, str) or not isinstance(comparison, Mapping):
+            raise ValueError("Oracle paired comparison entries must be named mappings")
+        candidate_a = _required_text(comparison.get("candidate_a"), "candidate_a")
+        candidate_b = _required_text(comparison.get("candidate_b"), "candidate_b")
+        if candidate_a == candidate_b:
+            raise ValueError("Oracle comparison candidates must be different")
+        if pair_name != f"{candidate_a} vs {candidate_b}":
+            raise ValueError("Oracle comparison name does not match candidate order")
+        if comparison.get("delta_definition") != (
+            "candidate_a minus candidate_b; positive favors candidate_a"
+        ):
+            raise ValueError("Oracle comparison has an unsupported delta definition")
+        case_count = comparison.get("paired_case_count")
+        if (isinstance(case_count, bool) or not isinstance(case_count, int)
+                or case_count < 0):
+            raise ValueError("paired_case_count must be a non-negative integer")
+        review_count = comparison.get("paired_review_count")
+        if (isinstance(review_count, bool) or not isinstance(review_count, int)
+                or review_count < case_count):
+            raise ValueError("paired_review_count must be an integer at least paired_case_count")
+        per_case = comparison.get("per_case")
+        if not isinstance(per_case, list) or len(per_case) != case_count:
+            raise ValueError("Oracle per_case rows must match paired_case_count")
+        seen_case_ids = set()
+        per_case_values = {dimension: [] for dimension in dimensions}
+        per_case_review_total = 0
+        for row_index, row in enumerate(per_case):
+            if not isinstance(row, Mapping):
+                raise ValueError(f"Oracle per_case row {row_index} must be a mapping")
+            case_id = row.get("case_id")
+            if not isinstance(case_id, str) or not case_id.strip() or case_id in seen_case_ids:
+                raise ValueError("Oracle per_case case IDs must be unique non-empty text")
+            seen_case_ids.add(case_id)
+            row_reviews = row.get("paired_review_count")
+            if (isinstance(row_reviews, bool) or not isinstance(row_reviews, int)
+                    or row_reviews < 1):
+                raise ValueError("Oracle per_case paired_review_count must be positive")
+            per_case_review_total += row_reviews
+            row_deltas = row.get("mean_score_delta")
+            if not isinstance(row_deltas, Mapping):
+                raise ValueError("Oracle per_case mean_score_delta must be a mapping")
+            for dimension in dimensions:
+                value = row_deltas.get(dimension)
+                if (isinstance(value, bool) or not isinstance(value, (int, float))
+                        or not math.isfinite(value) or not -4 <= value <= 4):
+                    raise ValueError(f"Oracle per_case delta for {dimension} must be finite and between -4 and 4")
+                per_case_values[dimension].append(float(value))
+        if per_case_review_total != review_count:
+            raise ValueError("Oracle paired_review_count does not match per_case totals")
+        deltas = comparison.get("mean_score_delta")
+        if not isinstance(deltas, Mapping):
+            raise ValueError("mean_score_delta must be a mapping")
+        selected = {}
+        for dimension in dimensions:
+            value = deltas.get(dimension)
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or not -4 <= value <= 4):
+                raise ValueError(f"Oracle delta for {dimension} must be finite and between -4 and 4")
+            expected = round(sum(per_case_values[dimension]) / case_count, 4) if case_count else 0.0
+            if round(float(value), 4) != expected:
+                raise ValueError(f"Oracle aggregate delta for {dimension} does not match per_case means")
+            if case_count >= minimum_paired_cases and abs(value) >= minimum_absolute_delta:
+                selected[dimension] = round(float(value), 4)
+        if case_count < minimum_paired_cases:
+            continue
+        if selected:
+            observations.append({
+                "comparison": pair_name,
+                "candidate_a": candidate_a,
+                "candidate_b": candidate_b,
+                "paired_case_count": case_count,
+                "deltas": selected,
+                "interpretation": "positive favors candidate_a; negative favors candidate_b",
+            })
+    return {
+        "format": "origin-architect-oracle-advisory",
+        "version": 1,
+        "status": "advisory_only",
+        "minimum_paired_cases": minimum_paired_cases,
+        "minimum_absolute_delta": float(minimum_absolute_delta),
+        "observations": observations,
+        "limitations": [
+            "Human rubric scores are subjective and are not ground-truth correctness labels.",
+            "Only paired comparisons meeting the configured case-count threshold are included.",
+            "The report is a planning hint; host tests and independent evaluation remain authoritative.",
+            "No training data, model-weight update, code adoption, or deployment is performed.",
+        ],
+    }
+
+
 def run_architect_improvement_cycle(
     task: Mapping[str, Any],
     project_files: Mapping[str, str],
@@ -85,6 +224,9 @@ def run_architect_improvement_cycle(
     evaluator: Callable[..., Mapping[str, Any]],
     max_candidates: int = 3,
     timeout_seconds: float = 20.0,
+    experiment_ledger_path: str | None = None,
+    capability_reports: Sequence[Mapping[str, Any]] | None = None,
+    minimum_capability_evidence: int = 3,
 ) -> dict[str, Any]:
     """Plan, implement, and independently evaluate isolated project alternatives.
 
@@ -95,6 +237,22 @@ def run_architect_improvement_cycle(
     evaluator supplies a strictly higher quality_score. Without such a score,
     an already-passing baseline is preserved.
     """
+    if experiment_ledger_path is not None and (not isinstance(experiment_ledger_path, str) or not experiment_ledger_path.strip()):
+        raise ValueError("experiment_ledger_path must be non-empty text when provided")
+    if capability_reports is not None and (
+        isinstance(capability_reports, (str, bytes)) or not isinstance(capability_reports, Sequence)
+    ):
+        raise TypeError("capability_reports must be a sequence of benchmark report mappings")
+    if (isinstance(minimum_capability_evidence, bool)
+            or not isinstance(minimum_capability_evidence, int)
+            or minimum_capability_evidence < 1):
+        raise ValueError("minimum_capability_evidence must be a positive integer")
+    capability_assessment = (
+        assess_architect_capabilities(
+            capability_reports, minimum_evidence=minimum_capability_evidence
+        )
+        if capability_reports else None
+    )
     if not callable(planner) or not callable(implementer) or not callable(evaluator):
         raise TypeError("planner, implementer, and evaluator must be callable")
     if (isinstance(max_candidates, bool) or not isinstance(max_candidates, int)
@@ -112,6 +270,9 @@ def run_architect_improvement_cycle(
     if len(harness_paths) != 1:
         raise ValueError("baseline must contain exactly one host-provided test harness")
     harness_path = harness_paths[0]
+    baseline_source_sha256 = _project_hash(baseline)
+    protected_harness_sha256 = _evidence_hash({harness_path: baseline[harness_path]})
+    task_sha256 = _evidence_hash(normalized_task)
     baseline_result = _evaluation_summary(
         evaluator(language, dict(baseline), timeout_seconds=timeout_seconds),
         "baseline",
@@ -121,7 +282,15 @@ def run_architect_improvement_cycle(
         "version": 1,
         "task_id": normalized_task["id"],
         "language": language,
+        "evidence": {
+            "baseline_source_sha256": baseline_source_sha256,
+            "protected_harness_sha256": protected_harness_sha256,
+            "task_sha256": task_sha256,
+            "candidate_hash_algorithm": "sha256",
+            "candidate_hash_scope": "sorted relative paths and complete UTF-8 source contents, including host test harness",
+        },
         "baseline": baseline_result,
+        "capability_assessment": capability_assessment,
         "plans": [],
         "candidates": [],
         "accepted": False,
@@ -137,7 +306,10 @@ def run_architect_improvement_cycle(
         base_report["stop_reason"] = "baseline_evaluation_unavailable"
         return base_report
 
-    plans = _validate_plans(planner(dict(normalized_task), dict(baseline_result)), max_candidates)
+    planner_context = dict(baseline_result)
+    if capability_assessment is not None:
+        planner_context["capability_assessment"] = capability_assessment
+    plans = _validate_plans(planner(dict(normalized_task), planner_context), max_candidates)
     base_report["plans"] = [
         {"candidate_id": f"candidate-{index + 1}", **plan}
         for index, plan in enumerate(plans)
@@ -145,7 +317,13 @@ def run_architect_improvement_cycle(
     evaluated = []
     for index, plan in enumerate(plans):
         candidate_id = f"candidate-{index + 1}"
-        row: dict[str, Any] = {"candidate_id": candidate_id, "plan_title": plan["title"]}
+        row: dict[str, Any] = {
+            "candidate_id": candidate_id,
+            "plan_title": plan["title"],
+            "plan_sha256": _evidence_hash(plan),
+            "baseline_source_sha256": baseline_source_sha256,
+            "protected_harness_sha256": protected_harness_sha256,
+        }
         try:
             proposed = implementer(
                 dict(plan), dict(baseline), dict(baseline_result), index
@@ -157,6 +335,12 @@ def run_architect_improvement_cycle(
             candidate_files = dict(proposed)
             candidate_files[harness_path] = baseline[harness_path]
             candidate_files = validate_polyglot_project(language, candidate_files)
+            candidate_source_sha256 = _project_hash(candidate_files)
+            row["candidate_source_sha256"] = candidate_source_sha256
+            row["protected_harness_unchanged"] = (
+                _evidence_hash({harness_path: candidate_files[harness_path]})
+                == protected_harness_sha256
+            )
             result = _evaluation_summary(
                 evaluator(language, dict(candidate_files), timeout_seconds=timeout_seconds),
                 candidate_id,
@@ -205,8 +389,15 @@ def run_architect_improvement_cycle(
             )
         _, candidate_id, selected_files, selected_result = selected
         base_report["accepted"] = True
+        selected_row = next(
+            row for row in base_report["candidates"] if row["candidate_id"] == candidate_id
+        )
         base_report["selected_candidate"] = {
             "candidate_id": candidate_id,
+            "candidate_source_sha256": selected_row.get("candidate_source_sha256"),
+            "plan_sha256": selected_row.get("plan_sha256"),
+            "baseline_source_sha256": baseline_source_sha256,
+            "protected_harness_sha256": protected_harness_sha256,
             "evaluation": selected_result,
         }
         base_report["project_files"] = dict(selected_files)
@@ -216,6 +407,81 @@ def run_architect_improvement_cycle(
             "baseline_preserved_no_verified_improvement"
             if baseline_passed else "no_candidate_passed"
         )
+
+    if experiment_ledger_path is not None:
+        selected_id = (
+            base_report.get("selected_candidate", {}).get("candidate_id")
+            if base_report["accepted"] else None
+        )
+        experiment_ids = []
+        for row in base_report["candidates"]:
+            candidate_id = row["candidate_id"]
+            evaluation = row.get("evaluation")
+            was_selected = candidate_id == selected_id
+            if evaluation is None:
+                source = "not_run"
+                passed = None
+                metrics = {}
+                summary = row.get("diagnostic", row.get("status", "Candidate was not evaluated."))
+            else:
+                source = "host_independent"
+                passed = evaluation["passed"]
+                metrics = (
+                    {"quality_score": evaluation["quality_score"]}
+                    if evaluation.get("quality_score") is not None else {}
+                )
+                summary = evaluation.get("diagnostic") or evaluation["status"]
+            infrastructure_unavailable = (
+                evaluation is not None
+                and evaluation.get("status") in _INFRASTRUCTURE_STATES
+            )
+            status = (
+                "accepted" if was_selected
+                else "rejected" if source == "not_run"
+                else "evaluated" if infrastructure_unavailable
+                else "rejected" if passed is False
+                else "evaluated"
+            )
+            reasons = []
+            if status == "rejected":
+                reasons = [str(summary)[:1000] or "Candidate did not pass host evaluation."]
+            candidate_hash = row.get("candidate_source_sha256") or _evidence_hash({
+                "candidate_id": candidate_id,
+                "plan_sha256": row["plan_sha256"],
+                "diagnostic": row.get("diagnostic", ""),
+            })
+            experiment = {
+                "experiment_id": f"architect-{uuid.uuid4().hex}",
+                "component": "architect",
+                "evidence": {
+                    "baseline_sha256": baseline_source_sha256,
+                    "task_sha256": task_sha256,
+                    "evaluation_sha256": _evidence_hash(
+                        evaluation if evaluation is not None else {
+                            "status": row.get("status"),
+                            "diagnostic": row.get("diagnostic", ""),
+                        }
+                    ),
+                    "candidate_sha256": candidate_hash,
+                },
+                "evaluation": {
+                    "source": source,
+                    "passed": passed,
+                    "metrics": metrics,
+                    "summary": str(summary)[:2000],
+                },
+                "status": status,
+                "rejection_reasons": reasons,
+                "human_review_status": "pending",
+            }
+            append_experiment_record(experiment_ledger_path, experiment)
+            experiment_ids.append(experiment["experiment_id"])
+        base_report["experiment_ledger"] = {
+            "path": experiment_ledger_path,
+            "records_written": len(experiment_ids),
+            "experiment_ids": experiment_ids,
+            "evaluation_source": "host_independent_or_not_run",
+        }
     return base_report
 
 
@@ -233,6 +499,10 @@ def create_model_backed_improvement_handler(
     timeout_seconds: float = 20.0,
     generator: Callable[..., str] | None = None,
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
+    oracle_report_provider: Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any] | None] | None = None,
+    capability_reports_provider: Callable[[Mapping[str, Any], Mapping[str, Any]], Sequence[Mapping[str, Any]] | None] | None = None,
+    capability_report_store_path: str | None = None,
+    minimum_capability_evidence: int = 3,
 ) -> Callable[..., dict[str, Any]]:
     """Create an interactive model-backed Architect improvement handler.
 
@@ -251,6 +521,16 @@ def create_model_backed_improvement_handler(
     evaluator = evaluate_polyglot_project_sandboxed if evaluator is None else evaluator
     if not callable(generator) or not callable(evaluator):
         raise TypeError("generator and evaluator must be callable")
+    if oracle_report_provider is not None and not callable(oracle_report_provider):
+        raise TypeError("oracle_report_provider must be callable or None")
+    if capability_reports_provider is not None and not callable(capability_reports_provider):
+        raise TypeError("capability_reports_provider must be callable or None")
+    if capability_report_store_path is not None and (not isinstance(capability_report_store_path, str) or not capability_report_store_path.strip()):
+        raise ValueError("capability_report_store_path must be a non-empty path or None")
+    if (isinstance(minimum_capability_evidence, bool)
+            or not isinstance(minimum_capability_evidence, int)
+            or minimum_capability_evidence < 1):
+        raise ValueError("minimum_capability_evidence must be a positive integer")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be between 1 and 8192")
     if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not isfinite(temperature) or temperature < 0:
@@ -339,6 +619,32 @@ def create_model_backed_improvement_handler(
         baseline_files = dict(raw_starters)
         baseline_files[harness_paths[language_id]] = task["tests"]
         baseline_files = validate_polyglot_project(language_id, baseline_files)
+        oracle_advisory = None
+        if oracle_report_provider is not None:
+            oracle_report = oracle_report_provider(dict(task), dict(baseline_files))
+            if oracle_report is not None:
+                oracle_advisory = build_oracle_improvement_advisory(oracle_report)
+        capability_reports = []
+        capability_trend = None
+        if capability_report_store_path is not None:
+            from .architect_capability_store import (
+                read_host_evaluated_capability_entries,
+                read_host_evaluated_capability_reports,
+            )
+            stored_entries = read_host_evaluated_capability_entries(capability_report_store_path)
+            capability_reports.extend(entry["report"] for entry in stored_entries)
+            capability_trend = analyze_architect_capability_trends(stored_entries)
+        if capability_reports_provider is not None:
+            supplied_reports = capability_reports_provider(dict(task), dict(baseline_files))
+            if supplied_reports is not None and (
+                isinstance(supplied_reports, (str, bytes))
+                or not isinstance(supplied_reports, Sequence)
+            ):
+                raise TypeError("capability_reports_provider must return a sequence or None")
+            if supplied_reports is not None:
+                capability_reports.extend(supplied_reports)
+        if not capability_reports:
+            capability_reports = None
 
         def planner(normalized_task, baseline_result):
             prompt = (
@@ -348,7 +654,12 @@ def create_model_backed_improvement_handler(
                 " objects. Every object must contain exactly these useful fields: "
                 "title, hypothesis, change, expected_benefit, risk, validation_focus.\n"
                 f"Language: {language_id}\nRequirements: {task['prompt']}\n"
-                f"Baseline evaluation: {json.dumps(dict(baseline_result), ensure_ascii=False)}\n"
+                f"Baseline evaluation and capability diagnosis: {json.dumps(dict(baseline_result), ensure_ascii=False)}\n"
+                "Use capability_assessment only as historical diagnostic context. Prioritize repeated, evidenced weaknesses; treat not_evaluated and insufficient_evidence as unknown, never as failures.\n"
+                f"Verified same-task-set capability trend (diagnostic only): {json.dumps(capability_trend, ensure_ascii=False)}\n"
+                "Prioritize verified regressions and recurring weaknesses; never infer progress from different benchmark sets.\n"
+                f"Oracle advisory (planning hints only): {json.dumps(oracle_advisory, ensure_ascii=False)}\n"
+                "Treat Oracle observations as subjective reviewer signals, not correctness labels. Do not claim they prove a change is better.\n"
                 f"Current source files: {json.dumps({k:v for k,v in baseline_files.items() if not k.startswith(TEST_PREFIX)}, ensure_ascii=False)}\n"
                 "Explore materially different approaches. Be conservative about risk and preserve public interfaces."
             )
@@ -375,6 +686,8 @@ def create_model_backed_improvement_handler(
             task, baseline_files, planner=planner, implementer=implementer,
             evaluator=evaluator, max_candidates=max_candidates,
             timeout_seconds=timeout_seconds,
+            capability_reports=capability_reports,
+            minimum_capability_evidence=minimum_capability_evidence,
         )
         visible = {
             path: source for path, source in report["project_files"].items()
@@ -393,6 +706,9 @@ def create_model_backed_improvement_handler(
             "verified": bool(report["accepted"] or report["baseline"]["passed"]),
             "execution_status": report["stop_reason"],
             "improvement": report,
+            "oracle_advisory": oracle_advisory,
+            "capability_assessment": report["capability_assessment"],
+            "capability_trend": capability_trend,
             "project_files": visible,
             "verification_note": "ホスト提供テストと設定済み評価器の範囲に限る結果です。一般的な正しさや安全性は保証しません。",
         }

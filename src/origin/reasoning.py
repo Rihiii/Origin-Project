@@ -40,13 +40,49 @@ def _validate_plan(plan: Any) -> dict[str, Any]:
         allow_empty=False,
     )
     steps = _string_list(plan.get("steps"), "plan.steps", allow_empty=False)
+    hypotheses = _string_list(plan.get("hypotheses", []), "plan.hypotheses")
+    counterexamples = _string_list(plan.get("counterexamples", []), "plan.counterexamples")
+    verification_steps = _string_list(plan.get("verification_steps", []), "plan.verification_steps")
+    for field, items in (("hypotheses", hypotheses), ("counterexamples", counterexamples), ("verification_steps", verification_steps)):
+        if len(items) > 20 or any(len(item) > 2000 for item in items):
+            raise ValueError(f"plan.{field} must contain at most 20 items of at most 2000 characters")
     return {
         "objective": objective,
         "constraints": constraints,
         "unknowns": unknowns,
         "acceptance_criteria": criteria,
         "steps": steps,
+        "hypotheses": hypotheses,
+        "counterexamples": counterexamples,
+        "verification_steps": verification_steps,
     }
+
+
+def _copy_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
+    """Give each callback independent list values so one cannot mutate another's input."""
+    return {
+        "objective": plan["objective"],
+        "constraints": list(plan["constraints"]),
+        "unknowns": list(plan["unknowns"]),
+        "acceptance_criteria": list(plan["acceptance_criteria"]),
+        "steps": list(plan["steps"]),
+        "hypotheses": list(plan.get("hypotheses", [])),
+        "counterexamples": list(plan.get("counterexamples", [])),
+        "verification_steps": list(plan.get("verification_steps", [])),
+    }
+
+
+def _candidate_rank(candidate: Mapping[str, Any]) -> tuple[Any, ...]:
+    """Rank by host evaluation first; reviewer advice is only a final tie-breaker."""
+    evaluation = candidate["evaluation"]
+    review = candidate["review"]
+    return (
+        evaluation["passed"],
+        evaluation["score"],
+        -len(evaluation["issues"]),
+        -len(review["concerns"]),
+        -len(review["suggested_checks"]),
+    )
 
 
 def _validate_candidate(candidate: Any, attempt: int, index: int) -> dict[str, Any]:
@@ -79,14 +115,31 @@ def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
     feedback = evaluation.get("feedback", "")
     if not isinstance(feedback, str):
         raise ValueError("evaluation.feedback must be text")
+    status = _non_empty_text(evaluation.get("status", "unknown"), "evaluation.status")
+    retryable = evaluation.get("retryable", True)
+    if not isinstance(retryable, bool):
+        raise ValueError("evaluation.retryable must be a boolean")
+    diagnosis = evaluation.get("diagnosis")
+    if diagnosis is not None:
+        if not isinstance(diagnosis, Mapping):
+            raise ValueError("evaluation.diagnosis must be a mapping or None")
+        diagnosis = {
+            "failure_class": _non_empty_text(diagnosis.get("failure_class"), "diagnosis.failure_class"),
+            "suspected_root_cause": _non_empty_text(diagnosis.get("suspected_root_cause"), "diagnosis.suspected_root_cause"),
+            "confidence": _non_empty_text(diagnosis.get("confidence"), "diagnosis.confidence"),
+            "supporting_signals": _string_list(diagnosis.get("supporting_signals", []), "diagnosis.supporting_signals"),
+            "recommended_checks": _string_list(diagnosis.get("recommended_checks", []), "diagnosis.recommended_checks"),
+            "is_proven": diagnosis.get("is_proven") is True,
+        }
     return {
         "passed": passed,
         "score": float(score),
         "evidence": evidence,
         "issues": issues,
         "feedback": feedback.strip(),
-        "status": str(evaluation.get("status", "unknown")),
-        "retryable": evaluation.get("retryable", True) is True,
+        "status": status,
+        "retryable": retryable,
+        "diagnosis": diagnosis,
     }
 
 
@@ -186,23 +239,23 @@ class ReasoningEngine:
         planning_context["verified_experiences"] = [
             {
                 "content": item["content"],
-                "tags": item["tags"],
+                "tags": list(item["tags"]),
                 "importance": item["importance"],
-                "metadata": item["metadata"],
+                "metadata": dict(item["metadata"]),
             }
             for item in retrieved_memories
         ]
         plan = _validate_plan(self.planner(problem, planning_context))
         rounds: list[dict[str, Any]] = []
         feedback = ""
-        best: dict[str, Any] | None = None
+        all_candidates: list[dict[str, Any]] = []
         stop_reason = "attempt_limit_reached"
 
         for attempt in range(1, self.max_attempts + 1):
             evaluated: list[dict[str, Any]] = []
             for index in range(self.candidate_count):
                 raw_candidate = self.solver(
-                    problem, dict(plan), index, attempt, feedback
+                    problem, _copy_plan(plan), index, attempt, feedback
                 )
                 candidate = _validate_candidate(raw_candidate, attempt, index)
                 review: dict[str, Any] = {
@@ -213,26 +266,19 @@ class ReasoningEngine:
                     try:
                         review = {
                             **_validate_review(
-                                self.reviewer(problem, dict(plan), dict(candidate))
+                                self.reviewer(problem, _copy_plan(plan), dict(candidate))
                             ),
                             "status": "completed",
                         }
                     except Exception as error:
-                        # Critique is advisory. A reviewer outage must not
-                        # bypass or replace the trusted evaluator.
                         review["status"] = "unavailable"
                         review["error"] = f"{type(error).__name__}: {error}"[:500]
                 evaluation = _validate_evaluation(
-                    self.evaluator(problem, dict(plan), dict(candidate))
+                    self.evaluator(problem, _copy_plan(plan), dict(candidate))
                 )
                 row = {**candidate, "review": review, "evaluation": evaluation}
                 evaluated.append(row)
-                if best is None or (
-                    evaluation["passed"], evaluation["score"]
-                ) > (
-                    best["evaluation"]["passed"], best["evaluation"]["score"]
-                ):
-                    best = row
+                all_candidates.append(row)
 
                 # Infrastructure failures cannot be repaired by generating
                 # more candidates. Stop immediately instead of wasting model
@@ -250,6 +296,7 @@ class ReasoningEngine:
                         "score": row["evaluation"]["score"],
                         "issues": row["evaluation"]["issues"],
                         "evidence": row["evaluation"]["evidence"],
+                        "diagnosis": row["evaluation"]["diagnosis"],
                         "review": row["review"],
                     }
                     for row in evaluated
@@ -289,8 +336,12 @@ class ReasoningEngine:
                     "approach and explicitly address the acceptance criteria."
                 )
 
-        if best is None:
+        if not all_candidates:
             raise RuntimeError("reasoning engine produced no candidates")
+        ranked_candidates = sorted(
+            all_candidates, key=_candidate_rank, reverse=True
+        )
+        best = ranked_candidates[0]
         accepted = (
             best["evaluation"]["passed"]
             and best["evaluation"]["score"] >= self.minimum_score
@@ -315,8 +366,6 @@ class ReasoningEngine:
                 },
             )
         elif self.memory_store is not None:
-            # Failures are retained separately as diagnostics, never retrieved
-            # as verified experience or treated as correct training targets.
             diagnostics = best["evaluation"]["issues"] or [best["evaluation"]["feedback"]]
             diagnostic_text = "; ".join(item for item in diagnostics if item)[:1000]
             if diagnostic_text:
@@ -328,6 +377,20 @@ class ReasoningEngine:
                     metadata={"verification_status": "unverified"},
                 )
 
+        candidate_comparison = [
+            {
+                "rank": rank,
+                "candidate_id": row["candidate_id"],
+                "approach": row["approach"],
+                "evaluator_passed": row["evaluation"]["passed"],
+                "evaluator_score": row["evaluation"]["score"],
+                "evaluator_issue_count": len(row["evaluation"]["issues"]),
+                "reviewer_concern_count": len(row["review"]["concerns"]),
+                "reviewer_suggested_check_count": len(row["review"]["suggested_checks"]),
+                "selected": row is best,
+            }
+            for rank, row in enumerate(ranked_candidates, start=1)
+        ]
         return {
             "format": "origin-reasoning-result",
             "version": 1,
@@ -336,10 +399,14 @@ class ReasoningEngine:
             "selected_candidate": {
                 "candidate_id": best["candidate_id"],
                 "approach": best["approach"],
+                "selection_policy": (
+                    "evaluator_pass_then_score_then_issue_count_then_advisory_review"
+                ),
             },
-            "plan": plan,
-            "evaluation": best["evaluation"],
-            "review": best["review"],
+            "candidate_comparison": candidate_comparison,
+            "plan": _copy_plan(plan),
+            "evaluation": dict(best["evaluation"]),
+            "review": dict(best["review"]),
             "memory": {
                 "enabled": self.memory_store is not None,
                 "retrieved_count": len(retrieved_memories),

@@ -1,0 +1,9 @@
+# READ.ed
+
+MultiHeadSelfAttentionは学習可能なQuery/Key/Value射影と出力射影を持つMulti-Head Self-Attentionです。入力・出力は[sequence_length, model_dimension]。forwardは系列出力とheadごとのAttention重みを返し、causal=Trueで未来位置をマスクします。train_stepは教師系列とのMSEを目的に射影行列を逆伝播で更新します。これは単体Attentionの再構成学習であり、言語モデル全体のnext-token損失ではありません。
+
+主要内部関数: _linearは入力と射影行列の積、_transposeは転置、_matmulは行列積、_validateは次元・数値入力の検証を行います。train_stepは全headの勾配と更新後パラメータ候補を有限値検査してからパラメータ更新を行い、異常勾配や巨大学習率による途中更新・非有限値化を避けます。学習率は有限かつ正である必要があり、損失オーバーフローはFloatingPointErrorになります。
+
+依存: random、math、attention.scaled_dot_product_attention。
+テスト: python -m unittest tests.test_multi_head_attention -v
+注意: Python標準ライブラリによる小規模教育実装です。GPU、分散処理、混合精度は未対応です。

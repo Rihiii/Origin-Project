@@ -1,0 +1,60 @@
+# READ.ed — tests/test_architect_improvement.py
+
+## 役割
+Architect改善サイクルの候補生成・分離・採用判定・失敗時停止などを検証します。
+
+## 検証内容
+- 不合格Baselineから合格候補を選べること。
+- すべての候補が同一の不変Baselineから作られること。
+- 既に合格したBaselineを置き換えるには、ホスト品質スコアの厳密な改善が必要なこと。
+- 評価器結果の不正形式やインフラ障害を安全に扱うこと。
+- テストハーネスを候補側が変更できないこと。
+- モデル自己評価を採用根拠にしないこと。
+
+## 実行方法
+`python -m unittest tests.test_architect_improvement -v`
+
+## 依存関係
+unittestと`src.origin.architect_improvement`。テスト内では評価器・Planner・Implementerを決定的な関数として差し替えます。
+
+## 注意点
+合成課題で制御フローを検証するテストであり、実際のLLMによる改善品質や大規模コードの品質を証明しません。
+
+## Oracle連携テスト
+- 人間レビュー方式、最低ペアケース数、差分閾値、NaN拒否を確認します。
+- モデル駆動Architectの計画プロンプトへOracleの参考情報が渡され、結果が advisory-only として返ることを確認します。
+- 実行: `python -m unittest tests.test_architect_improvement -v`。
+
+## Oracleレポート改ざん・不整合テスト
+- 比較方向の不一致、ケース別と全体平均の不一致を拒否することを確認します。
+- ケース数、レビュー数、ケースIDの一意性、非有限値の検証も回帰テストで確認します。
+
+## 追加の回帰修正
+- 厳密なペア名・delta_definition・ケース別集計検証に合わせ、テスト用Oracleレポートも実際のOracle出力スキーマ（per_case、paired_review_count、delta_definition）に統一します。
+- 低サンプルケースの比較名も候補IDの順序と一致させます。
+
+## 改善証拠フィンガープリントの回帰テスト
+- Baseline・課題・保護ハーネスのSHA-256がレポートに記録されることを確認します。
+- 候補ごとのソースハッシュが異なる変更を識別し、同一ハーネスハッシュを保持することを確認します。
+- 選択候補の証拠ハッシュが候補一覧の対応行と一致することを確認します。
+- 実行: `python -m unittest tests.test_architect_improvement -v`。
+
+
+## Architect実験台帳接続テスト
+- 改善サイクルで採用候補と却下候補が別々のJSONLレコードとして記録されることを検証します。
+- 実装が不正でホスト評価器を実行できない候補は、合否を付けず `not_run` として記録されることを確認します。
+- 実行: `python -m unittest tests.test_architect_improvement -v`。
+
+## 能力診断と改善計画の接続テスト
+- 履歴ベンチマーク診断が改善サイクルのレポートへ添付され、Plannerの入力にも渡ることを検証します。
+- 未評価言語を未評価のまま維持すること、不正な診断入力をPlanner実行前に拒否することを確認します。
+- モデル駆動ハンドラーが履歴診断をPlannerプロンプトへ含めること、Providerの不正設定を拒否することを確認します。
+- 実行: `python -m unittest tests.test_architect_improvement -v`。
+
+- 履歴レポートを渡さない場合でも、最低証拠数の不正値を拒否することを確認します。
+
+
+## 能力診断ストアのテスト
+- 永続化・同一レポート再登録の冪等性・自己申告評価の拒否・内容改ざん検出を確認します。
+- Architectハンドラーが指定ストアから履歴を読み込み、Plannerの診断へ反映することを確認します。
+- 破損JSONLを黙って読み飛ばさず停止することを確認します。

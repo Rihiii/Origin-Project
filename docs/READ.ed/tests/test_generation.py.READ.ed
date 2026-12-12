@@ -1,0 +1,9 @@
+# READ.ed — tests/test_generation.py
+
+Tokenizer-aware生成関数と簡易診断指標を検証します。
+
+確認項目: BPE・文字Tokenizerでの生成、Byte-BPEのUTF-8妥当性、seedによる再現性、短い／長いプロンプト、temperature・top_k・token数・語彙不一致の入力検証、反復率・置換文字・空文字の診断。
+
+実行: python -m unittest tests.test_generation -v
+依存: unittest、BPETokenizer、CharacterTokenizer、ByteBPETokenizer、TransformerLanguageModel、generation。
+注意: 診断値の正しさを確認するテストであり、生成内容の意味的品質を測るものではありません。

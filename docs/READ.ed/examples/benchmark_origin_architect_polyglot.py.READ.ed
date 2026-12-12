@@ -1,0 +1,18 @@
+# READ.ed — examples/benchmark_origin_architect_polyglot.py
+
+## 役割
+PyTorchチェックポイントをPython・Java・C#・C++の保留課題で評価するCLIです。
+
+## 主な引数
+- `--checkpoint`, `--tasks`, `--split`: モデル・JSONL課題・validation/test分割。
+- `--output`, `--generated-solutions-output`: 評価レポートと生成ソースの出力先。
+- `--capability-history`: 完了したホスト評価結果を追加するJSONL履歴（任意）。
+- `--evaluator-id`: 履歴保存時の評価器識別ラベル。履歴パス指定時は必須。
+
+## 安全・信頼境界
+- 評価完了フラグがtrueのレポートだけを履歴へ登録します。
+- ストア側で形式検証と診断用データの最小化を行い、生成ソースや生ログは履歴に保存しません。
+- evaluator-idは呼び出し元の申告ラベルであり、署名認証ではありません。
+
+## 実行
+`python examples/benchmark_origin_architect_polyglot.py --help`

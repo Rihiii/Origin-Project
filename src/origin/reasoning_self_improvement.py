@@ -46,9 +46,11 @@ def _review_signals(
 
 
 def _write_proposals(records: list[dict[str, Any]], path: str | Path) -> Path:
+    """Persist proposals idempotently while rejecting identity/content collisions."""
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     existing: list[dict[str, Any]] = []
+    known: dict[str, str] = {}
     if destination.exists():
         for line_number, line in enumerate(destination.read_text(encoding="utf-8").splitlines(), 1):
             if not line.strip():
@@ -59,12 +61,32 @@ def _write_proposals(records: list[dict[str, Any]], path: str | Path) -> Path:
                 raise ValueError(f"invalid proposal JSONL at line {line_number}") from error
             if not isinstance(record, dict):
                 raise ValueError(f"proposal JSONL line {line_number} must be an object")
+            proposal_id = record.get("proposal_id")
+            if not isinstance(proposal_id, str) or not proposal_id.strip():
+                raise ValueError(f"proposal JSONL line {line_number} requires a non-empty proposal_id")
+            if proposal_id in known:
+                raise ValueError(f"duplicate proposal_id in existing store: {proposal_id}")
+            known[proposal_id] = _canonical_hash(record)
             existing.append(record)
-    known = {item.get("proposal_id") for item in existing}
+
+    new_ids: set[str] = set()
     for record in records:
-        if record["proposal_id"] not in known:
-            existing.append(record)
-            known.add(record["proposal_id"])
+        proposal_id = record.get("proposal_id")
+        if not isinstance(proposal_id, str) or not proposal_id.strip():
+            raise ValueError("new proposal requires a non-empty proposal_id")
+        fingerprint = _canonical_hash(record)
+        if proposal_id in known:
+            if known[proposal_id] != fingerprint:
+                raise ValueError(
+                    f"proposal_id collision: stored content differs for {proposal_id}"
+                )
+            continue
+        if proposal_id in new_ids:
+            raise ValueError(f"duplicate proposal_id in current batch: {proposal_id}")
+        existing.append(record)
+        known[proposal_id] = fingerprint
+        new_ids.add(proposal_id)
+
     temporary = destination.with_suffix(destination.suffix + ".tmp")
     temporary.write_text(
         "".join(json.dumps(item, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n"
@@ -226,5 +248,6 @@ def run_reasoning_improvement_cycle(
             "Only exact-match results on the frozen validation task set are used by this gate.",
             "An eligible proposal still requires human review, a separate untouched test run, and explicit deployment.",
             "Reviewer feedback is advisory and is never treated as a verified answer or training label.",
+            "The proposal store rejects duplicate IDs and refuses to overwrite a stored ID with different content.",
         ],
     }
