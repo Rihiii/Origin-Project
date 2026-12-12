@@ -14,7 +14,7 @@
 
 task_type は explanation / comparison / procedure / math / programming / debugging / structured_output / counterexample のいずれか。
 
-verification.method は exact_match / numeric_tolerance / numeric_steps / json_value / python_ast / code_tests / not_machine_verifiable のいずれか。numeric_steps は expected.steps（重複しない name と有限の value の配列）および expected.final を要求し、任意の非負 tolerance を指定できる。機械検証可能とする場合は expected を必須とし、numeric_tolerance には0以上の tolerance、code_tests には1件以上の tests を要求する。
+verification.method は exact_match / numeric_tolerance / numeric_steps / logic_entailment / json_value / python_ast / code_tests / not_machine_verifiable のいずれか。numeric_steps は expected.steps（重複しない name と有限の value の配列）および expected.final を要求し、任意の非負 tolerance を指定できる。logic_entailment は expected.premises と expected.conclusion に命題式を指定し、and / or / not と真偽値定数だけを許可したASTを最大12変数（最大4096割当）で全探索し、前提をすべて満たす割当で結論が偽にならないかを検査する。候補出力は {"entailed": true|false}。機械検証可能とする場合は expected を必須とし、numeric_tolerance には0以上の tolerance、code_tests には1件以上の tests を要求する。
 
 ## 出典とレビュー状態
 
@@ -26,7 +26,7 @@ review_status は synthetic_draft_requires_human_review または reviewed_by_hu
 
 `examples/validate_architect_taskbench.py` はJSONLの構造、ID重複、検証メタデータ、回答文字列の完全一致再利用率を検査する。既定の再利用率上限は25%。この閾値はデータの多様性に関する構造ゲートであり、回答品質の合格点ではない。
 
-この検査は意味的な重複、言い換え、事実の正しさ、コードの安全性、日本語の自然さを評価しない。numeric_steps は宣言された数値の一致のみを検査し、式の妥当性や数学的推論そのものを証明しない。expected値が存在しても、その値自体が正しいとは限らない。コードテストは後続の専用サンドボックスで実行する必要があり、このバリデーターは任意コードを実行しない。
+この検査は意味的な重複、言い換え、事実の正しさ、コードの安全性、日本語の自然さを評価しない。numeric_steps は宣言された数値の一致のみを検査し、式の妥当性や数学的推論そのものを証明しない。logic_entailment は限定された古典命題論理の意味論だけを検証し、自然言語の理解、因果関係、常識推論、述語論理を評価しない。expected値が存在しても、その値自体が正しいとは限らない。コードテストは後続の専用サンドボックスで実行する必要があり、このバリデーターは任意コードを実行しない。
 
 ## 安全分類
 
