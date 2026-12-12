@@ -45,6 +45,61 @@ def classify_failure(diagnostic: str) -> str:
     return "unclassified"
 
 
+_DIAGNOSIS_ROOTS = {
+    "syntax": "構文またはパーサー規則との不一致が疑われます。",
+    "missing_symbol": "名前解決・宣言・import・リンク定義の不足が疑われます。",
+    "type_mismatch": "公開インターフェース間の型または変換の不一致が疑われます。",
+    "behavior_mismatch": "仕様の解釈、境界条件、分岐処理の不一致が疑われます。",
+    "runtime_error": "実行時の状態、範囲、null、安全なオブジェクト寿命の問題が疑われます。",
+    "performance_or_timeout": "計算量、反復処理、または実行時間制限が原因の可能性があります。",
+    "build_configuration": "言語バージョン、entry point、ファイル構成、ビルド設定の不一致が疑われます。",
+    "unclassified": "診断情報だけでは原因を分類できません。追加の再現情報が必要です。",
+}
+_DIAGNOSIS_CHECKS = {
+    "syntax": ["最初に報告された構文エラーを確認する", "最小修正後に同じビルドを再実行する"],
+    "missing_symbol": ["識別子の宣言・綴り・スコープを確認する", "import・namespace・リンク対象を確認する"],
+    "type_mismatch": ["入力・戻り値・中間値の型を追跡する", "仕様で許可された安全な変換だけを行う"],
+    "behavior_mismatch": ["期待値と実測値の差を再現する", "境界値と各分岐を独立して検証する"],
+    "runtime_error": ["失敗した操作の直前の状態を記録する", "null・index・寿命・境界条件を確認する"],
+    "performance_or_timeout": ["入力規模と実行時間を測定する", "計算量と重複処理を確認する"],
+    "build_configuration": ["使用言語・コンパイラのバージョンを確認する", "entry pointとビルド対象ファイルを確認する"],
+    "unclassified": ["失敗を最小入力で再現する", "追加の安全な診断ログを取得して再評価する"],
+}
+
+
+def diagnose_failure(diagnostic: str, *, status: str | None = None) -> dict[str, Any]:
+    """Return a bounded root-cause hypothesis, never a claim of proven cause."""
+    if not isinstance(diagnostic, str):
+        raise TypeError("diagnostic must be text")
+    if status is not None and not isinstance(status, str):
+        raise TypeError("status must be text or None")
+    failure_class = classify_failure(diagnostic)
+    if status == "sandbox_unavailable":
+        failure_class = "infrastructure_unavailable"
+    elif status in {"timeout", "resource_limit_or_timeout"}:
+        failure_class = "performance_or_timeout"
+    lowered = diagnostic.casefold()
+    signals = [
+        token for token in (
+            "syntaxerror", "syntax error", "cannot find symbol", "undefined reference",
+            "typeerror", "incompatible types", "assertionerror", "assertion failed",
+            "expected", "actual", "indexerror", "segmentation fault", "timeout",
+            "timed out", "compiler", "unresolved external",
+        ) if token in lowered
+    ]
+    if status and status not in {"passed", "unknown"}:
+        signals.insert(0, "status=" + status[:80])
+    confidence = "medium" if len(signals) >= 2 else "low" if signals else "insufficient"
+    return {
+        "failure_class": failure_class,
+        "suspected_root_cause": _DIAGNOSIS_ROOTS.get(failure_class, "評価基盤の障害が疑われます。"),
+        "confidence": confidence,
+        "supporting_signals": signals[:8],
+        "recommended_checks": _DIAGNOSIS_CHECKS.get(failure_class, _DIAGNOSIS_CHECKS["unclassified"])[:4],
+        "is_proven": False,
+    }
+
+
 _STRATEGIES = {
     "syntax": "Check parser/compiler diagnostics first; make the smallest syntax correction, then recompile.",
     "missing_symbol": "Check declarations, spelling, imports, namespaces, and linker-visible definitions before changing the algorithm.",

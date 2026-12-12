@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.origin.architect_lessons import ArchitectLessonStore, classify_failure
+from src.origin.architect_lessons import ArchitectLessonStore, classify_failure, diagnose_failure
 
 
 class ArchitectLessonStoreTests(unittest.TestCase):
@@ -88,6 +88,24 @@ class ArchitectLessonStoreTests(unittest.TestCase):
             self.assertEqual(store.retrieve_for_task(
                 language="java", category="fundamentals"
             ), [])
+
+    def test_failure_diagnosis_is_a_hypothesis_not_proof(self):
+        diagnosis = diagnose_failure(
+            "AssertionError: expected 4 actual 5; test failed",
+            status="compile_or_test_failed",
+        )
+        self.assertEqual(diagnosis["failure_class"], "behavior_mismatch")
+        self.assertEqual(diagnosis["confidence"], "medium")
+        self.assertTrue(diagnosis["supporting_signals"])
+        self.assertTrue(diagnosis["recommended_checks"])
+        self.assertFalse(diagnosis["is_proven"])
+
+    def test_infrastructure_status_overrides_textual_guess(self):
+        diagnosis = diagnose_failure(
+            "SyntaxError in generated output", status="sandbox_unavailable"
+        )
+        self.assertEqual(diagnosis["failure_class"], "infrastructure_unavailable")
+        self.assertEqual(diagnosis["confidence"], "low")
 
     def test_failure_classifier_covers_common_classes(self):
         self.assertEqual(classify_failure("SyntaxError: invalid syntax"), "syntax")
