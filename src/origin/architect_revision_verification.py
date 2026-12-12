@@ -6,11 +6,14 @@ identity. The coordinator binds adapter output to the candidate and case.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from .architect_principle_review import compare_principle_revision_candidates
+from .polyglot_runner import evaluate_polyglot_project_sandboxed, normalize_language, validate_polyglot_project
 
 _HEX = re.compile(r"^[0-9a-f]{64}$")
 _ALLOWED_STATUSES = {"supports", "counterexample_found", "inconclusive"}
@@ -153,3 +156,76 @@ def run_principle_revision_verification(
             "independence, fresh test definitions, sandbox isolation, and execution timeouts."
         ),
     }
+
+
+def create_polyglot_revision_adapter(
+    task_materializer: Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]],
+    *,
+    evaluator: Callable[..., Mapping[str, Any]] = evaluate_polyglot_project_sandboxed,
+    result_classifier: Callable[[Mapping[str, Any]], str] | None = None,
+    timeout_seconds: float = 20.0,
+) -> Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]]:
+    """Build an adapter using the existing Docker-backed four-language runner.
+
+    The trusted materializer returns {"files": {path: source}} containing the
+    candidate project and its language-specific test harness. The task digest
+    covers the case and test harness, not candidate implementation source.
+    Build/test failures default to inconclusive, never to a claimed counterexample.
+    """
+    if not callable(task_materializer) or not callable(evaluator):
+        raise TypeError("task_materializer and evaluator must be callable")
+    if result_classifier is not None and not callable(result_classifier):
+        raise TypeError("result_classifier must be callable")
+    if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or not 0 < timeout_seconds <= 30:
+        raise ValueError("timeout_seconds must be between 0 and 30 seconds")
+
+    test_paths = {
+        "python": "__origin_tests__/test_project.py",
+        "java": "__origin_tests__/OriginTests.java",
+        "csharp": "__origin_tests__/OriginTests.cs",
+        "cpp": "__origin_tests__/origin_tests.cpp",
+    }
+
+    def adapter(candidate: Mapping[str, Any], case: Mapping[str, Any]) -> dict[str, Any]:
+        language = normalize_language(case.get("language"))
+        materialized = task_materializer(candidate, case)
+        if not isinstance(materialized, Mapping) or not isinstance(materialized.get("files"), Mapping):
+            raise ValueError("task materializer must return a files mapping")
+        files = validate_polyglot_project(language, materialized["files"])
+        test_path = test_paths[language]
+        manifest = {
+            "format": "origin-architect-revision-test-set",
+            "version": 1,
+            "language": language,
+            "case_id": case.get("case_id"),
+            "evaluation_split": case.get("evaluation_split"),
+            "polarity": case.get("polarity"),
+            "test_path": test_path,
+            "test_source": files[test_path],
+        }
+        canonical = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        task_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        execution = evaluator(language, files, timeout_seconds=timeout_seconds)
+        if not isinstance(execution, Mapping):
+            raise ValueError("polyglot evaluator must return a mapping")
+        if result_classifier is None:
+            status = "supports" if execution.get("status") == "passed" and execution.get("passed") is True else "inconclusive"
+        else:
+            status = result_classifier(execution)
+        if not isinstance(status, str) or status not in _ALLOWED_STATUSES:
+            raise ValueError("result classifier returned an unsupported status")
+        result_payload = {
+            "language": language,
+            "status": execution.get("status"),
+            "passed": execution.get("passed"),
+            "return_code": execution.get("return_code"),
+            "stdout": execution.get("stdout", ""),
+            "stderr": execution.get("stderr", ""),
+            "classified_status": status,
+        }
+        result_digest = hashlib.sha256(
+            json.dumps(result_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        return {"status": status, "task_set_sha256": task_digest, "result_digest": result_digest}
+
+    return adapter
