@@ -160,6 +160,105 @@ def run_principle_revision_verification(
     }
 
 
+def create_revision_specification_builder(
+    specification_generator: Callable[[Mapping[str, Any], str], Mapping[str, Any]],
+) -> Callable[[Mapping[str, Any], str], dict[str, Any]]:
+    """Build a structured, unverified implementation specification for a revision.
+
+    The injected backend must return explicit requirements. This boundary checks
+    completeness and candidate/case binding; it does not establish correctness.
+    """
+    required_text_lists = (
+        "objective", "affected_files", "target_symbols", "preconditions",
+        "postconditions", "constraints",
+    )
+
+    if not callable(specification_generator):
+        raise TypeError("specification_generator must be callable")
+
+    def build(candidate: Mapping[str, Any], raw_language: str) -> dict[str, Any]:
+        if not isinstance(candidate, Mapping):
+            raise TypeError("candidate must be a mapping")
+        candidate_id = candidate.get("candidate_id")
+        if not isinstance(candidate_id, str) or not candidate_id.strip():
+            raise ValueError("candidate_id must be non-empty text")
+        if candidate.get("is_verified") is not False:
+            raise ValueError("only explicitly unverified proposals may be specified")
+        if candidate.get("automatic_execution") is not False:
+            raise ValueError("automatic execution must remain disabled")
+        language = normalize_language(raw_language)
+        validation_cases = candidate.get("validation_cases")
+        if not isinstance(validation_cases, list) or not validation_cases:
+            raise ValueError("candidate must declare validation cases")
+        matching_cases = [
+            item for item in validation_cases
+            if isinstance(item, Mapping) and item.get("language") == language
+        ]
+        if not matching_cases:
+            raise ValueError("candidate has no validation cases for the requested language")
+        case_ids = [item.get("case_id") for item in matching_cases]
+        if any(not isinstance(item, str) or not item.strip() for item in case_ids):
+            raise ValueError("candidate validation case IDs are invalid")
+        if len(set(case_ids)) != len(case_ids):
+            raise ValueError("candidate validation case IDs must be unique")
+
+        raw_spec = specification_generator(candidate, language)
+        if not isinstance(raw_spec, Mapping):
+            raise ValueError("specification generator must return a mapping")
+        if raw_spec.get("candidate_id") != candidate_id:
+            raise ValueError("specification candidate_id does not match the proposal")
+        if normalize_language(raw_spec.get("language")) != language:
+            raise ValueError("specification language does not match the requested language")
+
+        normalized: dict[str, Any] = {
+            "candidate_id": candidate_id,
+            "language": language,
+        }
+        for field in required_text_lists:
+            value = raw_spec.get(field)
+            if isinstance(value, str):
+                values = [value]
+            elif isinstance(value, list):
+                values = value
+            else:
+                raise ValueError(f"specification {field} must be non-empty text or a text list")
+            if not values or any(not isinstance(item, str) or not item.strip() for item in values):
+                raise ValueError(f"specification {field} must contain non-empty text")
+            normalized[field] = list(dict.fromkeys(item.strip() for item in values))
+
+        declared_case_ids = raw_spec.get("validation_case_ids")
+        if not isinstance(declared_case_ids, list) or not declared_case_ids:
+            raise ValueError("specification validation_case_ids must be a non-empty list")
+        if any(not isinstance(item, str) or not item for item in declared_case_ids):
+            raise ValueError("specification validation_case_ids are invalid")
+        if len(set(declared_case_ids)) != len(declared_case_ids):
+            raise ValueError("specification validation_case_ids must be unique")
+        if set(declared_case_ids) != set(case_ids):
+            raise ValueError("specification validation cases do not match the candidate")
+        normalized["validation_case_ids"] = sorted(declared_case_ids)
+
+        assumptions = raw_spec.get("unresolved_assumptions", [])
+        if not isinstance(assumptions, list) or any(
+            not isinstance(item, str) or not item.strip() for item in assumptions
+        ):
+            raise ValueError("specification unresolved_assumptions must be a text list")
+        normalized["unresolved_assumptions"] = list(dict.fromkeys(
+            item.strip() for item in assumptions
+        ))
+        canonical = json.dumps(
+            normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        return {
+            **normalized,
+            "specification_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+            "specification_status": "proposed_unverified",
+            "execution_authorized": False,
+            "automatic_knowledge_promotion": False,
+        }
+
+    return build
+
+
 def create_revision_artifact_builder(
     artifact_generator: Callable[[Mapping[str, Any], str], Mapping[str, str]],
     *,
