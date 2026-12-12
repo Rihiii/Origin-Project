@@ -257,7 +257,28 @@ def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tupl
             return False, f"invalid finite predicate model: {error}"
         if not isinstance(observed, dict) or not isinstance(observed.get("entailed"), bool):
             return False, "candidate output must contain boolean entailed"
-        return observed["entailed"] is expected_entailment, "finite-domain predicate entailment"
+        if observed["entailed"] is not expected_entailment:
+            return False, "incorrect finite-model entailment result"
+        candidate_model = observed.get("counterexample")
+        if expected_entailment:
+            if candidate_model is not None:
+                return False, "counterexample must be null when the supplied interpretation satisfies the conclusion"
+            return True, "finite-interpretation entailment; no countermodel required"
+        if not isinstance(candidate_model, dict) or set(candidate_model) != {"domain", "predicates"}:
+            return False, "non-entailment requires a counterexample with domain and predicates"
+        try:
+            countermodel_spec = {
+                "domain": candidate_model["domain"],
+                "predicates": candidate_model["predicates"],
+                "premises": expected["premises"],
+                "conclusion": expected["conclusion"],
+            }
+            countermodel_valid = not _predicate_entails(countermodel_spec)
+        except (ValueError, TypeError, KeyError) as error:
+            return False, f"invalid predicate countermodel: {error}"
+        if not countermodel_valid:
+            return False, "countermodel must satisfy every premise and falsify the conclusion"
+        return True, "valid finite countermodel satisfies premises and falsifies conclusion"
     if method == "python_ast":
         try:
             tree = ast.parse(actual)
