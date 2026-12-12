@@ -179,6 +179,7 @@ def _logic_implication_parts(tree):
 
 
 def _verify_logic_proof(expected, observed):
+    """Verify a bounded propositional proof trace with scoped assumptions."""
     if not isinstance(expected, dict) or not isinstance(expected.get("premises"), list) or not expected["premises"]:
         return False, "proof specification requires non-empty premises"
     if not isinstance(expected.get("conclusion"), str):
@@ -190,31 +191,74 @@ def _verify_logic_proof(expected, observed):
         target = _logic_tree(expected["conclusion"])[0]
     except (ValueError, SyntaxError, TypeError) as error:
         return False, f"invalid proof specification: {error}"
+
     known = {}
+    active_scopes = []
+    scope_assumptions = {}
+    closed_scopes = set()
+
+    def visible(entry):
+        path = entry["scope_path"]
+        return len(path) <= len(active_scopes) and active_scopes[:len(path)] == list(path)
+
     for position, step in enumerate(observed["steps"]):
         if not isinstance(step, dict) or not isinstance(step.get("id"), str) or not step["id"].strip():
             return False, f"step {position} requires a non-empty id"
-        if step["id"] in known:
+        step_id = step["id"]
+        if step_id in known:
             return False, "duplicate proof step id"
         if not isinstance(step.get("formula"), str):
-            return False, f"step {step['id']} requires a formula"
+            return False, f"step {step_id} requires a formula"
         try:
             formula = _logic_tree(step["formula"])[0]
         except (ValueError, SyntaxError, TypeError) as error:
-            return False, f"invalid formula in step {step['id']}: {error}"
+            return False, f"invalid formula in step {step_id}: {error}"
+
         rule = step.get("rule")
         refs = step.get("from")
         if not isinstance(refs, list) or any(not isinstance(item, str) for item in refs):
-            return False, f"step {step['id']} requires a from list"
+            return False, f"step {step_id} requires a from list"
         if len(set(refs)) != len(refs) or any(item not in known for item in refs):
-            return False, f"step {step['id']} references duplicate or unavailable earlier steps"
-        sources = [known[item] for item in refs]
+            return False, f"step {step_id} references duplicate or unavailable earlier steps"
+        if any(not visible(known[item]) for item in refs):
+            return False, f"step {step_id} references a line outside the active assumption scopes"
+        sources = [known[item]["formula"] for item in refs]
         valid = False
+
         if rule == "premise":
             index = step.get("premise_index")
             valid = (not refs and isinstance(index, int) and not isinstance(index, bool)
                      and 0 <= index < len(premises)
                      and _logic_canonical(formula) == _logic_canonical(premises[index]))
+        elif rule == "assumption":
+            scope_id = step.get("scope")
+            valid = (not refs and isinstance(scope_id, str) and bool(scope_id.strip())
+                     and scope_id not in scope_assumptions and scope_id not in closed_scopes)
+            if valid:
+                active_scopes.append(scope_id)
+                scope_assumptions[scope_id] = {
+                    "step_id": step_id,
+                    "formula": formula,
+                }
+        elif rule == "implication_intro":
+            scope_id = active_scopes[-1] if active_scopes else None
+            discharge_id = step.get("discharge")
+            valid = (len(sources) == 1 and isinstance(discharge_id, str)
+                     and scope_id is not None
+                     and scope_assumptions[scope_id]["step_id"] == discharge_id)
+            if valid:
+                parts = _logic_implication_parts(formula)
+                valid = (parts is not None
+                         and _logic_canonical(parts[0]) == _logic_canonical(scope_assumptions[scope_id]["formula"])
+                         and _logic_canonical(parts[1]) == _logic_canonical(sources[0]))
+            if valid:
+                active_scopes.pop()
+                closed_scopes.add(scope_id)
+                known[step_id] = {
+                    "formula": formula,
+                    "scope_path": tuple(active_scopes),
+                }
+                continue
         elif rule == "and_intro" and len(sources) >= 2:
             node = formula.body if isinstance(formula, ast.Expression) else formula
             valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
@@ -244,13 +288,19 @@ def _verify_logic_proof(expected, observed):
                              and _logic_canonical(formula_node.operand) == _logic_canonical(antecedent))
                 if valid:
                     break
-        if not valid:
-            return False, f"invalid application of rule {rule!r} at step {step['id']}"
-        known[step["id"]] = formula
-    if _logic_canonical(known[observed["steps"][-1]["id"]]) != _logic_canonical(target):
-        return False, "last proof step does not derive the required conclusion"
-    return True, "proof steps verified with bounded propositional inference rules"
 
+        if not valid:
+            return False, f"invalid application of rule {rule!r} at step {step_id}"
+        known[step_id] = {
+            "formula": formula,
+            "scope_path": tuple(active_scopes),
+        }
+
+    if active_scopes:
+        return False, "proof ended with an undisclosed assumption scope"
+    if _logic_canonical(known[observed["steps"][-1]["id"]]["formula"]) != _logic_canonical(target):
+        return False, "last proof step does not derive the required conclusion"
+    return True, "proof steps verified with bounded propositional rules and assumption discharge"
 
 def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tuple[bool | None, str]:
     if method == "exact_match":
