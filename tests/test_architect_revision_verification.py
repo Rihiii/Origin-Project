@@ -46,6 +46,35 @@ def adapter_result(status="supports", task_set="fixed"):
 
 
 class ArchitectRevisionVerificationTests(unittest.TestCase):
+    def test_evaluation_budget_is_checked_before_any_adapter_runs(self):
+        calls = []
+        def adapter(_candidate, _case):
+            calls.append(True)
+            return adapter_result()
+        with self.assertRaisesRegex(ValueError, "planned evaluation count"):
+            run_principle_revision_verification(
+                [candidate()], {"host-A": adapter, "host-B": adapter}, max_evaluations=3
+            )
+        self.assertEqual(calls, [])
+
+    def test_candidate_case_and_evaluator_limits_fail_closed(self):
+        item = candidate()
+        item["validation_cases"] = item["validation_cases"] * 11
+        with self.assertRaisesRegex(ValueError, "validation cases per candidate"):
+            run_principle_revision_verification([item], {})
+        with self.assertRaisesRegex(ValueError, "configured evaluators"):
+            run_principle_revision_verification(
+                [candidate()],
+                {f"host-{index}": (lambda *_: adapter_result()) for index in range(11)},
+            )
+
+    def test_feedback_iterations_enforces_initial_candidate_budget(self):
+        with self.assertRaisesRegex(ValueError, "initial candidates"):
+            run_architect_revision_feedback_iterations(
+                [candidate(), dict(candidate(), candidate_id="candidate-002")],
+                lambda *_: {}, {}, lambda *_: [], max_total_candidates=1,
+            )
+
     def test_candidate_provider_discovers_only_challenged_principles(self):
         class Lessons:
             def propose_principle_challenges(self, *, max_tasks):

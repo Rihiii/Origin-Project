@@ -18,11 +18,16 @@ from .polyglot_runner import evaluate_polyglot_project_sandboxed, normalize_lang
 _HEX = re.compile(r"^[0-9a-f]{64}$")
 _ALLOWED_STATUSES = {"supports", "counterexample_found", "inconclusive"}
 _REQUIRED_SPLIT = "principle_revision_validation"
+_MAX_REVISION_CANDIDATES = 32
+_MAX_VALIDATION_CASES_PER_CANDIDATE = 20
+_MAX_CONFIGURED_EVALUATORS = 10
 
 
 def _validate_candidates(candidates: list[Mapping[str, Any]]) -> None:
     if not isinstance(candidates, list):
         raise TypeError("candidates must be a list")
+    if len(candidates) > _MAX_REVISION_CANDIDATES:
+        raise ValueError(f"candidate count must not exceed {_MAX_REVISION_CANDIDATES}")
     seen: set[str] = set()
     for candidate in candidates:
         if not isinstance(candidate, Mapping):
@@ -44,6 +49,10 @@ def _validate_candidates(candidates: list[Mapping[str, Any]]) -> None:
             raise ValueError("candidate is not a proposed_unverified revision")
         if not isinstance(cases, list) or not cases:
             raise ValueError("candidate must define validation cases")
+        if len(cases) > _MAX_VALIDATION_CASES_PER_CANDIDATE:
+            raise ValueError(
+                f"validation cases per candidate must not exceed {_MAX_VALIDATION_CASES_PER_CANDIDATE}"
+            )
         case_keys: set[tuple[str, str, str]] = set()
         for case in cases:
             if not isinstance(case, Mapping):
@@ -134,6 +143,7 @@ def run_principle_revision_verification(
     evaluators: Mapping[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]]],
     *,
     min_independent_evaluators: int = 2,
+    max_evaluations: int = 400,
 ) -> dict[str, Any]:
     """Run explicitly requested candidate cases through configured host adapters.
 
@@ -148,6 +158,8 @@ def run_principle_revision_verification(
     _validate_candidates(candidates)
     if isinstance(min_independent_evaluators, bool) or not isinstance(min_independent_evaluators, int) or not 2 <= min_independent_evaluators <= 10:
         raise ValueError("min_independent_evaluators must be between 2 and 10")
+    if isinstance(max_evaluations, bool) or not isinstance(max_evaluations, int) or not 1 <= max_evaluations <= 10_000:
+        raise ValueError("max_evaluations must be between 1 and 10000")
 
     configured: list[tuple[str, Callable[..., Any]]] = []
     for evaluator_id, adapter in evaluators.items():
@@ -156,6 +168,11 @@ def run_principle_revision_verification(
         if not callable(adapter):
             raise TypeError(f"adapter for {evaluator_id!r} must be callable")
         configured.append((evaluator_id, adapter))
+    if len(configured) > _MAX_CONFIGURED_EVALUATORS:
+        raise ValueError(f"configured evaluators must not exceed {_MAX_CONFIGURED_EVALUATORS}")
+    planned_evaluations = sum(len(item["validation_cases"]) for item in candidates) * len(configured)
+    if planned_evaluations > max_evaluations:
+        raise ValueError("planned evaluation count exceeds max_evaluations")
 
     evaluations: list[dict[str, Any]] = []
     adapter_errors: list[dict[str, str]] = []
@@ -213,6 +230,8 @@ def run_principle_revision_verification(
         "execution_mode": "explicit_adapter_invocation",
         "candidate_count": len(candidates),
         "configured_evaluator_count": len(configured),
+        "planned_evaluation_count": planned_evaluations,
+        "max_evaluations": max_evaluations,
         "evaluation_count": len(evaluations),
         "adapter_error_count": len(adapter_errors),
         "evaluations": evaluations,
@@ -779,6 +798,7 @@ def run_architect_revision_feedback_iterations(
     max_revision_rounds: int = 1,
     max_followups_per_candidate: int = 2,
     min_independent_evaluators: int = 2,
+    max_total_candidates: int = 32,
 ) -> dict[str, Any]:
     """Run bounded generate/evaluate/revise cycles from observed counterexamples.
 
@@ -793,7 +813,11 @@ def run_architect_revision_feedback_iterations(
         raise ValueError("max_revision_rounds must be between 0 and 3")
     if isinstance(max_followups_per_candidate, bool) or not isinstance(max_followups_per_candidate, int) or not 1 <= max_followups_per_candidate <= 3:
         raise ValueError("max_followups_per_candidate must be between 1 and 3")
+    if isinstance(max_total_candidates, bool) or not isinstance(max_total_candidates, int) or not 1 <= max_total_candidates <= _MAX_REVISION_CANDIDATES:
+        raise ValueError(f"max_total_candidates must be between 1 and {_MAX_REVISION_CANDIDATES}")
     _validate_candidates(candidates)
+    if len(candidates) > max_total_candidates:
+        raise ValueError("initial candidates exceed max_total_candidates")
 
     import copy
 
@@ -856,6 +880,8 @@ def run_architect_revision_feedback_iterations(
                     child["revision_round"] = round_number + 1
                     child["revision_evidence_digests"] = evidence_digests
                     staged.append(child)
+                if len(known_ids) + len(staged) > max_total_candidates:
+                    raise ValueError("global revision candidate budget exceeded")
                 for child in staged:
                     known_ids.add(child["candidate_id"])
                     followups.append(child)
@@ -879,6 +905,8 @@ def run_architect_revision_feedback_iterations(
         "format": "origin-architect-revision-feedback-iterations",
         "version": 1,
         "round_count": len(rounds),
+        "max_total_candidates": max_total_candidates,
+        "candidate_count_total": len(known_ids),
         "rounds": rounds,
         "candidate_status": all_statuses,
         "candidate_lineage": lineage,
