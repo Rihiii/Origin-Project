@@ -724,8 +724,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         ]}
         nested_proof = {"steps": [
             {"id": "e", "formula": existential, "rule": "premise", "premise_index": 0, "from": []},
-            {"id": "outer-wa", "formula": witness_atom, "rule": "exists_assumption",
-             "witness": "outer_witness", "scope": "outer", "from": ["e"]},
+            {"id": "outer-wa", "formula": {"atom": {"predicate": "Human", "args": ["outer_witness"]}},
+             "rule": "exists_assumption", "witness": "outer_witness", "scope": "outer", "from": ["e"]},
             {"id": "inner-wa", "formula": {"atom": {"predicate": "Human", "args": ["inner_witness"]}},
              "rule": "exists_assumption", "witness": "inner_witness", "scope": "inner", "from": ["e"]},
             {"id": "inner-branch", "formula": existential, "rule": "exists_intro",
