@@ -9,7 +9,7 @@
 - numeric_steps: 名前付きの中間値と最終値を独立照合
 - logic_entailment: and / or / not のみを許可した最大12変数の命題論理を真理値表で全探索
   - 非導出の場合は全前提を満たし結論を偽にする反例割当を必須検証。導出可能の場合は counterexample=null を要求
-- logic_proof: premise / assumption / and_intro / and_elim / modus_ponens / modus_tollens / implication_intro（含意導入）、contradiction（否定対からFalse）、proof_by_contradiction（古典的背理法） の限定規則で証明トレースを検査（最大8階層・128ステップ）
+- logic_proof: premise / assumption / and_intro / and_elim / modus_ponens / modus_tollens / implication_intro（含意導入）、contradiction（否定対からFalse）、proof_by_contradiction（古典的背理法）、or_elim（A∨Bと各場合から同じ結論を導く場合分け） の限定規則で証明トレースを検査（最大8階層・128ステップ）
 - predicate_entailment: 最大8個体の有限領域で単項述語と forall / exists を評価
   - 非導出時は domain と predicates を含む有限反例モデルを要求し、前提真・結論偽を独立再評価
 - json_value: JSON値の一致
