@@ -2,7 +2,7 @@
 import hashlib, json, tempfile, unittest
 from pathlib import Path
 from src.origin.architect_lessons import ArchitectLessonStore
-from src.origin.architect_principle_review import ArchitectPrincipleReviewStore, assess_principle_evidence
+from src.origin.architect_principle_review import ArchitectPrincipleReviewStore, assess_principle_evidence, compare_principle_revision_candidates
 
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
@@ -107,7 +107,9 @@ class ArchitectPrincipleReviewTests(unittest.TestCase):
             review.record_evaluation(evaluation)
             history_before = review.path.read_text(encoding="utf-8")
             proposals = review.propose_principle_revisions(challenge["challenge_id"])
-            self.assertEqual(len(proposals), 1)
+            self.assertEqual(len(proposals), 3)
+            self.assertEqual({item["revision_strategy"] for item in proposals}, {"scope_narrowing", "precondition_based", "exception_boundary"})
+            self.assertTrue(all(item["validation_cases"] for item in proposals))
             proposal = proposals[0]
             self.assertEqual(proposal["parent_hypothesis_id"], challenge["hypothesis_id"])
             self.assertEqual(proposal["source_lesson_ids"], challenge["source_lesson_ids"])
@@ -125,6 +127,60 @@ class ArchitectPrincipleReviewTests(unittest.TestCase):
             self.assertEqual(
                 review.assess(challenge["challenge_id"])["decision"], "challenged"
             )
+
+
+    def test_candidate_comparison_requires_complete_independent_fresh_case_support(self):
+        candidate = {
+            "candidate_id": "candidate-A", "revision_strategy": "scope_narrowing",
+            "validation_cases": [
+                {"case_id": "py-positive", "language": "python", "polarity": "positive"},
+                {"case_id": "py-negative", "language": "python", "polarity": "negative"},
+            ],
+        }
+        evaluations = []
+        for case_id in ("py-positive", "py-negative"):
+            for evaluator in ("host-A", "host-B"):
+                evaluations.append({
+                    "candidate_id": "candidate-A", "evaluation_source": "host_independent",
+                    "language": "python", "case_id": case_id, "evaluator_id": evaluator,
+                    "status": "supports", "task_set_sha256": digest("candidate-task-set"),
+                    "result_digest": digest(case_id + evaluator),
+                })
+        result = compare_principle_revision_candidates([candidate], evaluations)
+        ranked = result["ranked_candidates"][0]
+        self.assertEqual(ranked["decision"], "supported_provisionally")
+        self.assertFalse(ranked["is_verified"])
+        self.assertIsNone(result["selected_verified_candidate"])
+
+    def test_any_candidate_counterexample_overrides_support(self):
+        candidate = {
+            "candidate_id": "candidate-B", "revision_strategy": "precondition_based",
+            "validation_cases": [{"case_id": "py-positive", "language": "python", "polarity": "positive"}],
+        }
+        evaluations = [{
+            "candidate_id": "candidate-B", "evaluation_source": "host_independent",
+            "language": "python", "case_id": "py-positive", "evaluator_id": "host-A",
+            "status": "counterexample_found", "task_set_sha256": digest("set"),
+            "result_digest": digest("counterexample"),
+        }]
+        result = compare_principle_revision_candidates([candidate], evaluations)
+        self.assertEqual(result["ranked_candidates"][0]["decision"], "rejected_counterexample")
+
+    def test_candidate_comparison_does_not_mix_task_sets(self):
+        candidate = {
+            "candidate_id": "candidate-C", "revision_strategy": "exception_boundary",
+            "validation_cases": [{"case_id": "positive", "language": "java", "polarity": "positive"}],
+        }
+        evaluations = []
+        for evaluator, task_set in (("host-A", "set-one"), ("host-B", "set-two")):
+            evaluations.append({
+                "candidate_id": "candidate-C", "evaluation_source": "host_independent",
+                "language": "java", "case_id": "positive", "evaluator_id": evaluator,
+                "status": "supports", "task_set_sha256": digest(task_set),
+                "result_digest": digest(evaluator),
+            })
+        result = compare_principle_revision_candidates([candidate], evaluations)
+        self.assertEqual(result["ranked_candidates"][0]["decision"], "incomparable_task_sets")
 
 if __name__ == "__main__":
     unittest.main()
