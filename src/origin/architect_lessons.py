@@ -115,6 +115,44 @@ _STRATEGIES = {
 }
 
 
+# These are deliberately language-neutral debugging principles, not syntax recipes.
+# A lesson verified in one language can only suggest a hypothesis in another.
+_TRANSFER_PRINCIPLES = {
+    "syntax": (
+        "Check the earliest parser diagnostic and make the smallest syntax-level change; "
+        "then rerun the target language's compiler."
+    ),
+    "missing_symbol": (
+        "Trace declaration, scope, import/namespace, and linkage boundaries before "
+        "changing program behavior."
+    ),
+    "type_mismatch": (
+        "Trace values across interface boundaries and preserve explicit type invariants; "
+        "use only conversions allowed by the specification."
+    ),
+    "behavior_mismatch": (
+        "Derive expected behavior from the specification, isolate boundary cases, and "
+        "test each relevant branch independently."
+    ),
+    "runtime_error": (
+        "Inspect state immediately before the failing operation and verify bounds, "
+        "nullability, and resource/object lifetime."
+    ),
+    "performance_or_timeout": (
+        "Measure work against input size, identify repeated computation, and preserve "
+        "the required behavior while reducing unnecessary work."
+    ),
+    "build_configuration": (
+        "Verify compiler/runtime version, entry point, source-file inclusion, and build "
+        "configuration independently of the algorithm."
+    ),
+    "unclassified": (
+        "Reproduce the smallest failing case and collect a discriminating diagnostic "
+        "before choosing a repair."
+    ),
+}
+
+
 def _signature(language: str, failure_class: str, diagnostic: str) -> str:
     # Keep only stable diagnostic tokens; remove paths, line numbers, addresses and long literals.
     normalized = diagnostic.casefold()
@@ -262,6 +300,63 @@ class ArchitectLessonStore:
                 "category_match": item["category"] == category,
             }
             for item in lessons[:limit]
+        ]
+
+
+    def retrieve_transfer_hints_for_task(
+        self, *, language: str, category: str, limit: int = 5
+    ) -> list[dict[str, Any]]:
+        """Return cross-language principles as explicitly unverified target hints.
+
+        A passing evaluation proves only that the source-language task passed.
+        This method therefore emits deterministic general principles, never the
+        source lesson's verified repair claim or approach labels.
+        """
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
+            raise ValueError("limit must be between 1 and 10")
+        language = _text(language, "language").lower()
+        category = _text(category, "category").lower()
+        source_lessons = [
+            item for item in self._read()
+            if item.get("verified") is True
+            and item.get("language") != language
+            and item.get("failure_class") in _TRANSFER_PRINCIPLES
+        ]
+        source_lessons.sort(key=lambda item: (
+            item.get("category") != category,
+            -item.get("success_count", 1),
+            item.get("language", ""),
+            item.get("failure_class", ""),
+        ))
+        grouped: dict[str, dict[str, Any]] = {}
+        for item in source_lessons:
+            failure_class = item["failure_class"]
+            hint = grouped.setdefault(failure_class, {
+                "failure_class": failure_class,
+                "principle": _TRANSFER_PRINCIPLES[failure_class],
+                "source_languages": [],
+                "source_evidence_count": 0,
+                "category_match": False,
+            })
+            source_language = item["language"]
+            if source_language not in hint["source_languages"]:
+                hint["source_languages"].append(source_language)
+            hint["source_evidence_count"] = min(
+                1000000, hint["source_evidence_count"] + item.get("success_count", 1)
+            )
+            hint["category_match"] = hint["category_match"] or item.get("category") == category
+        return [
+            {
+                **hint,
+                "target_language": language,
+                "evidence_status": "verified_in_source_language_only",
+                "target_language_verified": False,
+                "use_as": "hypothesis_only_retest_with_target_language_host_evaluator",
+            }
+            for hint in sorted(
+                grouped.values(),
+                key=lambda item: (not item["category_match"], item["failure_class"]),
+            )[:limit]
         ]
 
     def retrieve(self, *, language: str, category: str, diagnostic: str, limit: int = 3) -> list[dict[str, Any]]:
