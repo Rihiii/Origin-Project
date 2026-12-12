@@ -209,6 +209,31 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                          prefix + "relation tuples require one consistent arity (2-4), known individuals, and no duplicates")
                 relation_arity = len(row)
                 normalized.append(tuple(row))
+        relation_properties = spec.get("relation_properties", {})
+        _require(isinstance(relation_properties, dict),
+                 prefix + "relation_properties must be an object")
+        supported_relation_properties = {"reflexive", "symmetric", "transitive"}
+        for relation_name, declared in relation_properties.items():
+            _require(isinstance(relation_name, str) and relation_name in relations
+                     and isinstance(declared, list) and declared
+                     and len(set(declared)) == len(declared)
+                     and all(item in supported_relation_properties for item in declared),
+                     prefix + "relation properties require a declared relation and unique supported laws")
+            tuples = relations[relation_name]
+            _require(all(len(row) == 2 for row in tuples),
+                     prefix + "relation properties are supported only for binary relations")
+            extension = {tuple(row) for row in tuples}
+            if "reflexive" in declared:
+                _require(all((item, item) in extension for item in domain),
+                         prefix + "declared reflexive relation is not reflexive over the finite domain")
+            if "symmetric" in declared:
+                _require(all((right, left) in extension for left, right in extension),
+                         prefix + "declared symmetric relation is not symmetric")
+            if "transitive" in declared:
+                _require(all((left, end) in extension
+                             for left, middle in extension
+                             for start, end in extension if middle == start),
+                         prefix + "declared transitive relation is not transitive")
         premises = spec.get("premises")
         _require(isinstance(premises, list) and premises, prefix + "predicate_entailment requires premises")
         _require(isinstance(spec.get("conclusion"), dict), prefix + "predicate_entailment requires conclusion")
