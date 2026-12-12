@@ -558,5 +558,83 @@ class ArchitectImprovementTests(unittest.TestCase):
                 capability_reports_provider="invalid",
             )
 
+
+    def test_capability_report_store_round_trip_and_duplicate(self):
+        import tempfile
+        from pathlib import Path
+        from src.origin.architect_capability_store import (
+            append_host_evaluated_capability_report, read_host_evaluated_capability_reports,
+        )
+        report = {"format": "origin-architect-polyglot-evaluation", "version": 1,
+                  "summary": {"complete": True}, "results": [
+                      {"id": f"persist-{i}", "language": "cpp", "passed": i > 0,
+                       "status": "passed" if i > 0 else "compile_or_test_failed"}
+                      for i in range(3)]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "history" / "reports.jsonl"
+            self.assertTrue(append_host_evaluated_capability_report(
+                path, report, evaluator_id="ci-v1")["appended"])
+            self.assertTrue(append_host_evaluated_capability_report(
+                path, report, evaluator_id="ci-v1")["duplicate"])
+            self.assertEqual(read_host_evaluated_capability_reports(path), [report])
+
+    def test_capability_report_store_rejects_self_report_and_tampering(self):
+        import tempfile
+        from pathlib import Path
+        from src.origin.architect_capability_store import (
+            append_host_evaluated_capability_report, read_host_evaluated_capability_reports,
+        )
+        report = {"format": "origin-architect-polyglot-evaluation", "version": 1,
+                  "summary": {"complete": True}, "results": [
+                      {"id": "persist-java", "language": "java", "passed": True, "status": "passed"}]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "history.jsonl"
+            with self.assertRaisesRegex(ValueError, "host_independent"):
+                append_host_evaluated_capability_report(path, report, evaluator_id="model",
+                                                        evaluation_source="model_self_report")
+            append_host_evaluated_capability_report(path, report, evaluator_id="ci")
+            path.write_text(path.read_text().replace('"passed":true', '"passed":false'), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "report_id"):
+                read_host_evaluated_capability_reports(path)
+
+    def test_architect_handler_loads_persisted_capability_history(self):
+        import json, tempfile
+        from pathlib import Path
+        from src.origin.architect_capability_store import append_host_evaluated_capability_report
+        prompts = []
+        def generator(model, tokenizer, prompt, **kwargs):
+            prompts.append(prompt)
+            return json.dumps(self.plans(1)) if "Improvement Planner" in prompt else json.dumps({"solution.cpp": "int add(int a, int b) { return a + b; }"})
+        class Tokenizer:
+            def encode(self, prompt): return list(prompt)
+        class Model:
+            context_size = 100000
+            vocabulary_size = 512
+        report = {"format": "origin-architect-polyglot-evaluation", "version": 1,
+                  "summary": {"complete": True}, "results": [
+                      {"id": f"persist-cpp-{i}", "language": "cpp", "passed": i > 0,
+                       "status": "passed" if i > 0 else "compile_or_test_failed"} for i in range(3)]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "history.jsonl"
+            append_host_evaluated_capability_report(path, report, evaluator_id="ci")
+            handler = create_model_backed_improvement_handler(
+                Model(), Tokenizer(), task_provider=lambda *a, **k: self.task(),
+                generator=generator, evaluator=lambda *a, **k: {"passed": False, "status": "compile_or_test_failed"},
+                capability_report_store_path=str(path), max_candidates=1)
+            result = handler("Improve", language="cpp", history=[])
+            self.assertEqual(result["capability_assessment"]["languages"]["cpp"]["tasks"], 3)
+            self.assertIn("compile_or_test_failed", next(p for p in prompts if "Improvement Planner" in p))
+
+    def test_capability_report_store_fails_closed_on_corrupt_jsonl(self):
+        import tempfile
+        from pathlib import Path
+        from src.origin.architect_capability_store import read_host_evaluated_capability_reports
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "bad.jsonl"
+            path.write_text('{"bad":\\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid JSON"):
+                read_host_evaluated_capability_reports(path)
+
+
 if __name__ == "__main__":
     unittest.main()

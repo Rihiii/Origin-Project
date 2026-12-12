@@ -500,6 +500,7 @@ def create_model_backed_improvement_handler(
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
     oracle_report_provider: Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any] | None] | None = None,
     capability_reports_provider: Callable[[Mapping[str, Any], Mapping[str, Any]], Sequence[Mapping[str, Any]] | None] | None = None,
+    capability_report_store_path: str | None = None,
     minimum_capability_evidence: int = 3,
 ) -> Callable[..., dict[str, Any]]:
     """Create an interactive model-backed Architect improvement handler.
@@ -523,6 +524,8 @@ def create_model_backed_improvement_handler(
         raise TypeError("oracle_report_provider must be callable or None")
     if capability_reports_provider is not None and not callable(capability_reports_provider):
         raise TypeError("capability_reports_provider must be callable or None")
+    if capability_report_store_path is not None and (not isinstance(capability_report_store_path, str) or not capability_report_store_path.strip()):
+        raise ValueError("capability_report_store_path must be a non-empty path or None")
     if (isinstance(minimum_capability_evidence, bool)
             or not isinstance(minimum_capability_evidence, int)
             or minimum_capability_evidence < 1):
@@ -620,14 +623,21 @@ def create_model_backed_improvement_handler(
             oracle_report = oracle_report_provider(dict(task), dict(baseline_files))
             if oracle_report is not None:
                 oracle_advisory = build_oracle_improvement_advisory(oracle_report)
-        capability_reports = None
+        capability_reports = []
+        if capability_report_store_path is not None:
+            from .architect_capability_store import read_host_evaluated_capability_reports
+            capability_reports.extend(read_host_evaluated_capability_reports(capability_report_store_path))
         if capability_reports_provider is not None:
-            capability_reports = capability_reports_provider(dict(task), dict(baseline_files))
-            if capability_reports is not None and (
-                isinstance(capability_reports, (str, bytes))
-                or not isinstance(capability_reports, Sequence)
+            supplied_reports = capability_reports_provider(dict(task), dict(baseline_files))
+            if supplied_reports is not None and (
+                isinstance(supplied_reports, (str, bytes))
+                or not isinstance(supplied_reports, Sequence)
             ):
                 raise TypeError("capability_reports_provider must return a sequence or None")
+            if supplied_reports is not None:
+                capability_reports.extend(supplied_reports)
+        if not capability_reports:
+            capability_reports = None
 
         def planner(normalized_task, baseline_result):
             prompt = (

@@ -52,3 +52,9 @@ unittestと`src.origin.architect_improvement`。テスト内では評価器・Pl
 - 実行: `python -m unittest tests.test_architect_improvement -v`。
 
 - 履歴レポートを渡さない場合でも、最低証拠数の不正値を拒否することを確認します。
+
+
+## 能力診断ストアのテスト
+- 永続化・同一レポート再登録の冪等性・自己申告評価の拒否・内容改ざん検出を確認します。
+- Architectハンドラーが指定ストアから履歴を読み込み、Plannerの診断へ反映することを確認します。
+- 破損JSONLを黙って読み飛ばさず停止することを確認します。
