@@ -186,12 +186,25 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                  and len(set(domain)) == len(domain),
                  prefix + "finite domain requires 1-8 unique non-empty individuals")
         predicates = spec.get("predicates")
-        _require(isinstance(predicates, dict), prefix + "predicates must be an object")
+        relations = spec.get("relations", {})
+        _require(isinstance(predicates, dict) and isinstance(relations, dict),
+                 prefix + "predicates and relations must be objects")
         for name, members in predicates.items():
             _require(isinstance(name, str) and name.isidentifier()
                      and isinstance(members, list) and len(set(members)) == len(members)
-                     and all(member in domain for member in members),
+                     and all(isinstance(member, str) and member in domain for member in members),
                      prefix + "invalid unary predicate extension")
+        for name, tuples in relations.items():
+            _require(isinstance(name, str) and name.isidentifier() and name not in predicates
+                     and isinstance(tuples, list) and len(tuples) <= 256,
+                     prefix + "invalid or conflicting relation extension")
+            normalized = []
+            for row in tuples:
+                _require(isinstance(row, list) and 2 <= len(row) <= 4
+                         and all(isinstance(term, str) and term in domain for term in row)
+                         and tuple(row) not in normalized,
+                         prefix + "relation tuples require 2-4 known individuals and no duplicates")
+                normalized.append(tuple(row))
         premises = spec.get("premises")
         _require(isinstance(premises, list) and premises, prefix + "predicate_entailment requires premises")
         _require(isinstance(spec.get("conclusion"), dict), prefix + "predicate_entailment requires conclusion")
@@ -207,9 +220,9 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                 _require(isinstance(value, dict) and isinstance(value.get("predicate"), str)
                          and value["predicate"].isidentifier(), prefix + "invalid predicate atom")
                 args = value.get("args")
-                _require(isinstance(args, list) and len(args) == 1 and isinstance(args[0], str)
-                         and (args[0] in bound or args[0] in domain),
-                         prefix + "only unary atoms with bound variables or domain constants are supported")
+                _require(isinstance(args, list) and 1 <= len(args) <= 4
+                         and all(isinstance(term, str) and (term in bound or term in domain) for term in args),
+                         prefix + "atoms require 1-4 bound variables or domain constants")
             elif op == "not":
                 check_formula(value, bound, depth + 1)
             elif op in ("and", "or"):
