@@ -9,7 +9,7 @@ Generate bounded, traceable samples from an experimental PyTorch checkpoint usin
 
 ## Outputs
 - Prompt/reference/generated text samples and SHA-256 hashes.
-- A lightweight generation-collapse heuristic measuring repeated-character concentration, distinct-character ratio, and identical-output frequency.
+- A lightweight generation-collapse heuristic measuring repeated-character concentration, distinct-character ratio, and identical-output frequency (strong repetition across multiple outputs only).
 - `candidate_generation_usable` is false when obvious collapse is detected.
 
 ## Interpretation and safety

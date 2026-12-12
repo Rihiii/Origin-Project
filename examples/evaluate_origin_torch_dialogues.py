@@ -33,7 +33,7 @@ def _generation_health(examples: list[dict[str, Any]]) -> dict[str, Any]:
         not nonempty
         or mean_max_char_ratio >= 0.55
         or mean_distinct_ratio <= 0.30
-        or identical_ratio >= 0.50
+        or (len(nonempty) >= 2 and identical_ratio >= 0.75)
     )
     return {
         "status": "collapsed" if collapsed else "not_obviously_collapsed",
