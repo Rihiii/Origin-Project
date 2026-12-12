@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from examples.audit_architect_experimental_corpus import audit_corpus
-from examples.evaluate_origin_torch_dialogues import evaluate_checkpoint
+from examples.evaluate_origin_torch_dialogues import evaluate_checkpoint, _generation_health
 from examples.train_origin_torch_sft import _bounded_sample_stream
 
 
@@ -73,6 +73,23 @@ class BoundedTrainingSampleTests(unittest.TestCase):
             _bounded_sample_stream(iter([([1], 1)]), 0, 42)
 
 
+class GenerationCollapseHeuristicTests(unittest.TestCase):
+    def test_repeated_character_output_is_flagged(self):
+        result = _generation_health([
+            {"generated_answer": "確認確認確認確認確認"},
+            {"generated_answer": "確認確認確認確認確認"},
+        ])
+        self.assertEqual(result["status"], "collapsed")
+        self.assertTrue(result["warnings"])
+
+    def test_varied_text_is_not_flagged_as_obvious_collapse(self):
+        result = _generation_health([
+            {"generated_answer": "Pythonのキューは先入先出のデータ構造です。"},
+            {"generated_answer": "イベントを受け取り、独立した処理を実行します。"},
+        ])
+        self.assertEqual(result["status"], "not_obviously_collapsed")
+
+
 class ExperimentalGenerationDiagnosticTests(unittest.TestCase):
     def test_report_is_diagnostic_only_and_records_hashes(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -111,6 +128,8 @@ class ExperimentalGenerationDiagnosticTests(unittest.TestCase):
         self.assertTrue(report["human_review_required"])
         self.assertFalse(report["automatic_quality_approval"])
         self.assertFalse(report["production_ready"])
+        self.assertEqual(report["generation_health"]["status"], "not_obviously_collapsed")
+        self.assertTrue(report["candidate_generation_usable"])
 
     def test_prompt_count_is_bounded(self):
         with self.assertRaises(ValueError):
