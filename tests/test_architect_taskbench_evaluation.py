@@ -1280,5 +1280,80 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed)
 
 
+    def test_explicit_relation_inverse_composition_and_inclusion_rules(self):
+        def atom(name, *terms):
+            return {"atom": {"predicate": name, "args": list(terms)}}
+
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "relations": {
+                "R": [["a", "b"], ["b", "c"]],
+                "R_inv": [["b", "a"], ["c", "b"]],
+                "T": [["a", "c"]],
+                "U": [["a", "c"], ["b", "a"]],
+            },
+            "relation_arities": {"R": 2, "R_inv": 2, "T": 2, "U": 2},
+            "relation_inverses": {"R_inv": "R"},
+            "relation_compositions": [{"result": "T", "left": "R", "right": "R"}],
+            "relation_inclusions": [{"subrelation": "T", "superrelation": "U"}],
+            "premises": [atom("R", "a", "b"), atom("R", "b", "c")],
+            "conclusion": atom("T", "a", "c"),
+        }
+        self.assertTrue(_predicate_entails(expected))
+
+        inverse_proof = {"steps": [
+            {"id": "p", "formula": atom("R", "a", "b"), "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "i", "formula": atom("R_inv", "b", "a"), "rule": "relation_inverse",
+             "relation": "R", "inverse": "R_inv", "from": ["p"]},
+        ]}
+        inverse_expected = {**expected, "conclusion": atom("R_inv", "b", "a")}
+        passed, reason = _verify_predicate_proof(inverse_expected, inverse_proof)
+        self.assertTrue(passed, reason)
+
+        composition_proof = {"steps": [
+            {"id": "p1", "formula": atom("R", "a", "b"), "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "p2", "formula": atom("R", "b", "c"), "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "c", "formula": atom("T", "a", "c"), "rule": "relation_composition",
+             "relation": "T", "left_relation": "R", "right_relation": "R",
+             "from": ["p1", "p2"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, composition_proof)
+        self.assertTrue(passed, reason)
+
+        inclusion_proof = {"steps": [
+            {"id": "p", "formula": atom("T", "a", "c"), "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "s", "formula": atom("U", "a", "c"), "rule": "relation_inclusion",
+             "subrelation": "T", "superrelation": "U", "from": ["p"]},
+        ]}
+        inclusion_expected = {**expected, "premises": [atom("T", "a", "c")],
+                              "conclusion": atom("U", "a", "c")}
+        passed, reason = _verify_predicate_proof(inclusion_expected, inclusion_proof)
+        self.assertTrue(passed, reason)
+
+        bad_inverse = {**expected, "relations": {**expected["relations"],
+                       "R_inv": [["a", "b"]]}}
+        with self.assertRaisesRegex(ValueError, "inverse relation"):
+            _predicate_entails(bad_inverse)
+        bad_composition = {**expected, "relations": {**expected["relations"],
+                           "T": [["a", "b"]]}}
+        with self.assertRaisesRegex(ValueError, "composition"):
+            _predicate_entails(bad_composition)
+        bad_inclusion = {**expected, "relations": {**expected["relations"],
+                         "U": [["b", "a"]]}}
+        with self.assertRaisesRegex(ValueError, "subrelation"):
+            _predicate_entails(bad_inclusion)
+        bad_reference = {**expected, "relation_inverses": {"Missing": "R"}}
+        with self.assertRaisesRegex(ValueError, "relation_inverses"):
+            _predicate_entails(bad_reference)
+
+        undeclared = {**inverse_expected, "relation_inverses": {}}
+        passed, _ = _verify_predicate_proof(undeclared, inverse_proof)
+        self.assertFalse(passed)
+
 if __name__ == "__main__":
     unittest.main()
