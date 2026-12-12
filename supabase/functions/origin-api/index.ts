@@ -106,6 +106,7 @@ Deno.serve(async (req: Request) => {
       status: "ok",
       service: "origin-api",
       api_key_storage: db ? "configured" : "not_configured",
+      admin_auth: (Deno.env.get("ORIGIN_ADMIN_KEY") ?? "").length >= 32 ? "configured" : "not_configured",
       inference: "not_connected",
     }, 200, headers);
   }
