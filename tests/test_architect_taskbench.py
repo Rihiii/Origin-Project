@@ -173,5 +173,18 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "complexity"):
             validate_record(row, 1)
 
+
+    def test_predicate_proof_accepts_bounded_quantifier_proof_contract(self):
+        row = make_record(method="predicate_proof")
+        row["metadata"]["task_type"] = "predicate_reasoning"
+        row["verification"]["expected"] = {
+            "domain": ["A", "B"], "predicates": {"student": ["A"]},
+            "premises": [{"forall": {"var": "x", "formula": {
+                "atom": {"predicate": "student", "args": ["x"]}
+            }}}],
+            "conclusion": {"atom": {"predicate": "student", "args": ["A"]}}
+        }
+        self.assertTrue(validate_record(row, 1)[2])
+
 if __name__ == "__main__":
     unittest.main()
