@@ -84,6 +84,80 @@ def _logic_entails(spec):
                 return False
     return True
 
+
+def _predicate_formula_value(formula, predicates, domain, environment):
+    if not isinstance(formula, dict) or len(formula) != 1:
+        raise ValueError("predicate formula nodes must contain exactly one operator")
+    operator, value = next(iter(formula.items()))
+    if operator == "atom":
+        if not isinstance(value, dict) or not isinstance(value.get("predicate"), str):
+            raise ValueError("atom requires a predicate name")
+        predicate = value["predicate"]
+        if not predicate.isidentifier():
+            raise ValueError("invalid predicate name")
+        args = value.get("args")
+        if not isinstance(args, list) or len(args) != 1 or not isinstance(args[0], str):
+            raise ValueError("only unary predicate atoms are supported")
+        term = args[0]
+        individual = environment.get(term, term)
+        if individual not in domain:
+            raise ValueError("predicate term is outside the finite domain")
+        return individual in predicates.get(predicate, set())
+    if operator == "not":
+        return not _predicate_formula_value(value, predicates, domain, environment)
+    if operator in ("and", "or"):
+        if not isinstance(value, list) or not value:
+            raise ValueError(f"{operator} requires a non-empty formula list")
+        results = [_predicate_formula_value(item, predicates, domain, environment) for item in value]
+        return all(results) if operator == "and" else any(results)
+    if operator == "implies":
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("implies requires exactly two formulas")
+        left = _predicate_formula_value(value[0], predicates, domain, environment)
+        right = _predicate_formula_value(value[1], predicates, domain, environment)
+        return (not left) or right
+    if operator in ("forall", "exists"):
+        if not isinstance(value, dict) or not isinstance(value.get("var"), str) or not value["var"].isidentifier():
+            raise ValueError(f"{operator} requires an identifier variable")
+        variable = value["var"]
+        body = value.get("formula")
+        results = []
+        for individual in domain:
+            nested = dict(environment)
+            nested[variable] = individual
+            results.append(_predicate_formula_value(body, predicates, domain, nested))
+        return all(results) if operator == "forall" else any(results)
+    raise ValueError("unsupported predicate logic operator")
+
+
+def _predicate_entails(spec):
+    if not isinstance(spec, dict):
+        raise ValueError("predicate_entailment requires an object")
+    domain = spec.get("domain")
+    if not isinstance(domain, list) or not domain or len(domain) > 8:
+        raise ValueError("finite domain must contain between 1 and 8 individuals")
+    if any(not isinstance(item, str) or not item for item in domain) or len(set(domain)) != len(domain):
+        raise ValueError("domain individuals must be unique non-empty strings")
+    raw_predicates = spec.get("predicates")
+    if not isinstance(raw_predicates, dict):
+        raise ValueError("predicates must be an object of unary extensions")
+    predicates = {}
+    for name, members in raw_predicates.items():
+        if not isinstance(name, str) or not name.isidentifier() or not isinstance(members, list):
+            raise ValueError("invalid predicate extension")
+        if any(member not in domain for member in members) or len(set(members)) != len(members):
+            raise ValueError("predicate extension contains invalid or duplicate individuals")
+        predicates[name] = set(members)
+    premises = spec.get("premises")
+    if not isinstance(premises, list) or not premises:
+        raise ValueError("predicate_entailment requires non-empty premises")
+    conclusion = spec.get("conclusion")
+    if not isinstance(conclusion, dict):
+        raise ValueError("predicate_entailment requires a formula conclusion")
+    if all(_predicate_formula_value(item, predicates, domain, {}) for item in premises):
+        return _predicate_formula_value(conclusion, predicates, domain, {})
+    return True
+
 def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tuple[bool | None, str]:
     if method == "exact_match":
         return actual.strip() == str(expected), "exact string comparison"
@@ -152,6 +226,15 @@ def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tupl
         if not isinstance(observed, dict) or not isinstance(observed.get("entailed"), bool):
             return False, "candidate output must contain boolean entailed"
         return observed["entailed"] is expected_entailment, "bounded propositional entailment"
+    if method == "predicate_entailment":
+        try:
+            observed = json.loads(actual)
+            expected_entailment = _predicate_entails(expected)
+        except (json.JSONDecodeError, ValueError, TypeError) as error:
+            return False, f"invalid finite predicate model: {error}"
+        if not isinstance(observed, dict) or not isinstance(observed.get("entailed"), bool):
+            return False, "candidate output must contain boolean entailed"
+        return observed["entailed"] is expected_entailment, "finite-domain predicate entailment"
     if method == "python_ast":
         try:
             tree = ast.parse(actual)
@@ -260,7 +343,7 @@ def evaluate(taskbench_path: str | Path, predictions_path: str | Path | None = N
         "results": results,
         "limitations": [
             "Reference-answer sanity mode checks dataset consistency, not model capability or truth.",
-            "exact_match, numeric_tolerance, numeric_steps, json_value, bounded logic_entailment and non-executing python_ast checks are supported.",
+            "exact_match, numeric_tolerance, numeric_steps, json_value, bounded logic_entailment, finite predicate_entailment and non-executing python_ast checks are supported.",
             "code_tests are deferred; python_ast checks syntax and declared structure only, and no arbitrary candidate code is executed.",
             "A passing result does not establish semantic quality, factuality, safety or production readiness.",
         ],
