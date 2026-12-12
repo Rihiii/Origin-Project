@@ -1,11 +1,13 @@
 # READ.ed — api/README.md
 
-役割: ORIGIN APIのローカル起動、デプロイ、APIキー管理、チャット接続の手順を説明します。
+役割: ORIGIN APIのローカル起動、モデル設定、管理者APIキー発行、チャットAPI、会話・メモリ保存、ホスティング手順を説明します。
 
-永続化: ORIGIN_DATABASE_URLをサーバーに設定すると、APIキー、会話履歴、ユーザーが明示登録したメモリをSupabase PostgreSQLへ保存します。キーごとにSHA-256ハッシュでデータを分離し、会話・メモリはDBのJSONB/通常列へ保存します。通常会話を自動的に長期記憶へ保存する仕様ではありません。
+保存方式: ORIGIN_DATABASE_URLが設定されていればSupabase PostgreSQLを使用します。APIキーのSHA-256ハッシュ、利用量、分単位レート制限、APIキーごとの会話履歴と明示保存メモリをorigin_privateスキーマに保存します。未設定のローカル開発ではSQLiteとJSONファイルを使用します。
 
-無料Render: render.yamlのplanはfreeです。Renderの作成画面で料金が発生する表示がある場合は作成を中止してください。Freeのローカルファイルは永続化されないため、本番の会話やメモリはSupabaseへ保存します。
+分離と保護: APIキーの生値をDBに保存せず、SHA-256ダイジェストでデータを分離します。会話・メモリはキー単位で保存し、キー失効時は関連データも外部キーのCASCADEで削除します。全テーブルでRLSを有効化し、公開ロールの権限を剥奪しています。
 
-秘密情報: ORIGIN_DATABASE_URLとORIGIN_ADMIN_KEYはRenderのサーバー環境変数にのみ設定し、GitHubやWeb/iOSアプリへ保存しないでください。DB接続URLはSupabase DashboardのConnectから取得します。
+メモリ仕様: 通常の会話を自動で長期記憶に登録しません。認証済みの明示的なメモリ登録APIからのみ保存します。
 
-注意: 学習済みORIGINチェックポイントが未設定の場合、APIは起動しても推論は503になります。API接続テストとモデル推論の完成は別です。
+無料ホスティング: Render Freeの一時ファイル領域を永続データに使用しません。Renderの作成画面でFreeと表示されることを確認し、料金が表示されたら作成を中止します。ORIGIN_DATABASE_URLとORIGIN_ADMIN_KEYはサーバー環境のSecretとして設定します。
+
+制限: 学習済みORIGINチェックポイントはこのDB構築には含まれません。チェックポイントが存在しない状態ではAPIは推論を503で拒否します。
