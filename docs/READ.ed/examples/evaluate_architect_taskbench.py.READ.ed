@@ -1,0 +1,25 @@
+# READ.ed — examples/evaluate_architect_taskbench.py
+
+## 目的
+Taskbenchの期待値と候補モデルの出力を、決定的に比較する評価器。
+
+## 対応する検証方式
+- exact_match: 文字列の完全一致
+- numeric_tolerance: 数値の絶対誤差
+- json_value: JSONとして解析した値の一致
+- code_tests: 未対応としてスキップ（任意コードを実行しない）
+- not_machine_verifiable: 評価対象外としてスキップ
+
+## 実行方法
+候補モデル出力をJSONL（各行にidとoutput）で用意する。
+```powershell
+python -m examples.evaluate_architect_taskbench --taskbench data/dialogues/architect_taskbench_ja.jsonl --predictions candidate_outputs.jsonl
+```
+
+データセット自身の期待値と参照回答の整合性だけを確認する場合：
+```powershell
+python -m examples.evaluate_architect_taskbench --taskbench data/dialogues/architect_taskbench_ja.jsonl --use-reference-answers
+```
+
+## 制約
+参照回答モードはデータセットの自己整合性確認であり、モデル能力や正解の真実性を証明しない。コード実行は行わない。全レポートで人間レビュー必須・自動品質承認なし・本番デプロイ不可を維持する。
