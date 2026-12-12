@@ -69,3 +69,11 @@ API: create_reasoning_architect_handler(model, tokenizer, task_provider, ...) �
 - レビュー履歴の破損・読み取り不能・課題の結び付け不備がある仮説もフェイルクローズで除外します。
 - supported_provisionally / inconclusive / insufficient_evidenceはレビュー状態として表示しますが、いずれも未検証仮説のままです。
 - レビュー機能は任意です。未指定時は従来互換で動作します。自動知識昇格やLesson書換えは行いません。
+
+
+## Architect改良生成パイプラインの推論統合（2026-12-12）
+- create_reasoning_architect_handlerに任意のrevision_candidate_providerとrevision_generation_pipelineを追加しました。両方を同時に指定する必要があります。
+- 通常の課題推論・候補比較が終わった後、Providerが返した最大8件の未検証改良候補を、各候補の検証対象言語（最大4言語）ごとにパイプラインへ渡します。
+- パイプライン出力がgenerated_unverified、execution_authorized=False、automatic_knowledge_promotion=Falseを満たす場合だけ成果物一覧へ追加します。
+- 例外・不正な戻り値が発生した場合はgeneration_failedとして成果物を破棄し、コード実行や知識昇格は行いません。
+- Providerと生成パイプラインはホストから注入する必要があります。標準状態で改良候補やコードを自律生成する機能が有効になるわけではありません。

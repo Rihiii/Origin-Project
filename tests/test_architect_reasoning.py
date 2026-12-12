@@ -439,5 +439,67 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
 
 
 
+    def test_revision_generation_pipeline_is_opt_in_and_bound_to_architect_result(self):
+        with self.assertRaises(ValueError):
+            create_reasoning_architect_handler(
+                self.model, self.tokenizer,
+                task_provider=lambda *args, **kwargs: {},
+                revision_generation_pipeline=lambda candidate, language: {},
+            )
+
+        pipeline_calls = []
+        provider_calls = []
+
+        def fake_generator(model, tokenizer, prompt, **settings):
+            if "Reasoning Planner" in prompt:
+                response = {"objective": "Implement addition", "constraints": [],
+                    "unknowns": [], "acceptance_criteria": ["pass"],
+                    "steps": ["implement", "verify"]}
+            elif "Adversarial Reviewer" in prompt:
+                response = {"strengths": [], "concerns": [], "assumptions": [],
+                    "suggested_checks": []}
+            else:
+                response = {"main.py": "def add(a, b): return a + b"}
+            return prompt + json.dumps(response)
+
+        def provider(task, reasoning_result):
+            provider_calls.append((task["id"], reasoning_result["status"]))
+            return [{
+                "candidate_id": "revision-1",
+                "is_verified": False,
+                "automatic_execution": False,
+                "validation_cases": [{"language": "python", "case_id": "case-1"}],
+            }]
+
+        def pipeline(candidate, language):
+            pipeline_calls.append((candidate["candidate_id"], language))
+            return {
+                "pipeline_status": "generated_unverified",
+                "execution_authorized": False,
+                "automatic_knowledge_promotion": False,
+                "artifact_sha256": "a" * 64,
+            }
+
+        handler = create_reasoning_architect_handler(
+            self.model, self.tokenizer,
+            task_provider=lambda message, *, language, history: {
+                "id": "revision-integration", "language": "python",
+                "category": "fundamentals", "prompt": message, "tests": "trusted tests",
+            },
+            generator=fake_generator,
+            evaluator=lambda *args, **kwargs: {
+                "passed": True, "status": "passed", "return_code": 0,
+            },
+            revision_candidate_provider=provider,
+            revision_generation_pipeline=pipeline,
+        )
+        result = handler("加算関数を作って", language="python", history=[])
+        self.assertEqual(provider_calls, [("revision-integration", "accepted")])
+        self.assertEqual(pipeline_calls, [("revision-1", "python")])
+        self.assertEqual(result["revision_generation"]["status"], "generated_unverified")
+        self.assertFalse(result["revision_generation"]["execution_authorized"])
+        self.assertFalse(result["revision_generation"]["automatic_knowledge_promotion"])
+        self.assertEqual(len(result["revision_generation"]["artifacts"]), 1)
+
 if __name__ == "__main__":
     unittest.main()
