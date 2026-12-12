@@ -160,6 +160,77 @@ def run_principle_revision_verification(
     }
 
 
+def create_manifest_revision_task_materializer(
+    trusted_test_catalog: Mapping[str, Mapping[str, Mapping[str, str]]],
+) -> Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]]:
+    """Create a fail-closed materializer from explicit code artifacts and trusted tests.
+
+    The candidate must provide implementation_files[canonical_language]. Test
+    harnesses come only from the separately supplied trusted catalog, keyed by
+    case_id and canonical language. Candidate-supplied test files are rejected.
+    This deliberately does not infer executable code from a prose revision
+    hypothesis or generate assertions from the candidate's own claims.
+    """
+    if not isinstance(trusted_test_catalog, Mapping) or not trusted_test_catalog:
+        raise ValueError("trusted_test_catalog must be a non-empty mapping")
+    catalog: dict[str, dict[str, dict[str, str]]] = {}
+    allowed_test_paths = {
+        "python": "__origin_tests__/test_project.py",
+        "java": "__origin_tests__/OriginTests.java",
+        "csharp": "__origin_tests__/OriginTests.cs",
+        "cpp": "__origin_tests__/origin_tests.cpp",
+    }
+    for case_id, language_catalog in trusted_test_catalog.items():
+        if not isinstance(case_id, str) or not case_id.strip() or not isinstance(language_catalog, Mapping):
+            raise ValueError("test catalog entries require a case ID and language mapping")
+        normalized_catalog: dict[str, dict[str, str]] = {}
+        for raw_language, test_files in language_catalog.items():
+            language = normalize_language(raw_language)
+            if language in normalized_catalog:
+                raise ValueError("test catalog contains duplicate normalized languages")
+            if not isinstance(test_files, Mapping) or set(test_files) != {allowed_test_paths[language]}:
+                raise ValueError("each catalog entry must contain exactly its language's trusted test harness")
+            path = allowed_test_paths[language]
+            source = test_files[path]
+            if not isinstance(source, str) or not source.strip():
+                raise ValueError("trusted test harness must be non-empty source text")
+            normalized_catalog[language] = {path: source}
+        if not normalized_catalog:
+            raise ValueError("each test case must define at least one language harness")
+        catalog[case_id] = normalized_catalog
+
+    def materialize(candidate: Mapping[str, Any], case: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(candidate, Mapping) or not isinstance(case, Mapping):
+            raise TypeError("candidate and case must be mappings")
+        case_id = case.get("case_id")
+        if not isinstance(case_id, str) or case_id not in catalog:
+            raise ValueError("case_id has no trusted test definition")
+        language = normalize_language(case.get("language"))
+        trusted_files = catalog[case_id].get(language)
+        if trusted_files is None:
+            raise ValueError("trusted test definition is unavailable for this language")
+        artifacts = candidate.get("implementation_files")
+        if not isinstance(artifacts, Mapping):
+            raise ValueError("candidate must provide explicit implementation_files")
+        implementation = artifacts.get(language)
+        if not isinstance(implementation, Mapping) or not implementation:
+            raise ValueError("candidate has no explicit implementation files for this language")
+        files: dict[str, str] = {}
+        for path, source in implementation.items():
+            if not isinstance(path, str) or path.startswith("__origin_tests__/"):
+                raise ValueError("candidate implementation cannot supply or override test harness files")
+            if path in files:
+                raise ValueError("candidate implementation contains duplicate paths")
+            files[path] = source
+        for path, source in trusted_files.items():
+            if path in files:
+                raise ValueError("candidate implementation conflicts with trusted test harness")
+            files[path] = source
+        return {"files": files}
+
+    return materialize
+
+
 def create_polyglot_revision_adapter(
     task_materializer: Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]],
     *,

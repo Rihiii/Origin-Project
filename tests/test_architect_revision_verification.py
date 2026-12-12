@@ -3,7 +3,7 @@ import hashlib
 import unittest
 
 from src.origin.architect_revision_verification import (
-    create_polyglot_revision_adapter,
+    create_manifest_revision_task_materializer,\n    create_polyglot_revision_adapter,
     run_principle_revision_verification,
 )
 
@@ -221,6 +221,50 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
         first = adapter({"implementation": "value = 1\\n"}, case)
         second = adapter({"implementation": "value = 2\\n"}, case)
         self.assertEqual(first["task_set_sha256"], second["task_set_sha256"])
+
+
+    def test_manifest_materializer_uses_trusted_tests_not_candidate_tests(self):
+        test_path = "__origin_tests__/test_project.py"
+        trusted_test = "import unittest\\nclass T(unittest.TestCase):\\n def test_value(self): self.assertEqual(1, 1)\\n"
+        materializer = create_manifest_revision_task_materializer({
+            "case-1": {"python": {test_path: trusted_test}}
+        })
+        item = {"implementation_files": {"python": {"solution.py": "value = 1\\n"}}}
+        result = materializer(item, {"case_id": "case-1", "language": "python"})
+        self.assertEqual(result["files"][test_path], trusted_test)
+        self.assertEqual(result["files"]["solution.py"], "value = 1\\n")
+
+    def test_manifest_materializer_rejects_missing_artifact_or_untrusted_test(self):
+        test_path = "__origin_tests__/test_project.py"
+        materializer = create_manifest_revision_task_materializer({
+            "case-1": {"python": {test_path: "import unittest\\n"}}
+        })
+        with self.assertRaisesRegex(ValueError, "explicit implementation_files"):
+            materializer({}, {"case_id": "case-1", "language": "python"})
+        with self.assertRaisesRegex(ValueError, "cannot supply"):
+            materializer(
+                {"implementation_files": {"python": {
+                    "solution.py": "value = 1", test_path: "candidate-controlled"
+                }}},
+                {"case_id": "case-1", "language": "python"},
+            )
+        with self.assertRaisesRegex(ValueError, "no trusted test definition"):
+            materializer(
+                {"implementation_files": {"python": {"solution.py": "value = 1"}}},
+                {"case_id": "unknown", "language": "python"},
+            )
+
+    def test_manifest_materializer_normalizes_language_and_keeps_catalog_separate(self):
+        test_path = "__origin_tests__/OriginTests.cs"
+        materializer = create_manifest_revision_task_materializer({
+            "case-cs": {"C#": {test_path: "class OriginTests { static void Main() {} }"}}
+        })
+        result = materializer(
+            {"implementation_files": {"csharp": {"Program.cs": "class Program {}"}}},
+            {"case_id": "case-cs", "language": "C#"},
+        )
+        self.assertIn(test_path, result["files"])
+        self.assertIn("Program.cs", result["files"])
 
 
 

@@ -29,3 +29,6 @@ python -m unittest tests.test_architect_revision_verification -v
 
 - 不正な評価分割・極性のケースはmaterializer呼び出し前に拒否することを確認します。
 - 候補実装の内容を変えても、同一ケース・同一テストハーネスならtask-set digestが変わらないことを確認します。
+
+- 明示的implementation_filesと外部trusted_test_catalogを結合するmaterializerを検証します。
+- 候補がテストハーネスを差し替えられないこと、テスト定義・実装が欠けた場合にfail closedとなること、C#表記を正規化することを確認します。

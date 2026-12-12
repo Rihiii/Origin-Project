@@ -33,3 +33,10 @@ python -m unittest tests.test_architect_revision_verification -v
 - task_set_sha256はケース情報とテストハーネス内容から作り、候補実装コードは含めません。同じテスト内容で候補同士を比較するためです。
 - 実行成功はsupportsにできますが、ビルド・テスト失敗だけでは原則の反例と断定せず、既定ではinconclusiveにします。counterexample_foundを返すには、信頼済みresult_classifierが結果を精査する必要があります。
 - Docker未導入・タイムアウト・実行失敗は成功証拠に変換しません。Docker隔離は防御層であり、Dockerデーモン・ホストカーネル・コンパイラーイメージは信頼境界に残ります。
+
+
+## 明示的アーティファクト用materializer（2026-12-12）
+- create_manifest_revision_task_materializer() は、候補が明示した implementation_files と、候補から独立した trusted_test_catalog を結合します。
+- テストコードは候補から受け取らず、候補によるテスト差し替え・予約ディレクトリへの書き込みを拒否します。
+- 説明文だけのrevision_hypothesisから実行コードやassertionを推測しません。実装ファイルまたは信頼済みテスト定義が欠ける場合はfail closedです。
+- この関数はテスト定義の真正性や評価器の独立性を暗号学的に保証しません。catalogの供給元はホスト側で管理する必要があります。
