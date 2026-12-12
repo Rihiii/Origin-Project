@@ -128,6 +128,36 @@ class ArchitectLessonStoreTests(unittest.TestCase):
                 language="java", category="fundamentals"
             ), [])
 
+    def test_cross_language_hints_are_explicitly_unverified_for_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            store.add_verified_lesson(
+                language="java", category="fundamentals",
+                diagnostic="AssertionError: expected 4 actual 5",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+                approach="java-specific repair label",
+            )
+            hints = store.retrieve_transfer_hints_for_task(
+                language="python", category="fundamentals"
+            )
+            self.assertEqual(len(hints), 1)
+            self.assertEqual(hints[0]["failure_class"], "behavior_mismatch")
+            self.assertEqual(hints[0]["source_languages"], ["java"])
+            self.assertEqual(hints[0]["target_language"], "python")
+            self.assertEqual(hints[0]["evidence_status"], "verified_in_source_language_only")
+            self.assertFalse(hints[0]["target_language_verified"])
+            self.assertEqual(
+                hints[0]["use_as"],
+                "hypothesis_only_retest_with_target_language_host_evaluator",
+            )
+            self.assertNotIn("java-specific repair label", str(hints[0]))
+            self.assertEqual(
+                store.retrieve_transfer_hints_for_task(
+                    language="java", category="fundamentals"
+                ),
+                [],
+            )
+
     def test_failure_diagnosis_is_a_hypothesis_not_proof(self):
         diagnosis = diagnose_failure(
             "AssertionError: expected 4 actual 5; test failed",

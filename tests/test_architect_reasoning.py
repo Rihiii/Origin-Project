@@ -170,6 +170,12 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
                 lessons[0]["successful_approaches"],
             )
 
+            store.add_verified_lesson(
+                language="java", category="fundamentals",
+                diagnostic="AssertionError: expected 4 actual 5",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+                approach="java-only approach",
+            )
             run_number["value"] = 2
             second = handler("別の加算関数を作って", language="python", history=[])
             self.assertTrue(second["verified"])
@@ -179,6 +185,10 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
             self.assertIn("Re-derive the required behavior", planner_prompts[1])
             self.assertIn("successful approaches observed", planner_prompts[1])
             self.assertIn("modular implementation", planner_prompts[1])
+            self.assertIn("Cross-language principles", planner_prompts[1])
+            self.assertIn("Java", planner_prompts[1])
+            self.assertIn("NOT verified for target language", planner_prompts[1])
+            self.assertNotIn("java-only approach", planner_prompts[1])
 
     def test_untrusted_model_test_files_are_rejected(self):
         def fake_generator(model, tokenizer, prompt, **settings):
