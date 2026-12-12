@@ -85,5 +85,46 @@ class ArchitectPrincipleReviewTests(unittest.TestCase):
             {"language": "python", "case_id": "case-a", "evaluator_id": "B", "status": "inconclusive"}]
         self.assertEqual(assess_principle_evidence(challenge, items)["decision"], "inconclusive")
 
+
+    def test_revision_is_not_proposed_without_counterexample(self):
+        with tempfile.TemporaryDirectory() as directory:
+            review, challenge = self._store(directory)
+            review.record_evaluation(self._evaluation(
+                challenge, "python", challenge["challenge_cases"][0]["case_id"], "evaluator-A"
+            ))
+            self.assertEqual(review.propose_principle_revisions(challenge["challenge_id"]), [])
+
+    def test_counterexample_creates_unverified_revision_without_rewriting_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            review, challenge = self._store(directory)
+            original_hypotheses = review.lesson_store.propose_principle_hypotheses()
+            original_review_history = review.path.exists()
+            case_id = challenge["challenge_cases"][0]["case_id"]
+            evaluation = self._evaluation(
+                challenge, challenge["target_languages"][0], case_id, "evaluator-independent",
+                "counterexample_found",
+            )
+            review.record_evaluation(evaluation)
+            history_before = review.path.read_text(encoding="utf-8")
+            proposals = review.propose_principle_revisions(challenge["challenge_id"])
+            self.assertEqual(len(proposals), 1)
+            proposal = proposals[0]
+            self.assertEqual(proposal["parent_hypothesis_id"], challenge["hypothesis_id"])
+            self.assertEqual(proposal["source_lesson_ids"], challenge["source_lesson_ids"])
+            self.assertEqual(proposal["observed_fact"]["result_digest"], evaluation["result_digest"])
+            self.assertEqual(proposal["observed_fact"]["task_set_sha256"], evaluation["task_set_sha256"])
+            self.assertIsNone(proposal["causal_interpretation"])
+            self.assertEqual(proposal["counterexample_confidence"], "single_evaluator_observation")
+            self.assertEqual(proposal["proposal_status"], "proposed_unverified")
+            self.assertFalse(proposal["is_verified"])
+            self.assertFalse(proposal["automatic_execution"])
+            self.assertFalse(proposal["automatic_knowledge_promotion"])
+            self.assertEqual(review.path.read_text(encoding="utf-8"), history_before)
+            self.assertEqual(review.lesson_store.propose_principle_hypotheses(), original_hypotheses)
+            self.assertFalse(original_review_history)
+            self.assertEqual(
+                review.assess(challenge["challenge_id"])["decision"], "challenged"
+            )
+
 if __name__ == "__main__":
     unittest.main()
