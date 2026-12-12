@@ -79,3 +79,6 @@ unittest、json、tempfile、pathlib、`src.origin.architect_lessons`。
 - 支持・反証の観測が原因仮説の順位へ反映されても、原因が確定扱いされないことを確認します。
 - 同一仮説に支持と反証が混在した場合、mixed_evidenceとして残ることを確認します。
 - 未知の仮説ID・重複証拠参照を拒否し、証拠なしではinsufficient_evidenceとなることを確認します。
+
+
+- 追加の境界確認: 仮説ID・判定値が文字列でない不正入力でも、意図しないTypeErrorではなく入力検証エラーとして拒否することを確認対象に追加しました。

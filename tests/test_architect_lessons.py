@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.origin.architect_lessons import ArchitectLessonStore, analyze_failure_evidence, classify_failure, diagnose_failure
+from src.origin.architect_lessons import (ArchitectLessonStore, analyze_failure_evidence, classify_failure, diagnose_failure, evaluate_failure_hypothesis_evidence)
 
 
 class ArchitectLessonStoreTests(unittest.TestCase):

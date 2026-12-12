@@ -236,9 +236,9 @@ def evaluate_failure_hypothesis_evidence(
         hypothesis_id = row.get("hypothesis_id")
         outcome = row.get("outcome")
         evidence_ref = row.get("evidence_ref")
-        if hypothesis_id not in known:
+        if not isinstance(hypothesis_id, str) or hypothesis_id not in known:
             raise ValueError("observation references an unknown hypothesis")
-        if outcome not in {"supports", "contradicts", "inconclusive"}:
+        if not isinstance(outcome, str) or outcome not in {"supports", "contradicts", "inconclusive"}:
             raise ValueError("outcome must be supports, contradicts, or inconclusive")
         if not isinstance(evidence_ref, str) or not evidence_ref.strip() or len(evidence_ref) > 160:
             raise ValueError("decisive observations require a bounded evidence_ref")
