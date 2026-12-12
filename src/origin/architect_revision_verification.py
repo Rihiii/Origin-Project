@@ -187,6 +187,17 @@ def create_polyglot_revision_adapter(
     }
 
     def adapter(candidate: Mapping[str, Any], case: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(candidate, Mapping):
+            raise TypeError("candidate must be a mapping")
+        if not isinstance(case, Mapping):
+            raise TypeError("case must be a mapping")
+        case_id = case.get("case_id")
+        if not isinstance(case_id, str) or not case_id.strip():
+            raise ValueError("case_id must be non-empty text")
+        if case.get("evaluation_split") != _REQUIRED_SPLIT:
+            raise ValueError("case must use principle_revision_validation")
+        if case.get("polarity") not in {"positive", "negative"}:
+            raise ValueError("case polarity must be positive or negative")
         language = normalize_language(case.get("language"))
         materialized = task_materializer(candidate, case)
         if not isinstance(materialized, Mapping) or not isinstance(materialized.get("files"), Mapping):

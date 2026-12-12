@@ -26,3 +26,6 @@ python -m unittest tests.test_architect_revision_verification -v
 - コンパイル・テスト失敗は既定でinconclusiveになり、原則の反例として誤分類しないことを確認します。
 - 明示的に注入された信頼済み分類器だけがcounterexample_foundを返せることを確認します。
 - Dockerの実機起動や4言語コンパイラーそのものはこの単体テストでは検証しません。
+
+- 不正な評価分割・極性のケースはmaterializer呼び出し前に拒否することを確認します。
+- 候補実装の内容を変えても、同一ケース・同一テストハーネスならtask-set digestが変わらないことを確認します。

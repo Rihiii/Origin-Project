@@ -189,6 +189,36 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
         self.assertEqual(result["status"], "counterexample_found")
 
 
+    def test_polyglot_adapter_rejects_invalid_case_before_materialization(self):
+        called = []
+        def materializer(_candidate, _case):
+            called.append(True)
+            raise AssertionError("must not materialize an invalid case")
+        adapter = create_polyglot_revision_adapter(materializer, evaluator=lambda *_a, **_k: {})
+        invalid = {"language": "python", "case_id": "case",
+                   "polarity": "positive", "evaluation_split": "test"}
+        with self.assertRaisesRegex(ValueError, "principle_revision_validation"):
+            adapter(candidate(), invalid)
+        self.assertEqual(called, [])
+
+    def test_task_set_digest_is_independent_of_candidate_implementation(self):
+        def materializer(item, _case):
+            return {"files": {
+                "solution.py": item["implementation"],
+                "__origin_tests__/test_project.py":
+                    "import unittest\\nclass T(unittest.TestCase):\\n def test_ok(self): self.assertTrue(True)\\n",
+            }}
+        def evaluator(_language, _files, *, timeout_seconds):
+            return {"passed": True, "status": "passed", "return_code": 0,
+                    "stdout": "same", "stderr": ""}
+        adapter = create_polyglot_revision_adapter(materializer, evaluator=evaluator)
+        case = {"language": "python", "case_id": "same-case", "polarity": "positive",
+                "evaluation_split": "principle_revision_validation"}
+        first = adapter({"implementation": "value = 1\\n"}, case)
+        second = adapter({"implementation": "value = 2\\n"}, case)
+        self.assertEqual(first["task_set_sha256"], second["task_set_sha256"])
+
+
 
 if __name__ == "__main__":
     unittest.main()
