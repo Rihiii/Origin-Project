@@ -597,49 +597,61 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 
     def test_predicate_proof_supports_quantifier_rules_and_rejects_mismatch(self):
-        atom_a = {"atom":{"predicate":"Human","args":["a"]}}
-        universal = {"forall":{"var":"x","formula":{"atom":{"predicate":"Human","args":["x"]}}}}
-        existential = {"exists":{"var":"x","formula":{"atom":{"predicate":"Human","args":["x"]}}}}
+        atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
+        universal = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "Human", "args": ["x"]}
+        }}}
+        existential = {"exists": {"var": "x", "formula": {
+            "atom": {"predicate": "Human", "args": ["x"]}
+        }}}
+        nested_universal = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "atom": {"predicate": "Human", "args": ["x"]}
+            }}
+        }}}
+        captured_formula = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "Human", "args": ["y"]}
+        }}}
         cases = [
-            ("forall-elim", {"domain":["a","b"],"predicates":{"Human":["a"]},
-             "premises":[universal],"conclusion":atom_a},
-             {"steps":[
-                 {"id":"u","formula":universal,"rule":"premise","premise_index":0,"from":[]},
-                 {"id":"i","formula":atom_a,"rule":"forall_elim","individual":"a","from":["u"]},
+            ("forall-elim",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a"]},
+              "premises": [universal], "conclusion": atom_a},
+             {"steps": [
+                 {"id": "u", "formula": universal, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "i", "formula": atom_a, "rule": "forall_elim", "individual": "a", "from": ["u"]},
              ]}, 1),
-            ("exists-intro", {"domain":["a","b"],"predicates":{"Human":["a"]},
-             "premises":[atom_a],"conclusion":existential},
-             {"steps":[
-                 {"id":"a","formula":atom_a,"rule":"premise","premise_index":0,"from":[]},
-                 {"id":"e","formula":existential,"rule":"exists_intro","individual":"a","from":["a"]},
+            ("exists-intro",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a"]},
+              "premises": [atom_a], "conclusion": existential},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "e", "formula": existential, "rule": "exists_intro", "individual": "a", "from": ["a"]},
              ]}, 1),
-            ("forall-wrong", {"domain":["a","b"],"predicates":{"Human":["a"]},
-             "premises":[universal],"conclusion":{"atom":{"predicate":"Human","args":["b"]}}},
-             {"steps":[
-                 {"id":"u","formula":universal,"rule":"premise","premise_index":0,"from":[]},
-                 {"id":"i","formula":{"atom":{"predicate":"Human","args":["b"]}},
-                  "rule":"forall_elim","individual":"a","from":["u"]},
+            ("forall-wrong",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a"]},
+              "premises": [universal], "conclusion": atom_b},
+             {"steps": [
+                 {"id": "u", "formula": universal, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "i", "formula": atom_b, "rule": "forall_elim", "individual": "a", "from": ["u"]},
              ]}, 0),
-            ("capture", {"domain":["y","b"],"predicates":{"Human":["y","b"]},
-             "premises":[{"forall":{"var":"x","formula":{"forall":{"var":"y","formula":
-                 {"atom":{"predicate":"Human","args":["x"]}}}}}}],
-             "conclusion":{"forall":{"var":"y","formula":{"atom":{"predicate":"Human","args":["y"]}}}}},
-             {"steps":[
-                 {"id":"u","formula":{"forall":{"var":"x","formula":{"forall":{"var":"y","formula":
-                     {"atom":{"predicate":"Human","args":["x"]}}}}}},"rule":"premise","premise_index":0,"from":[]},
-                 {"id":"i","formula":{"forall":{"var":"y","formula":{"atom":{"predicate":"Human","args":["y"]}}}},
-                  "rule":"forall_elim","individual":"y","from":["u"]},
+            ("capture",
+             {"domain": ["y", "b"], "predicates": {"Human": ["y", "b"]},
+              "premises": [nested_universal], "conclusion": captured_formula},
+             {"steps": [
+                 {"id": "u", "formula": nested_universal, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "i", "formula": captured_formula, "rule": "forall_elim", "individual": "y", "from": ["u"]},
              ]}, 0),
         ]
         for task_id, expected, proof, should_pass in cases:
-            task=record(task_id,"predicate_proof",expected,json.dumps(proof))
-            path=self.root/f"{task_id}.jsonl"
-            path.write_text(json.dumps(task)+"\n",encoding="utf-8")
-            pred=self.root/f"{task_id}-pred.jsonl"
-            pred.write_text(json.dumps({"id":task_id,"output":json.dumps(proof)})+"\n",encoding="utf-8")
-            result=evaluate(path,predictions_path=pred)
-            self.assertEqual(result["passed"],should_pass)
-            self.assertEqual(result["failed"],1-should_pass)
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
 
 if __name__ == "__main__":
     unittest.main()
