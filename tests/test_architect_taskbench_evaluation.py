@@ -498,6 +498,49 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _predicate_entails(malformed)
 
+    def test_predicate_equality_rules_cover_quantifiers_and_relational_chains(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_substitute, _predicate_generalize, _verify_predicate_proof,
+        )
+        equality = {"equals": ["x", "x"]}
+        self.assertEqual(_predicate_substitute(equality, "x", "A"), {"equals": ["A", "A"]})
+        self.assertEqual(_predicate_generalize({"not_equals": ["A", "B"]}, "A", "x"),
+                         {"not_equals": ["x", "B"]})
+
+        parent = {"atom": {"predicate": "Parent", "args": ["A", "B"]}}
+        ancestor = {"atom": {"predicate": "Ancestor", "args": ["A", "B"]}}
+        parent_to_ancestor = {"implies": [parent, ancestor]}
+        expected = {
+            "domain": ["A", "B"], "predicates": {},
+            "relations": {"Parent": [["A", "B"]], "Ancestor": [["A", "B"]]},
+            "premises": [parent_to_ancestor, parent], "conclusion": ancestor,
+        }
+        proof = {"steps": [
+            {"id": "rule", "formula": parent_to_ancestor, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "fact", "formula": parent, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "result", "formula": ancestor, "rule": "modus_ponens",
+             "from": ["rule", "fact"]},
+        ]}
+        self.assertTrue(_verify_predicate_proof(expected, proof)[0])
+
+    def test_predicate_proof_detects_equality_inequality_contradiction(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+        equal = {"equals": ["A", "B"]}
+        unequal = {"not_equals": ["B", "A"]}
+        expected = {
+            "domain": ["A", "B"], "predicates": {}, "relations": {},
+            "premises": [equal, unequal], "conclusion": {"false": True},
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equal, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "neq", "formula": unequal, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "false", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["eq", "neq"]},
+        ]}
+        self.assertTrue(_verify_predicate_proof(expected, proof)[0])
+
     def test_predicate_entailment_rejects_unbounded_domain_and_bad_formula(self):
         tasks = self.root / "predicate.jsonl"
         tasks.write_text(json.dumps(record("bad", "predicate_entailment", {
