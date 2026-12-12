@@ -12,7 +12,8 @@ Run an isolated CPU PyTorch training experiment and preserve the candidate plus 
 - Train with deterministic reservoir sample limits: train 16,384, validation 4,096, test 4,096.
 - Require the validation-gated training update to be accepted.
 - Compare greedy and sampled generation diagnostics.
-- Check both generation-collapse reports and retain explicit experimental-only classification.
+- Check both generation-collapse reports, print character-level reference-overlap diagnostics, and retain explicit experimental-only classification.
+- A non-collapsed candidate is not labelled usable or approved.
 
 ## Safety boundary
 No deployment, production model registration, or Origin-Chat integration. Neither validation loss nor repetition heuristics establish semantic quality, factuality, safety, or fluent Japanese. A non-collapsed report is not a quality approval.
