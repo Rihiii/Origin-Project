@@ -86,6 +86,7 @@ def create_reasoning_architect_handler(
     from pathlib import Path
     from .architect_lessons import ArchitectLessonStore
     from .architect_principle_review import ArchitectPrincipleReviewStore
+    from .architect_revision_verification import create_principle_revision_candidate_provider
     from .code_tasks import validate_code_tasks
     from .polyglot_runner import (
         TEST_PREFIX,
@@ -112,12 +113,20 @@ def create_reasoning_architect_handler(
             raise TypeError("principle_review_store must be an ArchitectPrincipleReviewStore, path, or None")
         if lesson_store is None or principle_review_store.lesson_store is not lesson_store:
             raise ValueError("principle_review_store must use the same lesson_store instance")
-    if (revision_generation_pipeline is None) != (revision_candidate_provider is None):
-        raise ValueError("revision_generation_pipeline and revision_candidate_provider must be configured together")
-    if revision_generation_pipeline is not None and (
-        not callable(revision_generation_pipeline) or not callable(revision_candidate_provider)
-    ):
-        raise TypeError("revision generation pipeline and candidate provider must be callable")
+    if revision_generation_pipeline is None and revision_candidate_provider is not None:
+        raise ValueError("revision_candidate_provider requires revision_generation_pipeline")
+    if revision_generation_pipeline is not None and revision_candidate_provider is None:
+        if principle_review_store is None or lesson_store is None:
+            raise ValueError(
+                "automatic revision discovery requires lesson_store and principle_review_store"
+            )
+        revision_candidate_provider = create_principle_revision_candidate_provider(
+            lesson_store, principle_review_store, max_challenges=8, max_candidates=8
+        )
+    if revision_generation_pipeline is not None and not callable(revision_generation_pipeline):
+        raise TypeError("revision_generation_pipeline must be callable")
+    if revision_candidate_provider is not None and not callable(revision_candidate_provider):
+        raise TypeError("revision_candidate_provider must be callable")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be between 1 and 8192")
     if (isinstance(temperature, bool) or not isinstance(temperature, (int, float))
