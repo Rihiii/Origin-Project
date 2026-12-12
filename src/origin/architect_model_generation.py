@@ -41,6 +41,8 @@ def _candidate_payload(candidate: Mapping[str, Any]) -> dict[str, Any]:
     payload = {key: candidate[key] for key in allowed if key in candidate}
     cases = candidate.get("validation_cases")
     if isinstance(cases, list):
+        if len(cases) > 20:
+            raise ValueError("revision context must not exceed 20 validation cases")
         payload["validation_cases"] = [
             {
                 key: case[key]
@@ -148,12 +150,20 @@ def create_model_backed_revision_generation_pipeline(
             raise ValueError("candidate_id must be non-empty")
         if not isinstance(cases, list):
             raise ValueError("candidate validation_cases must be a list")
-        case_ids = [
-            item.get("case_id") for item in cases
-            if isinstance(item, Mapping) and item.get("language") == language
+        if len(cases) > 20:
+            raise ValueError("candidate must not exceed 20 validation cases")
+        matching_cases = [
+            item for item in cases
+            if isinstance(item, Mapping)
+            and normalize_language(item.get("language")) == language
         ]
-        if not case_ids or any(not isinstance(item, str) or not item for item in case_ids):
+        case_ids = [item.get("case_id") for item in matching_cases]
+        if not case_ids or any(not isinstance(item, str) or not item.strip() for item in case_ids):
             raise ValueError("candidate has no valid validation cases for this language")
+        if len(set(case_ids)) != len(case_ids):
+            raise ValueError("candidate validation case IDs must be unique")
+        if any(item.get("evaluation_split") != _REQUIRED_SPLIT for item in matching_cases):
+            raise ValueError("revision cases must use principle_revision_validation")
         payload = _candidate_payload(candidate)
         prompt = (
             "ORIGIN ARCHITECT REVISION SPECIFICATION\n"
@@ -288,16 +298,30 @@ def create_model_backed_revision_generation_pipeline(
         if len(generated) > 40:
             raise ValueError("generated artifact exceeds max_files")
         normalized: dict[str, str] = {}
+        canonical_casefolded: set[str] = set()
         total_bytes = 0
         for raw_path, source in generated.items():
             if not isinstance(raw_path, str) or not raw_path.strip():
                 raise ValueError("generated paths must be non-empty strings")
             if "\\" in raw_path or "\x00" in raw_path:
                 raise ValueError("generated path contains an unsafe character")
+            raw_parts = raw_path.split("/")
             parsed = PurePosixPath(raw_path)
-            if parsed.is_absolute() or any(part in {"", ".", ".."} for part in parsed.parts):
+            if (
+                parsed.is_absolute()
+                or raw_path.startswith("/")
+                or any(part in {"", ".", ".."} for part in raw_parts)
+                or len(raw_path) > 240
+                or len(raw_parts) > 12
+                or ":" in raw_path
+                or any(ord(character) < 32 for character in raw_path)
+            ):
                 raise ValueError("generated path must stay inside the project root")
             canonical = parsed.as_posix()
+            folded = canonical.casefold()
+            if folded in canonical_casefolded:
+                raise ValueError("generated artifact contains case-insensitive path collisions")
+            canonical_casefolded.add(folded)
             if canonical.startswith(_TEST_PREFIX):
                 raise ValueError("generated implementation cannot contain reserved test files")
             if parsed.suffix.lower() not in _SOURCE_EXTENSIONS[language]:
@@ -306,8 +330,11 @@ def create_model_backed_revision_generation_pipeline(
                 raise ValueError("generated source files must contain non-empty text")
             if canonical in normalized:
                 raise ValueError("generated artifact contains duplicate canonical paths")
+            source_bytes = len(source.encode("utf-8"))
+            if source_bytes > 128_000:
+                raise ValueError("generated source file exceeds max_file_bytes")
             normalized[canonical] = source
-            total_bytes += len(source.encode("utf-8"))
+            total_bytes += source_bytes
             if total_bytes > 256_000:
                 raise ValueError("generated artifact exceeds max_bytes")
         normalized = dict(sorted(normalized.items()))
