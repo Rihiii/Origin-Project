@@ -8,6 +8,6 @@
 
 メモリ: 既存MemoryStoreと同じadd/search/list/get/deleteインターフェースを提供します。ユーザーが明示的に登録したメモリだけを保存し、通常会話を自動的に長期記憶へ登録しません。検索は既存と同じ語句重複・フレーズ一致を使う決定的な字句検索です。
 
-接続: ORIGIN_DATABASE_URLをサーバー環境から読み込み、TLS必須で接続します。生APIキー・DB接続文字列はDBやソースコードへ保存しません。
+DBアクセス: psycopgの辞書行ファクトリーを全SELECT接続に設定し、列名で値を取り出します。ORIGIN_DATABASE_URLをサーバー環境から読み込み、TLS必須で接続します。
 
 テスト: python -m unittest discover -s tests -v。実DB接続試験は秘密の接続文字列を設定したホスト環境でのみ行います。

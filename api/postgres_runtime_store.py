@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import psycopg
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from src.origin.conversation import ConversationSession, _validate_turns
@@ -33,7 +34,8 @@ class PostgresMemoryStore(MemoryStore):
 
     def _connect(self):
         return psycopg.connect(
-            self.database_url, connect_timeout=10, sslmode="require"
+            self.database_url, connect_timeout=10, sslmode="require",
+            row_factory=dict_row,
         )
 
     def add(self, content: str, *, category: str = "general",
@@ -208,7 +210,7 @@ class PostgresAPIUserRuntimeStore:
     def _connect(self):
         return psycopg.connect(
             self.database_url, connect_timeout=10, sslmode="require",
-            row_factory=psycopg.rows.dict_row,
+            row_factory=dict_row,
         )
 
     def memory_store(self, api_key: str) -> PostgresMemoryStore:
