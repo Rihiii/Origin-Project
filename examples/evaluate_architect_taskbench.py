@@ -179,6 +179,13 @@ def _logic_implication_parts(tree):
     return None
 
 
+def _logic_disjunction_parts(tree):
+    node = tree.body if isinstance(tree, ast.Expression) else tree
+    if not (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) == 2):
+        return None
+    return node.values[0], node.values[1]
+
+
 def _verify_logic_proof(expected, observed):
     """Verify a bounded propositional proof trace with scoped assumptions."""
     if not isinstance(expected, dict) or not isinstance(expected.get("premises"), list) or not expected["premises"]:
@@ -295,6 +302,19 @@ def _verify_logic_proof(expected, observed):
                 closed_scopes.add(scope_id)
                 known[step_id] = {"formula": formula, "scope_path": tuple(active_scopes)}
                 continue
+        elif rule == "or_elim" and len(sources) == 3:
+            disjuncts = _logic_disjunction_parts(sources[0])
+            if disjuncts is not None:
+                left, right = disjuncts
+                left_implications = _logic_implication_parts(sources[1])
+                right_implications = _logic_implication_parts(sources[2])
+                if left_implications is not None and right_implications is not None:
+                    valid = (
+                        _logic_canonical(left_implications[0]) == _logic_canonical(left)
+                        and _logic_canonical(right_implications[0]) == _logic_canonical(right)
+                        and _logic_canonical(left_implications[1]) == _logic_canonical(formula)
+                        and _logic_canonical(right_implications[1]) == _logic_canonical(formula)
+                    )
         elif rule == "and_intro" and len(sources) >= 2:
             node = formula.body if isinstance(formula, ast.Expression) else formula
             valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
