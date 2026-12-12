@@ -139,3 +139,65 @@ class ArchitectPrincipleReviewStore:
         records = self._read()
         selected = [item for item in records if item["challenge_id"] == challenge_id and item["hypothesis_id"] == challenge["hypothesis_id"] and item["source_lesson_ids"] == challenge["source_lesson_ids"]]
         return assess_principle_evidence(challenge, selected, min_independent_evaluators=min_independent_evaluators)
+
+
+    def propose_principle_revisions(self, challenge_id: str) -> list[dict[str, Any]]:
+        """Propose unverified, evidence-linked revisions after recorded counterexamples.
+
+        The original hypothesis and review records are never changed. A proposal
+        narrows the claim around the observed failing case; it is not a causal
+        explanation and cannot execute or promote knowledge.
+        """
+        if not isinstance(challenge_id, str) or not challenge_id.strip():
+            raise ValueError("challenge_id must be non-empty text")
+        challenges = self.lesson_store.propose_principle_challenges()
+        challenge = next((item for item in challenges if item["challenge_id"] == challenge_id), None)
+        if challenge is None:
+            raise ValueError("challenge is no longer current or has insufficient source evidence")
+        records = self._read()
+        selected = [
+            item for item in records
+            if item["challenge_id"] == challenge_id
+            and item["hypothesis_id"] == challenge["hypothesis_id"]
+            and item["source_lesson_ids"] == challenge["source_lesson_ids"]
+        ]
+        counterexamples = [item for item in selected if item["status"] == "counterexample_found"]
+        cases = {item["case_id"]: item for item in challenge["challenge_cases"]}
+        proposals = []
+        for evidence in counterexamples:
+            case = cases.get(evidence["case_id"])
+            if case is None:
+                continue
+            proposal_id = hashlib.sha256(
+                ("principle-revision|" + challenge_id + "|" + evidence["record_id"]).encode("utf-8")
+            ).hexdigest()[:20]
+            proposals.append({
+                "proposal_id": proposal_id,
+                "parent_hypothesis_id": challenge["hypothesis_id"],
+                "challenge_id": challenge_id,
+                "source_lesson_ids": list(challenge["source_lesson_ids"]),
+                "original_principle": challenge["principle_under_test"],
+                "observed_fact": {
+                    "language": evidence["language"], "case_id": evidence["case_id"],
+                    "case_variation": case["variation"], "expected_property": case["expected_property"],
+                    "evaluator_id": evidence["evaluator_id"], "result_digest": evidence["result_digest"],
+                    "task_set_sha256": evidence["task_set_sha256"], "evaluated_at": evidence["evaluated_at"],
+                },
+                "causal_interpretation": None,
+                "revision_hypothesis": (
+                    "The original principle may require an explicit condition for "
+                    + case["case_id"] + "; do not generalize it to this case until "
+                    "a narrower condition is independently tested."
+                ),
+                "excluded_conditions": [case["case_id"] + ": " + case["variation"]],
+                "new_verification_requirements": [
+                    "State the revised condition separately from the observed counterexample.",
+                    "Create fresh positive and negative cases in every target language.",
+                    "Require independent host evaluators to test the revised condition.",
+                    "Retain the original challenged hypothesis and all evidence unchanged.",
+                ],
+                "counterexample_confidence": "single_evaluator_observation",
+                "proposal_status": "proposed_unverified", "is_verified": False,
+                "automatic_execution": False, "automatic_knowledge_promotion": False,
+            })
+        return proposals
