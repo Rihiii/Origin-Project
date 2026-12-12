@@ -74,6 +74,8 @@ def create_reasoning_architect_handler(
     lesson_store: Any = None,
     memory_store: Any = None,
     principle_review_store: Any = None,
+    revision_generation_pipeline: Callable[[Mapping[str, Any], str], Mapping[str, Any]] | None = None,
+    revision_candidate_provider: Callable[[Mapping[str, Any], Mapping[str, Any]], list[Mapping[str, Any]]] | None = None,
 ) -> Callable[..., dict[str, Any]]:
     """Create an Architect handler that plans, compares, tests, and revises.
 
@@ -110,6 +112,12 @@ def create_reasoning_architect_handler(
             raise TypeError("principle_review_store must be an ArchitectPrincipleReviewStore, path, or None")
         if lesson_store is None or principle_review_store.lesson_store is not lesson_store:
             raise ValueError("principle_review_store must use the same lesson_store instance")
+    if (revision_generation_pipeline is None) != (revision_candidate_provider is None):
+        raise ValueError("revision_generation_pipeline and revision_candidate_provider must be configured together")
+    if revision_generation_pipeline is not None and (
+        not callable(revision_generation_pipeline) or not callable(revision_candidate_provider)
+    ):
+        raise TypeError("revision generation pipeline and candidate provider must be callable")
     if isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int) or not 1 <= max_new_tokens <= 8192:
         raise ValueError("max_new_tokens must be between 1 and 8192")
     if (isinstance(temperature, bool) or not isinstance(temperature, (int, float))
@@ -462,6 +470,54 @@ def create_reasoning_architect_handler(
             normalized["prompt"],
             context={"history": history[-8:], "language": language_id},
         )
+        revision_generation = {
+            "status": "disabled",
+            "candidate_count": 0,
+            "artifacts": [],
+            "errors": [],
+            "execution_authorized": False,
+            "automatic_knowledge_promotion": False,
+        }
+        if revision_generation_pipeline is not None:
+            revision_generation["status"] = "no_candidates"
+            try:
+                revision_candidates = revision_candidate_provider(normalized, result)
+                if not isinstance(revision_candidates, list):
+                    raise TypeError("revision_candidate_provider must return a list")
+                if len(revision_candidates) > 8:
+                    raise ValueError("revision_candidate_provider returned more than 8 candidates")
+                revision_generation["candidate_count"] = len(revision_candidates)
+                for candidate in revision_candidates:
+                    if not isinstance(candidate, Mapping):
+                        raise TypeError("revision candidates must be mappings")
+                    cases = candidate.get("validation_cases")
+                    if not isinstance(cases, list) or not cases:
+                        raise ValueError("revision candidate must define validation_cases")
+                    languages = sorted({
+                        str(case.get("language", "")).strip().lower()
+                        for case in cases if isinstance(case, Mapping)
+                    } - {""})
+                    if not languages or len(languages) > 4:
+                        raise ValueError("revision candidate must target between 1 and 4 languages")
+                    for target_language in languages:
+                        artifact = revision_generation_pipeline(candidate, target_language)
+                        if not isinstance(artifact, Mapping):
+                            raise TypeError("revision pipeline must return a mapping")
+                        if (
+                            artifact.get("pipeline_status") != "generated_unverified"
+                            or artifact.get("execution_authorized") is not False
+                            or artifact.get("automatic_knowledge_promotion") is not False
+                        ):
+                            raise ValueError("revision pipeline returned an unsafe status")
+                        revision_generation["artifacts"].append(dict(artifact))
+                revision_generation["status"] = (
+                    "generated_unverified" if revision_generation["artifacts"] else "no_candidates"
+                )
+            except Exception as error:
+                revision_generation["status"] = "generation_failed"
+                revision_generation["errors"].append(type(error).__name__)
+                revision_generation["artifacts"] = []
+
         # Persist the selected passing approach only after the full candidate
         # comparison has chosen the accepted result. This also handles the case
         # where a failing candidate appears after a passing candidate.
@@ -514,6 +570,7 @@ def create_reasoning_architect_handler(
             "execution_status": status,
             "reasoning": result,
             "project_files": visible_files,
+            "revision_generation": revision_generation,
             "project_analysis": project_analysis,
             "symbol_analysis": symbol_analysis,
             "verification_note": (
