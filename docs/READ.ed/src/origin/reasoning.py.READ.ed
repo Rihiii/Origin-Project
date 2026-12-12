@@ -36,3 +36,10 @@ ReasoningEngineは、ORIGINの推論処理を「計画 → 複数候補生成 �
 
 ## テスト
 `python -m unittest tests.test_reasoning_engine -v`
+
+
+## 構造化推論フィールド（2026-12-12）
+- 計画に `hypotheses`（仮説）、`counterexamples`（反例）、`verification_steps`（検証手順）を追加。
+- 各20件以下、各2000文字以下の文字列配列として検証し、solver・reviewer・evaluatorへ独立コピーで渡します。
+- 省略時は空配列となり、既存callbackとの後方互換性を維持します。
+- これらの記述自体は証拠ではなく、採用判断は引き続きevaluatorだけが行います。

@@ -9,3 +9,9 @@ API: create_reasoning_architect_handler(model, tokenizer, task_provider, ...) �
 依存: generation、reasoning、architect_languages、architect_plan_validation、architect_project_analysis、architect_lessons、code_tasks、polyglot_runner。
 テスト: python -m unittest tests.test_architect_reasoning -v
 注意: Dockerは防御層であり形式的なVM境界ではありません。モデル自身のレビューだけで正しさを認定しません。
+
+
+## 推論計画の強化（2026-12-12）
+- Plannerに仮説・反例・検証手順を出力させるよう変更。
+- ReasoningEngineを通じて各段階へ渡し、候補生成と敵対的レビューで利用できるようにしました。
+- 仮説はモデルの提案であり、検証済み事実ではありません。ホスト評価器が唯一の採用ゲートです。
