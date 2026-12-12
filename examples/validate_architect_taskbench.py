@@ -15,7 +15,7 @@ from pathlib import Path
 
 TASK_TYPES = {
     "explanation", "comparison", "procedure", "math", "programming",
-    "debugging", "structured_output", "counterexample",
+    "debugging", "structured_output", "counterexample", "predicate_reasoning",
 }
 VERIFICATION_METHODS = {
     "exact_match", "numeric_tolerance", "numeric_steps", "logic_entailment", "predicate_entailment", "json_value", "python_ast", "code_tests",
