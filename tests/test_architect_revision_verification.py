@@ -1,0 +1,135 @@
+"""Tests for the explicit Architect principle-revision adapter coordinator."""
+import hashlib
+import unittest
+
+from src.origin.architect_revision_verification import run_principle_revision_verification
+
+
+def digest(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def candidate():
+    return {
+        "candidate_id": "candidate-001",
+        "proposal_status": "proposed_unverified",
+        "is_verified": False,
+        "automatic_execution": False,
+        "automatic_knowledge_promotion": False,
+        "validation_cases": [
+            {"case_id": "py-positive", "language": "python", "polarity": "positive",
+             "evaluation_split": "principle_revision_validation",
+             "definition_status": "requires_fresh_host_test_definition"},
+            {"case_id": "py-negative", "language": "python", "polarity": "negative",
+             "evaluation_split": "principle_revision_validation",
+             "definition_status": "requires_fresh_host_test_definition"},
+        ],
+    }
+
+
+def adapter_result(status="supports", task_set="fixed"):
+    return {
+        "status": status,
+        "task_set_sha256": digest(task_set),
+        "result_digest": digest(status + task_set),
+    }
+
+
+class ArchitectRevisionVerificationTests(unittest.TestCase):
+    def test_two_configured_adapters_support_all_cases_provisionally(self):
+        def host_a(_candidate, _case):
+            return adapter_result()
+        def host_b(_candidate, _case):
+            return adapter_result()
+        report = run_principle_revision_verification(
+            [candidate()], {"trusted-host-A": host_a, "trusted-host-B": host_b}
+        )
+        self.assertEqual(report["evaluation_count"], 4)
+        self.assertEqual(report["comparison"]["ranked_candidates"][0]["decision"], "supported_provisionally")
+        self.assertEqual({row["evaluator_id"] for row in report["evaluations"]},
+                         {"trusted-host-A", "trusted-host-B"})
+        self.assertTrue(all(row["evaluation_source"] == "host_independent" for row in report["evaluations"]))
+        self.assertFalse(report["is_verified"])
+        self.assertFalse(report["automatic_knowledge_promotion"])
+
+    def test_one_counterexample_rejects_candidate_even_with_other_support(self):
+        def host_a(_candidate, case):
+            return adapter_result("counterexample_found" if case["case_id"] == "py-negative" else "supports")
+        def host_b(_candidate, _case):
+            return adapter_result()
+        report = run_principle_revision_verification(
+            [candidate()], {"host-A": host_a, "host-B": host_b}
+        )
+        self.assertEqual(report["comparison"]["ranked_candidates"][0]["decision"], "rejected_counterexample")
+
+    def test_missing_adapters_fail_closed_as_insufficient_evidence(self):
+        report = run_principle_revision_verification([candidate()], {})
+        self.assertEqual(report["evaluation_count"], 0)
+        self.assertEqual(report["comparison"]["ranked_candidates"][0]["decision"], "insufficient_evidence")
+
+    def test_adapter_timeout_is_reported_and_not_counted_as_support(self):
+        def timed_out(_candidate, _case):
+            raise TimeoutError()
+        report = run_principle_revision_verification([candidate()], {"host-A": timed_out})
+        self.assertEqual(report["adapter_error_count"], 2)
+        self.assertTrue(all(row["error"] == "adapter_timeout" for row in report["adapter_errors"]))
+        self.assertEqual(report["comparison"]["ranked_candidates"][0]["decision"], "insufficient_evidence")
+
+    def test_adapter_cannot_override_coordinator_bound_evaluator_identity(self):
+        def adapter(_candidate, _case):
+            return adapter_result() | {"evaluator_id": "spoofed", "candidate_id": "other"}
+        report = run_principle_revision_verification([candidate()], {"configured-host": adapter})
+        self.assertEqual({row["evaluator_id"] for row in report["evaluations"]}, {"configured-host"})
+        self.assertEqual({row["candidate_id"] for row in report["evaluations"]}, {"candidate-001"})
+
+    def test_invalid_adapter_digest_is_discarded(self):
+        def adapter(_candidate, _case):
+            return {"status": "supports", "task_set_sha256": "not-a-digest",
+                    "result_digest": digest("result")}
+        report = run_principle_revision_verification([candidate()], {"host-A": adapter})
+        self.assertEqual(report["evaluation_count"], 0)
+        self.assertEqual(report["adapter_error_count"], 2)
+        self.assertEqual(report["comparison"]["ranked_candidates"][0]["decision"], "insufficient_evidence")
+
+    def test_non_text_adapter_status_is_rejected_without_crashing(self):
+        def adapter(_candidate, _case):
+            return {"status": [], "task_set_sha256": digest("set"),
+                    "result_digest": digest("result")}
+        report = run_principle_revision_verification([candidate()], {"host-A": adapter})
+        self.assertEqual(report["evaluation_count"], 0)
+        self.assertEqual(report["adapter_error_count"], 2)
+
+    def test_different_task_sets_are_not_combined(self):
+        def host_a(_candidate, _case):
+            return adapter_result(task_set="set-A")
+        def host_b(_candidate, _case):
+            return adapter_result(task_set="set-B")
+        report = run_principle_revision_verification(
+            [candidate()], {"host-A": host_a, "host-B": host_b}
+        )
+        self.assertEqual(report["comparison"]["ranked_candidates"][0]["decision"], "incomparable_task_sets")
+
+    def test_rejects_verified_or_auto_promoting_candidate(self):
+        item = candidate()
+        item["is_verified"] = True
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            run_principle_revision_verification([item], {})
+        item = candidate()
+        item["automatic_knowledge_promotion"] = True
+        with self.assertRaisesRegex(ValueError, "promotion"):
+            run_principle_revision_verification([item], {})
+
+    def test_rejects_wrong_evaluation_split_before_adapter_execution(self):
+        item = candidate()
+        item["validation_cases"][0]["evaluation_split"] = "test"
+        called = []
+        def adapter(_candidate, _case):
+            called.append(True)
+            return adapter_result()
+        with self.assertRaisesRegex(ValueError, "principle_revision_validation"):
+            run_principle_revision_verification([item], {"host-A": adapter})
+        self.assertEqual(called, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
