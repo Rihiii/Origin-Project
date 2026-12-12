@@ -1,0 +1,47 @@
+name: ORIGIN Architect taskbench corpus audit
+
+on:
+  push:
+    branches:
+      - architect/experimental-checkpoint-pipeline
+    paths:
+      - ".github/workflows/architect-taskbench-audit.yml"
+      - "data/dialogues/architect_taskbench_ja.jsonl"
+      - "examples/validate_architect_taskbench.py"
+      - "tests/test_architect_taskbench.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit-taskbench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out isolated experimental branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test taskbench validator
+        run: |
+          python -m py_compile examples/validate_architect_taskbench.py
+          python -m unittest tests.test_architect_taskbench -v
+      - name: Audit draft taskbench corpus
+        run: |
+          python -m examples.validate_architect_taskbench \
+            --input data/dialogues/architect_taskbench_ja.jsonl \
+            --output reports/architect-taskbench-audit.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("reports/architect-taskbench-audit.json").read_text(encoding="utf-8"))
+          assert report["classification"] == "structural_and_provenance_diagnostic_only"
+          assert report["diversity_gate"]["passed"] is True
+          assert report["human_review_required"] is True
+          assert report["automatic_quality_approval"] is False
+          assert report["production_deployment_allowed"] is False
+          print(json.dumps(report, ensure_ascii=False, indent=2))
+          PY
