@@ -220,6 +220,8 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                      and len(set(declared)) == len(declared),
                      prefix + "relation properties require a declared relation and unique supported laws")
             tuples = relations[relation_name]
+            _require(bool(tuples),
+                     prefix + "relation properties require a non-empty extension to establish binary arity")
             _require(all(len(row) == 2 for row in tuples),
                      prefix + "relation properties are supported only for binary relations")
             extension = {tuple(row) for row in tuples}
