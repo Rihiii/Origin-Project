@@ -1,0 +1,1021 @@
+"""Evaluate candidate outputs against deterministic Architect Taskbench expectations.
+
+No candidate code is executed. The evaluator supports bounded numeric, JSON,
+Python-AST contract, propositional logic, finite predicate semantics, and
+proof-trace checks. Arbitrary code_tests remain unsupported until a separately
+sandboxed runner exists.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import math
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+
+def _load_jsonl(path: str | Path) -> list[dict]:
+    rows = []
+    with Path(path).open("r", encoding="utf-8") as handle:
+        for number, line in enumerate(handle, 1):
+            if line.strip():
+                try:
+                    rows.append(json.loads(line))
+                except json.JSONDecodeError as error:
+                    raise ValueError(f"{path}:{number}: invalid JSON") from error
+    return rows
+
+
+
+def _logic_tree(source: str):
+    """Parse a deliberately small, non-executable propositional logic language."""
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("logic formula must be a non-empty string")
+    tree = ast.parse(source, mode="eval")
+    names = set()
+    def inspect(node):
+        if isinstance(node, ast.Expression):
+            inspect(node.body)
+        elif isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, bool):
+            return
+        elif isinstance(node, ast.BoolOp) and isinstance(node.op, (ast.And, ast.Or)):
+            for value in node.values:
+                inspect(value)
+        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            inspect(node.operand)
+        else:
+            raise ValueError("unsupported logic syntax")
+    inspect(tree)
+    return tree, names
+
+
+def _logic_value(node, assignment):
+    if isinstance(node, ast.Expression):
+        return _logic_value(node.body, assignment)
+    if isinstance(node, ast.Name):
+        return assignment[node.id]
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return not _logic_value(node.operand, assignment)
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+        return all(_logic_value(value, assignment) for value in node.values)
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+        return any(_logic_value(value, assignment) for value in node.values)
+    raise ValueError("unsupported logic syntax")
+
+
+def _logic_counterexample(spec):
+    if not isinstance(spec, dict) or not isinstance(spec.get("premises"), list) or not spec["premises"]:
+        raise ValueError("logic_entailment requires non-empty premises")
+    if not isinstance(spec.get("conclusion"), str):
+        raise ValueError("logic_entailment requires a conclusion formula")
+    parsed = [_logic_tree(item) for item in spec["premises"]]
+    conclusion, conclusion_names = _logic_tree(spec["conclusion"])
+    variables = sorted(conclusion_names | set().union(*(names for _, names in parsed)))
+    if len(variables) > 12:
+        raise ValueError("logic formula exceeds the 12-variable evaluation limit")
+    for mask in range(1 << len(variables)):
+        assignment = {name: bool(mask & (1 << index)) for index, name in enumerate(variables)}
+        if all(_logic_value(tree, assignment) for tree, _ in parsed):
+            if not _logic_value(conclusion, assignment):
+                return assignment
+    return None
+
+
+def _logic_entails(spec):
+    return _logic_counterexample(spec) is None
+
+
+def _predicate_formula_value(formula, predicates, domain, environment):
+    if not isinstance(formula, dict) or len(formula) != 1:
+        raise ValueError("predicate formula nodes must contain exactly one operator")
+    operator, value = next(iter(formula.items()))
+    if operator == "atom":
+        if not isinstance(value, dict) or not isinstance(value.get("predicate"), str):
+            raise ValueError("atom requires a predicate name")
+        predicate = value["predicate"]
+        if not predicate.isidentifier():
+            raise ValueError("invalid predicate name")
+        args = value.get("args")
+        if not isinstance(args, list) or len(args) != 1 or not isinstance(args[0], str):
+            raise ValueError("only unary predicate atoms are supported")
+        term = args[0]
+        individual = environment.get(term, term)
+        if individual not in domain:
+            raise ValueError("predicate term is outside the finite domain")
+        return individual in predicates.get(predicate, set())
+    if operator == "not":
+        return not _predicate_formula_value(value, predicates, domain, environment)
+    if operator in ("and", "or"):
+        if not isinstance(value, list) or not value:
+            raise ValueError(f"{operator} requires a non-empty formula list")
+        results = [_predicate_formula_value(item, predicates, domain, environment) for item in value]
+        return all(results) if operator == "and" else any(results)
+    if operator == "implies":
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("implies requires exactly two formulas")
+        left = _predicate_formula_value(value[0], predicates, domain, environment)
+        right = _predicate_formula_value(value[1], predicates, domain, environment)
+        return (not left) or right
+    if operator in ("forall", "exists"):
+        if not isinstance(value, dict) or not isinstance(value.get("var"), str) or not value["var"].isidentifier():
+            raise ValueError(f"{operator} requires an identifier variable")
+        variable = value["var"]
+        body = value.get("formula")
+        results = []
+        for individual in domain:
+            nested = dict(environment)
+            nested[variable] = individual
+            results.append(_predicate_formula_value(body, predicates, domain, nested))
+        return all(results) if operator == "forall" else any(results)
+    raise ValueError("unsupported predicate logic operator")
+
+
+def _predicate_entails(spec):
+    if not isinstance(spec, dict):
+        raise ValueError("predicate_entailment requires an object")
+    domain = spec.get("domain")
+    if not isinstance(domain, list) or not domain or len(domain) > 8:
+        raise ValueError("finite domain must contain between 1 and 8 individuals")
+    if any(not isinstance(item, str) or not item for item in domain) or len(set(domain)) != len(domain):
+        raise ValueError("domain individuals must be unique non-empty strings")
+    raw_predicates = spec.get("predicates")
+    if not isinstance(raw_predicates, dict):
+        raise ValueError("predicates must be an object of unary extensions")
+    predicates = {}
+    for name, members in raw_predicates.items():
+        if not isinstance(name, str) or not name.isidentifier() or not isinstance(members, list):
+            raise ValueError("invalid predicate extension")
+        if any(member not in domain for member in members) or len(set(members)) != len(members):
+            raise ValueError("predicate extension contains invalid or duplicate individuals")
+        predicates[name] = set(members)
+    premises = spec.get("premises")
+    if not isinstance(premises, list) or not premises:
+        raise ValueError("predicate_entailment requires non-empty premises")
+    conclusion = spec.get("conclusion")
+    if not isinstance(conclusion, dict):
+        raise ValueError("predicate_entailment requires a formula conclusion")
+    if all(_predicate_formula_value(item, predicates, domain, {}) for item in premises):
+        return _predicate_formula_value(conclusion, predicates, domain, {})
+    return True
+
+
+def _predicate_substitute(formula, variable, individual):
+    """Substitute one bound variable with a finite-domain individual."""
+    if not isinstance(formula, dict) or len(formula) != 1:
+        raise ValueError("predicate proof formula nodes must contain exactly one operator")
+    operator, value = next(iter(formula.items()))
+    if operator == "atom":
+        if not isinstance(value, dict):
+            raise ValueError("atom must be an object")
+        args = value.get("args")
+        if not isinstance(args, list):
+            raise ValueError("atom args must be a list")
+        return {"atom": {**value, "args": [individual if item == variable else item for item in args]}}
+    if operator == "not":
+        return {"not": _predicate_substitute(value, variable, individual)}
+    if operator in ("and", "or"):
+        if not isinstance(value, list):
+            raise ValueError(f"{operator} must contain a formula list")
+        return {operator: [_predicate_substitute(item, variable, individual) for item in value]}
+    if operator == "implies":
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("implies must contain two formulas")
+        return {"implies": [_predicate_substitute(item, variable, individual) for item in value]}
+    if operator in ("forall", "exists"):
+        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
+            raise ValueError(f"{operator} requires a variable")
+        if value["var"] == variable:
+            return formula
+        if value["var"] == individual:
+            raise ValueError("substitution would capture a bound variable")
+        return {operator: {**value, "formula": _predicate_substitute(value.get("formula"), variable, individual)}}
+    raise ValueError("unsupported predicate proof operator")
+
+
+
+def _predicate_generalize(formula, individual, variable):
+    """Replace an eigen-individual with a bound variable without variable capture."""
+    if not isinstance(formula, dict) or len(formula) != 1:
+        raise ValueError("predicate proof formula nodes must contain exactly one operator")
+    operator, value = next(iter(formula.items()))
+    if operator == "atom":
+        if not isinstance(value, dict) or not isinstance(value.get("args"), list):
+            raise ValueError("invalid predicate atom")
+        return {"atom": {**value, "args": [
+            variable if term == individual else term for term in value["args"]
+        ]}}
+    if operator == "not":
+        return {"not": _predicate_generalize(value, individual, variable)}
+    if operator in ("and", "or"):
+        if not isinstance(value, list):
+            raise ValueError(f"{operator} must contain a formula list")
+        return {operator: [_predicate_generalize(item, individual, variable) for item in value]}
+    if operator == "implies":
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("implies must contain two formulas")
+        return {"implies": [
+            _predicate_generalize(item, individual, variable) for item in value
+        ]}
+    if operator in ("forall", "exists"):
+        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
+            raise ValueError(f"{operator} requires a variable")
+        if value["var"] == variable:
+            raise ValueError("generalization would capture a bound variable")
+        if value["var"] == individual:
+            raise ValueError("eigen-individual is shadowed by a bound variable")
+        return {operator: {
+            **value,
+            "formula": _predicate_generalize(value.get("formula"), individual, variable),
+        }}
+    raise ValueError("unsupported predicate proof operator")
+
+
+def _predicate_term_occurs(formula, term):
+    """Conservatively detect an eigen-individual anywhere in a premise."""
+    if not isinstance(formula, dict) or len(formula) != 1:
+        return False
+    operator, value = next(iter(formula.items()))
+    if operator == "atom":
+        return isinstance(value, dict) and term in value.get("args", [])
+    if operator == "not":
+        return _predicate_term_occurs(value, term)
+    if operator in ("and", "or"):
+        return isinstance(value, list) and any(_predicate_term_occurs(item, term) for item in value)
+    if operator == "implies":
+        return isinstance(value, list) and any(_predicate_term_occurs(item, term) for item in value)
+    if operator in ("forall", "exists"):
+        return isinstance(value, dict) and _predicate_term_occurs(value.get("formula"), term)
+    return False
+
+
+def _predicate_formula_key(formula):
+    return json.dumps(formula, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _verify_predicate_proof(expected, observed):
+    """Verify a bounded predicate proof with explicit existential witness scopes."""
+    if not isinstance(expected, dict) or not isinstance(expected.get("premises"), list) or not expected["premises"]:
+        return False, "predicate proof requires non-empty premises"
+    if not isinstance(expected.get("conclusion"), dict):
+        return False, "predicate proof requires a formula conclusion"
+    domain = expected.get("domain")
+    if not isinstance(domain, list) or not domain or len(domain) > 8:
+        return False, "predicate proof requires a finite domain of 1 to 8 individuals"
+    if any(not isinstance(item, str) or not item for item in domain) or len(set(domain)) != len(domain):
+        return False, "predicate proof domain must contain unique non-empty strings"
+    raw_predicates = expected.get("predicates")
+    if not isinstance(raw_predicates, dict):
+        return False, "predicate proof requires predicate extensions"
+    try:
+        predicates = {}
+        for name, members in raw_predicates.items():
+            if not isinstance(name, str) or not name.isidentifier() or not isinstance(members, list):
+                raise ValueError("invalid predicate extension")
+            if any(member not in domain for member in members) or len(set(members)) != len(members):
+                raise ValueError("invalid predicate members")
+            predicates[name] = set(members)
+        for formula in [*expected["premises"], expected["conclusion"]]:
+            _predicate_formula_value(formula, predicates, domain, {})
+    except (ValueError, TypeError, KeyError) as error:
+        return False, f"invalid predicate proof formula: {error}"
+    if not isinstance(observed, dict) or not isinstance(observed.get("steps"), list) or not observed["steps"]:
+        return False, "candidate must provide a non-empty steps array"
+    if len(observed["steps"]) > 128:
+        return False, "predicate proof exceeds the 128-step limit"
+
+    known = {}
+    active_scopes = []
+    scope_assumptions = {}
+    closed_scopes = set()
+    used_witnesses = set()
+
+    def visible(entry):
+        path = entry["scope_path"]
+        return len(path) <= len(active_scopes) and active_scopes[:len(path)] == list(path)
+
+    def witness_occurs_in(formula, witness):
+        return _predicate_term_occurs(formula, witness)
+
+    for position, step in enumerate(observed["steps"]):
+        if not isinstance(step, dict) or not isinstance(step.get("id"), str) or not step["id"].strip():
+            return False, f"step {position} requires a non-empty id"
+        step_id = step["id"]
+        if step_id in known:
+            return False, "duplicate predicate proof step id"
+        formula = step.get("formula")
+        current_domain = list(domain) + [
+            scope_assumptions[scope_id]["witness"]
+            for scope_id in active_scopes
+            if scope_id in scope_assumptions
+        ]
+        pending_witness = step.get("witness") if step.get("rule") == "exists_assumption" else None
+        if isinstance(pending_witness, str) and pending_witness not in current_domain:
+            current_domain.append(pending_witness)
+        try:
+            _predicate_formula_value(formula, predicates, current_domain, {})
+        except (ValueError, TypeError, KeyError) as error:
+            return False, f"invalid formula in step {step_id}: {error}"
+        rule, refs = step.get("rule"), step.get("from")
+        if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
+            return False, f"step {step_id} requires a from list"
+        if len(set(refs)) != len(refs) or any(ref not in known for ref in refs):
+            return False, f"step {step_id} references duplicate or unavailable earlier steps"
+        if any(not visible(known[ref]) for ref in refs):
+            return False, f"step {step_id} references a line outside the active assumption scopes"
+        sources = [known[ref]["formula"] for ref in refs]
+        valid = False
+        closes_scope = None
+        opens_scope = None
+
+        if rule == "premise":
+            index = step.get("premise_index")
+            valid = (not refs and isinstance(index, int) and not isinstance(index, bool)
+                     and 0 <= index < len(expected["premises"])
+                     and _predicate_formula_key(formula) == _predicate_formula_key(expected["premises"][index]))
+        elif rule == "exists_assumption" and len(refs) == 1:
+            source = sources[0]
+            scope_id = step.get("scope")
+            witness = step.get("witness")
+            if (len(active_scopes) < 8 and isinstance(scope_id, str) and scope_id.strip()
+                    and scope_id not in scope_assumptions and scope_id not in closed_scopes
+                    and isinstance(witness, str) and witness.isidentifier()
+                    and witness not in domain and witness not in used_witnesses
+                    and not any(witness_occurs_in(premise, witness) for premise in expected["premises"])
+                    and not witness_occurs_in(expected["conclusion"], witness)
+                    and isinstance(source, dict) and len(source) == 1 and "exists" in source):
+                quantifier = source["exists"]
+                if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
+                    try:
+                        instantiated = _predicate_substitute(quantifier.get("formula"), quantifier["var"], witness)
+                        valid = _predicate_formula_key(instantiated) == _predicate_formula_key(formula)
+                    except ValueError:
+                        valid = False
+                    if valid:
+                        opens_scope = (scope_id, witness, refs[0], formula)
+        elif rule == "exists_elim" and len(refs) == 2:
+            existential_ref, branch_ref = refs
+            scope_id = step.get("discharge")
+            scope_id_active = active_scopes[-1] if active_scopes else None
+            assumption = scope_assumptions.get(scope_id) if isinstance(scope_id, str) else None
+            branch = known[branch_ref]
+            if (scope_id_active is not None and scope_id == scope_id_active
+                    and assumption is not None and assumption["existential_ref"] == existential_ref
+                    and assumption["step_id"] in known
+                    and _predicate_formula_key(sources[0]) == _predicate_formula_key(known[existential_ref]["formula"])
+                    and _predicate_formula_key(sources[1]) == _predicate_formula_key(formula)
+                    and branch["scope_path"] == tuple(active_scopes)
+                    and not witness_occurs_in(formula, assumption["witness"])
+                    and not any(witness_occurs_in(premise, assumption["witness"]) for premise in expected["premises"])):
+                closes_scope = scope_id
+                valid = True
+        elif rule == "assumption" and not refs:
+            scope_id = step.get("scope")
+            if (len(active_scopes) < 8 and isinstance(scope_id, str) and scope_id.strip()
+                    and scope_id not in scope_assumptions and scope_id not in closed_scopes
+                    and isinstance(formula, dict)):
+                opens_scope = (scope_id, None, None, formula)
+                valid = True
+        elif rule == "implication_intro" and len(refs) == 2:
+            assumption_ref, branch_ref = refs
+            scope_id = step.get("discharge")
+            assumption = scope_assumptions.get(scope_id) if isinstance(scope_id, str) else None
+            branch = known[branch_ref]
+            if (active_scopes and scope_id == active_scopes[-1]
+                    and assumption is not None and assumption["step_id"] == assumption_ref
+                    and assumption["kind"] == "assumption"
+                    and branch["scope_path"] == tuple(active_scopes)
+                    and isinstance(formula, dict) and len(formula) == 1 and "implies" in formula
+                    and isinstance(formula["implies"], list) and len(formula["implies"]) == 2
+                    and _predicate_formula_key(formula["implies"][0]) == _predicate_formula_key(assumption["formula"])
+                    and _predicate_formula_key(formula["implies"][1]) == _predicate_formula_key(sources[1])):
+                closes_scope = scope_id
+                valid = True
+        elif rule == "modus_ponens" and len(refs) == 2:
+            implication = sources[0]
+            if (isinstance(implication, dict) and len(implication) == 1
+                    and "implies" in implication and isinstance(implication["implies"], list)
+                    and len(implication["implies"]) == 2):
+                antecedent, consequent = implication["implies"]
+                valid = (_predicate_formula_key(antecedent) == _predicate_formula_key(sources[1])
+                         and _predicate_formula_key(consequent) == _predicate_formula_key(formula))
+        elif rule == "or_elim" and len(refs) == 3:
+            disjunction = sources[0]
+            left_branch, right_branch = known[refs[1]], known[refs[2]]
+            if (isinstance(disjunction, dict) and len(disjunction) == 1
+                    and "or" in disjunction and isinstance(disjunction["or"], list)
+                    and len(disjunction["or"]) == 2
+                    and left_branch.get("rule") == "implication_intro"
+                    and right_branch.get("rule") == "implication_intro"):
+                left_imp, right_imp = sources[1], sources[2]
+                if (all(isinstance(item, dict) and len(item) == 1 and "implies" in item
+                        and isinstance(item["implies"], list) and len(item["implies"]) == 2
+                        for item in (left_imp, right_imp))):
+                    left_parts, right_parts = left_imp["implies"], right_imp["implies"]
+                    left_assumption = known.get(left_branch.get("discharged_assumption"))
+                    right_assumption = known.get(right_branch.get("discharged_assumption"))
+                    valid = (
+                        left_assumption is not None and right_assumption is not None
+                        and left_assumption.get("rule") == "assumption"
+                        and right_assumption.get("rule") == "assumption"
+                        and _predicate_formula_key(left_assumption["formula"]) == _predicate_formula_key(left_parts[0])
+                        and _predicate_formula_key(right_assumption["formula"]) == _predicate_formula_key(right_parts[0])
+                        and _predicate_formula_key(left_parts[1]) == _predicate_formula_key(formula)
+                        and _predicate_formula_key(right_parts[1]) == _predicate_formula_key(formula)
+                        and {
+                            _predicate_formula_key(left_parts[0]),
+                            _predicate_formula_key(right_parts[0]),
+                        } == {
+                            _predicate_formula_key(disjunction["or"][0]),
+                            _predicate_formula_key(disjunction["or"][1]),
+                        }
+                        and left_branch.get("discharged_assumption") != right_branch.get("discharged_assumption")
+                    )
+        elif rule == "and_intro" and len(refs) >= 2:
+            if isinstance(formula, dict) and len(formula) == 1 and "and" in formula:
+                parts = formula["and"]
+                valid = (isinstance(parts, list) and len(parts) == len(sources)
+                         and sorted(_predicate_formula_key(item) for item in parts)
+                         == sorted(_predicate_formula_key(item) for item in sources))
+        elif rule == "and_elim" and len(refs) == 1:
+            source = sources[0]
+            if isinstance(source, dict) and len(source) == 1 and "and" in source:
+                parts = source["and"]
+                valid = (isinstance(parts, list)
+                         and any(_predicate_formula_key(item) == _predicate_formula_key(formula)
+                                 for item in parts))
+        elif rule == "or_intro" and len(refs) == 1:
+            if isinstance(formula, dict) and len(formula) == 1 and "or" in formula:
+                parts = formula["or"]
+                valid = (isinstance(parts, list) and bool(parts)
+                         and any(_predicate_formula_key(item) == _predicate_formula_key(sources[0])
+                                 for item in parts))
+        elif rule == "forall_elim" and len(refs) == 1:
+            source = sources[0]
+            if isinstance(source, dict) and len(source) == 1 and "forall" in source:
+                quantifier = source["forall"]
+                if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
+                    individual = step.get("individual")
+                    if isinstance(individual, str) and individual in domain:
+                        try:
+                            derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
+                            valid = _predicate_formula_key(derived) == _predicate_formula_key(formula)
+                        except ValueError:
+                            valid = False
+        elif rule == "forall_intro" and len(refs) == 1:
+            source = sources[0]
+            individual = step.get("individual")
+            variable = step.get("variable")
+            undischarged_assumption_uses = any(
+                witness_occurs_in(scope_assumptions[scope_id]["formula"], individual)
+                for scope_id in active_scopes
+                if isinstance(individual, str) and scope_id in scope_assumptions
+            )
+            if (isinstance(individual, str) and individual in current_domain
+                    and isinstance(variable, str) and variable.isidentifier()
+                    and not any(witness_occurs_in(premise, individual) for premise in expected["premises"])
+                    and not undischarged_assumption_uses
+                    and isinstance(formula, dict) and len(formula) == 1 and "forall" in formula):
+                quantifier = formula["forall"]
+                if isinstance(quantifier, dict) and quantifier.get("var") == variable:
+                    try:
+                        generalized = _predicate_generalize(source, individual, variable)
+                        valid = _predicate_formula_key({"forall": {"var": variable, "formula": generalized}}) == _predicate_formula_key(formula)
+                    except ValueError:
+                        valid = False
+        elif rule == "exists_intro" and len(refs) == 1:
+            source = sources[0]
+            if isinstance(formula, dict) and len(formula) == 1 and "exists" in formula:
+                quantifier = formula["exists"]
+                if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
+                    individual = step.get("individual")
+                    if isinstance(individual, str) and individual in current_domain:
+                        try:
+                            derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
+                            valid = _predicate_formula_key(derived) == _predicate_formula_key(source)
+                        except ValueError:
+                            valid = False
+        if not valid:
+            return False, f"invalid {rule!r} derivation at step {step_id}"
+
+        discharged_assumption = None
+        if closes_scope is not None:
+            discharged_assumption = scope_assumptions[closes_scope]["step_id"]
+            active_scopes.pop()
+            closed_scopes.add(closes_scope)
+        if opens_scope is not None:
+            scope_id, witness, existential_ref, assumption_formula = opens_scope
+            active_scopes.append(scope_id)
+            if witness is not None:
+                used_witnesses.add(witness)
+            scope_assumptions[scope_id] = {
+                "step_id": step_id,
+                "formula": assumption_formula,
+                "witness": witness,
+                "existential_ref": existential_ref,
+                "kind": "existential" if witness is not None else "assumption",
+            }
+        known[step_id] = {
+            "formula": formula,
+            "scope_path": tuple(active_scopes),
+            "rule": rule,
+            "discharged_assumption": discharged_assumption,
+        }
+
+    if active_scopes:
+        return False, "predicate proof ended with an open assumption scope"
+    if _predicate_formula_key(known[observed["steps"][-1]["id"]]["formula"]) != _predicate_formula_key(expected["conclusion"]):
+        return False, "final predicate proof step does not match the conclusion"
+    return True, "valid bounded predicate quantifier proof trace"
+
+
+def _logic_canonical(tree):
+    return ast.dump(tree.body if isinstance(tree, ast.Expression) else tree, include_attributes=False)
+
+
+def _logic_implication_parts(tree):
+    node = tree.body if isinstance(tree, ast.Expression) else tree
+    if not (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) == 2):
+        return None
+    left, right = node.values
+    if isinstance(left, ast.UnaryOp) and isinstance(left.op, ast.Not):
+        return left.operand, right
+    if isinstance(right, ast.UnaryOp) and isinstance(right.op, ast.Not):
+        return right.operand, left
+    return None
+
+
+def _logic_disjunction_parts(tree):
+    node = tree.body if isinstance(tree, ast.Expression) else tree
+    if not (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) == 2):
+        return None
+    return node.values[0], node.values[1]
+
+
+def _verify_logic_proof(expected, observed):
+    """Verify a bounded propositional proof trace with scoped assumptions."""
+    if not isinstance(expected, dict) or not isinstance(expected.get("premises"), list) or not expected["premises"]:
+        return False, "proof specification requires non-empty premises"
+    if not isinstance(expected.get("conclusion"), str):
+        return False, "proof specification requires a conclusion"
+    if not isinstance(observed, dict) or not isinstance(observed.get("steps"), list) or not observed["steps"]:
+        return False, "candidate must provide a non-empty steps array"
+    if len(observed["steps"]) > 128:
+        return False, "proof exceeds the 128-step limit"
+    try:
+        premises = [_logic_tree(item)[0] for item in expected["premises"]]
+        target = _logic_tree(expected["conclusion"])[0]
+    except (ValueError, SyntaxError, TypeError) as error:
+        return False, f"invalid proof specification: {error}"
+
+    known = {}
+    active_scopes = []
+    scope_assumptions = {}
+    closed_scopes = set()
+
+    def visible(entry):
+        path = entry["scope_path"]
+        return len(path) <= len(active_scopes) and active_scopes[:len(path)] == list(path)
+
+    for position, step in enumerate(observed["steps"]):
+        if not isinstance(step, dict) or not isinstance(step.get("id"), str) or not step["id"].strip():
+            return False, f"step {position} requires a non-empty id"
+        step_id = step["id"]
+        if step_id in known:
+            return False, "duplicate proof step id"
+        if not isinstance(step.get("formula"), str):
+            return False, f"step {step_id} requires a formula"
+        try:
+            formula = _logic_tree(step["formula"])[0]
+        except (ValueError, SyntaxError, TypeError) as error:
+            return False, f"invalid formula in step {step_id}: {error}"
+
+        rule = step.get("rule")
+        refs = step.get("from")
+        if not isinstance(refs, list) or any(not isinstance(item, str) for item in refs):
+            return False, f"step {step_id} requires a from list"
+        if len(set(refs)) != len(refs) or any(item not in known for item in refs):
+            return False, f"step {step_id} references duplicate or unavailable earlier steps"
+        if any(not visible(known[item]) for item in refs):
+            return False, f"step {step_id} references a line outside the active assumption scopes"
+        sources = [known[item]["formula"] for item in refs]
+        valid = False
+
+        if rule == "premise":
+            index = step.get("premise_index")
+            valid = (not refs and isinstance(index, int) and not isinstance(index, bool)
+                     and 0 <= index < len(premises)
+                     and _logic_canonical(formula) == _logic_canonical(premises[index]))
+        elif rule == "assumption":
+            scope_id = step.get("scope")
+            valid = (not refs and len(active_scopes) < 8
+                     and isinstance(scope_id, str) and bool(scope_id.strip())
+                     and scope_id not in scope_assumptions and scope_id not in closed_scopes)
+            if valid:
+                active_scopes.append(scope_id)
+                scope_assumptions[scope_id] = {
+                    "step_id": step_id,
+                    "formula": formula,
+                }
+        elif rule == "implication_intro":
+            scope_id = active_scopes[-1] if active_scopes else None
+            discharge_id = step.get("discharge")
+            valid = (len(sources) == 1 and isinstance(discharge_id, str)
+                     and scope_id is not None
+                     and scope_assumptions[scope_id]["step_id"] == discharge_id)
+            if valid:
+                parts = _logic_implication_parts(formula)
+                valid = (parts is not None
+                         and _logic_canonical(parts[0]) == _logic_canonical(scope_assumptions[scope_id]["formula"])
+                         and _logic_canonical(parts[1]) == _logic_canonical(sources[0]))
+            if valid:
+                active_scopes.pop()
+                closed_scopes.add(scope_id)
+                known[step_id] = {
+                    "formula": formula,
+                    "scope_path": tuple(active_scopes),
+                    "rule": "implication_intro",
+                    "discharged_formula": scope_assumptions[scope_id]["formula"],
+                }
+                continue
+        elif rule == "contradiction" and len(sources) == 2:
+            left, right = sources
+            left_node = left.body if isinstance(left, ast.Expression) else left
+            right_node = right.body if isinstance(right, ast.Expression) else right
+            complementary = (
+                isinstance(left_node, ast.UnaryOp) and isinstance(left_node.op, ast.Not)
+                and _logic_canonical(left_node.operand) == _logic_canonical(right)
+            ) or (
+                isinstance(right_node, ast.UnaryOp) and isinstance(right_node.op, ast.Not)
+                and _logic_canonical(right_node.operand) == _logic_canonical(left)
+            )
+            valid = (isinstance(formula, ast.Expression) and isinstance(formula.body, ast.Constant)
+                     and formula.body.value is False and complementary)
+        elif rule == "proof_by_contradiction":
+            scope_id = active_scopes[-1] if active_scopes else None
+            discharge_id = step.get("discharge")
+            valid = (len(sources) == 1 and isinstance(discharge_id, str)
+                     and scope_id is not None
+                     and scope_assumptions[scope_id]["step_id"] == discharge_id
+                     and isinstance(sources[0], ast.Expression)
+                     and isinstance(sources[0].body, ast.Constant)
+                     and sources[0].body.value is False)
+            if valid:
+                assumed = scope_assumptions[scope_id]["formula"]
+                assumed_node = assumed.body if isinstance(assumed, ast.Expression) else assumed
+                valid = (isinstance(assumed_node, ast.UnaryOp) and isinstance(assumed_node.op, ast.Not)
+                         and _logic_canonical(assumed_node.operand) == _logic_canonical(formula))
+            if valid:
+                active_scopes.pop()
+                closed_scopes.add(scope_id)
+                known[step_id] = {"formula": formula, "scope_path": tuple(active_scopes)}
+                continue
+        elif rule == "or_elim" and len(sources) == 3:
+            disjuncts = _logic_disjunction_parts(sources[0])
+            if disjuncts is not None:
+                left, right = disjuncts
+                left_implications = _logic_implication_parts(sources[1])
+                right_implications = _logic_implication_parts(sources[2])
+                left_case = known[refs[1]]
+                right_case = known[refs[2]]
+                if left_implications is not None and right_implications is not None:
+                    valid = (
+                        left_case.get("rule") == "implication_intro"
+                        and right_case.get("rule") == "implication_intro"
+                        and _logic_canonical(left_case.get("discharged_formula")) == _logic_canonical(left)
+                        and _logic_canonical(right_case.get("discharged_formula")) == _logic_canonical(right)
+                        and _logic_canonical(left_implications[0]) == _logic_canonical(left)
+                        and _logic_canonical(right_implications[0]) == _logic_canonical(right)
+                        and _logic_canonical(left_implications[1]) == _logic_canonical(formula)
+                        and _logic_canonical(right_implications[1]) == _logic_canonical(formula)
+                    )
+        elif rule == "and_intro" and len(sources) >= 2:
+            node = formula.body if isinstance(formula, ast.Expression) else formula
+            valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
+                     and sorted(_logic_canonical(item) for item in node.values)
+                     == sorted(_logic_canonical(item) for item in sources))
+        elif rule == "and_elim" and len(sources) == 1:
+            node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
+            valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
+                     and any(_logic_canonical(item) == _logic_canonical(formula) for item in node.values))
+        elif rule == "double_negation_elim" and len(sources) == 1:
+            source_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
+            formula_node = formula.body if isinstance(formula, ast.Expression) else formula
+            valid = (
+                isinstance(source_node, ast.UnaryOp) and isinstance(source_node.op, ast.Not)
+                and isinstance(source_node.operand, ast.UnaryOp)
+                and isinstance(source_node.operand.op, ast.Not)
+                and _logic_canonical(source_node.operand.operand) == _logic_canonical(formula_node)
+            )
+        elif rule == "double_negation_intro" and len(sources) == 1:
+            source_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
+            formula_node = formula.body if isinstance(formula, ast.Expression) else formula
+            valid = (
+                isinstance(formula_node, ast.UnaryOp) and isinstance(formula_node.op, ast.Not)
+                and isinstance(formula_node.operand, ast.UnaryOp)
+                and isinstance(formula_node.operand.op, ast.Not)
+                and _logic_canonical(formula_node.operand.operand) == _logic_canonical(source_node)
+            )
+        elif rule in ("modus_ponens", "modus_tollens") and len(sources) == 2:
+            for implication, companion in ((sources[0], sources[1]), (sources[1], sources[0])):
+                parts = _logic_implication_parts(implication)
+                if parts is None:
+                    continue
+                antecedent, consequent = parts
+                companion_node = companion.body if isinstance(companion, ast.Expression) else companion
+                formula_node = formula.body if isinstance(formula, ast.Expression) else formula
+                if rule == "modus_ponens":
+                    valid = (_logic_canonical(companion) == _logic_canonical(antecedent)
+                             and _logic_canonical(formula) == _logic_canonical(consequent))
+                else:
+                    valid = (isinstance(companion_node, ast.UnaryOp)
+                             and isinstance(companion_node.op, ast.Not)
+                             and _logic_canonical(companion_node.operand) == _logic_canonical(consequent)
+                             and isinstance(formula_node, ast.UnaryOp)
+                             and isinstance(formula_node.op, ast.Not)
+                             and _logic_canonical(formula_node.operand) == _logic_canonical(antecedent))
+                if valid:
+                    break
+
+        if not valid:
+            return False, f"invalid application of rule {rule!r} at step {step_id}"
+        known[step_id] = {
+            "formula": formula,
+            "scope_path": tuple(active_scopes),
+            "rule": rule,
+        }
+
+    if active_scopes:
+        return False, "proof ended with an undisclosed assumption scope"
+    if _logic_canonical(known[observed["steps"][-1]["id"]]["formula"]) != _logic_canonical(target):
+        return False, "last proof step does not derive the required conclusion"
+    return True, "proof steps verified with bounded propositional rules and assumption discharge"
+
+def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tuple[bool | None, str]:
+    if method == "exact_match":
+        return actual.strip() == str(expected), "exact string comparison"
+    if method == "numeric_tolerance":
+        try:
+            observed = float(actual.strip())
+            target = float(expected)
+        except (TypeError, ValueError):
+            return False, "candidate output is not a plain number"
+        if not math.isfinite(observed) or not math.isfinite(target):
+            return False, "non-finite numbers are not accepted"
+        return abs(observed - target) <= tolerance, "absolute numeric tolerance"
+    if method == "json_value":
+        try:
+            observed = json.loads(actual)
+        except json.JSONDecodeError:
+            return False, "candidate output is not valid JSON"
+        return observed == expected, "parsed JSON value equality"
+    if method == "numeric_steps":
+        try:
+            observed = json.loads(actual)
+        except json.JSONDecodeError:
+            return False, "candidate output must be JSON"
+        if not isinstance(observed, dict) or not isinstance(observed.get("steps"), dict):
+            return False, "candidate output must contain a steps object"
+        spec = expected if isinstance(expected, dict) else {}
+        expected_steps = spec.get("steps")
+        if not isinstance(expected_steps, list) or not expected_steps:
+            return False, "invalid expected step contract"
+        failures = []
+        for item in expected_steps:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str) or "value" not in item:
+                return False, "invalid expected step contract"
+            name = item["name"]
+            if name not in observed["steps"]:
+                failures.append("missing step: " + name)
+                continue
+            try:
+                actual_value = Decimal(str(observed["steps"][name]))
+                expected_value = Decimal(str(item["value"]))
+                allowed = Decimal(str(item.get("tolerance", 0)))
+            except (InvalidOperation, TypeError, ValueError):
+                failures.append("invalid numeric step: " + name)
+                continue
+            if not actual_value.is_finite() or not expected_value.is_finite() or not allowed.is_finite() or allowed < 0:
+                failures.append("non-finite or invalid tolerance: " + name)
+            elif abs(actual_value - expected_value) > allowed:
+                failures.append("incorrect step: " + name)
+        try:
+            final_actual = Decimal(str(observed["final"]))
+            final_expected = Decimal(str(spec["final"]))
+            final_tolerance = Decimal(str(spec.get("final_tolerance", 0)))
+        except (InvalidOperation, KeyError, TypeError, ValueError):
+            return False, "missing or invalid final numeric answer"
+        if not final_actual.is_finite() or not final_expected.is_finite() or not final_tolerance.is_finite() or final_tolerance < 0:
+            failures.append("non-finite final answer or invalid final tolerance")
+        elif abs(final_actual - final_expected) > final_tolerance:
+            failures.append("incorrect final answer")
+        return not failures, json.dumps({"failures": failures}, ensure_ascii=False)
+    if method == "logic_entailment":
+        try:
+            observed = json.loads(actual)
+            witness = _logic_counterexample(expected)
+        except (json.JSONDecodeError, ValueError, SyntaxError) as error:
+            return False, f"invalid logic output or specification: {error}"
+        if not isinstance(observed, dict) or not isinstance(observed.get("entailed"), bool):
+            return False, "candidate output must contain boolean entailed"
+        expected_entailment = witness is None
+        if observed["entailed"] is not expected_entailment:
+            return False, "incorrect entailment result"
+        candidate_witness = observed.get("counterexample", None)
+        if expected_entailment:
+            if candidate_witness is not None:
+                return False, "counterexample must be null when entailment holds"
+            return True, "bounded propositional entailment; no counterexample exists"
+        if not isinstance(candidate_witness, dict):
+            return False, "candidate must provide a counterexample assignment"
+        variables = set(witness)
+        if set(candidate_witness) != variables or any(type(value) is not bool for value in candidate_witness.values()):
+            return False, "counterexample must assign every proposition exactly once"
+        parsed = [_logic_tree(item)[0] for item in expected["premises"]]
+        conclusion = _logic_tree(expected["conclusion"])[0]
+        if not all(_logic_value(tree, candidate_witness) for tree in parsed):
+            return False, "counterexample does not satisfy every premise"
+        if _logic_value(conclusion, candidate_witness):
+            return False, "counterexample does not falsify the conclusion"
+        return True, "valid counterexample satisfies premises and falsifies conclusion"
+    if method == "logic_proof":
+        try:
+            observed = json.loads(actual)
+        except json.JSONDecodeError:
+            return False, "candidate proof must be valid JSON"
+        return _verify_logic_proof(expected, observed)
+    if method == "predicate_proof":
+        try:
+            observed = json.loads(actual)
+        except json.JSONDecodeError:
+            return False, "candidate predicate proof must be valid JSON"
+        return _verify_predicate_proof(expected, observed)
+    if method == "predicate_entailment":
+        try:
+            observed = json.loads(actual)
+            expected_entailment = _predicate_entails(expected)
+        except (json.JSONDecodeError, ValueError, TypeError) as error:
+            return False, f"invalid finite predicate model: {error}"
+        if not isinstance(observed, dict) or not isinstance(observed.get("entailed"), bool):
+            return False, "candidate output must contain boolean entailed"
+        if observed["entailed"] is not expected_entailment:
+            return False, "incorrect finite-model entailment result"
+        candidate_model = observed.get("counterexample")
+        if expected_entailment:
+            if candidate_model is not None:
+                return False, "counterexample must be null when the supplied interpretation satisfies the conclusion"
+            return True, "finite-interpretation entailment; no countermodel required"
+        if not isinstance(candidate_model, dict) or set(candidate_model) != {"domain", "predicates"}:
+            return False, "non-entailment requires a counterexample with domain and predicates"
+        try:
+            countermodel_spec = {
+                "domain": candidate_model["domain"],
+                "predicates": candidate_model["predicates"],
+                "premises": expected["premises"],
+                "conclusion": expected["conclusion"],
+            }
+            countermodel_valid = not _predicate_entails(countermodel_spec)
+        except (ValueError, TypeError, KeyError) as error:
+            return False, f"invalid predicate countermodel: {error}"
+        if not countermodel_valid:
+            return False, "countermodel must satisfy every premise and falsify the conclusion"
+        return True, "valid finite countermodel satisfies premises and falsifies conclusion in the supplied signature"
+    if method == "python_ast":
+        try:
+            tree = ast.parse(actual)
+        except SyntaxError as error:
+            return False, f"invalid Python syntax: {error.msg}"
+        expected_spec = expected if isinstance(expected, dict) else {}
+        function_names = {node.name for node in ast.walk(tree)
+                          if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+        imported = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module.split(".")[0])
+        missing_functions = sorted(set(expected_spec.get("required_function_names", [])) - function_names)
+        missing_names = sorted(set(expected_spec.get("required_names", [])) - names)
+        forbidden_imports = sorted(set(expected_spec.get("forbidden_imports", [])) & imported)
+        passed = not (missing_functions or missing_names or forbidden_imports)
+        detail = {"missing_function_names": missing_functions,
+                  "missing_names": missing_names, "forbidden_imports": forbidden_imports}
+        return passed, json.dumps(detail, ensure_ascii=False, sort_keys=True)
+    if method == "code_tests":
+        return None, "deferred: arbitrary code is never executed by this evaluator"
+    return None, "not machine-verifiable"
+
+
+def evaluate(taskbench_path: str | Path, predictions_path: str | Path | None = None,
+             use_reference_answers: bool = False) -> dict:
+    if predictions_path and use_reference_answers:
+        raise ValueError("choose predictions or reference-answer sanity mode, not both")
+    tasks = _load_jsonl(taskbench_path)
+    if not tasks:
+        raise ValueError("taskbench is empty")
+    task_ids = []
+    for index, task in enumerate(tasks, 1):
+        metadata = task.get("metadata", {})
+        task_id = metadata.get("id") if isinstance(metadata, dict) else None
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError(f"task {index} has no non-empty metadata.id")
+        if task_id in task_ids:
+            raise ValueError(f"duplicate task id: {task_id}")
+        task_ids.append(task_id)
+
+    predictions = {}
+    if predictions_path:
+        for row in _load_jsonl(predictions_path):
+            if not isinstance(row, dict):
+                raise ValueError("each prediction must be an object")
+            task_id, output = row.get("id"), row.get("output")
+            if not isinstance(task_id, str) or not task_id.strip() or not isinstance(output, str):
+                raise ValueError("each prediction needs a non-empty string id and string output")
+            if task_id in predictions:
+                raise ValueError(f"duplicate prediction id: {task_id}")
+            predictions[task_id] = output
+        unknown_ids = sorted(set(predictions) - set(task_ids))
+        missing_ids = sorted(set(task_ids) - set(predictions))
+        if unknown_ids:
+            raise ValueError(f"predictions contain unknown task IDs: {unknown_ids}")
+        if missing_ids:
+            raise ValueError(f"predictions are missing task IDs: {missing_ids}")
+
+    results = []
+    seen_ids = set()
+    for task in tasks:
+        metadata = task.get("metadata", {})
+        task_id = metadata.get("id")
+        if not isinstance(task_id, str) or task_id in seen_ids:
+            raise ValueError("task IDs must be unique non-empty strings")
+        seen_ids.add(task_id)
+        verification = task.get("verification", {})
+        method = verification.get("method", "not_machine_verifiable")
+        if predictions_path:
+            actual = predictions.get(task_id)
+        elif use_reference_answers:
+            assistant = [m.get("content") for m in task.get("messages", [])
+                         if m.get("role") == "assistant"]
+            actual = assistant[0] if len(assistant) == 1 else None
+        else:
+            actual = None
+
+        if actual is None:
+            passed, detail = None, "no candidate output supplied"
+        elif method == "not_machine_verifiable":
+            passed, detail = None, "not machine-verifiable"
+        else:
+            passed, detail = _compare(method, verification.get("expected"), actual,
+                                      verification.get("tolerance", 0.0))
+        results.append({"id": task_id, "task_type": metadata.get("task_type"),
+                        "method": method, "passed": passed, "detail": detail})
+
+    supported = [item for item in results if item["passed"] is not None]
+    passed_count = sum(item["passed"] is True for item in supported)
+    failed_count = sum(item["passed"] is False for item in supported)
+    skipped_count = len(results) - len(supported)
+    return {
+        "report_type": "architect_taskbench_deterministic_evaluation",
+        "mode": "reference_answer_sanity_check" if use_reference_answers else
+                ("candidate_predictions" if predictions_path else "no_predictions"),
+        "total_tasks": len(results),
+        "scored_tasks": len(supported),
+        "passed": passed_count,
+        "failed": failed_count,
+        "skipped": skipped_count,
+        "accuracy_on_scored_tasks": round(passed_count / len(supported), 6) if supported else None,
+        "results": results,
+        "limitations": [
+            "Reference-answer sanity mode checks dataset consistency, not model capability or truth.",
+            "exact_match, numeric_tolerance, numeric_steps, json_value, bounded logic_entailment, finite predicate_entailment and non-executing python_ast checks are supported.",
+            "code_tests are deferred; python_ast checks syntax and declared structure only, and no arbitrary candidate code is executed.",
+            "A passing result does not establish semantic quality, factuality, safety or production readiness.",
+        ],
+        "human_review_required": True,
+        "automatic_quality_approval": False,
+        "production_deployment_allowed": False,
+    }
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--taskbench", required=True)
+    parser.add_argument("--predictions")
+    parser.add_argument("--use-reference-answers", action="store_true")
+    parser.add_argument("--output", default="reports/architect-taskbench-evaluation.json")
+    args = parser.parse_args(argv)
+    report = evaluate(args.taskbench, args.predictions, args.use_reference_answers)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

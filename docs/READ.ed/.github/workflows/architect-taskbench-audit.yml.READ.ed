@@ -1,0 +1,20 @@
+# READ.ed — .github/workflows/architect-taskbench-audit.yml
+
+## 目的
+Architect Taskbenchのドラフトデータと決定的評価器を、学習ジョブと分離した軽量CIで検証する。
+
+## 実行条件
+- architect/experimental-checkpoint-pipelineブランチの対象ファイル変更時
+- workflow_dispatchによる手動実行
+
+## 実行内容
+- Python 3.11をセットアップする。
+- データ監査器・評価器の構文検査とユニットテストを行う。
+- architect_taskbench_ja.jsonlの出典・形式・回答重複率を監査する。
+- 参照回答を使い、数値・JSON・完全一致の6件についてデータセット自己整合性を確認する。
+- 監査分類、人間レビュー必須、自動品質承認なし、本番デプロイ不可を確認する。
+
+## 安全性と限界
+- 参照回答評価はデータの自己整合性確認であり、モデル能力や正解の真実性を示さない。
+- 任意コードの実行、PyTorch学習、チェックポイント作成、本番デプロイは行わない。
+- GitHub contents権限はreadのみ。

@@ -1,0 +1,31 @@
+name: ORIGIN Architect taskbench validation
+
+on:
+  push:
+    branches:
+      - architect/experimental-checkpoint-pipeline
+    paths:
+      - ".github/workflows/architect-taskbench-validation.yml"
+      - "examples/validate_architect_taskbench.py"
+      - "tests/test_architect_taskbench.py"
+      - "docs/ORIGIN_ARCHITECT_TASKBENCH_SPEC_JA.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-taskbench-tooling:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out isolated experimental branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile and test taskbench validator
+        run: |
+          python -m py_compile examples/validate_architect_taskbench.py
+          python -m unittest tests.test_architect_taskbench -v

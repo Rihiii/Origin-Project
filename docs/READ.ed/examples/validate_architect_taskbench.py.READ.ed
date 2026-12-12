@@ -1,0 +1,15 @@
+# READ.ed — validate_architect_taskbench.py
+
+## 目的
+Taskbench JSONLの構造、出典、回答重複率を検査する。
+
+## 対応する検証方式
+exact_match、numeric_tolerance、numeric_steps、logic_entailment、logic_proof、predicate_entailment、predicate_proof（限定された量化規則の証明トレース）、json_value、python_ast、code_tests、not_machine_verifiable。
+
+logic_proof は限定された命題論理証明規則、仮定スコープ、implication_intro による仮定解除、先行ステップ参照を検査する。\npredicate_entailment は有限領域・単項述語・量化式を制限付きJSON ASTで検証する。
+
+## python_ast
+必須関数名・必須識別子・禁止importの制約をJSON形式で受け付ける。任意コードは実行しない。
+
+## 制約
+構造監査は意味の正しさやコードの実行時動作を保証しない。人間レビュー必須、自動品質承認なし、本番デプロイ不可。

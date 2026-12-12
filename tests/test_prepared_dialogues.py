@@ -40,6 +40,41 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertEqual(audit["splits"]["train"]["dialogues"], len(first["train"]))
             self.assertEqual(sum(map(len, first.values())), 12)
 
+    def test_topic_id_groups_never_cross_train_validation_test(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rows = []
+            for topic_index in range(6):
+                topic_id = f"topic-{topic_index}"
+                for variant in range(3):
+                    rows.append({
+                        "messages": [
+                            {"role": "user", "content": f"{topic_id} question variant {variant}"},
+                            {"role": "assistant", "content": f"{topic_id} answer variant {variant}"},
+                        ],
+                        "metadata": {"topic_id": topic_id},
+                    })
+            source = root / "topics.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in rows),
+                encoding="utf-8",
+            )
+            output = root / "splits"
+            report = prepare_dialogue_splits(source, output, seed=71)
+
+            topic_splits = {}
+            for split_name in ("train", "validation", "test"):
+                for line in (output / f"{split_name}.jsonl").read_text(encoding="utf-8").splitlines():
+                    record = json.loads(line)
+                    topic_id = record["messages"][0]["content"].split()[0]
+                    topic_splits.setdefault(topic_id, set()).add(split_name)
+
+        self.assertTrue(report["ready_for_training_review"])
+        self.assertEqual(report["topic_group_count"], 6)
+        self.assertEqual(sum(report["group_counts"].values()), 6)
+        self.assertEqual(len(topic_splits), 6)
+        self.assertTrue(all(len(splits) == 1 for splits in topic_splits.values()))
+
     def test_streaming_split_is_reproducible_and_keeps_exact_duplicates_together(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

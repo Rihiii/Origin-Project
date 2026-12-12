@@ -1,0 +1,875 @@
+"""Tests for deterministic Architect Taskbench evaluation."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from examples.evaluate_architect_taskbench import evaluate
+
+
+def record(task_id, method, expected, answer):
+    return {
+        "metadata": {"id": task_id, "task_type": "math"},
+        "messages": [{"role": "user", "content": "question"},
+                     {"role": "assistant", "content": answer}],
+        "verification": {"method": method, "expected": expected,
+                         **({"tolerance": 0.01} if method == "numeric_tolerance" else {})},
+    }
+
+
+class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.tasks = self.root / "tasks.jsonl"
+        self.tasks.write_text("\n".join([
+            json.dumps(record("n", "numeric_tolerance", 3.14, "3.141")),
+            json.dumps(record("j", "json_value", {"ok": True}, '{"ok":true}')),
+            json.dumps(record("x", "exact_match", "yes", "yes")),
+            json.dumps(record("c", "code_tests", "unused", "print(1)")),
+        ]) + "\n", encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_reference_answer_sanity_check(self):
+        report = evaluate(self.tasks, use_reference_answers=True)
+        self.assertEqual(report["scored_tasks"], 3)
+        self.assertEqual(report["passed"], 3)
+        self.assertEqual(report["skipped"], 1)
+        self.assertEqual(report["mode"], "reference_answer_sanity_check")
+        self.assertFalse(report["automatic_quality_approval"])
+        self.assertFalse(report["production_deployment_allowed"])
+
+    def test_candidate_predictions_are_matched_by_id(self):
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text("\n".join([
+            json.dumps({"id": "n", "output": "3.14"}),
+            json.dumps({"id": "j", "output": '{"ok":false}'}),
+            json.dumps({"id": "x", "output": "yes"}),
+            json.dumps({"id": "c", "output": "anything"}),
+        ]) + "\n", encoding="utf-8")
+        report = evaluate(self.tasks, predictions_path=predictions)
+        self.assertEqual(report["passed"], 2)
+        self.assertEqual(report["failed"], 1)
+        self.assertEqual(report["skipped"], 1)
+
+    def test_duplicate_prediction_ids_are_rejected(self):
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text('{"id":"n","output":"3.14"}\n{"id":"n","output":"3.14"}\n',
+                               encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate prediction"):
+            evaluate(self.tasks, predictions_path=predictions)
+
+    def test_missing_prediction_ids_are_rejected(self):
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text('{"id":"n","output":"3.14"}\n', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "missing task IDs"):
+            evaluate(self.tasks, predictions_path=predictions)
+
+    def test_unknown_prediction_ids_are_rejected(self):
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text("\n".join([
+            json.dumps({"id": task_id, "output": "unused"})
+            for task_id in ("n", "j", "x", "c")
+        ] + [json.dumps({"id": "not-a-task", "output": "extra"})]) + "\n",
+            encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "unknown task IDs"):
+            evaluate(self.tasks, predictions_path=predictions)
+
+    def test_duplicate_task_ids_are_rejected(self):
+        duplicate_tasks = self.root / "duplicate-tasks.jsonl"
+        duplicate_tasks.write_text("\n".join([
+            json.dumps(record("same", "exact_match", "yes", "yes")),
+            json.dumps(record("same", "exact_match", "yes", "yes")),
+        ]) + "\n", encoding="utf-8")
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text('{"id":"same","output":"yes"}\n', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate task id"):
+            evaluate(duplicate_tasks, predictions_path=predictions)
+
+    def test_non_finite_numeric_candidate_fails(self):
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text("\n".join([
+            json.dumps({"id": "n", "output": "NaN"}),
+            json.dumps({"id": "j", "output": '{"ok":true}'}),
+            json.dumps({"id": "x", "output": "yes"}),
+            json.dumps({"id": "c", "output": "anything"}),
+        ]) + "\n", encoding="utf-8")
+        report = evaluate(self.tasks, predictions_path=predictions)
+        self.assertEqual(report["failed"], 1)
+
+    def test_python_ast_task_checks_required_function_and_names(self):
+        task_path = self.root / "python-task.jsonl"
+        task = {
+            "metadata": {"id": "py", "task_type": "programming"},
+            "messages": [{"role": "user", "content": "write"},
+                         {"role": "assistant", "content": "def total_values(values):\n    return sum(values)"}],
+            "verification": {"method": "python_ast", "expected": {
+                "required_function_names": ["total_values"],
+                "required_names": ["sum", "values"],
+                "forbidden_imports": ["os"]}},
+        }
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "python-predictions.jsonl"
+        predictions.write_text(json.dumps({"id": "py", "output": "def total_values(values):\n    return sum(values)"}) + "\n", encoding="utf-8")
+        report = evaluate(task_path, predictions_path=predictions)
+        self.assertEqual(report["passed"], 1)
+
+    def test_python_ast_rejects_missing_contract_and_forbidden_import(self):
+        task_path = self.root / "python-task.jsonl"
+        task = {
+            "metadata": {"id": "py", "task_type": "programming"},
+            "messages": [{"role": "user", "content": "write"},
+                         {"role": "assistant", "content": "def expected(values):\n    return values"}],
+            "verification": {"method": "python_ast", "expected": {
+                "required_function_names": ["total_values"],
+                "required_names": ["values"],
+                "forbidden_imports": ["os"]}},
+        }
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "python-predictions.jsonl"
+        predictions.write_text(json.dumps({"id": "py", "output": "import os\ndef other():\n    return os.getcwd()"}) + "\n", encoding="utf-8")
+        report = evaluate(task_path, predictions_path=predictions)
+        self.assertEqual(report["failed"], 1)
+
+    def test_python_ast_rejects_invalid_syntax(self):
+        task_path = self.root / "python-task.jsonl"
+        task = {
+            "metadata": {"id": "py", "task_type": "programming"},
+            "messages": [{"role": "user", "content": "write"},
+                         {"role": "assistant", "content": "def f(: pass"}],
+            "verification": {"method": "python_ast", "expected": {}},
+        }
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "python-predictions.jsonl"
+        predictions.write_text(json.dumps({"id": "py", "output": "def f(: pass"}) + "\n", encoding="utf-8")
+        report = evaluate(task_path, predictions_path=predictions)
+        self.assertEqual(report["failed"], 1)
+
+    def test_no_predictions_are_not_misreported_as_zero_score(self):
+        report = evaluate(self.tasks)
+        self.assertIsNone(report["accuracy_on_scored_tasks"])
+        self.assertEqual(report["scored_tasks"], 0)
+
+
+
+    def test_numeric_steps_checks_all_intermediate_values_and_final(self):
+        task = {"metadata":{"id":"steps","task_type":"math"},
+                "messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}],
+                "verification":{"method":"numeric_steps","expected":{
+                    "steps":[{"name":"a","value":20},{"name":"b","value":80}],"final":90}}}
+        task_path = self.root / "steps.jsonl"
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "steps-predictions.jsonl"
+        output = {"steps":{"a":20,"b":80},"final":90}
+        predictions.write_text(json.dumps({"id":"steps","output":json.dumps(output)}) + "\n", encoding="utf-8")
+        self.assertEqual(evaluate(task_path, predictions_path=predictions)["passed"], 1)
+
+    def test_numeric_steps_rejects_wrong_intermediate_even_when_final_is_correct(self):
+        task = {"metadata":{"id":"steps","task_type":"math"},
+                "messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}],
+                "verification":{"method":"numeric_steps","expected":{
+                    "steps":[{"name":"a","value":20},{"name":"b","value":80}],"final":90}}}
+        task_path = self.root / "steps.jsonl"
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "steps-predictions.jsonl"
+        output = {"steps":{"a":25,"b":80},"final":90}
+        predictions.write_text(json.dumps({"id":"steps","output":json.dumps(output)}) + "\n", encoding="utf-8")
+        result = evaluate(task_path, predictions_path=predictions)
+        self.assertEqual(result["failed"], 1)
+        self.assertIn("incorrect step: a", result["results"][0]["detail"])
+
+    def test_numeric_steps_rejects_non_finite_values(self):
+        task = {"metadata":{"id":"steps","task_type":"math"},
+                "messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}],
+                "verification":{"method":"numeric_steps","expected":{
+                    "steps":[{"name":"a","value":1}],"final":2}}}
+        task_path = self.root / "steps.jsonl"
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "steps-predictions.jsonl"
+        output = {"steps":{"a":"NaN"},"final":2}
+        predictions.write_text(json.dumps({"id":"steps","output":json.dumps(output)}) + "\n", encoding="utf-8")
+        self.assertEqual(evaluate(task_path, predictions_path=predictions)["failed"], 1)
+
+
+    def test_logic_entailment_accepts_modus_ponens_and_rejects_invalid_inference(self):
+        tasks = self.root / "logic.jsonl"
+        tasks.write_text("\n".join([
+            json.dumps(record("mp", "logic_entailment",
+                              {"premises":["rain","(not rain) or wet"],"conclusion":"wet"},
+                              '{"entailed":true,"counterexample":null}')),
+            json.dumps(record("affirm", "logic_entailment",
+                              {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
+                              '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')),
+        ]) + "\n", encoding="utf-8")
+        predictions = self.root / "logic-predictions.jsonl"
+        predictions.write_text("\n".join([
+            json.dumps({"id":"mp","output":'{"entailed":true,"counterexample":null}'}),
+            json.dumps({"id":"affirm","output":'{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}),
+        ]) + "\n", encoding="utf-8")
+        result = evaluate(tasks, predictions_path=predictions)
+        self.assertEqual(result["passed"], 2)
+        self.assertEqual(result["failed"], 0)
+
+    def test_logic_entailment_rejects_wrong_claim_and_unsafe_syntax(self):
+        tasks = self.root / "logic.jsonl"
+        tasks.write_text(json.dumps(record(
+            "logic", "logic_entailment",
+            {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
+            '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')) + "\n", encoding="utf-8")
+        predictions = self.root / "logic-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"logic","output":'{"entailed":true,"counterexample":null}'}) + "\n",
+                               encoding="utf-8")
+        self.assertEqual(evaluate(tasks, predictions_path=predictions)["failed"], 1)
+        unsafe = self.root / "unsafe.jsonl"
+        unsafe.write_text(json.dumps(record(
+            "unsafe", "logic_entailment",
+            {"premises":["__import__('os').system('true')"],"conclusion":"p"},
+            '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')) + "\n", encoding="utf-8")
+        unsafe_predictions = self.root / "unsafe-predictions.jsonl"
+        unsafe_predictions.write_text(json.dumps({"id":"unsafe","output":'{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}) + "\n",
+                                      encoding="utf-8")
+        self.assertEqual(evaluate(unsafe, predictions_path=unsafe_predictions)["failed"], 1)
+
+
+
+    def test_logic_proof_verifies_premises_and_modus_ponens_trace(self):
+        expected = {"premises":["rain","(not rain) or wet"],"conclusion":"wet"}
+        proof = {"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"p2","formula":"(not rain) or wet","rule":"premise","premise_index":1,"from":[]},
+            {"id":"s3","formula":"wet","rule":"modus_ponens","from":["p1","p2"]}
+        ]}
+        task = record("proof", "logic_proof", expected, json.dumps(proof))
+        path = self.root / "proof.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "proof-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"proof","output":json.dumps(proof)}) + "\n", encoding="utf-8")
+        result = evaluate(path, predictions_path=predictions)
+        self.assertEqual(result["passed"], 1)
+        self.assertEqual(result["failed"], 0)
+
+
+    def test_logic_proof_supports_and_rules_and_modus_tollens(self):
+        expected = {
+            "premises":["p","q","(not rain) or wet","not wet"],
+            "conclusion":"not rain",
+        }
+        proof = {"steps":[
+            {"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},
+            {"id":"p2","formula":"q","rule":"premise","premise_index":1,"from":[]},
+            {"id":"and","formula":"p and q","rule":"and_intro","from":["p1","p2"]},
+            {"id":"extract","formula":"p","rule":"and_elim","from":["and"]},
+            {"id":"imp","formula":"(not rain) or wet","rule":"premise","premise_index":2,"from":[]},
+            {"id":"not_wet","formula":"not wet","rule":"premise","premise_index":3,"from":[]},
+            {"id":"mt","formula":"not rain","rule":"modus_tollens","from":["imp","not_wet"]}
+        ]}
+        task = record("proof-rules", "logic_proof", expected, json.dumps(proof))
+        path = self.root / "proof-rules.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "proof-rules-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"proof-rules","output":json.dumps(proof)}) + "\n", encoding="utf-8")
+        result = evaluate(path, predictions_path=predictions)
+        self.assertEqual(result["passed"], 1)
+        self.assertEqual(result["failed"], 0)
+
+    def test_logic_proof_rejects_invalid_rule_and_forward_reference(self):
+        expected = {"premises":["rain","(not rain) or wet"],"conclusion":"wet"}
+        invalid = {"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"bad","formula":"wet","rule":"modus_ponens","from":["p1","missing"]}
+        ]}
+        task = record("proof", "logic_proof", expected, json.dumps(invalid))
+        path = self.root / "proof-invalid.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "proof-invalid-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"proof","output":json.dumps(invalid)}) + "\n", encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
+
+    def test_logic_proof_requires_final_conclusion(self):
+        expected = {"premises":["rain"],"conclusion":"wet"}
+        proof = {"steps":[{"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]}]}
+        task = record("proof", "logic_proof", expected, json.dumps(proof))
+        path = self.root / "proof-final.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "proof-final-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"proof","output":json.dumps(proof)}) + "\n", encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
+
+    def test_predicate_entailment_handles_universal_and_existential_quantifiers(self):
+        atom = lambda predicate, term: {"atom":{"predicate":predicate,"args":[term]}}
+        universal = {"forall":{"var":"x","formula":{"implies":[atom("human","x"),atom("mortal","x")]}}}
+        existential = {"exists":{"var":"x","formula":atom("student","x")}}
+        tasks = self.root / "predicate.jsonl"
+        tasks.write_text("\n".join([
+            json.dumps(record("forall", "predicate_entailment", {
+                "domain":["Socrates","Plato"],
+                "predicates":{"human":["Socrates"],"mortal":["Socrates","Plato"]},
+                "premises":[universal,atom("human","Socrates")],
+                "conclusion":atom("mortal","Socrates")}, '{"entailed":true,"counterexample":null}')),
+            json.dumps(record("exists", "predicate_entailment", {
+                "domain":["A","B"],"predicates":{"student":["A"]},
+                "premises":[existential],
+                "conclusion":{"forall":{"var":"x","formula":atom("student","x")}}
+            }, '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')),
+        ]) + "\n", encoding="utf-8")
+        predictions = self.root / "predicate-predictions.jsonl"
+        predictions.write_text("\n".join([
+            json.dumps({"id":"forall","output":'{"entailed":true,"counterexample":null}'}),
+            json.dumps({"id":"exists","output":'{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}),
+        ]) + "\n", encoding="utf-8")
+        result = evaluate(tasks, predictions_path=predictions)
+        self.assertEqual(result["passed"], 2)
+        self.assertEqual(result["failed"], 0)
+
+    def test_predicate_entailment_rejects_unbounded_domain_and_bad_formula(self):
+        tasks = self.root / "predicate.jsonl"
+        tasks.write_text(json.dumps(record("bad", "predicate_entailment", {
+            "domain":["A"],"predicates":{},
+            "premises":[{"call":"unsafe"}],"conclusion":{"atom":{"predicate":"P","args":["A"]}}
+        }, '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')) + "\n", encoding="utf-8")
+        predictions = self.root / "predicate-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"bad","output":'{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}) + "\n",
+                               encoding="utf-8")
+        self.assertEqual(evaluate(tasks, predictions_path=predictions)["failed"], 1)
+
+
+
+    def test_predicate_countermodel_must_satisfy_premises_and_falsify_conclusion(self):
+        atom = lambda predicate, term: {"atom":{"predicate":predicate,"args":[term]}}
+        task = record("countermodel", "predicate_entailment", {
+            "domain":["A","B"], "predicates":{"student":["A"]},
+            "premises":[{"exists":{"var":"x","formula":atom("student","x")}}],
+            "conclusion":{"forall":{"var":"x","formula":atom("student","x")}}
+        }, '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')
+        path = self.root / "predicate-countermodel.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "predicate-countermodel-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"countermodel","output":
+            '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}) + "\n",
+            encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["passed"], 1)
+        predictions.write_text(json.dumps({"id":"countermodel","output":
+            '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A","B"]}}}'}) + "\n",
+            encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
+
+    def test_logic_counterexample_must_satisfy_premises_and_falsify_conclusion(self):
+        task = record("ce", "logic_entailment",
+                      {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
+                      '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')
+        path = self.root / "counterexample.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "counterexample-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"ce","output":
+            '{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}) + "\n",
+            encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["passed"], 1)
+        predictions.write_text(json.dumps({"id":"ce","output":
+            '{"entailed":false,"counterexample":{"rain":true,"wet":true}}'}) + "\n",
+            encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
+
+    def test_logic_entailment_requires_null_counterexample_when_valid(self):
+        task = record("valid", "logic_entailment",
+                      {"premises":["rain","(not rain) or wet"],"conclusion":"wet"},
+                      '{"entailed":true,"counterexample":null}')
+        path = self.root / "valid-logic.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "valid-logic-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"valid","output":
+            '{"entailed":true,"counterexample":{"rain":true,"wet":true}}'}) + "\n",
+            encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
+
+
+    def test_logic_proof_supports_assumption_scope_and_implication_introduction(self):
+        expected = {"premises":["rain"],"conclusion":"(not wet) or rain"}
+        proof = {"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"a1","formula":"wet","rule":"assumption","scope":"s1","from":[]},
+            {"id":"i1","formula":"(not wet) or rain","rule":"implication_intro","discharge":"a1","from":["p1"]},
+        ]}
+        task = record("scoped-proof","logic_proof",expected,json.dumps(proof))
+        path = self.root / "scoped-proof.jsonl"
+        path.write_text(json.dumps(task) + "\n",encoding="utf-8")
+        predictions = self.root / "scoped-proof-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"scoped-proof","output":json.dumps(proof)}) + "\n",encoding="utf-8")
+        result = evaluate(path,predictions_path=predictions)
+        self.assertEqual(result["passed"],1)
+        self.assertEqual(result["failed"],0)
+
+    def test_logic_proof_rejects_undischarged_or_wrong_assumption_scope(self):
+        expected = {"premises":["rain"],"conclusion":"(not wet) or rain"}
+        open_scope = {"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"a1","formula":"wet","rule":"assumption","scope":"s1","from":[]},
+            {"id":"i1","formula":"(not wet) or rain","rule":"implication_intro","discharge":"other","from":["p1"]},
+        ]}
+        wrong_consequent = {"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"a1","formula":"wet","rule":"assumption","scope":"s1","from":[]},
+            {"id":"i1","formula":"(not rain) or wet","rule":"implication_intro","discharge":"a1","from":["p1"]},
+        ]}
+        for index, proof in enumerate((open_scope,wrong_consequent)):
+            task=record(f"bad-scope-{index}","logic_proof",expected,json.dumps(proof))
+            path=self.root/f"bad-scope-{index}.jsonl"
+            path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+            predictions=self.root/f"bad-scope-predictions-{index}.jsonl"
+            predictions.write_text(json.dumps({"id":f"bad-scope-{index}","output":json.dumps(proof)})+"\n",encoding="utf-8")
+            self.assertEqual(evaluate(path,predictions_path=predictions)["failed"],1)
+
+    def test_logic_proof_cannot_reference_lines_from_closed_assumption_scopes(self):
+        expected={"premises":["rain"],"conclusion":"(not wet) or rain"}
+        proof={"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"a1","formula":"wet","rule":"assumption","scope":"s1","from":[]},
+            {"id":"i1","formula":"(not wet) or rain","rule":"implication_intro","discharge":"a1","from":["p1"]},
+            {"id":"leak","formula":"wet","rule":"and_elim","from":["a1"]},
+        ]}
+        task=record("scope-leak","logic_proof",expected,json.dumps(proof))
+        path=self.root/"scope-leak.jsonl"
+        path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        predictions=self.root/"scope-leak-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"scope-leak","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        self.assertEqual(evaluate(path,predictions_path=predictions)["failed"],1)
+
+
+    def test_logic_proof_supports_nested_assumption_scopes(self):
+        expected={"premises":["r"],"conclusion":"(not p) or ((not q) or r)"}
+        proof={"steps":[
+            {"id":"p1","formula":"r","rule":"premise","premise_index":0,"from":[]},
+            {"id":"a1","formula":"p","rule":"assumption","scope":"outer","from":[]},
+            {"id":"a2","formula":"q","rule":"assumption","scope":"inner","from":[]},
+            {"id":"i1","formula":"(not q) or r","rule":"implication_intro","discharge":"a2","from":["p1"]},
+            {"id":"i2","formula":"(not p) or ((not q) or r)","rule":"implication_intro","discharge":"a1","from":["i1"]},
+        ]}
+        task=record("nested-proof","logic_proof",expected,json.dumps(proof))
+        path=self.root/"nested-proof.jsonl"
+        path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        predictions=self.root/"nested-proof-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"nested-proof","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        result=evaluate(path,predictions_path=predictions)
+        self.assertEqual(result["passed"],1)
+        self.assertEqual(result["failed"],0)
+
+    def test_logic_proof_enforces_scope_depth_limit(self):
+        expected={"premises":["p"],"conclusion":"p"}
+        steps=[{"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]}]
+        for index in range(9):
+            steps.append({"id":f"a{index}","formula":f"p{index}","rule":"assumption","scope":f"s{index}","from":[]})
+        proof={"steps":steps}
+        task=record("deep-scope","logic_proof",expected,json.dumps(proof))
+        path=self.root/"deep-scope.jsonl"
+        path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        predictions=self.root/"deep-scope-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"deep-scope","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        self.assertEqual(evaluate(path,predictions_path=predictions)["failed"],1)
+
+    def test_logic_proof_supports_proof_by_contradiction(self):
+        expected={"premises":["p"],"conclusion":"p"}
+        proof={"steps":[{"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},{"id":"a1","formula":"not p","rule":"assumption","scope":"s1","from":[]},{"id":"c1","formula":"False","rule":"contradiction","from":["p1","a1"]},{"id":"r1","formula":"p","rule":"proof_by_contradiction","discharge":"a1","from":["c1"]}]}
+        task=record("pbc","logic_proof",expected,json.dumps(proof))
+        path=self.root/"pbc.jsonl"; path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"pbc-pred.jsonl"; pred.write_text(json.dumps({"id":"pbc","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        result=evaluate(path,predictions_path=pred)
+        self.assertEqual(result["passed"],1); self.assertEqual(result["failed"],0)
+
+    def test_logic_proof_rejects_non_complementary_contradiction_sources(self):
+        expected={"premises":["p","q"],"conclusion":"p"}
+        proof={"steps":[{"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},{"id":"p2","formula":"q","rule":"premise","premise_index":1,"from":[]},{"id":"a1","formula":"not p","rule":"assumption","scope":"s1","from":[]},{"id":"c1","formula":"False","rule":"contradiction","from":["p2","a1"]},{"id":"r1","formula":"p","rule":"proof_by_contradiction","discharge":"a1","from":["c1"]}]}
+        task=record("bad-pair","logic_proof",expected,json.dumps(proof))
+        path=self.root/"bad-pair.jsonl"; path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"bad-pair-pred.jsonl"; pred.write_text(json.dumps({"id":"bad-pair","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        self.assertEqual(evaluate(path,predictions_path=pred)["failed"],1)
+
+    def test_logic_proof_rejects_wrong_assumption_for_contradiction_discharge(self):
+        expected={"premises":["p"],"conclusion":"p"}
+        proof={"steps":[{"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},{"id":"a1","formula":"q","rule":"assumption","scope":"s1","from":[]},{"id":"c1","formula":"False","rule":"contradiction","from":["p1","a1"]},{"id":"r1","formula":"p","rule":"proof_by_contradiction","discharge":"a1","from":["c1"]}]}
+        task=record("bad-discharge","logic_proof",expected,json.dumps(proof))
+        path=self.root/"bad-discharge.jsonl"; path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"bad-discharge-pred.jsonl"; pred.write_text(json.dumps({"id":"bad-discharge","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        self.assertEqual(evaluate(path,predictions_path=pred)["failed"],1)
+
+    def test_logic_proof_cannot_reuse_contradiction_from_closed_scope(self):
+        expected={"premises":["p"],"conclusion":"p"}
+        proof={"steps":[{"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},{"id":"a1","formula":"not p","rule":"assumption","scope":"s1","from":[]},{"id":"c1","formula":"False","rule":"contradiction","from":["p1","a1"]},{"id":"r1","formula":"p","rule":"proof_by_contradiction","discharge":"a1","from":["c1"]},{"id":"leak","formula":"False","rule":"and_elim","from":["c1"]}]}
+        task=record("pbc-leak","logic_proof",expected,json.dumps(proof))
+        path=self.root/"pbc-leak.jsonl"; path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"pbc-leak-pred.jsonl"; pred.write_text(json.dumps({"id":"pbc-leak","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        self.assertEqual(evaluate(path,predictions_path=pred)["failed"],1)
+
+    def test_logic_proof_rejects_unscoped_disjunction_elimination(self):
+        expected = {"premises":["p or q","(not p) or r","(not q) or r"],"conclusion":"r"}
+        proof = {"steps":[
+            {"id":"d","formula":"p or q","rule":"premise","premise_index":0,"from":[]},
+            {"id":"pc","formula":"(not p) or r","rule":"premise","premise_index":1,"from":[]},
+            {"id":"qc","formula":"(not q) or r","rule":"premise","premise_index":2,"from":[]},
+            {"id":"result","formula":"r","rule":"or_elim","from":["d","pc","qc"]},
+        ]}
+        task = record("or-elim-unscoped", "logic_proof", expected, json.dumps(proof))
+        path = self.root / "or-elim-unscoped.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "or-elim-unscoped-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"or-elim-unscoped","output":json.dumps(proof)}) + "\n",
+                               encoding="utf-8")
+        result = evaluate(path, predictions_path=predictions)
+        self.assertEqual(result["passed"], 0)
+        self.assertEqual(result["failed"], 1)
+
+
+    def test_logic_proof_supports_scoped_disjunction_elimination(self):
+        expected={"premises":["p or q","(not p) or r","(not q) or r"],"conclusion":"r"}
+        proof={"steps":[
+            {"id":"d","formula":"p or q","rule":"premise","premise_index":0,"from":[]},
+            {"id":"pc","formula":"(not p) or r","rule":"premise","premise_index":1,"from":[]},
+            {"id":"qc","formula":"(not q) or r","rule":"premise","premise_index":2,"from":[]},
+            {"id":"ap","formula":"p","rule":"assumption","scope":"case-p","from":[]},
+            {"id":"rp","formula":"r","rule":"modus_ponens","from":["ap","pc"]},
+            {"id":"ip","formula":"(not p) or r","rule":"implication_intro","discharge":"ap","from":["rp"]},
+            {"id":"aq","formula":"q","rule":"assumption","scope":"case-q","from":[]},
+            {"id":"rq","formula":"r","rule":"modus_ponens","from":["aq","qc"]},
+            {"id":"iq","formula":"(not q) or r","rule":"implication_intro","discharge":"aq","from":["rq"]},
+            {"id":"result","formula":"r","rule":"or_elim","from":["d","ip","iq"]},
+        ]}
+        task=record("scoped-or-elim","logic_proof",expected,json.dumps(proof))
+        path=self.root/"scoped-or-elim.jsonl"
+        path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"scoped-or-elim-pred.jsonl"
+        pred.write_text(json.dumps({"id":"scoped-or-elim","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        result=evaluate(path,predictions_path=pred)
+        self.assertEqual(result["passed"],1)
+        self.assertEqual(result["failed"],0)
+
+
+    def test_logic_proof_rejects_case_discharge_for_wrong_disjunct(self):
+        expected={"premises":["p or q","(not p) or r","(not q) or r"],"conclusion":"r"}
+        proof={"steps":[
+            {"id":"d","formula":"p or q","rule":"premise","premise_index":0,"from":[]},
+            {"id":"pc","formula":"(not p) or r","rule":"premise","premise_index":1,"from":[]},
+            {"id":"qc","formula":"(not q) or r","rule":"premise","premise_index":2,"from":[]},
+            {"id":"ap","formula":"p","rule":"assumption","scope":"case-p","from":[]},
+            {"id":"rp","formula":"r","rule":"modus_ponens","from":["ap","pc"]},
+            {"id":"ip","formula":"(not q) or r","rule":"implication_intro","discharge":"ap","from":["rp"]},
+            {"id":"aq","formula":"q","rule":"assumption","scope":"case-q","from":[]},
+            {"id":"rq","formula":"r","rule":"modus_ponens","from":["aq","qc"]},
+            {"id":"iq","formula":"(not q) or r","rule":"implication_intro","discharge":"aq","from":["rq"]},
+            {"id":"result","formula":"r","rule":"or_elim","from":["d","ip","iq"]},
+        ]}
+        task=record("bad-scoped-or-elim","logic_proof",expected,json.dumps(proof))
+        path=self.root/"bad-scoped-or-elim.jsonl"
+        path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        pred=self.root/"bad-scoped-or-elim-pred.jsonl"
+        pred.write_text(json.dumps({"id":"bad-scoped-or-elim","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        result=evaluate(path,predictions_path=pred)
+        self.assertEqual(result["passed"],0)
+        self.assertEqual(result["failed"],1)
+
+
+    def test_logic_proof_supports_double_negation_rules_and_rejects_mismatch(self):
+        cases = [
+            ("dn-elim", {"premises":["not not p"],"conclusion":"p"},
+             {"steps":[
+                 {"id":"p1","formula":"not not p","rule":"premise","premise_index":0,"from":[]},
+                 {"id":"d1","formula":"p","rule":"double_negation_elim","from":["p1"]},
+             ]}, 1),
+            ("dn-intro", {"premises":["p"],"conclusion":"not not p"},
+             {"steps":[
+                 {"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},
+                 {"id":"d1","formula":"not not p","rule":"double_negation_intro","from":["p1"]},
+             ]}, 1),
+            ("dn-bad", {"premises":["not not p"],"conclusion":"q"},
+             {"steps":[
+                 {"id":"p1","formula":"not not p","rule":"premise","premise_index":0,"from":[]},
+                 {"id":"d1","formula":"q","rule":"double_negation_elim","from":["p1"]},
+             ]}, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task=record(task_id,"logic_proof",expected,json.dumps(proof))
+            path=self.root/f"{task_id}.jsonl"
+            path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+            pred=self.root/f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id":task_id,"output":json.dumps(proof)})+"\n",encoding="utf-8")
+            result=evaluate(path,predictions_path=pred)
+            self.assertEqual(result["passed"],should_pass)
+            self.assertEqual(result["failed"],1-should_pass)
+
+
+    def test_predicate_proof_supports_quantifier_rules_and_rejects_mismatch(self):
+        atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
+        universal = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "Human", "args": ["x"]}
+        }}}
+        existential = {"exists": {"var": "x", "formula": {
+            "atom": {"predicate": "Human", "args": ["x"]}
+        }}}
+        nested_universal = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "atom": {"predicate": "Human", "args": ["x"]}
+            }}
+        }}}
+        captured_formula = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "Human", "args": ["y"]}
+        }}}
+        cases = [
+            ("forall-elim",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a"]},
+              "premises": [universal], "conclusion": atom_a},
+             {"steps": [
+                 {"id": "u", "formula": universal, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "i", "formula": atom_a, "rule": "forall_elim", "individual": "a", "from": ["u"]},
+             ]}, 1),
+            ("exists-intro",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a"]},
+              "premises": [atom_a], "conclusion": existential},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "e", "formula": existential, "rule": "exists_intro", "individual": "a", "from": ["a"]},
+             ]}, 1),
+            ("forall-wrong",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a"]},
+              "premises": [universal], "conclusion": atom_b},
+             {"steps": [
+                 {"id": "u", "formula": universal, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "i", "formula": atom_b, "rule": "forall_elim", "individual": "a", "from": ["u"]},
+             ]}, 0),
+            ("capture",
+             {"domain": ["y", "b"], "predicates": {"Human": ["y", "b"]},
+              "premises": [nested_universal], "conclusion": captured_formula},
+             {"steps": [
+                 {"id": "u", "formula": nested_universal, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "i", "formula": captured_formula, "rule": "forall_elim", "individual": "y", "from": ["u"]},
+             ]}, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
+
+    def test_predicate_proof_supports_bounded_connective_rules(self):
+        atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
+        conjunction = {"and": [atom_a, atom_b]}
+        disjunction = {"or": [atom_a, atom_b]}
+        cases = [
+            ("predicate-and-intro",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a, atom_b], "conclusion": conjunction},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "b", "formula": atom_b, "rule": "premise", "premise_index": 1, "from": []},
+                 {"id": "ab", "formula": conjunction, "rule": "and_intro", "from": ["a", "b"]},
+             ]}, 1),
+            ("predicate-and-elim",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [conjunction], "conclusion": atom_b},
+             {"steps": [
+                 {"id": "ab", "formula": conjunction, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "b", "formula": atom_b, "rule": "and_elim", "from": ["ab"]},
+             ]}, 1),
+            ("predicate-or-intro",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a], "conclusion": disjunction},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "or", "formula": disjunction, "rule": "or_intro", "from": ["a"]},
+             ]}, 1),
+            ("predicate-and-intro-wrong",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a, atom_b], "conclusion": {"and": [atom_a, atom_a]}},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "b", "formula": atom_b, "rule": "premise", "premise_index": 1, "from": []},
+                 {"id": "bad", "formula": {"and": [atom_a, atom_a]}, "rule": "and_intro", "from": ["a", "b"]},
+             ]}, 0),
+            ("predicate-or-intro-wrong",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a], "conclusion": disjunction},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "bad", "formula": {"or": [atom_b]}, "rule": "or_intro", "from": ["a"]},
+             ]}, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
+
+    def test_predicate_proof_supports_scoped_implication_and_or_elimination(self):
+        atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
+        atom_c = {"atom": {"predicate": "Human", "args": ["c"]}}
+        disjunction = {"or": [atom_a, atom_b]}
+        a_to_c = {"implies": [atom_a, atom_c]}
+        b_to_c = {"implies": [atom_b, atom_c]}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {"Human": ["a", "b", "c"]},
+            "premises": [disjunction, a_to_c, b_to_c],
+            "conclusion": atom_c,
+        }
+        valid = {"steps": [
+            {"id": "d", "formula": disjunction, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "ac", "formula": a_to_c, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "bc", "formula": b_to_c, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "assume-a", "formula": atom_a, "rule": "assumption", "scope": "case-a", "from": []},
+            {"id": "derive-c-a", "formula": atom_c, "rule": "modus_ponens", "from": ["ac", "assume-a"]},
+            {"id": "a-implies-c", "formula": a_to_c, "rule": "implication_intro",
+             "discharge": "case-a", "from": ["assume-a", "derive-c-a"]},
+            {"id": "assume-b", "formula": atom_b, "rule": "assumption", "scope": "case-b", "from": []},
+            {"id": "derive-c-b", "formula": atom_c, "rule": "modus_ponens", "from": ["bc", "assume-b"]},
+            {"id": "b-implies-c", "formula": b_to_c, "rule": "implication_intro",
+             "discharge": "case-b", "from": ["assume-b", "derive-c-b"]},
+            {"id": "result", "formula": atom_c, "rule": "or_elim", "from": ["d", "a-implies-c", "b-implies-c"]},
+        ]}
+        forged = json.loads(json.dumps(valid))
+        forged["steps"][5] = {
+            "id": "a-implies-c", "formula": a_to_c, "rule": "premise",
+            "premise_index": 1, "from": [],
+        }
+        cases = [
+            ("predicate-scoped-or-elim-valid", valid, 1),
+            ("predicate-scoped-or-elim-forged-branch", forged, 0),
+        ]
+        for task_id, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
+
+    def test_predicate_proof_supports_universal_intro_with_eigenvariable_checks(self):
+        human_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        human_x = {"atom": {"predicate": "Human", "args": ["x"]}}
+        human_y = {"atom": {"predicate": "Human", "args": ["y"]}}
+        universal_x = {"forall": {"var": "x", "formula": human_x}}
+        universal_y = {"forall": {"var": "y", "formula": human_y}}
+        nested_universal = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "atom": {"predicate": "Human", "args": ["x"]}
+            }}
+        }}}
+        nested_target = {"forall": {"var": "y", "formula": {
+            "forall": {"var": "y", "formula": human_y}
+        }}}
+        cases = [
+            ("forall-intro-valid",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [universal_x], "conclusion": universal_y},
+             {"steps": [
+                 {"id": "u", "formula": universal_x, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "i", "formula": human_a, "rule": "forall_elim", "individual": "a", "from": ["u"]},
+                 {"id": "g", "formula": universal_y, "rule": "forall_intro",
+                  "individual": "a", "variable": "y", "from": ["i"]},
+             ]}, 1),
+            ("forall-intro-eigen-used",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [human_a], "conclusion": universal_y},
+             {"steps": [
+                 {"id": "p", "formula": human_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "g", "formula": universal_y, "rule": "forall_intro",
+                  "individual": "a", "variable": "y", "from": ["p"]},
+             ]}, 0),
+            ("forall-intro-capture",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [nested_universal], "conclusion": nested_target},
+             {"steps": [
+                 {"id": "u", "formula": nested_universal, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "i", "formula": {"forall": {"var": "y", "formula": human_a}},
+                  "rule": "forall_elim", "individual": "a", "from": ["u"]},
+                 {"id": "g", "formula": nested_target, "rule": "forall_intro",
+                  "individual": "a", "variable": "y", "from": ["i"]},
+             ]}, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
+
+    def test_predicate_proof_supports_scoped_existential_elimination(self):
+        existential = {"exists": {"var": "x", "formula": {
+            "atom": {"predicate": "Human", "args": ["x"]}
+        }}}
+        witness_atom = {"atom": {"predicate": "Human", "args": ["witness"]}}
+        valid_proof = {"steps": [
+            {"id": "e", "formula": existential, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "wa", "formula": witness_atom, "rule": "exists_assumption",
+             "witness": "witness", "scope": "witness-scope", "from": ["e"]},
+            {"id": "branch", "formula": existential, "rule": "exists_intro",
+             "individual": "witness", "from": ["wa"]},
+            {"id": "out", "formula": existential, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["e", "branch"]},
+        ]}
+        nested_proof = {"steps": [
+            {"id": "e", "formula": existential, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "outer-wa", "formula": {"atom": {"predicate": "Human", "args": ["outer_witness"]}},
+             "rule": "exists_assumption", "witness": "outer_witness", "scope": "outer", "from": ["e"]},
+            {"id": "inner-wa", "formula": {"atom": {"predicate": "Human", "args": ["inner_witness"]}},
+             "rule": "exists_assumption", "witness": "inner_witness", "scope": "inner", "from": ["e"]},
+            {"id": "inner-branch", "formula": existential, "rule": "exists_intro",
+             "individual": "inner_witness", "from": ["inner-wa"]},
+            {"id": "inner-out", "formula": existential, "rule": "exists_elim",
+             "discharge": "inner", "from": ["e", "inner-branch"]},
+            {"id": "outer-out", "formula": existential, "rule": "exists_elim",
+             "discharge": "outer", "from": ["e", "inner-out"]},
+        ]}
+        generalize_witness = {"steps": [
+            {"id": "e", "formula": existential, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "wa", "formula": witness_atom, "rule": "exists_assumption",
+             "witness": "witness", "scope": "witness-scope", "from": ["e"]},
+            {"id": "g", "formula": {"forall": {"var": "y", "formula": {
+                "atom": {"predicate": "Human", "args": ["y"]}
+            }}}, "rule": "forall_intro", "individual": "witness", "variable": "y", "from": ["wa"]},
+        ]}
+        invalid_discharge = json.loads(json.dumps(valid_proof))
+        invalid_discharge["steps"][-1]["discharge"] = "wrong-scope"
+        leaked_witness = json.loads(json.dumps(valid_proof))
+        leaked_witness["steps"].append({
+            "id": "leak", "formula": witness_atom, "rule": "exists_intro",
+            "individual": "witness", "from": ["wa"],
+        })
+        outer_premise = {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+                         "premises": [existential], "conclusion": existential}
+        cases = [
+            ("exists-elim-valid", outer_premise, valid_proof, 1),
+            ("exists-elim-nested", outer_premise, nested_proof, 1),
+            ("exists-elim-forall-witness", outer_premise, generalize_witness, 0),
+            ("exists-elim-wrong-discharge", outer_premise, invalid_discharge, 0),
+            ("exists-elim-witness-leak", outer_premise, leaked_witness, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
+if __name__ == "__main__":
+    unittest.main()

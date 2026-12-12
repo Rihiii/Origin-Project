@@ -84,7 +84,7 @@ def iter_dialogue_samples(
         history = []
         for message in dialogue["messages"]:
             history.extend(tokenizer.encode(ROLE_PREFIX[message["role"]]))
-            content_ids = tokenizer.encode(message["content"] + ("\\n" if message["role"] != "assistant" else ""))
+            content_ids = tokenizer.encode(message["content"] + ("\n" if message["role"] != "assistant" else ""))
             if message["role"] == "assistant":
                 content_ids.append(eos_id)
                 for target in content_ids:

@@ -1,0 +1,161 @@
+name: ORIGIN Architect experimental checkpoint
+
+on:
+  push:
+    branches:
+      - architect/experimental-checkpoint-pipeline
+    paths:
+      - ".github/workflows/architect-experimental-checkpoint.yml"
+      - "data/dialogues/architect_foundation_ja.jsonl"
+      - "data/dialogues/architect_foundation_manifest.json"
+      - "examples/audit_architect_experimental_corpus.py"
+      - "examples/analyze_architect_corpus_diversity.py"
+      - "examples/evaluate_origin_torch_dialogues.py"
+      - "examples/prepare_origin_dialogues.py"
+      - "examples/train_origin_torch_sft.py"
+      - "src/origin/**"
+      - "tests/test_architect_experimental_training.py"
+      - "tests/test_architect_corpus_diversity.py"
+      - "tests/test_prepared_dialogues.py"
+      - "docs/ORIGIN_ARCHITECT_EXPERIMENTAL_TRAINING.md"
+  workflow_dispatch:
+
+concurrency:
+  group: architect-experimental-checkpoint-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  train-experimental-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out isolated experimental branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU-only PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Test experimental corpus audit and generation diagnostics
+        run: |
+          python -m py_compile examples/audit_architect_experimental_corpus.py examples/analyze_architect_corpus_diversity.py examples/evaluate_origin_torch_dialogues.py
+          python -m unittest tests.test_architect_experimental_training tests.test_architect_corpus_diversity tests.test_prepared_dialogues -v
+      - name: Audit source corpus and provenance classification
+        run: |
+          python -m examples.audit_architect_experimental_corpus \
+            --input data/dialogues/architect_foundation_ja.jsonl \
+            --output reports/architect-experimental-corpus-audit.json
+      - name: Analyze source corpus structural diversity
+        run: |
+          python -m examples.analyze_architect_corpus_diversity \
+            --input data/dialogues/architect_foundation_ja.jsonl \
+            --output reports/architect-corpus-diversity.json
+      - name: Prepare fixed train, validation and test splits
+        run: |
+          python -m examples.prepare_origin_dialogues \
+            data/dialogues/architect_foundation_ja.jsonl \
+            --output-dir data/architect_experimental/splits \
+            --seed 42
+      - name: Train isolated PyTorch candidate with expanded token coverage
+        run: |
+          python -m examples.train_origin_torch_sft \
+            --split-dir data/architect_experimental/splits \
+            --checkpoint checkpoints/origin-architect-experimental.pt \
+            --report reports/architect-experimental-training.json \
+            --vocab-size 1024 \
+            --context-size 128 \
+            --model-dimension 96 \
+            --heads 4 \
+            --layers 3 \
+            --epochs 6 \
+            --batch-size 16 \
+            --learning-rate 0.0003 \
+            --dropout 0.1 \
+            --device cpu \
+            --precision fp32 \
+            --max-train-samples 16384 \
+            --max-validation-samples 4096 \
+            --max-test-samples 4096
+      - name: Require an accepted validation-gated update
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("reports/architect-experimental-training.json").read_text(encoding="utf-8"))
+          if report.get("accepted") is not True:
+              raise SystemExit("Validation quality gate rejected the update; no candidate artifact will be published.")
+          checkpoint = Path("checkpoints/origin-architect-experimental.pt")
+          if not checkpoint.is_file() or checkpoint.stat().st_size < 1024:
+              raise SystemExit("Candidate checkpoint is missing or unexpectedly small.")
+          print(json.dumps({
+              "accepted": report["accepted"],
+              "best_epoch": report.get("best_epoch"),
+              "sample_counts": report.get("sample_counts"),
+              "validation": report.get("final_validation"),
+              "test": report.get("test"),
+              "checkpoint_bytes": checkpoint.stat().st_size,
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Generate held-out diagnostic samples
+        run: |
+          python -m examples.evaluate_origin_torch_dialogues \
+            --checkpoint checkpoints/origin-architect-experimental.pt \
+            --split data/architect_experimental/splits/test.jsonl \
+            --output reports/architect-experimental-generation.json \
+            --max-prompts 16 \
+            --max-new-tokens 64 \
+            --device cpu
+      - name: Verify experimental-only artifact classification
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          audit = json.loads(Path("reports/architect-experimental-corpus-audit.json").read_text(encoding="utf-8"))
+          diversity = json.loads(Path("reports/architect-corpus-diversity.json").read_text(encoding="utf-8"))
+          generation = json.loads(Path("reports/architect-experimental-generation.json").read_text(encoding="utf-8"))
+          assert audit["training_classification"] == "experimental_only"
+          assert audit["human_review_required"] is True
+          assert audit["automatic_quality_approval"] is False
+          assert audit["production_deployment_allowed"] is False
+          assert diversity["classification"] == "structural_diagnostic_only"
+          assert diversity["human_review_required"] is True
+          assert diversity["automatic_quality_approval"] is False
+          assert diversity["production_deployment_allowed"] is False
+          assert generation["evaluation_classification"] == "experimental_diagnostic_only"
+          assert generation["production_ready"] is False
+          for name in ("generation_health", "sampling_generation_health"):
+              if generation[name]["status"] == "collapsed":
+                  print(f"::warning::{name} detected generation collapse; checkpoint remains research-only.")
+          if not generation.get("candidate_not_obviously_collapsed", False):
+              print("::warning::At least one decoding strategy shows obvious collapse; do not connect this checkpoint to chat.")
+          similarity = generation["reference_similarity_diagnostic"]
+          print(json.dumps({
+              "corpus_diversity": {
+                  "dialogues": diversity["dialogues"],
+                  "unique_core_responses_after_known_openers": diversity["unique_core_responses_after_known_openers"],
+                  "core_response_reuse_ratio": diversity["core_response_reuse_ratio"],
+              },
+              "reference_similarity_diagnostic": similarity,
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Upload experimental candidate and evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ORIGIN-Architect-Experimental-Candidate
+          path: |
+            checkpoints/origin-architect-experimental.pt
+            reports/architect-experimental-corpus-audit.json
+            reports/architect-corpus-diversity.json
+            reports/architect-experimental-training.json
+            reports/architect-experimental-generation.json
+            data/architect_experimental/splits/train.jsonl
+            data/architect_experimental/splits/validation.jsonl
+            data/architect_experimental/splits/test.jsonl
+          if-no-files-found: error
+          retention-days: 14

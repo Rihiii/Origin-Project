@@ -1,0 +1,27 @@
+# READ.ed — evaluate_architect_taskbench.py
+
+## 目的
+候補出力をTaskbenchの期待値と比較する決定的評価器。
+
+## 検証方式
+- exact_match: 文字列一致
+- numeric_tolerance: 数値誤差
+- numeric_steps: 名前付きの中間値と最終値を独立照合
+- logic_entailment: and / or / not のみを許可した最大12変数の命題論理を真理値表で全探索
+  - 非導出の場合は全前提を満たし結論を偽にする反例割当を必須検証。導出可能の場合は counterexample=null を要求
+- logic_proof: premise / assumption / and_intro / and_elim / double_negation_intro / double_negation_elim（古典命題論理の二重否定） / modus_ponens / modus_tollens / implication_intro（含意導入）、contradiction（否定対からFalse）、proof_by_contradiction（古典的背理法）、or_elim（A∨Bと、A・Bの各仮定スコープ内で同じ結論を導き、implication_introで仮定解除した証明行を要求。単なる前提の含意式は受け付けない） の限定規則で証明トレースを検査（最大8階層・128ステップ）
+- predicate_entailment: 最大8個体の有限領域で単項述語と forall / exists を評価
+- predicate_proof: assumption / implication_intro で仮定スコープと含意導入、modus_ponens で含意適用、or_elim で2つの仮定分岐からの同一結論導出を検査。or_elim は各枝が実際に対応する仮定を implication_intro で解除した証明行であることを provenance で検査する。and_intro / and_elim / or_intro、forall_elim / exists_intro / forall_intro も対応。exists_assumption で有限領域外の証明専用個体記号を使う仮定スコープを開き、exists_elim で同じ存在命題から得たスコープ内の結論を解除する。解除後の証明専用記号の漏出を拒否。スコープ入れ子は最大8階層、証明は最大128ステップ。forall_intro は個体記号が前提と未解除仮定に出現しないことを要求し、束縛変数捕獲を拒否。限定的な証明トレース検査であり完全な述語論理体系ではない
+  - 非導出時は domain と predicates を含む有限反例モデルを要求し、前提真・結論偽を独立再評価
+- json_value: JSON値の一致
+- python_ast: Pythonコードを実行せずASTとして解析し、必須関数名・名前・禁止importを検査
+- code_tests: 隔離実行環境が未実装のため延期
+
+## 安全性
+候補コードは一切実行しない。AST検査は構文・指定された構造上の条件だけを評価し、コードの実行結果や正しさを保証しない。
+
+## 入力完全性
+予測は全タスクIDを過不足なく含む必要がある。重複・未知・不足IDは拒否する。
+
+## 制約
+人間レビュー必須、自動品質承認なし、本番デプロイ不可。

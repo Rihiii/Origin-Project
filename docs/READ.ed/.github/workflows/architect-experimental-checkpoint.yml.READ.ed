@@ -1,0 +1,22 @@
+# READ.ed — .github/workflows/architect-experimental-checkpoint.yml
+
+## 目的
+Architectの合成ドラフト会話コーパスを使い、CPUのみで実験用PyTorchチェックポイントと診断レポートを作成するGitHub Actionsワークフロー。
+
+## 実行条件
+- 専用の実験ブランチへの関連ファイル変更、またはworkflow_dispatch。
+- concurrency groupは同一ブランチの古い実行をキャンセルする。
+- 実行時間上限は60分。
+- CPU-only PyTorchを使用する。
+
+## 品質・データゲート
+- コーパス監査、構造的多様性診断、関連ユニットテストを実行する。
+- train / validation / testを固定し、テーマ単位のリークを抑制する。
+- Dropout 0.1の実験条件を使用する。
+- Validation Lossの採用条件を満たさない場合は成果物を公開しない。
+- 生成診断と文字列類似度を出力するが、意味的品質の承認には使わない。
+
+## 成果物と安全性
+- チェックポイント、コーパス監査、構造的多様性、学習、生成、splitデータを14日間Artifactとして保存する。
+- 本番APIへの配置、モデル登録、Origin-Chat接続は行わない。
+- コーパスはsynthetic_draft_requires_human_reviewとして扱い、人間レビュー済みと偽らない。
