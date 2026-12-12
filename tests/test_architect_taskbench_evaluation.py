@@ -816,6 +816,56 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(result["failed"], 1 - should_pass)
 
 
+    def test_predicate_proof_rejects_unsound_negation_and_scope_shortcuts(self):
+        atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
+        not_a = {"not": atom_a}
+        not_b = {"not": atom_b}
+        not_not_a = {"not": not_a}
+        implication = {"implies": [atom_a, atom_b]}
+        cases = [
+            ("predicate-pbc-positive-assumption",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a], "conclusion": atom_a},
+             {"steps": [
+                 {"id": "assume-a", "formula": atom_a, "rule": "assumption", "scope": "a", "from": []},
+                 {"id": "false", "formula": {"false": True}, "rule": "contradiction", "from": ["assume-a", "assume-a"]},
+                 {"id": "result", "formula": atom_a, "rule": "proof_by_contradiction",
+                  "discharge": "a", "from": ["false"]},
+             ]}, 0),
+            ("predicate-modus-tollens-wrong-negation",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [implication, not_a], "conclusion": not_b},
+             {"steps": [
+                 {"id": "i", "formula": implication, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "na", "formula": not_a, "rule": "premise", "premise_index": 1, "from": []},
+                 {"id": "nb", "formula": not_b, "rule": "modus_tollens", "from": ["i", "na"]},
+             ]}, 0),
+            ("predicate-double-negation-mismatch",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [not_not_a], "conclusion": atom_b},
+             {"steps": [
+                 {"id": "nn", "formula": not_not_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "b", "formula": atom_b, "rule": "double_negation_elim", "from": ["nn"]},
+             ]}, 0),
+            ("predicate-false-constant-malformed",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a], "conclusion": {"false": False}},
+             {"steps": [
+                 {"id": "f", "formula": {"false": False}, "rule": "premise", "premise_index": 0, "from": []},
+             ]}, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
+
     def test_predicate_proof_supports_universal_intro_with_eigenvariable_checks(self):
         human_a = {"atom": {"predicate": "Human", "args": ["a"]}}
         human_x = {"atom": {"predicate": "Human", "args": ["x"]}}
