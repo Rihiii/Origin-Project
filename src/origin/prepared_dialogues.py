@@ -210,7 +210,7 @@ def prepare_dialogue_splits(
             for name in _SPLITS:
                 temporary_path = destination / f".{name}.jsonl.tmp"
                 temporary_files.append(temporary_path)
-                with temporary_path.open("w", encoding="utf-8", newline="\\n") as handle:
+                with temporary_path.open("w", encoding="utf-8", newline="\n") as handle:
                     rows = connection.execute(
                         "SELECT d.payload FROM dialogues d JOIN assignments a "
                         "ON a.group_id=d.group_id WHERE a.split=? "
@@ -218,7 +218,7 @@ def prepare_dialogue_splits(
                         (name,),
                     )
                     for (payload,) in rows:
-                        handle.write(payload + "\\n")
+                        handle.write(payload + "\n")
                 temporary_path.replace(destination / f"{name}.jsonl")
             group_counts = {
                 name: connection.execute(
