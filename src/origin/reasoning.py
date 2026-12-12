@@ -72,6 +72,19 @@ def _copy_plan(plan: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _candidate_rank(candidate: Mapping[str, Any]) -> tuple[Any, ...]:
+    """Rank by host evaluation first; reviewer advice is only a final tie-breaker."""
+    evaluation = candidate["evaluation"]
+    review = candidate["review"]
+    return (
+        evaluation["passed"],
+        evaluation["score"],
+        -len(evaluation["issues"]),
+        -len(review["concerns"]),
+        -len(review["suggested_checks"]),
+    )
+
+
 def _validate_candidate(candidate: Any, attempt: int, index: int) -> dict[str, Any]:
     if not isinstance(candidate, Mapping):
         raise TypeError("solver must return a mapping")
@@ -235,7 +248,7 @@ class ReasoningEngine:
         plan = _validate_plan(self.planner(problem, planning_context))
         rounds: list[dict[str, Any]] = []
         feedback = ""
-        best: dict[str, Any] | None = None
+        all_candidates: list[dict[str, Any]] = []
         stop_reason = "attempt_limit_reached"
 
         for attempt in range(1, self.max_attempts + 1):
@@ -265,12 +278,7 @@ class ReasoningEngine:
                 )
                 row = {**candidate, "review": review, "evaluation": evaluation}
                 evaluated.append(row)
-                if best is None or (
-                    evaluation["passed"], evaluation["score"]
-                ) > (
-                    best["evaluation"]["passed"], best["evaluation"]["score"]
-                ):
-                    best = row
+                all_candidates.append(row)
 
                 # Infrastructure failures cannot be repaired by generating
                 # more candidates. Stop immediately instead of wasting model
@@ -328,8 +336,12 @@ class ReasoningEngine:
                     "approach and explicitly address the acceptance criteria."
                 )
 
-        if best is None:
+        if not all_candidates:
             raise RuntimeError("reasoning engine produced no candidates")
+        ranked_candidates = sorted(
+            all_candidates, key=_candidate_rank, reverse=True
+        )
+        best = ranked_candidates[0]
         accepted = (
             best["evaluation"]["passed"]
             and best["evaluation"]["score"] >= self.minimum_score
@@ -365,6 +377,20 @@ class ReasoningEngine:
                     metadata={"verification_status": "unverified"},
                 )
 
+        candidate_comparison = [
+            {
+                "rank": rank,
+                "candidate_id": row["candidate_id"],
+                "approach": row["approach"],
+                "evaluator_passed": row["evaluation"]["passed"],
+                "evaluator_score": row["evaluation"]["score"],
+                "evaluator_issue_count": len(row["evaluation"]["issues"]),
+                "reviewer_concern_count": len(row["review"]["concerns"]),
+                "reviewer_suggested_check_count": len(row["review"]["suggested_checks"]),
+                "selected": row is best,
+            }
+            for rank, row in enumerate(ranked_candidates, start=1)
+        ]
         return {
             "format": "origin-reasoning-result",
             "version": 1,
@@ -373,7 +399,11 @@ class ReasoningEngine:
             "selected_candidate": {
                 "candidate_id": best["candidate_id"],
                 "approach": best["approach"],
+                "selection_policy": (
+                    "evaluator_pass_then_score_then_issue_count_then_advisory_review"
+                ),
             },
+            "candidate_comparison": candidate_comparison,
             "plan": _copy_plan(plan),
             "evaluation": dict(best["evaluation"]),
             "review": dict(best["review"]),

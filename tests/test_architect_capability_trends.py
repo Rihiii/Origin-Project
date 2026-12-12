@@ -15,7 +15,7 @@ def make_entry(task_set, run, outcomes, *, split="test", language="python"):
     } for index, passed in enumerate(outcomes)]
     report = {
         "format": "origin-architect-polyglot-evaluation", "version": 1,
-        "summary": {"complete": True}, "evaluation_split": split,
+        "summary": {"complete": True, "benchmark_run": run}, "evaluation_split": split,
         "task_set_sha256": task_set, "results": rows,
     }
     canonical = json.dumps(report, ensure_ascii=False, sort_keys=True,

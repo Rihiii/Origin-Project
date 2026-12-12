@@ -36,6 +36,49 @@ class ReasoningEngineTests(unittest.TestCase):
         self.assertEqual(result["attempts_used"], 1)
         self.assertEqual(result["decision_trace"][0]["candidates"][0]["score"], 0.4)
 
+
+    def test_candidate_comparison_uses_evaluator_first_and_review_only_as_tiebreaker(self):
+        def solver(problem, plan, index, attempt, feedback):
+            return {"approach": f"candidate-{index}", "answer": f"answer-{index}"}
+
+        def reviewer(problem, plan, candidate):
+            return {
+                "concerns": ["risk-a", "risk-b"] if candidate["answer"] == "answer-0" else [],
+                "suggested_checks": [],
+            }
+
+        def evaluator(problem, plan, candidate):
+            return {"passed": True, "score": 1.0, "evidence": ["host tests passed"]}
+
+        result = ReasoningEngine(
+            valid_plan, solver, evaluator, reviewer=reviewer, candidate_count=2
+        ).solve("Compare two passing approaches")
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["answer"], "answer-1")
+        comparison = result["candidate_comparison"]
+        self.assertEqual([item["rank"] for item in comparison], [1, 2])
+        self.assertEqual(comparison[0]["approach"], "candidate-1")
+        self.assertTrue(comparison[0]["selected"])
+        self.assertFalse(comparison[1]["selected"])
+        self.assertIn("advisory_review", result["selected_candidate"]["selection_policy"])
+
+    def test_evaluator_result_outranks_reviewer_preference(self):
+        def solver(problem, plan, index, attempt, feedback):
+            return {"approach": f"candidate-{index}", "answer": f"answer-{index}"}
+
+        def reviewer(problem, plan, candidate):
+            return {"concerns": []}
+
+        def evaluator(problem, plan, candidate):
+            passed = candidate["answer"] == "answer-0"
+            return {"passed": passed, "score": 1.0 if passed else 0.0}
+
+        result = ReasoningEngine(
+            valid_plan, solver, evaluator, reviewer=reviewer, candidate_count=2
+        ).solve("Evaluator must decide correctness")
+        self.assertEqual(result["answer"], "answer-0")
+        self.assertTrue(result["candidate_comparison"][0]["evaluator_passed"])
+
     def test_revises_after_failed_round_with_feedback(self):
         seen_feedback = []
 
@@ -190,7 +233,9 @@ class ReasoningEngineTests(unittest.TestCase):
         def evaluator(problem, plan, candidate):
             received.append(("evaluator", plan["hypotheses"][:]))
             return {"passed": True, "score": 1.0, "evidence": ["both input orders tested"]}
-        result = ReasoningEngine(planner, solver, evaluator, reviewer=reviewer).solve("Check sorting assumptions")
+        result = ReasoningEngine(
+            planner, solver, evaluator, reviewer=reviewer, candidate_count=1
+        ).solve("Check sorting assumptions")
         self.assertEqual(result["status"], "accepted")
         self.assertEqual(result["plan"]["hypotheses"], ["The input is sorted"])
         self.assertEqual(result["plan"]["counterexamples"], ["A descending input disproves the assumption"])

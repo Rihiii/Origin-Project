@@ -222,11 +222,14 @@ def create_reasoning_architect_handler(
             attempt: int,
             feedback: str,
         ) -> Mapping[str, Any]:
-            approach = (
-                "straightforward implementation with minimal moving parts"
-                if approach_index % 2 == 0
-                else "modular implementation emphasizing edge cases and maintainability"
+            approaches = (
+                "direct minimal implementation: use the simplest correct structure and avoid unnecessary abstractions",
+                "modular implementation: separate responsibilities and make validation and edge cases explicit",
+                "algorithmic alternative: consider a different data structure or algorithm and state its complexity",
+                "edge-case-first implementation: structure the solution around boundary conditions and invalid inputs",
+                "iterative or state-based formulation: avoid unnecessary recursion and make state transitions explicit where appropriate",
             )
+            approach = approaches[approach_index % len(approaches)]
             prompt = (
                 "You are ORIGIN Architect. Produce a complete candidate project.\n"
                 f"Task: {problem}\n{language_guidance}\n"
