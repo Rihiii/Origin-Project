@@ -359,6 +359,110 @@ class ArchitectLessonStore:
             "checked_at": current.isoformat(timespec="seconds"),
         }
 
+
+
+_REVALIDATION_COUNTEREXAMPLES = {
+    "syntax": "A minimal valid program with the same required behavior must still compile; reject fixes that only silence one parser message.",
+    "missing_symbol": "A similarly named but out-of-scope symbol must not be accepted as the required declaration or dependency.",
+    "type_mismatch": "Boundary values and incompatible input types must not be silently coerced into an incorrect result.",
+    "behavior_mismatch": "At least one boundary or alternate-branch case must distinguish the intended behavior from a superficially passing example.",
+    "runtime_error": "Empty, null, or boundary state must not trigger an invalid access or lifetime violation.",
+    "performance_or_timeout": "A larger representative input must preserve correctness without exceeding the evaluator's resource limits.",
+    "build_configuration": "A clean build with only declared source files and the configured toolchain must still succeed.",
+    "unclassified": "A minimal reproducer and a deliberately varied input must produce enough evidence to distinguish competing explanations.",
+}
+
+
+    def propose_revalidation_tasks(
+        self, *, max_tasks: int = 20, max_age_days: int = 90,
+        now: datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        """Propose bounded host-evaluator checks; proposals are never verified knowledge."""
+        if isinstance(max_tasks, bool) or not isinstance(max_tasks, int) or not 1 <= max_tasks <= 50:
+            raise ValueError("max_tasks must be between 1 and 50")
+        if isinstance(max_age_days, bool) or not isinstance(max_age_days, int) or not 1 <= max_age_days <= 3650:
+            raise ValueError("max_age_days must be between 1 and 3650")
+        current = now or datetime.now(timezone.utc)
+        if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now must be a timezone-aware datetime")
+        current = current.astimezone(timezone.utc)
+        lessons = self._read()
+        stale_ids = self._stale_ids(lessons, max_age_days=max_age_days, now=current)
+        _, conflicts = self._contradictory_ids(lessons)
+        by_id = {str(item.get("id", "")): item for item in lessons}
+        tasks: list[dict[str, Any]] = []
+
+        for lesson in lessons:
+            lesson_id = str(lesson.get("id", ""))
+            if lesson_id not in stale_ids:
+                continue
+            failure_class = lesson.get("failure_class", "unclassified")
+            task = {
+                "task_id": hashlib.sha256(
+                    f"stale|{lesson_id}|{lesson.get('language', '')}".encode()
+                ).hexdigest()[:16],
+                "task_type": "revalidate_stale_lesson",
+                "source_lesson_ids": [lesson_id],
+                "target_language": lesson.get("language", ""),
+                "category": lesson.get("category", ""),
+                "failure_class": failure_class,
+                "principle": _TRANSFER_PRINCIPLES.get(
+                    failure_class, _TRANSFER_PRINCIPLES["unclassified"]
+                ),
+                "counterexample_hypothesis": _REVALIDATION_COUNTEREXAMPLES.get(
+                    failure_class, _REVALIDATION_COUNTEREXAMPLES["unclassified"]
+                ),
+                "verification_requirements": [
+                    "Create or select a fresh task that exercises the same failure class.",
+                    "Include the counterexample hypothesis as a negative or boundary test.",
+                    "Run the trusted host evaluator for the target language.",
+                    "Refresh the lesson only after an independently reported passed result.",
+                ],
+                "evidence_status": "stale_evidence_requires_revalidation",
+                "proposal_status": "proposed_unverified",
+            }
+            tasks.append(task)
+
+        for conflict in conflicts:
+            ids = [item_id for item_id in conflict["lesson_ids"] if item_id in by_id]
+            if not ids:
+                continue
+            representative = by_id[ids[0]]
+            failure_class = representative.get("failure_class", "unclassified")
+            language = representative.get("language", "")
+            task = {
+                "task_id": hashlib.sha256(
+                    ("conflict|" + "|".join(sorted(ids))).encode()
+                ).hexdigest()[:16],
+                "task_type": "resolve_contradictory_lessons",
+                "source_lesson_ids": sorted(ids),
+                "target_language": language,
+                "category": representative.get("category", ""),
+                "failure_class": failure_class,
+                "principle": _TRANSFER_PRINCIPLES.get(
+                    failure_class, _TRANSFER_PRINCIPLES["unclassified"]
+                ),
+                "counterexample_hypothesis": _REVALIDATION_COUNTEREXAMPLES.get(
+                    failure_class, _REVALIDATION_COUNTEREXAMPLES["unclassified"]
+                ),
+                "verification_requirements": [
+                    "Do not select either conflicting repair strategy by model preference.",
+                    "Construct independent tests that distinguish the competing outcomes.",
+                    "Run the trusted host evaluator for the target language.",
+                    "Retain only a strategy supported by fresh evaluator evidence; otherwise keep all conflicting lessons quarantined.",
+                ],
+                "evidence_status": "contradictory_evidence_requires_resolution",
+                "proposal_status": "proposed_unverified",
+            }
+            tasks.append(task)
+
+        tasks.sort(key=lambda item: (
+            0 if item["task_type"] == "resolve_contradictory_lessons" else 1,
+            item["target_language"], item["category"], item["task_id"],
+        ))
+        return tasks[:max_tasks]
+
+
     def retrieve_for_task(
         self, *, language: str, category: str, limit: int = 5
     ) -> list[dict[str, Any]]:

@@ -224,5 +224,67 @@ class ArchitectLessonStoreTests(unittest.TestCase):
         self.assertEqual(classify_failure("IndexError: out of range"), "runtime_error")
 
 
+    def test_revalidation_tasks_propose_stale_lesson_checks_without_promoting_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lessons.json"
+            store = ArchitectLessonStore(path)
+            store.add_verified_lesson(
+                language="python", category="fundamentals",
+                diagnostic="AssertionError: expected 4 actual 5",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+            )
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["lessons"][0].pop("verified_at")
+            path.write_text(json.dumps(payload), encoding="utf-8")
+
+            tasks = store.propose_revalidation_tasks()
+            self.assertEqual(len(tasks), 1)
+            self.assertEqual(tasks[0]["task_type"], "revalidate_stale_lesson")
+            self.assertEqual(tasks[0]["target_language"], "python")
+            self.assertEqual(tasks[0]["proposal_status"], "proposed_unverified")
+            self.assertTrue(tasks[0]["counterexample_hypothesis"])
+            self.assertIn("trusted host evaluator", " ".join(tasks[0]["verification_requirements"]))
+            self.assertEqual(store.retrieve_for_task(language="python", category="fundamentals"), [])
+            audit = store.audit_knowledge()
+            self.assertEqual(len(audit["stale_lessons"]), 1)
+
+    def test_revalidation_tasks_prioritize_conflicts_and_keep_them_quarantined(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lessons.json"
+            store = ArchitectLessonStore(path)
+            store.add_verified_lesson(
+                language="java", category="fundamentals",
+                diagnostic="AssertionError: expected 4 actual 5",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+            )
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            duplicate = dict(payload["lessons"][0])
+            duplicate["id"] = "conflict-copy"
+            duplicate["repair_strategy"] = "Contradictory strategy"
+            payload["lessons"].append(duplicate)
+            path.write_text(json.dumps(payload), encoding="utf-8")
+
+            tasks = store.propose_revalidation_tasks()
+            self.assertEqual(len(tasks), 1)
+            self.assertEqual(tasks[0]["task_type"], "resolve_contradictory_lessons")
+            self.assertEqual(tasks[0]["target_language"], "java")
+            self.assertEqual(len(tasks[0]["source_lesson_ids"]), 2)
+            self.assertEqual(tasks[0]["evidence_status"], "contradictory_evidence_requires_resolution")
+            self.assertEqual(store.retrieve_for_task(language="java", category="fundamentals"), [])
+
+    def test_revalidation_task_limits_and_timezone_are_validated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = ArchitectLessonStore(Path(directory) / "lessons.json")
+            with self.assertRaisesRegex(ValueError, "max_tasks"):
+                store.propose_revalidation_tasks(max_tasks=0)
+            with self.assertRaisesRegex(ValueError, "max_age_days"):
+                store.propose_revalidation_tasks(max_age_days=0)
+            from datetime import datetime
+            with self.assertRaisesRegex(ValueError, "timezone-aware"):
+                store.propose_revalidation_tasks(now=datetime(2026, 1, 1))
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
