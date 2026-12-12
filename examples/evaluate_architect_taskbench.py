@@ -151,8 +151,8 @@ def evaluate(taskbench_path: str | Path, predictions_path: str | Path | None = N
         "results": results,
         "limitations": [
             "Reference-answer sanity mode checks dataset consistency, not model capability or truth.",
-            "Only exact_match, numeric_tolerance and json_value are executed.",
-            "code_tests are deferred; no arbitrary candidate code is executed.",
+            "exact_match, numeric_tolerance, json_value and non-executing python_ast checks are supported.",
+            "code_tests are deferred; python_ast checks syntax and declared structure only, and no arbitrary candidate code is executed.",
             "A passing result does not establish semantic quality, factuality, safety or production readiness.",
         ],
         "human_review_required": True,
