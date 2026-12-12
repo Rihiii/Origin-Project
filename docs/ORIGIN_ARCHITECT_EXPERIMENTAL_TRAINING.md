@@ -29,7 +29,7 @@ python -m examples.prepare_origin_dialogues data/dialogues/architect_foundation_
 実験候補をCPUで学習します。
 
 ```powershell
-python -m examples.train_origin_torch_sft --split-dir data/architect_experimental/splits --checkpoint checkpoints/origin-architect-experimental.pt --report reports/architect-experimental-training.json --vocab-size 512 --context-size 128 --model-dimension 64 --heads 4 --layers 2 --epochs 3 --batch-size 16 --learning-rate 0.0003 --device cpu --precision fp32
+python -m examples.train_origin_torch_sft --split-dir data/architect_experimental/splits --checkpoint checkpoints/origin-architect-experimental.pt --report reports/architect-experimental-training.json --vocab-size 1024 --context-size 128 --model-dimension 96 --heads 4 --layers 3 --epochs 6 --max-train-samples 4096 --max-validation-samples 1024 --max-test-samples 1024 --batch-size 16 --learning-rate 0.0003 --device cpu --precision fp32
 ```
 
 Validation Lossの品質ゲートが更新を採用しなかった場合、保存されるのは初期ベースラインです。その場合は学習済み候補として扱わず、ワークフローも成果物を公開しません。
@@ -53,3 +53,8 @@ python -m examples.evaluate_origin_torch_dialogues --checkpoint checkpoints/orig
 成功時のArtifact名は `ORIGIN-Architect-Experimental-Candidate` です。チェックポイントにはSHA-256を付け、学習レポート・コーパス監査・生成診断と一緒に保管します。
 
 本番採用には、データの品質・権利・内容を別途確認し、独立した課題セットで改善と回帰を測定する必要があります。Validation Lossだけで採用しません。
+
+
+## 現在の拡張実験設定
+
+前回の小規模候補は生成崩壊が確認されたため、次の実験では語彙上限1,024、モデル次元96、3層、6 epoch、train 4,096 / validation 1,024 / test 1,024サンプルへ拡張します。CPU時間を抑えながら、モデル容量と学習窓数の影響を比較するための実験設定です。結果が改善する保証はなく、生成診断が崩壊を示す場合は引き続きチャット接続しません。
