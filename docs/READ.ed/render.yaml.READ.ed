@@ -1,0 +1,9 @@
+# READ.ed — render.yaml
+
+役割: Render BlueprintとしてORIGIN APIのWebサービス、Singaporeリージョン、永続ディスク、環境変数、ヘルスチェックを定義します。
+
+永続化: APIキーSQLite、ユーザー別会話・メモリ、モデルチェックポイントを/var/dataへ保存します。
+
+秘密情報: ORIGIN_ADMIN_KEYはRender側で自動生成します。ORIGIN_CORS_ORIGINSはサービス作成後に実際のWebサイトOriginを設定します。
+
+費用: Starterサービスと10GB永続ディスクを要求します。無料枠を保証しないため、作成前に料金を確認してください。
