@@ -51,8 +51,8 @@ jobs:
           assert audit["automatic_quality_approval"] is False
           assert audit["production_deployment_allowed"] is False
           assert evaluation["mode"] == "reference_answer_sanity_check"
-          assert evaluation["scored_tasks"] == 15
-          assert evaluation["passed"] == 15
+          assert evaluation["scored_tasks"] == 16
+          assert evaluation["passed"] == 16
           assert evaluation["failed"] == 0
           assert evaluation["human_review_required"] is True
           assert evaluation["automatic_quality_approval"] is False
