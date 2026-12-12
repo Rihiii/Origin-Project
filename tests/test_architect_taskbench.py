@@ -210,5 +210,19 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not reflexive"):
             validate_record(row, 1)
 
+    def test_relation_properties_reject_empty_extension_without_arity_evidence(self):
+        row = make_record(method="predicate_proof")
+        row["metadata"]["task_type"] = "predicate_reasoning"
+        row["verification"]["expected"] = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": []},
+            "relation_properties": {"R": ["symmetric", "transitive"]},
+            "premises": [{"atom": {"predicate": "R", "args": ["a", "b"]}}],
+            "conclusion": {"atom": {"predicate": "R", "args": ["b", "a"]}},
+        }
+        with self.assertRaisesRegex(ValueError, "non-empty extension"):
+            validate_record(row, 1)
+
 if __name__ == "__main__":
     unittest.main()
