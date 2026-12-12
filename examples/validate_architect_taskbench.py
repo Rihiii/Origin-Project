@@ -191,8 +191,9 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                  prefix + "predicates and relations must be objects")
         for name, members in predicates.items():
             _require(isinstance(name, str) and name.isidentifier()
-                     and isinstance(members, list) and len(set(members)) == len(members)
-                     and all(isinstance(member, str) and member in domain for member in members),
+                     and isinstance(members, list)
+                     and all(isinstance(member, str) and member in domain for member in members)
+                     and len(set(members)) == len(members),
                      prefix + "invalid unary predicate extension")
         for name, tuples in relations.items():
             _require(isinstance(name, str) and name.isidentifier() and name not in predicates
