@@ -1,14 +1,22 @@
 # READ.ed — evaluate_origin_torch_dialogues.py
 
-## 役割
-PyTorchチェックポイントを使い、固定済みTest splitから少数の会話プロンプトに対する生成結果を記録します。
+## Purpose
+Generate bounded, traceable samples from an experimental PyTorch checkpoint using a held-out dialogue split.
 
-## 出力
-- チェックポイントとTest splitのSHA-256
-- 使用デバイスと生成上限
-- 入力プロンプト、参照回答、モデル生成回答
-- 空生成数と平均生成文字数
-- 実験診断専用・人間レビュー必要・本番利用不可の状態
+## Inputs
+- Checkpoint file and held-out JSONL split.
+- Bounded prompt count and generation token count.
 
-## 制約
-意味的な正誤、役立ち度、安全性、日本語の自然さを自動採点しません。同じ合成データ群からのTest splitであり、独立した能力ベンチマークではありません。昇格やデプロイ判定に使用しないでください。
+## Outputs
+- Prompt/reference/generated text samples and SHA-256 hashes.
+- A lightweight generation-collapse heuristic measuring repeated-character concentration, distinct-character ratio, and identical-output frequency.
+- `candidate_generation_usable` is false when obvious collapse is detected.
+
+## Interpretation and safety
+- This heuristic only catches obvious repetition; passing is not a semantic-quality or production approval.
+- A collapsed checkpoint must not be connected to ORIGIN-Chat.
+- Corpus provenance remains synthetic draft requiring human review.
+- The report always remains `experimental_diagnostic_only`; automatic quality approval and production readiness remain false.
+
+## Verification
+- Unit tests cover repeated-character detection, varied-output behavior, bounded prompt count, and diagnostic-only classification.
