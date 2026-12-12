@@ -1,0 +1,89 @@
+"""Tests for the Architect taskbench structural validator."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from examples.validate_architect_taskbench import validate_record, validate_taskbench
+
+
+def make_record(record_id="a", answer="42", method="numeric_tolerance"):
+    verification = {"method": method}
+    if method == "numeric_tolerance":
+        verification.update({"expected": 42, "tolerance": 0.01})
+    elif method == "not_machine_verifiable":
+        pass
+    elif method == "code_tests":
+        verification.update({"expected": "ok", "tests": [{"input": "1", "output": "1"}]})
+    else:
+        verification["expected"] = {"value": 42}
+    return {
+        "metadata": {
+            "id": record_id,
+            "topic_id": "math-basics",
+            "task_type": "math",
+            "review_status": "synthetic_draft_requires_human_review",
+            "provenance": {
+                "source_type": "synthetic_original",
+                "source_reference": "original-draft:math-001",
+                "license": "CC0-1.0",
+                "created_by": "ORIGIN experimental authoring",
+            },
+        },
+        "messages": [
+            {"role": "user", "content": "6×7はいくつですか？"},
+            {"role": "assistant", "content": answer},
+        ],
+        "verification": verification,
+    }
+
+
+class ArchitectTaskbenchTests(unittest.TestCase):
+    def _audit(self, rows, threshold=0.25):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "taskbench.jsonl"
+            path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n"
+                                    for row in rows), encoding="utf-8")
+            return validate_taskbench(path, threshold)
+
+    def test_validates_machine_verifiable_metadata(self):
+        report = self._audit([make_record()])
+        self.assertEqual(report["records"], 1)
+        self.assertEqual(report["machine_verifiable_records"], 1)
+        self.assertTrue(report["diversity_gate"]["passed"])
+        self.assertTrue(report["human_review_required"])
+        self.assertFalse(report["automatic_quality_approval"])
+        self.assertFalse(report["production_deployment_allowed"])
+
+    def test_exact_answer_reuse_is_detected(self):
+        report = self._audit([
+            make_record("a", "同じ回答"),
+            make_record("b", "同じ回答"),
+            make_record("c", "別の回答"),
+        ], threshold=0.25)
+        self.assertEqual(report["exact_answer_reuse_ratio"], 0.333333)
+        self.assertFalse(report["diversity_gate"]["passed"])
+
+    def test_duplicate_ids_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "duplicate metadata.id"):
+            self._audit([make_record("same"), make_record("same", "別回答")])
+
+    def test_machine_verifiable_requires_expected_value(self):
+        row = make_record()
+        row["verification"] = {"method": "exact_match"}
+        with self.assertRaisesRegex(ValueError, "verification.expected"):
+            validate_record(row, 1)
+
+    def test_numeric_tolerance_must_be_nonnegative(self):
+        row = make_record()
+        row["verification"]["tolerance"] = -1
+        with self.assertRaisesRegex(ValueError, "non-negative"):
+            validate_record(row, 1)
+
+    def test_unverifiable_task_is_explicit(self):
+        report = self._audit([make_record(method="not_machine_verifiable")])
+        self.assertEqual(report["non_machine_verifiable_records"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
