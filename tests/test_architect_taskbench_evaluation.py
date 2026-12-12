@@ -722,6 +722,27 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             {"id": "out", "formula": existential, "rule": "exists_elim",
              "discharge": "witness-scope", "from": ["e", "branch"]},
         ]}
+        nested_proof = {"steps": [
+            {"id": "e", "formula": existential, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "outer-wa", "formula": witness_atom, "rule": "exists_assumption",
+             "witness": "outer_witness", "scope": "outer", "from": ["e"]},
+            {"id": "inner-wa", "formula": {"atom": {"predicate": "Human", "args": ["inner_witness"]}},
+             "rule": "exists_assumption", "witness": "inner_witness", "scope": "inner", "from": ["e"]},
+            {"id": "inner-branch", "formula": existential, "rule": "exists_intro",
+             "individual": "inner_witness", "from": ["inner-wa"]},
+            {"id": "inner-out", "formula": existential, "rule": "exists_elim",
+             "discharge": "inner", "from": ["e", "inner-branch"]},
+            {"id": "outer-out", "formula": existential, "rule": "exists_elim",
+             "discharge": "outer", "from": ["e", "inner-out"]},
+        ]}
+        generalize_witness = {"steps": [
+            {"id": "e", "formula": existential, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "wa", "formula": witness_atom, "rule": "exists_assumption",
+             "witness": "witness", "scope": "witness-scope", "from": ["e"]},
+            {"id": "g", "formula": {"forall": {"var": "y", "formula": {
+                "atom": {"predicate": "Human", "args": ["y"]}
+            }}}, "rule": "forall_intro", "individual": "witness", "variable": "y", "from": ["wa"]},
+        ]}
         invalid_discharge = json.loads(json.dumps(valid_proof))
         invalid_discharge["steps"][-1]["discharge"] = "wrong-scope"
         leaked_witness = json.loads(json.dumps(valid_proof))
@@ -733,6 +754,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                          "premises": [existential], "conclusion": existential}
         cases = [
             ("exists-elim-valid", outer_premise, valid_proof, 1),
+            ("exists-elim-nested", outer_premise, nested_proof, 1),
+            ("exists-elim-forall-witness", outer_premise, generalize_witness, 0),
             ("exists-elim-wrong-discharge", outer_premise, invalid_discharge, 0),
             ("exists-elim-witness-leak", outer_premise, leaked_witness, 0),
         ]
