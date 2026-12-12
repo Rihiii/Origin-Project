@@ -8,7 +8,9 @@ on:
       - ".github/workflows/architect-taskbench-audit.yml"
       - "data/dialogues/architect_taskbench_ja.jsonl"
       - "examples/validate_architect_taskbench.py"
+      - "examples/evaluate_architect_taskbench.py"
       - "tests/test_architect_taskbench.py"
+      - "tests/test_architect_taskbench_evaluation.py"
   workflow_dispatch:
 
 permissions:
@@ -25,23 +27,35 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Test taskbench validator
+      - name: Test taskbench tools
         run: |
-          python -m py_compile examples/validate_architect_taskbench.py
-          python -m unittest tests.test_architect_taskbench -v
+          python -m py_compile examples/validate_architect_taskbench.py examples/evaluate_architect_taskbench.py
+          python -m unittest tests.test_architect_taskbench tests.test_architect_taskbench_evaluation -v
       - name: Audit draft taskbench corpus
         run: |
           python -m examples.validate_architect_taskbench \
             --input data/dialogues/architect_taskbench_ja.jsonl \
             --output reports/architect-taskbench-audit.json
+          python -m examples.evaluate_architect_taskbench \
+            --taskbench data/dialogues/architect_taskbench_ja.jsonl \
+            --use-reference-answers \
+            --output reports/architect-taskbench-reference-sanity.json
           python - <<'PY'
           import json
           from pathlib import Path
-          report = json.loads(Path("reports/architect-taskbench-audit.json").read_text(encoding="utf-8"))
-          assert report["classification"] == "structural_and_provenance_diagnostic_only"
-          assert report["diversity_gate"]["passed"] is True
-          assert report["human_review_required"] is True
-          assert report["automatic_quality_approval"] is False
-          assert report["production_deployment_allowed"] is False
-          print(json.dumps(report, ensure_ascii=False, indent=2))
+          audit = json.loads(Path("reports/architect-taskbench-audit.json").read_text(encoding="utf-8"))
+          evaluation = json.loads(Path("reports/architect-taskbench-reference-sanity.json").read_text(encoding="utf-8"))
+          assert audit["classification"] == "structural_and_provenance_diagnostic_only"
+          assert audit["diversity_gate"]["passed"] is True
+          assert audit["human_review_required"] is True
+          assert audit["automatic_quality_approval"] is False
+          assert audit["production_deployment_allowed"] is False
+          assert evaluation["mode"] == "reference_answer_sanity_check"
+          assert evaluation["scored_tasks"] == 6
+          assert evaluation["passed"] == 6
+          assert evaluation["failed"] == 0
+          assert evaluation["human_review_required"] is True
+          assert evaluation["automatic_quality_approval"] is False
+          assert evaluation["production_deployment_allowed"] is False
+          print(json.dumps({"audit": audit, "reference_sanity": evaluation}, ensure_ascii=False, indent=2))
           PY
