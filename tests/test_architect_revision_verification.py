@@ -2,7 +2,7 @@
 import hashlib
 import unittest
 
-from src.origin.architect_revision_verification import run_principle_revision_verification
+from src.origin.architect_revision_verification import (\n    create_polyglot_revision_adapter,\n    run_principle_revision_verification,\n)
 
 
 def digest(value):
@@ -129,6 +129,62 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "principle_revision_validation"):
             run_principle_revision_verification([item], {"host-A": adapter})
         self.assertEqual(called, [])
+
+
+
+    def test_polyglot_adapter_materializes_and_dispatches_all_four_languages(self):
+        contracts = {
+            "python": ("solution.py", "pass\n", "__origin_tests__/test_project.py", "import unittest\nclass T(unittest.TestCase):\n def test_ok(self): self.assertTrue(True)\n"),
+            "java": ("Main.java", "class Main {}\n", "__origin_tests__/OriginTests.java", "class OriginTests { public static void main(String[] args) {} }\n"),
+            "csharp": ("Program.cs", "class Program {}\n", "__origin_tests__/OriginTests.cs", "class OriginTests { static void Main() {} }\n"),
+            "cpp": ("main.cpp", "int main(){return 0;}\n", "__origin_tests__/origin_tests.cpp", "int main(){return 0;}\n"),
+        }
+        calls = []
+        def materializer(_candidate, case):
+            source_path, source, test_path, test_source = contracts[case["language"]]
+            return {"files": {source_path: source, test_path: test_source}}
+        def fake_evaluator(language, files, *, timeout_seconds):
+            calls.append((language, timeout_seconds, tuple(sorted(files))))
+            return {"passed": True, "status": "passed", "return_code": 0, "stdout": "ok", "stderr": ""}
+        adapter = create_polyglot_revision_adapter(materializer, evaluator=fake_evaluator)
+        for language in ("python", "java", "csharp", "cpp"):
+            case = {"language": language, "case_id": language + "-case",
+                    "polarity": "positive", "evaluation_split": "principle_revision_validation"}
+            result = adapter(candidate(), case)
+            self.assertEqual(result["status"], "supports")
+            self.assertEqual(len(result["task_set_sha256"]), 64)
+            self.assertEqual(len(result["result_digest"]), 64)
+        self.assertEqual({item[0] for item in calls}, {"python", "java", "csharp", "cpp"})
+
+    def test_polyglot_build_or_test_failure_is_inconclusive_by_default(self):
+        def materializer(_candidate, _case):
+            return {"files": {"solution.py": "pass\n",
+                              "__origin_tests__/test_project.py": "import unittest\nclass T(unittest.TestCase): pass\n"}}
+        def failed_evaluator(_language, _files, *, timeout_seconds):
+            return {"passed": False, "status": "compile_or_test_failed",
+                    "return_code": 1, "stdout": "", "stderr": "failed"}
+        adapter = create_polyglot_revision_adapter(materializer, evaluator=failed_evaluator)
+        result = adapter(candidate(), {"language": "python", "case_id": "case",
+                                       "polarity": "negative",
+                                       "evaluation_split": "principle_revision_validation"})
+        self.assertEqual(result["status"], "inconclusive")
+
+    def test_polyglot_counterexample_requires_explicit_trusted_classifier(self):
+        def materializer(_candidate, _case):
+            return {"files": {"solution.py": "pass\n",
+                              "__origin_tests__/test_project.py": "import unittest\nclass T(unittest.TestCase): pass\n"}}
+        def failed_evaluator(_language, _files, *, timeout_seconds):
+            return {"passed": False, "status": "compile_or_test_failed",
+                    "return_code": 1, "stdout": "", "stderr": "failed"}
+        adapter = create_polyglot_revision_adapter(
+            materializer, evaluator=failed_evaluator,
+            result_classifier=lambda _result: "counterexample_found",
+        )
+        result = adapter(candidate(), {"language": "python", "case_id": "case",
+                                       "polarity": "negative",
+                                       "evaluation_split": "principle_revision_validation"})
+        self.assertEqual(result["status"], "counterexample_found")
+
 
 
 if __name__ == "__main__":
