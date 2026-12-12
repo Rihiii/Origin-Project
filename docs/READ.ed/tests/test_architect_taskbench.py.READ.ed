@@ -1,0 +1,17 @@
+# READ.ed — tests/test_architect_taskbench.py
+
+## 目的
+Architect Taskbench検査器の入力検証・安全境界を確認するユニットテスト。
+
+## テスト内容
+- 正常な機械検証可能メタデータを受理する。
+- 同一回答の完全一致再利用率を検出し、閾値超過を判定する。
+- レコードID重複を拒否する。
+- expected欠落、負の数値許容誤差を拒否する。
+- 検証不能タスクを明示的に集計する。
+- 自動品質承認と本番デプロイ許可が常にfalseであることを確認する。
+
+## 実行例
+```powershell
+python -m unittest tests.test_architect_taskbench -v
+```
