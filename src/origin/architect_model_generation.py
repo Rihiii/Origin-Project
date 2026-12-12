@@ -15,7 +15,6 @@ from typing import Any
 from .generation import generate_text
 from .polyglot_runner import normalize_language
 
-_HEX = frozenset("0123456789abcdef")
 _REQUIRED_SPLIT = "principle_revision_validation"
 _TEST_PREFIX = "__origin_tests__/"
 _SOURCE_EXTENSIONS = {
@@ -322,12 +321,16 @@ def create_model_backed_revision_generation_pipeline(
             if folded in canonical_casefolded:
                 raise ValueError("generated artifact contains case-insensitive path collisions")
             canonical_casefolded.add(folded)
-            if canonical.startswith(_TEST_PREFIX):
+            if canonical.casefold().startswith(_TEST_PREFIX.casefold()):
                 raise ValueError("generated implementation cannot contain reserved test files")
+            if any(part.casefold() in {".git", ".github", "__pycache__", "node_modules"} for part in parsed.parts):
+                raise ValueError("generated path contains a reserved repository directory")
             if parsed.suffix.lower() not in _SOURCE_EXTENSIONS[language]:
                 raise ValueError(f"unsupported {language} source extension: {canonical}")
             if not isinstance(source, str) or not source.strip():
                 raise ValueError("generated source files must contain non-empty text")
+            if "\x00" in source:
+                raise ValueError("generated source contains a NUL byte")
             if canonical in normalized:
                 raise ValueError("generated artifact contains duplicate canonical paths")
             source_bytes = len(source.encode("utf-8"))
