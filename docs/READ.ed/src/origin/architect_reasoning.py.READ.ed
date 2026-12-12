@@ -1,0 +1,26 @@
+# READ.ed — architect_reasoning.py
+
+## 役割
+ORIGINのArchitect実行経路です。Plannerが計画を作り、Solverが複数候補を生成し、Adversarial Reviewerが助言し、ホスト提供の評価器が合否を決定します。
+
+## 任意の改訂生成接続
+`revision_candidate_provider` を明示的に渡した場合に限り、通常の候補が未検証で終わった後、ホストが用意した未検証改訂案を `architect_model_generation` に渡します。
+
+Providerは次の引数を受け取ります:
+- message: 元のユーザー要求
+- task: 正規化済みタスク情報
+- plan: Plannerの構造化計画
+- reasoning_result: ReasoningEngineの結果
+- language: 正規化済み言語
+
+Providerは `proposed_unverified` 状態、`is_verified=False`、`automatic_execution=False`、`automatic_knowledge_promotion=False`、最大20件の `principle_revision_validation` ケースを含む候補を返す必要があります。
+
+## 安全境界
+- Providerが未設定なら改訂生成は無効です。
+- 改訂生成は通常のSolver候補や評価器の実行経路に混ぜません。
+- 生成物は `generated_unverified` のまま返し、実行・合格判定・知識昇格には使用しません。
+- 改訂生成エラーは `revision_generation_error` に記録し、通常のArchitect結果を上書きしません。
+- Providerと生成パイプラインは信頼境界の外部入力として扱います。
+
+## 制約
+この接続は改訂案の生成までです。信頼済み検証ケースを使った独立検証、隔離実行、採用判断、学習データへの昇格は別工程です。実チェックポイントでの生成品質は別途評価が必要です。
