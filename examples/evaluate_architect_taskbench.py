@@ -10,6 +10,7 @@ import argparse
 import ast
 import json
 import math
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
@@ -43,6 +44,47 @@ def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tupl
         except json.JSONDecodeError:
             return False, "candidate output is not valid JSON"
         return observed == expected, "parsed JSON value equality"
+    if method == "numeric_steps":
+        try:
+            observed = json.loads(actual)
+        except json.JSONDecodeError:
+            return False, "candidate output must be JSON"
+        if not isinstance(observed, dict) or not isinstance(observed.get("steps"), dict):
+            return False, "candidate output must contain a steps object"
+        spec = expected if isinstance(expected, dict) else {}
+        expected_steps = spec.get("steps")
+        if not isinstance(expected_steps, list) or not expected_steps:
+            return False, "invalid expected step contract"
+        failures = []
+        for item in expected_steps:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str) or "value" not in item:
+                return False, "invalid expected step contract"
+            name = item["name"]
+            if name not in observed["steps"]:
+                failures.append("missing step: " + name)
+                continue
+            try:
+                actual_value = Decimal(str(observed["steps"][name]))
+                expected_value = Decimal(str(item["value"]))
+                allowed = Decimal(str(item.get("tolerance", 0)))
+            except (InvalidOperation, TypeError, ValueError):
+                failures.append("invalid numeric step: " + name)
+                continue
+            if not actual_value.is_finite() or not expected_value.is_finite() or not allowed.is_finite() or allowed < 0:
+                failures.append("non-finite or invalid tolerance: " + name)
+            elif abs(actual_value - expected_value) > allowed:
+                failures.append("incorrect step: " + name)
+        try:
+            final_actual = Decimal(str(observed["final"]))
+            final_expected = Decimal(str(spec["final"]))
+            final_tolerance = Decimal(str(spec.get("final_tolerance", 0)))
+        except (InvalidOperation, KeyError, TypeError, ValueError):
+            return False, "missing or invalid final numeric answer"
+        if not final_actual.is_finite() or not final_expected.is_finite() or not final_tolerance.is_finite() or final_tolerance < 0:
+            failures.append("non-finite final answer or invalid final tolerance")
+        elif abs(final_actual - final_expected) > final_tolerance:
+            failures.append("incorrect final answer")
+        return not failures, json.dumps({"failures": failures}, ensure_ascii=False)
     if method == "python_ast":
         try:
             tree = ast.parse(actual)
@@ -151,7 +193,7 @@ def evaluate(taskbench_path: str | Path, predictions_path: str | Path | None = N
         "results": results,
         "limitations": [
             "Reference-answer sanity mode checks dataset consistency, not model capability or truth.",
-            "exact_match, numeric_tolerance, json_value and non-executing python_ast checks are supported.",
+            "exact_match, numeric_tolerance, numeric_steps, json_value and non-executing python_ast checks are supported.",
             "code_tests are deferred; python_ast checks syntax and declared structure only, and no arbitrary candidate code is executed.",
             "A passing result does not establish semantic quality, factuality, safety or production readiness.",
         ],
