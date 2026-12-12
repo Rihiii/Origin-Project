@@ -114,6 +114,18 @@ class ArchitectTaskbenchTests(unittest.TestCase):
             validate_record(row, 1)
 
 
+
+    def test_logic_proof_requires_bounded_premises_and_conclusion(self):
+        row = make_record(method="logic_proof")
+        row["verification"]["expected"] = {
+            "premises": ["rain", "(not rain) or wet"],
+            "conclusion": "wet",
+        }
+        self.assertTrue(validate_record(row, 1)[2])
+        row["verification"]["expected"]["conclusion"] = "__import__('os')"
+        with self.assertRaisesRegex(ValueError, "unsupported"):
+            validate_record(row, 1)
+
     def test_logic_entailment_requires_valid_bounded_formula_contract(self):
         row = make_record(method="logic_entailment")
         row["verification"]["expected"] = {
