@@ -10,17 +10,19 @@ Supabase Edge Functions上でORIGIN APIキーの発行・検証・失効・利�
 - 管理者操作はORIGIN_ADMIN_KEYを定時間比較で検証。
 - 利用者はBearer APIキーで認証。
 - レート制限と利用回数はDB側で原子的に更新。
-- CORSはORIGIN_CORS_ORIGINSの完全一致Originのみ許可。
+- CORSはORIGIN_CORS_ORIGINSの完全一致Originのみ許可し、authorization / apikey / content-type / x-client-info等の必要ヘッダーを許可。
 - 秘密値や生APIキーをログへ出力しない。
 
 ## エンドポイント
-GET /health、POST/GET /admin/v1/api-keys、POST /admin/v1/api-keys/revoke、GET /v1/usage。
+GET /health、POST/GET /admin/v1/api-keys、POST /admin/v1/api-keys/revoke、GET /v1/models、GET /v1/usage。
 POST /v1/chat/completionsは推論未接続を明示する503。
 
 ## ルーティング修正
 - Supabase Edge Runtimeから渡されるURLパスを文字列処理で正規化し、`/origin-api`より後ろをAPIルートとして判定する。
 - 末尾スラッシュを除去し、GET /healthなどのルート判定が実際の受信パスと一致するようにする。
 - メソッドと正規化済みルートのみを診断ログへ出し、秘密値・本文・APIキーは記録しない。
+
+GET /v1/modelsはBearerキーを検証し、推論ランタイム未接続中はOpenAI互換の空data配列を返す。チェックポイントがないモデルを利用可能として偽装しない。
 
 ## 未対応
 Architect推論、会話履歴、長期メモリはまだ移植していない。
