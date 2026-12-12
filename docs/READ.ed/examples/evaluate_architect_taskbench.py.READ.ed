@@ -11,6 +11,7 @@
   - 非導出の場合は全前提を満たし結論を偽にする反例割当を必須検証。導出可能の場合は counterexample=null を要求
 - logic_proof: premise / assumption / and_intro / and_elim / double_negation_intro / double_negation_elim（古典命題論理の二重否定） / modus_ponens / modus_tollens / implication_intro（含意導入）、contradiction（否定対からFalse）、proof_by_contradiction（古典的背理法）、or_elim（A∨Bと、A・Bの各仮定スコープ内で同じ結論を導き、implication_introで仮定解除した証明行を要求。単なる前提の含意式は受け付けない） の限定規則で証明トレースを検査（最大8階層・128ステップ）
 - predicate_entailment: 最大8個体の有限領域で単項述語と forall / exists を評価
+- predicate_proof: forall_elim（全称例化）と exists_intro（存在導入）の限定証明トレースを検査。有限領域の個体定数のみを代入し、最大128ステップ。仮定スコープ・固有変数条件を扱う完全な述語論理体系ではない
   - 非導出時は domain と predicates を含む有限反例モデルを要求し、前提真・結論偽を独立再評価
 - json_value: JSON値の一致
 - python_ast: Pythonコードを実行せずASTとして解析し、必須関数名・名前・禁止importを検査
