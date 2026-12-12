@@ -2,7 +2,10 @@
 import hashlib
 import unittest
 
-from src.origin.architect_revision_verification import (\n    create_polyglot_revision_adapter,\n    run_principle_revision_verification,\n)
+from src.origin.architect_revision_verification import (
+    create_polyglot_revision_adapter,
+    run_principle_revision_verification,
+)
 
 
 def digest(value):
