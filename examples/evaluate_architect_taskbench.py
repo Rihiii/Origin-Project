@@ -262,8 +262,11 @@ def _verify_predicate_proof(expected, observed):
                 if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
                     individual = step.get("individual")
                     if isinstance(individual, str) and individual in domain:
-                        derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
-                        valid = _predicate_formula_key(derived) == _predicate_formula_key(formula)
+                        try:
+                            derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
+                            valid = _predicate_formula_key(derived) == _predicate_formula_key(formula)
+                        except ValueError:
+                            valid = False
         elif rule == "exists_intro" and len(refs) == 1:
             source = known[refs[0]]
             if isinstance(formula, dict) and len(formula) == 1 and "exists" in formula:
@@ -271,8 +274,11 @@ def _verify_predicate_proof(expected, observed):
                 if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
                     individual = step.get("individual")
                     if isinstance(individual, str) and individual in domain:
-                        derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
-                        valid = _predicate_formula_key(derived) == _predicate_formula_key(source)
+                        try:
+                            derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
+                            valid = _predicate_formula_key(derived) == _predicate_formula_key(source)
+                        except ValueError:
+                            valid = False
         if not valid:
             return False, f"invalid {rule!r} derivation at step {step_id}"
         known[step_id] = formula
