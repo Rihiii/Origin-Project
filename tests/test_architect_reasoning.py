@@ -94,7 +94,7 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
         self.assertIsNone(result["reasoning"]["evaluation"]["diagnosis"])
         self.assertIn("main.py", result["project_files"])
         self.assertEqual(result["reasoning"]["selected_candidate"]["approach"],
-                         "modular implementation emphasizing edge cases and maintainability")
+                         "modular implementation: separate responsibilities and make validation and edge cases explicit")
         self.assertTrue(any("Reasoning Planner" in p for p in generated_prompts))
         self.assertTrue(any("Python" in p and "unittest" in p for p in generated_prompts))
         self.assertTrue(any("Python" in p and "type hints" in p for p in generated_prompts))
