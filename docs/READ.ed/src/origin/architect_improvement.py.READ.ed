@@ -67,3 +67,15 @@ Architectの改善候補を複数生成し、候補ごとに独立実装・ホ�
 - 既存の `capability_reports_provider` の追加データと併用できます。
 - 不正形式・破損・ハッシュ不一致は無視せず停止します。ストアがない場合は空履歴です。
 - 履歴登録には `append_host_evaluated_capability_report` を使用します。評価器IDは呼び出し元の申告であり、暗号学的な真正性証明ではありません。
+
+
+## 同一ベンチマーク条件での能力トレンド連携（2026-12-12）
+- `create_model_backed_improvement_handler(..., capability_report_store_path=...)` は永続履歴の検証済みエントリーを読み込み、`analyze_architect_capability_trends(...)` で前回評価との傾向を算出します。
+- 比較条件は同一のtask_set_sha256・evaluation_split・タスクID集合・言語/カテゴリ/タスク種別です。条件が違う評価同士を成長・退化として比較しません。
+- 言語別・カテゴリ別・タスク種別ごとに合格率差を算出し、改善・退化・横ばい・証拠不足に分類します。
+- 傾向はPlannerへの診断情報として渡し、採用判断は従来どおり独立ホスト評価だけに限定します。
+- 新規テスト: 改善・退化・横ばい、異なる問題セットの比較拒否、少数サンプル、メタデータ変更、ハッシュ改ざん、自己申告評価拒否。
+- 関連実装: `src/origin/architect_capability_trends.py`。関連テスト: `tests/test_architect_capability_trends.py`。
+- 日本語READ.ed: 本体・テスト双方に追加。
+- commit: `94d0db066da811fd3fcd0f7acb4f1a6dadf657c5`。
+- CI結果はこのcommit向けのrunを確認後に追記します。
