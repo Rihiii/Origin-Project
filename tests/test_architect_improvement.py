@@ -576,7 +576,9 @@ class ArchitectImprovementTests(unittest.TestCase):
                 path, report, evaluator_id="ci-v1")["appended"])
             self.assertTrue(append_host_evaluated_capability_report(
                 path, report, evaluator_id="ci-v1")["duplicate"])
-            self.assertEqual(read_host_evaluated_capability_reports(path), [report])
+            stored = read_host_evaluated_capability_reports(path)
+            self.assertEqual(stored[0]["results"][0]["id"], "persist-0")
+            self.assertNotIn("passed_count", stored[0])
 
     def test_capability_report_store_rejects_self_report_and_tampering(self):
         import tempfile

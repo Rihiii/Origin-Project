@@ -10,6 +10,7 @@ from src.origin.architect_benchmark import (
     write_benchmark_report,
 )
 from src.origin.code_tasks import load_code_tasks
+from src.origin.architect_capability_store import append_host_evaluated_capability_report
 
 
 def main(argv=None) -> int:
@@ -26,12 +27,24 @@ def main(argv=None) -> int:
         "--generated-solutions-output",
         default="reports/architect_polyglot_generated_solutions.json",
     )
+    parser.add_argument(
+        "--capability-history",
+        help="Optional JSONL path for completed host-evaluated capability history",
+    )
+    parser.add_argument(
+        "--evaluator-id",
+        help="Required provenance label when --capability-history is enabled",
+    )
     args = parser.parse_args(argv)
 
     if not 1 <= args.max_new_tokens <= 4096:
         parser.error("--max-new-tokens must be between 1 and 4096")
     if not 0 < args.timeout <= 30:
         parser.error("--timeout must be greater than 0 and at most 30 seconds")
+    if args.capability_history and not args.evaluator_id:
+        parser.error("--evaluator-id is required with --capability-history")
+    if args.evaluator_id and not args.capability_history:
+        parser.error("--evaluator-id requires --capability-history")
 
     tasks = load_code_tasks(args.tasks)
     if not tasks:
@@ -71,6 +84,11 @@ def main(argv=None) -> int:
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     if not report["summary"]["complete"]:
         return 2
+    if args.capability_history:
+        stored = append_host_evaluated_capability_report(
+            args.capability_history, report, evaluator_id=args.evaluator_id,
+        )
+        print(json.dumps({"capability_history": args.capability_history, **stored}, ensure_ascii=False))
     return 0 if report["summary"]["failed"] == 0 else 1
 
 

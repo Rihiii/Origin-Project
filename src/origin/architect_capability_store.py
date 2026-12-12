@@ -13,6 +13,27 @@ VERSION = 1
 def _canonical(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
+def _sanitize_report(report: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep only diagnostic evidence; never persist generated source or raw logs."""
+    assess_architect_capabilities([report], minimum_evidence=1)
+    clean = {
+        "format": report["format"],
+        "version": report.get("version", 1),
+        "summary": {"complete": True},
+        "results": [],
+    }
+    for key in ("evaluation_split", "task_set_sha256"):
+        if key in report:
+            clean[key] = report[key]
+    for row in report["results"]:
+        clean["results"].append({
+            key: row.get(key)
+            for key in ("id", "language", "category", "difficulty", "task_type", "passed", "status")
+            if key in row
+        })
+    return clean
+
+
 def _id(report: Mapping[str, Any]) -> str:
     return hashlib.sha256(_canonical(dict(report)).encode("utf-8")).hexdigest()
 
@@ -25,12 +46,12 @@ def _validate(entry: Any, line: int) -> dict[str, Any]:
     report = entry.get("report")
     if not isinstance(evaluator, str) or not evaluator.strip() or not isinstance(report, Mapping):
         raise ValueError(f"line {line}: evaluator_id and report are required")
-    assess_architect_capabilities([report], minimum_evidence=1)
-    report_id = _id(report)
+    clean_report = _sanitize_report(report)
+    report_id = _id(clean_report)
     if entry.get("report_id") != report_id:
         raise ValueError(f"line {line}: report_id does not match report contents")
     return {"format": FORMAT, "version": VERSION, "evaluation_source": "host_independent",
-            "evaluator_id": evaluator.strip(), "report_id": report_id, "report": dict(report)}
+            "evaluator_id": evaluator.strip(), "report_id": report_id, "report": clean_report}
 
 def read_host_evaluated_capability_entries(path: str | Path) -> list[dict[str, Any]]:
     source = Path(path)
@@ -64,8 +85,7 @@ def append_host_evaluated_capability_report(
         raise ValueError("evaluator_id must be non-empty text")
     if not isinstance(report, Mapping):
         raise TypeError("report must be a mapping")
-    payload = dict(report)
-    assess_architect_capabilities([payload], minimum_evidence=1)
+    payload = _sanitize_report(report)
     report_id = _id(payload)
     existing = read_host_evaluated_capability_entries(path)
     if any(row["report_id"] == report_id for row in existing):
