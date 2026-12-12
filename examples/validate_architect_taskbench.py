@@ -236,6 +236,10 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                     declared_arities = {len(row) for row in relations.get(value["predicate"], [])}
                     _require(not declared_arities or declared_arities == {len(args)},
                              prefix + "relation atom arity does not match its extension")
+            elif op in ("equals", "not_equals"):
+                _require(isinstance(value, list) and len(value) == 2
+                         and all(isinstance(term, str) and (term in bound or term in domain) for term in value),
+                         prefix + f"{op} requires exactly two bound variables or domain constants")
             elif op == "not":
                 check_formula(value, bound, depth + 1)
             elif op in ("and", "or"):
