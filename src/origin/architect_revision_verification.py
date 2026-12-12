@@ -36,6 +36,8 @@ def _validate_candidates(candidates: list[Mapping[str, Any]]) -> None:
         seen.add(candidate_id)
         if candidate.get("is_verified") is not False:
             raise ValueError("only explicitly unverified candidates may be evaluated")
+        if candidate.get("automatic_execution") is not False:
+            raise ValueError("automatic execution must remain disabled")
         if candidate.get("automatic_knowledge_promotion") is not False:
             raise ValueError("automatic knowledge promotion must remain disabled")
         if candidate.get("proposal_status", "proposed_unverified") != "proposed_unverified":

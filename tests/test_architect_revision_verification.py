@@ -118,6 +118,10 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unverified"):
             run_principle_revision_verification([item], {})
         item = candidate()
+        item["automatic_execution"] = True
+        with self.assertRaisesRegex(ValueError, "automatic execution"):
+            run_principle_revision_verification([item], {})
+        item = candidate()
         item["automatic_knowledge_promotion"] = True
         with self.assertRaisesRegex(ValueError, "promotion"):
             run_principle_revision_verification([item], {})
