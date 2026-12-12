@@ -113,5 +113,25 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected.final"):
             validate_record(row, 1)
 
+
+    def test_logic_entailment_requires_valid_bounded_formula_contract(self):
+        row = make_record(method="logic_entailment")
+        row["verification"]["expected"] = {
+            "premises": ["p and q"], "conclusion": "p"
+        }
+        self.assertTrue(validate_record(row, 1)[2])
+        row["verification"]["expected"]["premises"] = ["__import__('os')"]
+        with self.assertRaisesRegex(ValueError, "unsupported"):
+            validate_record(row, 1)
+
+    def test_logic_entailment_rejects_more_than_twelve_variables(self):
+        row = make_record(method="logic_entailment")
+        variables = [f"p{i}" for i in range(13)]
+        row["verification"]["expected"] = {
+            "premises": [" and ".join(variables)], "conclusion": variables[0]
+        }
+        with self.assertRaisesRegex(ValueError, "12-variable"):
+            validate_record(row, 1)
+
 if __name__ == "__main__":
     unittest.main()
