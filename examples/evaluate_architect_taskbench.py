@@ -278,7 +278,7 @@ def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tupl
             return False, f"invalid predicate countermodel: {error}"
         if not countermodel_valid:
             return False, "countermodel must satisfy every premise and falsify the conclusion"
-        return True, "valid finite countermodel satisfies premises and falsifies conclusion"
+        return True, "valid finite countermodel satisfies premises and falsifies conclusion in the supplied signature"
     if method == "python_ast":
         try:
             tree = ast.parse(actual)
