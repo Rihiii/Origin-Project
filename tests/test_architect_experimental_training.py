@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 
 from examples.audit_architect_experimental_corpus import audit_corpus
-from examples.evaluate_origin_torch_dialogues import evaluate_checkpoint, _generation_health
+from examples.evaluate_origin_torch_dialogues import (
+    evaluate_checkpoint, _generation_health, _reference_character_similarity,
+)
 from examples.train_origin_torch_sft import _bounded_sample_stream
 from src.origin.dialogue_data import iter_dialogue_samples, ROLE_PREFIX
 
@@ -92,6 +94,10 @@ class GenerationCollapseHeuristicTests(unittest.TestCase):
 
 
 class ExperimentalGenerationDiagnosticTests(unittest.TestCase):
+    def test_reference_similarity_is_character_surface_overlap_only(self):
+        self.assertEqual(_reference_character_similarity("日本語", "日本語"), 1.0)
+        self.assertLess(_reference_character_similarity("日本語", "Python"), 1.0)
+
     def test_report_compares_greedy_and_sampling_without_quality_approval(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -139,6 +145,10 @@ class ExperimentalGenerationDiagnosticTests(unittest.TestCase):
         self.assertFalse(report["automatic_quality_approval"])
         self.assertFalse(report["production_ready"])
         self.assertIsNone(report["semantic_quality_score"])
+        self.assertTrue(report["candidate_not_obviously_collapsed"])
+        self.assertIn("reference_similarity_diagnostic", report)
+        self.assertGreaterEqual(report["reference_similarity_diagnostic"]["greedy_mean"], 0.0)
+        self.assertLessEqual(report["reference_similarity_diagnostic"]["greedy_mean"], 1.0)
 
     def test_prompt_count_is_bounded(self):
         with self.assertRaises(ValueError):
