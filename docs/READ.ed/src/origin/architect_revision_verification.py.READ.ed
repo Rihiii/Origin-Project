@@ -56,3 +56,11 @@ python -m unittest tests.test_architect_revision_verification -v
 - ケースIDの欠落・重複・候補との不一致、候補IDや言語の不一致、不完全な仕様は拒否します。
 - 正規化された仕様にSHA-256を付与し、proposed_unverifiedとして返します。実装コードの生成・実行・仕様の正しさの証明・自動採用は行いません。
 - 仕様生成バックエンドが未設定ならこの境界を利用できません。これは推論モデル自体ではなく、仕様出力を検査する契約です。
+
+
+## 仕様書から実装成果物への安全な接続（2026-12-12）
+- create_revision_generation_pipeline() は仕様書ビルダーと実装成果物ビルダーを順番に接続します。
+- 仕様書の候補ID・対象言語・未検証状態・実行禁止フラグを検査し、実装生成側へimplementation_specificationとして渡します。
+- 実装成果物も候補ID・言語・generated_unverified状態・実行禁止を満たさなければ拒否します。
+- 戻り値は仕様書と成果物を別々に保持し、pipeline_statusもgenerated_unverifiedに固定します。
+- コード実行、テスト、正しさの認定、知識昇格は行いません。生成バックエンドは呼び出し側が注入する必要があります。

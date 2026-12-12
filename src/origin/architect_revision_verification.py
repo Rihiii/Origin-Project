@@ -349,6 +349,63 @@ def create_revision_artifact_builder(
     return build
 
 
+
+def create_revision_generation_pipeline(
+    specification_builder: Callable[[Mapping[str, Any], str], Mapping[str, Any]],
+    artifact_builder: Callable[[Mapping[str, Any], str], Mapping[str, Any]],
+) -> Callable[[Mapping[str, Any], str], dict[str, Any]]:
+    """Connect specification validation to guarded source-artifact generation.
+
+    Both builders must be independently configured. The artifact backend
+    receives the candidate augmented with the validated specification. This
+    pipeline does not execute, test, verify, or promote generated source.
+    """
+    if not callable(specification_builder) or not callable(artifact_builder):
+        raise TypeError("specification_builder and artifact_builder must be callable")
+
+    def generate(candidate: Mapping[str, Any], raw_language: str) -> dict[str, Any]:
+        if not isinstance(candidate, Mapping):
+            raise TypeError("candidate must be a mapping")
+        candidate_id = candidate.get("candidate_id")
+        if not isinstance(candidate_id, str) or not candidate_id.strip():
+            raise ValueError("candidate_id must be non-empty text")
+        language = normalize_language(raw_language)
+        specification = specification_builder(candidate, language)
+        if not isinstance(specification, Mapping):
+            raise ValueError("specification builder must return a mapping")
+        if specification.get("candidate_id") != candidate_id:
+            raise ValueError("specification candidate_id does not match the proposal")
+        if specification.get("language") != language:
+            raise ValueError("specification language does not match the requested language")
+        if specification.get("specification_status") != "proposed_unverified":
+            raise ValueError("specification must remain proposed_unverified")
+        if specification.get("execution_authorized") is not False:
+            raise ValueError("specification must not authorize execution")
+        enriched_candidate = dict(candidate)
+        enriched_candidate["implementation_specification"] = dict(specification)
+        artifact = artifact_builder(enriched_candidate, language)
+        if not isinstance(artifact, Mapping):
+            raise ValueError("artifact builder must return a mapping")
+        if artifact.get("candidate_id") != candidate_id or artifact.get("language") != language:
+            raise ValueError("generated artifact identity does not match the proposal")
+        if artifact.get("artifact_status") != "generated_unverified":
+            raise ValueError("generated artifact must remain generated_unverified")
+        if artifact.get("execution_authorized") is not False:
+            raise ValueError("generated artifact must not authorize execution")
+        return {
+            "candidate_id": candidate_id,
+            "language": language,
+            "specification": dict(specification),
+            "artifact": dict(artifact),
+            "pipeline_status": "generated_unverified",
+            "execution_authorized": False,
+            "automatic_knowledge_promotion": False,
+        }
+
+    return generate
+
+
+
 def create_manifest_revision_task_materializer(
     trusted_test_catalog: Mapping[str, Mapping[str, Mapping[str, str]]],
 ) -> Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]]:
