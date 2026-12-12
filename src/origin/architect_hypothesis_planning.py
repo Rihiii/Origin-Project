@@ -231,8 +231,8 @@ def evaluate_discriminating_check_results(
         "cause_proven": False,
         "repair_authorized": False,
         "evidence_authority": "caller_reported_results_not_authenticated",
-        "human_review_required": not trusted_evidence_verified,
-        "trusted_evidence_verified": trusted_evidence_verified,
+        "human_review_required": True,
+        "trusted_evidence_verified": False,
     }
 
 

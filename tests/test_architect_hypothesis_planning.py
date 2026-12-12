@@ -74,6 +74,8 @@ class ArchitectHypothesisPlanningTests(unittest.TestCase):
         self.assertFalse(result["cause_proven"])
         self.assertFalse(result["repair_authorized"])
         self.assertEqual(result["evidence_authority"], "caller_reported_results_not_authenticated")
+        self.assertTrue(result["human_review_required"])
+        self.assertFalse(result["trusted_evidence_verified"])
 
     def test_unknown_or_duplicate_result_is_rejected(self):
         plan = plan_discriminating_checks(self.analysis, self.checks)
