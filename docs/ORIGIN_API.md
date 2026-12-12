@@ -21,6 +21,10 @@ For a PyTorch checkpoint, set `ORIGIN_BACKEND=pytorch` and `ORIGIN_TORCH_DEVICE=
 
 The API process must be able to read the checkpoint. Keep the SQLite database on persistent storage; losing it invalidates previously issued API keys.\n\nThe API supports two independently configured model IDs: `origin-architect` and `origin-oracle`. Set `ORIGIN_ARCHITECT_CHECKPOINT_PATH` and `ORIGIN_ORACLE_CHECKPOINT_PATH` to their respective trained checkpoints. `ORIGIN_CHECKPOINT_PATH` remains a backward-compatible fallback for Architect. The legacy request ID `origin` is also accepted as an alias for `origin-architect`. Oracle is not advertised by `/v1/models` and returns HTTP 503 until its own checkpoint file is configured; a model profile or UI option does not mean a trained Oracle checkpoint exists.
 
+## Browser CORS configuration
+
+For the Web client, set `ORIGIN_CORS_ORIGINS` to exact comma-separated origins. The default is limited to `http://localhost:5173,http://127.0.0.1:5173`. Add the production ORIGIN Chat site origin and use HTTPS. Never use wildcard origins for production. CORS does not authenticate requests; Bearer API-key validation remains mandatory.
+
 ## 2. Create an iOS API key
 
 Set `ORIGIN_ADMIN_KEY` only in the server environment or deployment secret manager. Create a client-specific key from a trusted administrator machine:

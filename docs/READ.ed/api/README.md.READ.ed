@@ -1,0 +1,5 @@
+# READ.ed — api/README.md
+
+役割: ORIGIN APIのセットアップ、Windowsでの起動、チェックポイント設定、管理者キーによるクライアントAPIキー発行、チャットAPI利用方法を説明します。
+
+Web連携: ORIGIN_CORS_ORIGINSに許可Originを明示し、ブラウザーからBearer認証付きAPIを呼び出せるようにします。管理者キーはサーバーだけに保持します。

@@ -1,0 +1,5 @@
+# READ.ed — docs/ORIGIN_API.md
+
+役割: ORIGIN APIのHTTP契約、サーバー構成、APIキー発行、iOS・Webクライアント接続手順と運用上の注意を説明します。
+
+Web連携: ORIGIN_CORS_ORIGINSに本番WebサイトのOriginを明示登録します。CORSは認証の代替ではなく、Bearer APIキー認証を維持します。

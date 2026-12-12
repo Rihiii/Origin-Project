@@ -41,6 +41,16 @@ The API loads the selected model lazily on the first chat request and serializes
 
 For deployment, bind to the private/container interface expected by the host, terminate HTTPS at a trusted reverse proxy or platform ingress, keep both environment secrets private, and never expose the admin key to the iOS app.
 
+## Browser client CORS
+
+For the ORIGIN Chat web client, set `ORIGIN_CORS_ORIGINS` to a comma-separated list of exact web origins, for example:
+
+```powershell
+$env:ORIGIN_CORS_ORIGINS = "http://localhost:5173,https://YOUR_CHAT_SITE.example"
+```
+
+The default allows only local Vite development origins. Do not use a wildcard for production. CORS allows the browser to send the Bearer Authorization header; it does not replace API-key authentication. Native iOS clients are not subject to browser CORS.
+
 ## Admin dashboard
 
 Open `http://127.0.0.1:8000/admin` after starting the API. Enter the `ORIGIN_ADMIN_KEY` value in the private console to list keys, issue a key, view request counts, and revoke a key. The admin secret remains in the current page session only; the raw client key is shown once. Do not expose this console over an untrusted network. Use HTTPS and add stronger administrator identity controls before any public deployment.
