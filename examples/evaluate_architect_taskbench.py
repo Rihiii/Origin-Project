@@ -279,6 +279,10 @@ def _predicate_substitute(formula, variable, individual):
         if not isinstance(args, list):
             raise ValueError("atom args must be a list")
         return {"atom": {**value, "args": [individual if item == variable else item for item in args]}}
+    if operator in ("equals", "not_equals"):
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("equality formula requires two terms")
+        return {operator: [individual if item == variable else item for item in value]}
     if operator == "not":
         return {"not": _predicate_substitute(value, variable, individual)}
     if operator in ("and", "or"):
@@ -312,6 +316,10 @@ def _predicate_generalize(formula, individual, variable):
         return {"atom": {**value, "args": [
             variable if term == individual else term for term in value["args"]
         ]}}
+    if operator in ("equals", "not_equals"):
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("equality formula requires two terms")
+        return {operator: [variable if term == individual else term for term in value]}
     if operator == "not":
         return {"not": _predicate_generalize(value, individual, variable)}
     if operator in ("and", "or"):
@@ -345,6 +353,8 @@ def _predicate_term_occurs(formula, term):
     operator, value = next(iter(formula.items()))
     if operator == "atom":
         return isinstance(value, dict) and term in value.get("args", [])
+    if operator in ("equals", "not_equals"):
+        return isinstance(value, list) and term in value
     if operator == "not":
         return _predicate_term_occurs(value, term)
     if operator in ("and", "or"):
@@ -499,6 +509,19 @@ def _verify_predicate_proof(expected, observed):
                 left_is_not and _predicate_formula_key(left["not"]) == _predicate_formula_key(right)
             ) or (
                 right_is_not and _predicate_formula_key(right["not"]) == _predicate_formula_key(left)
+            )
+            def equality_pair(item, operator):
+                if isinstance(item, dict) and len(item) == 1 and operator in item:
+                    terms = item[operator]
+                    if isinstance(terms, list) and len(terms) == 2:
+                        return tuple(sorted(terms))
+                return None
+            complementary = complementary or (
+                equality_pair(left, "equals") is not None
+                and equality_pair(left, "equals") == equality_pair(right, "not_equals")
+            ) or (
+                equality_pair(right, "equals") is not None
+                and equality_pair(right, "equals") == equality_pair(left, "not_equals")
             )
             valid = formula == {"false": True} and complementary
         elif rule == "proof_by_contradiction" and len(refs) == 1:
