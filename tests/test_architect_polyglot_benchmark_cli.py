@@ -60,7 +60,7 @@ class ArchitectPolyglotBenchmarkCliTests(unittest.TestCase):
                 "starter_code": "", "tests": "int main() { return 0; }",
                 "category": "algorithms", "difficulty": "medium",
                 "task_type": "implementation",
-            }) + "\\n", encoding="utf-8")
+            }) + "\n", encoding="utf-8")
             report = {
                 "format": "origin-architect-polyglot-evaluation", "version": 1,
                 "evaluation_split": "validation", "task_set_sha256": "a" * 64,
