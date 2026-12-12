@@ -122,6 +122,8 @@ jobs:
           assert audit["production_deployment_allowed"] is False
           assert generation["evaluation_classification"] == "experimental_diagnostic_only"
           assert generation["production_ready"] is False
+          if generation["generation_health"]["status"] == "collapsed":
+              print("::warning::Generation collapse detected; checkpoint is retained for research only and must not be connected to chat.")
           PY
 
       - name: Upload experimental candidate and evidence
