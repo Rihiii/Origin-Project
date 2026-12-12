@@ -263,6 +263,38 @@ def _verify_logic_proof(expected, observed):
                     "scope_path": tuple(active_scopes),
                 }
                 continue
+        elif rule == "contradiction" and len(sources) == 2:
+            left, right = sources
+            left_node = left.body if isinstance(left, ast.Expression) else left
+            right_node = right.body if isinstance(right, ast.Expression) else right
+            complementary = (
+                isinstance(left_node, ast.UnaryOp) and isinstance(left_node.op, ast.Not)
+                and _logic_canonical(left_node.operand) == _logic_canonical(right)
+            ) or (
+                isinstance(right_node, ast.UnaryOp) and isinstance(right_node.op, ast.Not)
+                and _logic_canonical(right_node.operand) == _logic_canonical(left)
+            )
+            valid = (isinstance(formula, ast.Expression) and isinstance(formula.body, ast.Constant)
+                     and formula.body.value is False and complementary)
+        elif rule == "proof_by_contradiction":
+            scope_id = active_scopes[-1] if active_scopes else None
+            discharge_id = step.get("discharge")
+            valid = (len(sources) == 1 and isinstance(discharge_id, str)
+                     and scope_id is not None
+                     and scope_assumptions[scope_id]["step_id"] == discharge_id
+                     and isinstance(sources[0], ast.Expression)
+                     and isinstance(sources[0].body, ast.Constant)
+                     and sources[0].body.value is False)
+            if valid:
+                assumed = scope_assumptions[scope_id]["formula"]
+                assumed_node = assumed.body if isinstance(assumed, ast.Expression) else assumed
+                valid = (isinstance(assumed_node, ast.UnaryOp) and isinstance(assumed_node.op, ast.Not)
+                         and _logic_canonical(assumed_node.operand) == _logic_canonical(formula))
+            if valid:
+                active_scopes.pop()
+                closed_scopes.add(scope_id)
+                known[step_id] = {"formula": formula, "scope_path": tuple(active_scopes)}
+                continue
         elif rule == "and_intro" and len(sources) >= 2:
             node = formula.body if isinstance(formula, ast.Expression) else formula
             valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
