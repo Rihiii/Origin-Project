@@ -8,6 +8,7 @@
 - numeric_tolerance: 数値誤差
 - numeric_steps: 名前付きの中間値と最終値を独立照合
 - logic_entailment: and / or / not のみを許可した最大12変数の命題論理を真理値表で全探索
+- predicate_entailment: 最大8個体の有限領域で単項述語と forall / exists を評価
 - json_value: JSON値の一致
 - python_ast: Pythonコードを実行せずASTとして解析し、必須関数名・名前・禁止importを検査
 - code_tests: 隔離実行環境が未実装のため延期
