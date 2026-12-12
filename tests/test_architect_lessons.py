@@ -381,5 +381,47 @@ class ArchitectLessonStoreTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             analyze_failure_evidence(123)
 
+
+    def test_hypothesis_evidence_ranks_but_never_proves_a_cause(self):
+        analysis = analyze_failure_evidence("TypeError: incompatible types", language="python")
+        first, second = analysis["hypotheses"][:2]
+        result = evaluate_failure_hypothesis_evidence(analysis, [
+            {"hypothesis_id": first["hypothesis_id"], "outcome": "supports", "evidence_ref": "host-check-1"},
+            {"hypothesis_id": second["hypothesis_id"], "outcome": "contradicts", "evidence_ref": "host-check-2"},
+        ])
+        self.assertEqual(result["leading_hypothesis_id"], first["hypothesis_id"])
+        self.assertFalse(result["cause_proven"])
+        self.assertFalse(result["repair_authorized"])
+        self.assertEqual(result["evidence_authority"], "caller_asserted_not_authenticated")
+        self.assertEqual(result["ranked_hypotheses"][0]["evidence_state"], "supported_by_observations")
+
+    def test_conflicting_hypothesis_observations_remain_mixed(self):
+        analysis = analyze_failure_evidence("AssertionError: expected 1 actual 2")
+        target = analysis["hypotheses"][0]["hypothesis_id"]
+        result = evaluate_failure_hypothesis_evidence(analysis, [
+            {"hypothesis_id": target, "outcome": "supports", "evidence_ref": "check-a"},
+            {"hypothesis_id": target, "outcome": "contradicts", "evidence_ref": "check-b"},
+        ])
+        row = next(item for item in result["ranked_hypotheses"] if item["hypothesis_id"] == target)
+        self.assertEqual(row["evidence_state"], "mixed_evidence")
+        self.assertFalse(result["cause_proven"])
+
+    def test_hypothesis_evidence_requires_known_ids_and_unique_references(self):
+        analysis = analyze_failure_evidence("SyntaxError: invalid syntax")
+        target = analysis["hypotheses"][0]["hypothesis_id"]
+        with self.assertRaisesRegex(ValueError, "unknown hypothesis"):
+            evaluate_failure_hypothesis_evidence(analysis, [
+                {"hypothesis_id": "unknown", "outcome": "supports", "evidence_ref": "e1"}
+            ])
+        with self.assertRaisesRegex(ValueError, "duplicate evidence_ref"):
+            evaluate_failure_hypothesis_evidence(analysis, [
+                {"hypothesis_id": target, "outcome": "supports", "evidence_ref": "e1"},
+                {"hypothesis_id": target, "outcome": "contradicts", "evidence_ref": "e1"},
+            ])
+        self.assertEqual(
+            evaluate_failure_hypothesis_evidence(analysis, [])["evaluation_state"],
+            "insufficient_evidence",
+        )
+
 if __name__ == "__main__":
     unittest.main()

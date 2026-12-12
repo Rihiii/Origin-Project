@@ -203,6 +203,100 @@ def analyze_failure_evidence(
     }
 
 
+def evaluate_failure_hypothesis_evidence(
+    analysis: Mapping[str, Any],
+    observations: list[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Rank existing cause hypotheses using explicitly referenced observations.
+
+    Observation references are caller-supplied labels, not authenticated proof.
+    Contradictory observations remain visible and prevent definitive conclusions.
+    """
+    if not isinstance(analysis, Mapping) or analysis.get("format") != "origin-architect-failure-analysis":
+        raise ValueError("analysis must be an Architect failure analysis")
+    hypotheses = analysis.get("hypotheses")
+    if not isinstance(hypotheses, list) or not hypotheses:
+        raise ValueError("analysis must contain hypotheses")
+    known: dict[str, Mapping[str, Any]] = {}
+    for item in hypotheses:
+        if not isinstance(item, Mapping):
+            raise ValueError("hypotheses must be mappings")
+        hypothesis_id = item.get("hypothesis_id")
+        if not isinstance(hypothesis_id, str) or not hypothesis_id or hypothesis_id in known:
+            raise ValueError("hypothesis IDs must be unique non-empty strings")
+        known[hypothesis_id] = item
+    if not isinstance(observations, list) or len(observations) > 100:
+        raise ValueError("observations must be a list of at most 100 items")
+
+    grouped: dict[str, list[dict[str, str]]] = {key: [] for key in known}
+    seen_refs: set[tuple[str, str]] = set()
+    for row in observations:
+        if not isinstance(row, Mapping):
+            raise ValueError("each observation must be a mapping")
+        hypothesis_id = row.get("hypothesis_id")
+        outcome = row.get("outcome")
+        evidence_ref = row.get("evidence_ref")
+        if hypothesis_id not in known:
+            raise ValueError("observation references an unknown hypothesis")
+        if outcome not in {"supports", "contradicts", "inconclusive"}:
+            raise ValueError("outcome must be supports, contradicts, or inconclusive")
+        if not isinstance(evidence_ref, str) or not evidence_ref.strip() or len(evidence_ref) > 160:
+            raise ValueError("decisive observations require a bounded evidence_ref")
+        identity = (hypothesis_id, evidence_ref.strip())
+        if identity in seen_refs:
+            raise ValueError("duplicate evidence_ref for a hypothesis")
+        seen_refs.add(identity)
+        grouped[hypothesis_id].append({
+            "outcome": outcome,
+            "evidence_ref": evidence_ref.strip(),
+        })
+
+    ranked = []
+    for hypothesis_id, item in known.items():
+        rows = grouped[hypothesis_id]
+        supports = sum(row["outcome"] == "supports" for row in rows)
+        contradicts = sum(row["outcome"] == "contradicts" for row in rows)
+        inconclusive = sum(row["outcome"] == "inconclusive" for row in rows)
+        if supports and contradicts:
+            state = "mixed_evidence"
+        elif supports:
+            state = "supported_by_observations"
+        elif contradicts:
+            state = "weakened_by_observations"
+        else:
+            state = "unresolved"
+        ranked.append({
+            "hypothesis_id": hypothesis_id,
+            "failure_class": item.get("failure_class", "unknown"),
+            "evidence_state": state,
+            "support_count": supports,
+            "contradiction_count": contradicts,
+            "inconclusive_count": inconclusive,
+            "score": supports - contradicts,
+            "evidence_refs": [row["evidence_ref"] for row in rows],
+            "is_proven": False,
+        })
+    ranked.sort(key=lambda row: (
+        -row["score"], -row["support_count"], row["contradiction_count"],
+        row["hypothesis_id"],
+    ))
+    decisive = [row for row in ranked if row["score"] > 0]
+    leading_id = None
+    if decisive and (len(ranked) == 1 or decisive[0]["score"] > ranked[1]["score"]):
+        leading_id = decisive[0]["hypothesis_id"]
+    return {
+        "format": "origin-architect-hypothesis-evaluation",
+        "version": 1,
+        "ranked_hypotheses": ranked,
+        "leading_hypothesis_id": leading_id,
+        "evaluation_state": "ranked_hypotheses" if observations else "insufficient_evidence",
+        "cause_proven": False,
+        "repair_authorized": False,
+        "evidence_authority": "caller_asserted_not_authenticated",
+        "human_review_required": True,
+    }
+
+
 _STRATEGIES = {
     "syntax": "Check parser/compiler diagnostics first; make the smallest syntax correction, then recompile.",
     "missing_symbol": "Check declarations, spelling, imports, namespaces, and linker-visible definitions before changing the algorithm.",
