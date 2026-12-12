@@ -163,6 +163,124 @@ def _predicate_entails(spec):
         return _predicate_formula_value(conclusion, predicates, domain, {})
     return True
 
+
+def _predicate_substitute(formula, variable, individual):
+    """Substitute one bound variable with a finite-domain individual."""
+    if not isinstance(formula, dict) or len(formula) != 1:
+        raise ValueError("predicate proof formula nodes must contain exactly one operator")
+    operator, value = next(iter(formula.items()))
+    if operator == "atom":
+        if not isinstance(value, dict):
+            raise ValueError("atom must be an object")
+        args = value.get("args")
+        if not isinstance(args, list):
+            raise ValueError("atom args must be a list")
+        return {"atom": {**value, "args": [individual if item == variable else item for item in args]}}
+    if operator == "not":
+        return {"not": _predicate_substitute(value, variable, individual)}
+    if operator in ("and", "or"):
+        if not isinstance(value, list):
+            raise ValueError(f"{operator} must contain a formula list")
+        return {operator: [_predicate_substitute(item, variable, individual) for item in value]}
+    if operator == "implies":
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("implies must contain two formulas")
+        return {"implies": [_predicate_substitute(item, variable, individual) for item in value]}
+    if operator in ("forall", "exists"):
+        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
+            raise ValueError(f"{operator} requires a variable")
+        if value["var"] == variable:
+            return formula
+        return {operator: {**value, "formula": _predicate_substitute(value.get("formula"), variable, individual)}}
+    raise ValueError("unsupported predicate proof operator")
+
+
+def _predicate_formula_key(formula):
+    return json.dumps(formula, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _verify_predicate_proof(expected, observed):
+    """Verify a small, scope-free predicate proof using quantifier rules."""
+    if not isinstance(expected, dict) or not isinstance(expected.get("premises"), list) or not expected["premises"]:
+        return False, "predicate proof requires non-empty premises"
+    if not isinstance(expected.get("conclusion"), dict):
+        return False, "predicate proof requires a formula conclusion"
+    domain = expected.get("domain")
+    if not isinstance(domain, list) or not domain or len(domain) > 8:
+        return False, "predicate proof requires a finite domain of 1 to 8 individuals"
+    if any(not isinstance(item, str) or not item for item in domain) or len(set(domain)) != len(domain):
+        return False, "predicate proof domain must contain unique non-empty strings"
+    raw_predicates = expected.get("predicates")
+    if not isinstance(raw_predicates, dict):
+        return False, "predicate proof requires predicate extensions"
+    try:
+        predicates = {}
+        for name, members in raw_predicates.items():
+            if not isinstance(name, str) or not name.isidentifier() or not isinstance(members, list):
+                raise ValueError("invalid predicate extension")
+            if any(member not in domain for member in members) or len(set(members)) != len(members):
+                raise ValueError("invalid predicate members")
+            predicates[name] = set(members)
+        for formula in [*expected["premises"], expected["conclusion"]]:
+            _predicate_formula_value(formula, predicates, domain, {})
+    except (ValueError, TypeError, KeyError) as error:
+        return False, f"invalid predicate proof formula: {error}"
+    if not isinstance(observed, dict) or not isinstance(observed.get("steps"), list) or not observed["steps"]:
+        return False, "candidate must provide a non-empty steps array"
+    if len(observed["steps"]) > 128:
+        return False, "predicate proof exceeds the 128-step limit"
+
+    known = {}
+    for position, step in enumerate(observed["steps"]):
+        if not isinstance(step, dict) or not isinstance(step.get("id"), str) or not step["id"].strip():
+            return False, f"step {position} requires a non-empty id"
+        step_id = step["id"]
+        if step_id in known:
+            return False, "duplicate predicate proof step id"
+        formula = step.get("formula")
+        try:
+            _predicate_formula_value(formula, predicates, domain, {})
+        except (ValueError, TypeError, KeyError) as error:
+            return False, f"invalid formula in step {step_id}: {error}"
+        rule, refs = step.get("rule"), step.get("from")
+        if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
+            return False, f"step {step_id} requires a from list"
+        if len(set(refs)) != len(refs) or any(ref not in known for ref in refs):
+            return False, f"step {step_id} references duplicate or unavailable earlier steps"
+        valid = False
+        if rule == "premise":
+            index = step.get("premise_index")
+            valid = (not refs and isinstance(index, int) and not isinstance(index, bool)
+                     and 0 <= index < len(expected["premises"])
+                     and _predicate_formula_key(formula) == _predicate_formula_key(expected["premises"][index]))
+        elif rule == "forall_elim" and len(refs) == 1:
+            source = known[refs[0]]
+            if isinstance(source, dict) and len(source) == 1 and "forall" in source:
+                quantifier = source["forall"]
+                if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
+                    individual = step.get("individual")
+                    if isinstance(individual, str) and individual in domain:
+                        derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
+                        valid = _predicate_formula_key(derived) == _predicate_formula_key(formula)
+        elif rule == "exists_intro" and len(refs) == 1:
+            source = known[refs[0]]
+            if isinstance(formula, dict) and len(formula) == 1 and "exists" in formula:
+                quantifier = formula["exists"]
+                if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
+                    individual = step.get("individual")
+                    if isinstance(individual, str) and individual in domain:
+                        derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
+                        valid = _predicate_formula_key(derived) == _predicate_formula_key(source)
+        if not valid:
+            return False, f"invalid {rule!r} derivation at step {step_id}"
+        known[step_id] = formula
+
+    if _predicate_formula_key(observed["steps"][-1].get("formula")) != _predicate_formula_key(expected["conclusion"]):
+        return False, "final predicate proof step does not match the conclusion"
+    return True, "valid bounded predicate quantifier proof trace"
+
+
+
 def _logic_canonical(tree):
     return ast.dump(tree.body if isinstance(tree, ast.Expression) else tree, include_attributes=False)
 
@@ -478,6 +596,12 @@ def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tupl
         except json.JSONDecodeError:
             return False, "candidate proof must be valid JSON"
         return _verify_logic_proof(expected, observed)
+    if method == "predicate_proof":
+        try:
+            observed = json.loads(actual)
+        except json.JSONDecodeError:
+            return False, "candidate predicate proof must be valid JSON"
+        return _verify_predicate_proof(expected, observed)
     if method == "predicate_entailment":
         try:
             observed = json.loads(actual)
