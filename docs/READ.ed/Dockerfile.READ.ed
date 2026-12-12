@@ -1,0 +1,7 @@
+# READ.ed — Dockerfile
+
+役割: ORIGIN APIをPython 3.11のコンテナとして実行するためのビルド定義です。
+
+処理: requirements-api.txtからFastAPI・Uvicorn等を導入し、リポジトリを/appへコピーします。起動時にapi.app:appを0.0.0.0とRenderのPORTで公開します。
+
+注意: PyTorchや外部LLMは導入しません。現在のネイティブPythonチェックポイントを使う構成です。モデルファイルはイメージに含めず、永続ディスクから読み込みます。

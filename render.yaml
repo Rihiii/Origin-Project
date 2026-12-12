@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: origin-api
+    runtime: docker
+    plan: starter
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: false
+    disk:
+      name: origin-api-data
+      mountPath: /var/data
+      sizeGB: 10
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11"
+      - key: ORIGIN_BACKEND
+        value: native
+      - key: ORIGIN_ADMIN_KEY
+        generateValue: true
+      - key: ORIGIN_API_KEYS_DB
+        value: /var/data/origin_api_keys.sqlite3
+      - key: ORIGIN_API_USER_DATA_DIR
+        value: /var/data/api_users
+      - key: ORIGIN_CHECKPOINT_PATH
+        value: /var/data/checkpoints/origin.json
+      - key: ORIGIN_ARCHITECT_CHECKPOINT_PATH
+        value: /var/data/checkpoints/origin.json
+      - key: ORIGIN_ORACLE_CHECKPOINT_PATH
+        value: /var/data/checkpoints/origin-oracle.json
+      - key: ORIGIN_CORS_ORIGINS
+        sync: false
