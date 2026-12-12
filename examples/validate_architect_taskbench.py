@@ -209,6 +209,26 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                          prefix + "relation tuples require one consistent arity (2-4), known individuals, and no duplicates")
                 relation_arity = len(row)
                 normalized.append(tuple(row))
+        relation_arities = spec.get("relation_arities", {})
+        _require(isinstance(relation_arities, dict),
+                 prefix + "relation_arities must be an object")
+        normalized_arities = {}
+        for relation_name, arity in relation_arities.items():
+            _require(isinstance(relation_name, str) and relation_name in relations
+                     and isinstance(arity, int) and not isinstance(arity, bool)
+                     and 2 <= arity <= 4,
+                     prefix + "relation_arities must map declared relations to integer arities from 2 to 4")
+            tuple_arities = {len(row) for row in relations[relation_name]}
+            _require(not tuple_arities or tuple_arities == {arity},
+                     prefix + "declared relation arity does not match its tuples")
+            normalized_arities[relation_name] = arity
+        for relation_name, tuples in relations.items():
+            tuple_arities = {len(row) for row in tuples}
+            if tuple_arities:
+                inferred = next(iter(tuple_arities))
+                _require(relation_name not in normalized_arities or normalized_arities[relation_name] == inferred,
+                         prefix + "declared relation arity does not match its tuples")
+                normalized_arities[relation_name] = inferred
         relation_properties = spec.get("relation_properties", {})
         _require(isinstance(relation_properties, dict),
                  prefix + "relation_properties must be an object")
@@ -220,8 +240,8 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                      and len(set(declared)) == len(declared),
                      prefix + "relation properties require a declared relation and unique supported laws")
             tuples = relations[relation_name]
-            _require(bool(tuples),
-                     prefix + "relation properties require a non-empty extension to establish binary arity")
+            _require(normalized_arities.get(relation_name) == 2,
+                     prefix + "relation properties are supported only for binary relations with declared or inferred arity")
             _require(all(len(row) == 2 for row in tuples),
                      prefix + "relation properties are supported only for binary relations")
             extension = {tuple(row) for row in tuples}
