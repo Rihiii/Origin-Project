@@ -6,16 +6,29 @@ trusted test materialization and execution are separate host responsibilities.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable, Mapping
+from pathlib import PurePosixPath
 from typing import Any
 
 from .generation import generate_text
-from .architect_revision_verification import (
-    create_revision_artifact_builder,
-    create_revision_generation_pipeline,
-    create_revision_specification_builder,
-)
+from .polyglot_runner import normalize_language
+
+_HEX = frozenset("0123456789abcdef")
+_REQUIRED_SPLIT = "principle_revision_validation"
+_TEST_PREFIX = "__origin_tests__/"
+_SOURCE_EXTENSIONS = {
+    "python": {".py"},
+    "java": {".java"},
+    "csharp": {".cs"},
+    "cpp": {".h", ".hpp", ".hh", ".c", ".cc", ".cpp"},
+}
+
+
+def _digest(payload: Mapping[str, Any]) -> str:
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _candidate_payload(candidate: Mapping[str, Any]) -> dict[str, Any]:
@@ -200,6 +213,139 @@ def create_model_backed_revision_generation_pipeline(
             raise ValueError("implementation model files must map text paths to text source")
         return dict(files)
 
-    specification_builder = create_revision_specification_builder(specification_generator)
-    artifact_builder = create_revision_artifact_builder(artifact_generator)
-    return create_revision_generation_pipeline(specification_builder, artifact_builder)
+    def specification_builder(candidate: Mapping[str, Any], raw_language: str) -> dict[str, Any]:
+        language = normalize_language(raw_language)
+        candidate_id = candidate.get("candidate_id")
+        if not isinstance(candidate_id, str) or not candidate_id.strip():
+            raise ValueError("candidate_id must be non-empty text")
+        if candidate.get("is_verified") is not False:
+            raise ValueError("only explicitly unverified proposals may be specified")
+        if candidate.get("automatic_execution") is not False:
+            raise ValueError("automatic execution must remain disabled")
+        if candidate.get("automatic_knowledge_promotion") is not False:
+            raise ValueError("automatic knowledge promotion must remain disabled")
+        if candidate.get("proposal_status", "proposed_unverified") != "proposed_unverified":
+            raise ValueError("candidate is not a proposed_unverified revision")
+        cases = candidate.get("validation_cases")
+        if not isinstance(cases, list) or not cases:
+            raise ValueError("candidate must declare validation cases")
+        matching = [
+            item for item in cases
+            if isinstance(item, Mapping) and normalize_language(item.get("language")) == language
+        ]
+        case_ids = [item.get("case_id") for item in matching]
+        if not case_ids or any(not isinstance(value, str) or not value.strip() for value in case_ids):
+            raise ValueError("candidate has no valid validation cases for this language")
+        if len(set(case_ids)) != len(case_ids):
+            raise ValueError("candidate validation case IDs must be unique")
+        if any(item.get("evaluation_split") != _REQUIRED_SPLIT for item in matching):
+            raise ValueError("revision cases must use principle_revision_validation")
+
+        raw_spec = specification_generator(candidate, language)
+        if not isinstance(raw_spec, Mapping):
+            raise ValueError("specification generator must return a mapping")
+        if raw_spec.get("candidate_id") != candidate_id:
+            raise ValueError("specification candidate_id does not match the proposal")
+        if normalize_language(raw_spec.get("language")) != language:
+            raise ValueError("specification language does not match the requested language")
+        normalized: dict[str, Any] = {"candidate_id": candidate_id, "language": language}
+        for field in (
+            "objective", "affected_files", "target_symbols",
+            "preconditions", "postconditions", "constraints",
+        ):
+            value = raw_spec.get(field)
+            values = [value] if isinstance(value, str) else value
+            if not isinstance(values, list) or not values or any(
+                not isinstance(item, str) or not item.strip() for item in values
+            ):
+                raise ValueError(f"specification {field} must contain non-empty text")
+            normalized[field] = list(dict.fromkeys(item.strip() for item in values))
+        declared = raw_spec.get("validation_case_ids")
+        if not isinstance(declared, list) or any(not isinstance(item, str) or not item for item in declared):
+            raise ValueError("specification validation_case_ids are invalid")
+        if len(set(declared)) != len(declared) or set(declared) != set(case_ids):
+            raise ValueError("specification validation cases do not match the candidate")
+        assumptions = raw_spec.get("unresolved_assumptions", [])
+        if not isinstance(assumptions, list) or any(
+            not isinstance(item, str) or not item.strip() for item in assumptions
+        ):
+            raise ValueError("specification unresolved_assumptions must be a text list")
+        normalized["validation_case_ids"] = list(declared)
+        normalized["unresolved_assumptions"] = assumptions
+        normalized["specification_status"] = "proposed_unverified"
+        normalized["execution_authorized"] = False
+        normalized["specification_sha256"] = _digest(normalized)
+        return normalized
+
+    def artifact_builder(candidate: Mapping[str, Any], raw_language: str) -> dict[str, Any]:
+        language = normalize_language(raw_language)
+        candidate_id = candidate.get("candidate_id")
+        if candidate.get("is_verified") is not False or candidate.get("automatic_execution") is not False:
+            raise ValueError("only explicitly unverified, non-executable proposals may be materialized")
+        generated = artifact_generator(candidate, language)
+        if not isinstance(generated, Mapping) or not generated:
+            raise ValueError("artifact generator must return a non-empty file mapping")
+        if len(generated) > 40:
+            raise ValueError("generated artifact exceeds max_files")
+        normalized: dict[str, str] = {}
+        total_bytes = 0
+        for raw_path, source in generated.items():
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                raise ValueError("generated paths must be non-empty strings")
+            if "\\\\" in raw_path or "\\x00" in raw_path:
+                raise ValueError("generated path contains an unsafe character")
+            parsed = PurePosixPath(raw_path)
+            if parsed.is_absolute() or any(part in {"", ".", ".."} for part in parsed.parts):
+                raise ValueError("generated path must stay inside the project root")
+            canonical = parsed.as_posix()
+            if canonical.startswith(_TEST_PREFIX):
+                raise ValueError("generated implementation cannot contain reserved test files")
+            if parsed.suffix.lower() not in _SOURCE_EXTENSIONS[language]:
+                raise ValueError(f"unsupported {language} source extension: {canonical}")
+            if not isinstance(source, str) or not source.strip():
+                raise ValueError("generated source files must contain non-empty text")
+            if canonical in normalized:
+                raise ValueError("generated artifact contains duplicate canonical paths")
+            normalized[canonical] = source
+            total_bytes += len(source.encode("utf-8"))
+            if total_bytes > 256_000:
+                raise ValueError("generated artifact exceeds max_bytes")
+        normalized = dict(sorted(normalized.items()))
+        manifest = {
+            "format": "origin-architect-revision-implementation",
+            "version": 1,
+            "candidate_id": candidate_id,
+            "language": language,
+            "files": normalized,
+        }
+        return {
+            "candidate_id": candidate_id,
+            "language": language,
+            "implementation_files": normalized,
+            "artifact_sha256": _digest(manifest),
+            "artifact_status": "generated_unverified",
+            "execution_authorized": False,
+        }
+
+    def pipeline(candidate: Mapping[str, Any], raw_language: str) -> dict[str, Any]:
+        if not isinstance(candidate, Mapping):
+            raise TypeError("candidate must be a mapping")
+        candidate_id = candidate.get("candidate_id")
+        if not isinstance(candidate_id, str) or not candidate_id.strip():
+            raise ValueError("candidate_id must be non-empty text")
+        language = normalize_language(raw_language)
+        specification = specification_builder(candidate, language)
+        enriched = dict(candidate)
+        enriched["implementation_specification"] = specification
+        artifact = artifact_builder(enriched, language)
+        return {
+            "candidate_id": candidate_id,
+            "language": language,
+            "specification": specification,
+            "artifact": artifact,
+            "pipeline_status": "generated_unverified",
+            "execution_authorized": False,
+            "automatic_knowledge_promotion": False,
+        }
+
+    return pipeline
