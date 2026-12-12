@@ -18,7 +18,7 @@ TASK_TYPES = {
     "debugging", "structured_output", "counterexample",
 }
 VERIFICATION_METHODS = {
-    "exact_match", "numeric_tolerance", "numeric_steps", "logic_entailment", "json_value", "python_ast", "code_tests",
+    "exact_match", "numeric_tolerance", "numeric_steps", "logic_entailment", "predicate_entailment", "json_value", "python_ast", "code_tests",
     "not_machine_verifiable",
 }
 REVIEW_STATUSES = {
@@ -143,6 +143,58 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
             variables.update(node.id for node in ast.walk(ast.parse(formula, mode="eval"))
                              if isinstance(node, ast.Name))
         _require(len(variables) <= 12, prefix + "logic formula exceeds 12-variable limit")
+    if method == "predicate_entailment":
+        spec = verification.get("expected")
+        _require(isinstance(spec, dict), prefix + "predicate_entailment requires expected object")
+        domain = spec.get("domain")
+        _require(isinstance(domain, list) and 1 <= len(domain) <= 8
+                 and all(isinstance(item, str) and item for item in domain)
+                 and len(set(domain)) == len(domain),
+                 prefix + "finite domain requires 1-8 unique non-empty individuals")
+        predicates = spec.get("predicates")
+        _require(isinstance(predicates, dict), prefix + "predicates must be an object")
+        for name, members in predicates.items():
+            _require(isinstance(name, str) and name.isidentifier()
+                     and isinstance(members, list) and len(set(members)) == len(members)
+                     and all(member in domain for member in members),
+                     prefix + "invalid unary predicate extension")
+        premises = spec.get("premises")
+        _require(isinstance(premises, list) and premises, prefix + "predicate_entailment requires premises")
+        _require(isinstance(spec.get("conclusion"), dict), prefix + "predicate_entailment requires conclusion")
+        node_count = [0]
+        def check_formula(formula, bound, depth=0):
+            node_count[0] += 1
+            _require(depth <= 16 and node_count[0] <= 128,
+                     prefix + "predicate formula exceeds complexity limits")
+            _require(isinstance(formula, dict) and len(formula) == 1,
+                     prefix + "predicate formula node must have exactly one operator")
+            op, value = next(iter(formula.items()))
+            if op == "atom":
+                _require(isinstance(value, dict) and isinstance(value.get("predicate"), str)
+                         and value["predicate"].isidentifier(), prefix + "invalid predicate atom")
+                args = value.get("args")
+                _require(isinstance(args, list) and len(args) == 1 and isinstance(args[0], str)
+                         and (args[0] in bound or args[0] in domain),
+                         prefix + "only unary atoms with bound variables or domain constants are supported")
+            elif op == "not":
+                check_formula(value, bound, depth + 1)
+            elif op in ("and", "or"):
+                _require(isinstance(value, list) and value, prefix + f"{op} requires non-empty formulas")
+                for child in value:
+                    check_formula(child, bound, depth + 1)
+            elif op == "implies":
+                _require(isinstance(value, list) and len(value) == 2,
+                         prefix + "implies requires two formulas")
+                for child in value:
+                    check_formula(child, bound, depth + 1)
+            elif op in ("forall", "exists"):
+                _require(isinstance(value, dict) and isinstance(value.get("var"), str)
+                         and value["var"].isidentifier(), prefix + f"{op} requires an identifier variable")
+                check_formula(value.get("formula"), bound | {value["var"]}, depth + 1)
+            else:
+                raise ValueError(prefix + "unsupported predicate logic operator")
+        for formula in premises + [spec["conclusion"]]:
+            check_formula(formula, set())
     if method == "python_ast":
         constraints = verification.get("expected")
         _require(isinstance(constraints, dict), prefix + "python_ast requires an expected constraint object")
