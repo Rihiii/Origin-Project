@@ -1,4 +1,4 @@
-"""Generate a small, traceable diagnostic sample from a PyTorch checkpoint.
+"""Compare deterministic and sampled text generation for an experimental checkpoint.
 
 The report is deliberately not a semantic quality score or approval decision.
 """
@@ -50,6 +50,39 @@ def _generation_health(examples: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _generate_examples(
+    dialogues: list[dict[str, Any]],
+    model: Any,
+    tokenizer: Any,
+    text_generator: Callable[..., Any],
+    *,
+    max_new_tokens: int,
+    temperature: float,
+    top_k: int,
+    seed_offset: int = 42,
+) -> list[dict[str, Any]]:
+    examples = []
+    for index, dialogue in enumerate(dialogues):
+        messages = dialogue["messages"]
+        prompt = format_dialogue_prompt(messages[:-1], include_final_assistant_prefix=True)
+        generated = "".join(text_generator(
+            model, tokenizer, prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_k=top_k,
+            seed=seed_offset + index,
+        ))
+        examples.append({
+            "index": index,
+            "prompt": messages[-2]["content"],
+            "reference_answer": messages[-1]["content"],
+            "generated_answer": generated,
+            "generated_characters": len(generated),
+            "empty_generation": not bool(generated.strip()),
+        })
+    return examples
+
+
 def evaluate_checkpoint(
     checkpoint_path: str | Path,
     split_path: str | Path,
@@ -80,42 +113,43 @@ def evaluate_checkpoint(
     dialogues = list(iter_dialogue_dataset(split))[:max_prompts]
     if not dialogues:
         raise ValueError("held-out dialogue split is empty")
-    examples = []
-    for index, dialogue in enumerate(dialogues):
-        messages = dialogue["messages"]
-        prompt = format_dialogue_prompt(messages[:-1], include_final_assistant_prefix=True)
-        generated = "".join(text_generator(
-            model, tokenizer, prompt,
-            max_new_tokens=max_new_tokens,
-            temperature=0.0,
-            top_k=1,
-            seed=42 + index,
-        ))
-        examples.append({
-            "index": index,
-            "prompt": messages[-2]["content"],
-            "reference_answer": messages[-1]["content"],
-            "generated_answer": generated,
-            "generated_characters": len(generated),
-            "empty_generation": not bool(generated.strip()),
-        })
 
-    generation_health = _generation_health(examples)
+    # Greedy decoding is useful as a reproducible baseline but often repeats.
+    greedy_examples = _generate_examples(
+        dialogues, model, tokenizer, text_generator,
+        max_new_tokens=max_new_tokens, temperature=0.0, top_k=1,
+    )
+    # Sampling provides a controlled comparison; it is not assumed to be better.
+    sampled_examples = _generate_examples(
+        dialogues, model, tokenizer, text_generator,
+        max_new_tokens=max_new_tokens, temperature=0.7, top_k=40,
+    )
+    generation_health = _generation_health(greedy_examples)
+    sampling_health = _generation_health(sampled_examples)
     report = {
         "format": "origin-architect-torch-dialogue-diagnostic",
-        "version": 1,
+        "version": 2,
         "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
         "held_out_split_sha256": hashlib.sha256(split.read_bytes()).hexdigest(),
         "device": device,
-        "prompts_evaluated": len(examples),
+        "prompts_evaluated": len(greedy_examples),
         "max_new_tokens": max_new_tokens,
-        "empty_generations": sum(item["empty_generation"] for item in examples),
+        "generation_strategies": {
+            "greedy": {"temperature": 0.0, "top_k": 1},
+            "sampling": {"temperature": 0.7, "top_k": 40},
+        },
+        "empty_generations": sum(item["empty_generation"] for item in greedy_examples),
         "mean_generated_characters": (
-            sum(item["generated_characters"] for item in examples) / len(examples)
+            sum(item["generated_characters"] for item in greedy_examples) / len(greedy_examples)
         ),
-        "examples": examples,
+        "examples": greedy_examples,
         "generation_health": generation_health,
-        "candidate_generation_usable": generation_health["status"] == "not_obviously_collapsed",
+        "sampling_examples": sampled_examples,
+        "sampling_generation_health": sampling_health,
+        "candidate_generation_usable": (
+            generation_health["status"] == "not_obviously_collapsed"
+            and sampling_health["status"] == "not_obviously_collapsed"
+        ),
         "evaluation_classification": "experimental_diagnostic_only",
         "semantic_quality_score": None,
         "human_review_required": True,
@@ -123,7 +157,8 @@ def evaluate_checkpoint(
         "production_ready": False,
         "limitations": [
             "The held-out prompts come from the same synthetic draft corpus family.",
-            "Generated text is not automatically judged for factuality, usefulness, safety, or Japanese fluency.",
+            "Greedy and sampled decoding are compared, but neither is automatically judged for factuality, usefulness, safety, or Japanese fluency.",
+            "Sampling diversity is not evidence of answer quality.",
             "This report does not establish programming pass rate or general reasoning ability.",
             "Do not use this diagnostic to promote or deploy a checkpoint.",
         ],
@@ -159,7 +194,8 @@ def main(argv=None) -> int:
         "checkpoint_sha256": report["checkpoint_sha256"],
         "evaluation_classification": report["evaluation_classification"],
         "production_ready": report["production_ready"],
-        "generation_health": report["generation_health"],
+        "greedy_generation_health": report["generation_health"],
+        "sampling_generation_health": report["sampling_generation_health"],
         "candidate_generation_usable": report["candidate_generation_usable"],
         "report": args.output,
     }, ensure_ascii=False, indent=2))

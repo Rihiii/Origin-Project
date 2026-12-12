@@ -92,7 +92,7 @@ class GenerationCollapseHeuristicTests(unittest.TestCase):
 
 
 class ExperimentalGenerationDiagnosticTests(unittest.TestCase):
-    def test_report_is_diagnostic_only_and_records_hashes(self):
+    def test_report_compares_greedy_and_sampling_without_quality_approval(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             checkpoint = root / "candidate.pt"
@@ -107,14 +107,21 @@ class ExperimentalGenerationDiagnosticTests(unittest.TestCase):
             }
             split.write_text(json.dumps(dialogue) + "\n", encoding="utf-8")
             output = root / "report.json"
+            calls = []
 
             def loader(path, device):
                 return object(), object()
 
             def generator(model, tokenizer, prompt, **kwargs):
                 self.assertIn("Explain a stack.", prompt)
-                self.assertEqual(kwargs["temperature"], 0.0)
-                yield "experimental output"
+                calls.append(kwargs)
+                if kwargs["top_k"] == 1:
+                    self.assertEqual(kwargs["temperature"], 0.0)
+                    yield "greedy output"
+                else:
+                    self.assertEqual(kwargs["temperature"], 0.7)
+                    self.assertEqual(kwargs["top_k"], 40)
+                    yield "sampled output"
 
             report = evaluate_checkpoint(
                 checkpoint, split, output,
@@ -124,13 +131,14 @@ class ExperimentalGenerationDiagnosticTests(unittest.TestCase):
 
         self.assertEqual(report["checkpoint_sha256"], saved["checkpoint_sha256"])
         self.assertEqual(report["prompts_evaluated"], 1)
-        self.assertEqual(report["examples"][0]["generated_answer"], "experimental output")
+        self.assertEqual(report["examples"][0]["generated_answer"], "greedy output")
+        self.assertEqual(report["sampling_examples"][0]["generated_answer"], "sampled output")
+        self.assertEqual(len(calls), 2)
         self.assertEqual(report["evaluation_classification"], "experimental_diagnostic_only")
         self.assertTrue(report["human_review_required"])
         self.assertFalse(report["automatic_quality_approval"])
         self.assertFalse(report["production_ready"])
-        self.assertEqual(report["generation_health"]["status"], "not_obviously_collapsed")
-        self.assertTrue(report["candidate_generation_usable"])
+        self.assertIsNone(report["semantic_quality_score"])
 
     def test_prompt_count_is_bounded(self):
         with self.assertRaises(ValueError):

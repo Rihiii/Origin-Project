@@ -1,25 +1,22 @@
 # READ.ed — evaluate_origin_torch_dialogues.py
 
 ## Purpose
-Generate bounded, traceable samples from an experimental PyTorch checkpoint using a held-out dialogue split.
+Compare bounded deterministic greedy decoding and controlled stochastic sampling from an experimental PyTorch checkpoint on the same held-out prompts.
 
 ## Inputs
 - Checkpoint file and held-out JSONL split.
 - Bounded prompt count and generation token count.
 
 ## Outputs
-- Prompt/reference/generated text samples and SHA-256 hashes.
-- A lightweight generation-collapse heuristic measuring repeated-character concentration, distinct-character ratio, and identical-output frequency (strong repetition across multiple outputs only).
-- `candidate_generation_usable` is false when obvious collapse is detected.
+- Prompt/reference/generated text samples for both strategies and SHA-256 hashes.
+- Greedy and sampling settings are recorded separately.
+- A lightweight generation-collapse heuristic is calculated independently for each strategy.
 
 ## Interpretation and safety
-- This heuristic only catches obvious repetition; passing is not a semantic-quality or production approval.
+- The heuristic only catches obvious repetition; passing is not a semantic-quality or production approval.
+- Sampling diversity is not evidence of factual correctness, usefulness, safety, or fluent Japanese.
 - A collapsed checkpoint must not be connected to ORIGIN-Chat.
-- Corpus provenance remains synthetic draft requiring human review.
-- The report always remains `experimental_diagnostic_only`; automatic quality approval and production readiness remain false.
+- The report always remains experimental_diagnostic_only; automatic quality approval and production readiness remain false.
 
 ## Verification
-- Unit tests cover repeated-character detection, varied-output behavior, bounded prompt count, and diagnostic-only classification.
-
-## Threshold note
-A single generated sample is not treated as evidence of repeated-output collapse; the duplicate-output gate requires at least two outputs and a strong majority match.
+- Unit tests cover repeated-character detection, varied-output behavior, both decoding configurations, bounded prompt count, and diagnostic-only classification.
