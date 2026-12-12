@@ -49,8 +49,8 @@ class ArchitectCapabilityTrendTests(unittest.TestCase):
             make_entry("b" * 64, 2, [False, False, False, False]),
         ])
         self.assertEqual(result["counts"]["regressed"], 3)
-        self.assertTrue(all(row["status"] == "regressed"
-                            for row in result["comparisons"]))
+        self.assertEqual(result["counts"]["insufficient_evidence"], 1)
+        self.assertEqual(sum(row["status"] == "regressed" for row in result["comparisons"]), 3)
 
         stable = analyze_architect_capability_trends([
             make_entry("c" * 64, 1, [True, False, True, False]),
@@ -70,7 +70,7 @@ class ArchitectCapabilityTrendTests(unittest.TestCase):
     def test_small_samples_are_insufficient_not_failure(self):
         result = analyze_architect_capability_trends([
             make_entry("f" * 64, 1, [False, False]),
-            make_entry("f" * 64, 2, [False, False]),
+            make_entry("f" * 64, 2, [True, False]),
         ])
         self.assertEqual(result["counts"]["insufficient_evidence"], 3)
         self.assertTrue(all(row["pass_rate_delta"] is None

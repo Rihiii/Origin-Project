@@ -174,6 +174,45 @@ class ReasoningEngineTests(unittest.TestCase):
             self.assertEqual(len(store.list_memories(category="reasoning_verified")), 0)
             self.assertEqual(len(store.list_memories(category="reasoning_diagnostics")), 1)
 
+    def test_structured_hypotheses_counterexamples_and_checks_reach_all_callbacks(self):
+        received = []
+        def planner(problem, context):
+            return {**valid_plan(problem, context),
+                    "hypotheses": ["The input is sorted"],
+                    "counterexamples": ["A descending input disproves the assumption"],
+                    "verification_steps": ["Test ascending and descending inputs"]}
+        def solver(problem, plan, index, attempt, feedback):
+            received.append(("solver", plan["counterexamples"][:]))
+            return {"answer": "candidate"}
+        def reviewer(problem, plan, candidate):
+            received.append(("reviewer", plan["verification_steps"][:]))
+            return {}
+        def evaluator(problem, plan, candidate):
+            received.append(("evaluator", plan["hypotheses"][:]))
+            return {"passed": True, "score": 1.0, "evidence": ["both input orders tested"]}
+        result = ReasoningEngine(planner, solver, evaluator, reviewer=reviewer).solve("Check sorting assumptions")
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(result["plan"]["hypotheses"], ["The input is sorted"])
+        self.assertEqual(result["plan"]["counterexamples"], ["A descending input disproves the assumption"])
+        self.assertEqual(result["plan"]["verification_steps"], ["Test ascending and descending inputs"])
+        self.assertEqual(received, [
+            ("solver", ["A descending input disproves the assumption"]),
+            ("reviewer", ["Test ascending and descending inputs"]),
+            ("evaluator", ["The input is sorted"]),
+        ])
+
+    def test_structured_reasoning_lists_are_bounded(self):
+        for field, value in (("hypotheses", ["x"] * 21),
+                             ("counterexamples", ["x" * 2001]),
+                             ("verification_steps", ["x"] * 21)):
+            with self.subTest(field=field):
+                def planner(problem, context):
+                    return {**valid_plan(problem, context), field: value}
+                engine = ReasoningEngine(planner, lambda *args: {"answer": "x"},
+                                         lambda *args: {"passed": True, "score": 1.0})
+                with self.assertRaises(ValueError):
+                    engine.solve("bounded plan")
+
     def test_planner_must_supply_acceptance_criteria(self):
         engine = ReasoningEngine(
             lambda *args: {"objective": "x", "steps": ["do it"]},

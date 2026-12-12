@@ -52,6 +52,9 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
                     "unknowns": [],
                     "acceptance_criteria": ["Trusted tests pass"],
                     "steps": ["Inspect", "Implement", "Test"],
+                    "hypotheses": ["Inputs are integers"],
+                    "counterexamples": ["Zero and negative operands"],
+                    "verification_steps": ["Test positive, zero, negative values"],
                 }
             else:
                 candidate_index = prompt.split("candidate: ")[1].split("\n")[0]
@@ -82,6 +85,9 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
         result = handler("Pythonで加算関数を作って", language="python", history=[])
 
         self.assertTrue(result["verified"])
+        self.assertEqual(result["reasoning"]["plan"]["hypotheses"], ["Inputs are integers"])
+        self.assertEqual(result["reasoning"]["plan"]["counterexamples"], ["Zero and negative operands"])
+        self.assertEqual(result["reasoning"]["plan"]["verification_steps"], ["Test positive, zero, negative values"])
         self.assertEqual(result["engine"], "origin_architect_reasoning")
         self.assertEqual(len(evaluations), 2)
         self.assertEqual(result["execution_status"], "passed")
