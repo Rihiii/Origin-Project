@@ -4,7 +4,7 @@
 Taskbench JSONLの構造、出典、回答重複率を検査する。
 
 ## 対応する検証方式
-exact_match、numeric_tolerance、numeric_steps、logic_entailment、logic_proof、predicate_entailment、predicate_proof、json_value、python_ast、code_tests、not_machine_verifiable。
+exact_match、numeric_tolerance、numeric_steps、logic_entailment、logic_proof、predicate_entailment、predicate_proof（限定された量化規則の証明トレース）、json_value、python_ast、code_tests、not_machine_verifiable。
 
 logic_proof は限定された命題論理証明規則、仮定スコープ、implication_intro による仮定解除、先行ステップ参照を検査する。\npredicate_entailment は有限領域・単項述語・量化式を制限付きJSON ASTで検証する。
 
