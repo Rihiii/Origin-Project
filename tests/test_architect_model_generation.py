@@ -232,7 +232,7 @@ class ModelBackedRevisionGenerationTests(unittest.TestCase):
     def test_rejects_nul_bytes_in_generated_source(self):
         pipeline = create_model_backed_revision_generation_pipeline(
             FakeModel(), FakeTokenizer(),
-            generator=self._generator_for_files({"src/example.py": "pass\\x00"}),
+            generator=self._generator_for_files({"src/example.py": "pass\x00"}),
         )
         with self.assertRaisesRegex(ValueError, "NUL"):
             pipeline(self.candidate, "python")
