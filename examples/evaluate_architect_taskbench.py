@@ -26,6 +26,64 @@ def _load_jsonl(path: str | Path) -> list[dict]:
     return rows
 
 
+
+def _logic_tree(source: str):
+    """Parse a deliberately small, non-executable propositional logic language."""
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError("logic formula must be a non-empty string")
+    tree = ast.parse(source, mode="eval")
+    names = set()
+    def inspect(node):
+        if isinstance(node, ast.Expression):
+            inspect(node.body)
+        elif isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, bool):
+            return
+        elif isinstance(node, ast.BoolOp) and isinstance(node.op, (ast.And, ast.Or)):
+            for value in node.values:
+                inspect(value)
+        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            inspect(node.operand)
+        else:
+            raise ValueError("unsupported logic syntax")
+    inspect(tree)
+    return tree, names
+
+
+def _logic_value(node, assignment):
+    if isinstance(node, ast.Expression):
+        return _logic_value(node.body, assignment)
+    if isinstance(node, ast.Name):
+        return assignment[node.id]
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return not _logic_value(node.operand, assignment)
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+        return all(_logic_value(value, assignment) for value in node.values)
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+        return any(_logic_value(value, assignment) for value in node.values)
+    raise ValueError("unsupported logic syntax")
+
+
+def _logic_entails(spec):
+    if not isinstance(spec, dict) or not isinstance(spec.get("premises"), list) or not spec["premises"]:
+        raise ValueError("logic_entailment requires non-empty premises")
+    if not isinstance(spec.get("conclusion"), str):
+        raise ValueError("logic_entailment requires a conclusion formula")
+    parsed = [_logic_tree(item) for item in spec["premises"]]
+    conclusion, conclusion_names = _logic_tree(spec["conclusion"])
+    variables = sorted(conclusion_names | set().union(*(names for _, names in parsed)))
+    if len(variables) > 12:
+        raise ValueError("logic formula exceeds the 12-variable evaluation limit")
+    for mask in range(1 << len(variables)):
+        assignment = {name: bool(mask & (1 << index)) for index, name in enumerate(variables)}
+        if all(_logic_value(tree, assignment) for tree, _ in parsed):
+            if not _logic_value(conclusion, assignment):
+                return False
+    return True
+
 def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tuple[bool | None, str]:
     if method == "exact_match":
         return actual.strip() == str(expected), "exact string comparison"
@@ -85,6 +143,15 @@ def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tupl
         elif abs(final_actual - final_expected) > final_tolerance:
             failures.append("incorrect final answer")
         return not failures, json.dumps({"failures": failures}, ensure_ascii=False)
+    if method == "logic_entailment":
+        try:
+            observed = json.loads(actual)
+            expected_entailment = _logic_entails(expected)
+        except (json.JSONDecodeError, ValueError, SyntaxError) as error:
+            return False, f"invalid logic output or specification: {error}"
+        if not isinstance(observed, dict) or not isinstance(observed.get("entailed"), bool):
+            return False, "candidate output must contain boolean entailed"
+        return observed["entailed"] is expected_entailment, "bounded propositional entailment"
     if method == "python_ast":
         try:
             tree = ast.parse(actual)
@@ -193,7 +260,7 @@ def evaluate(taskbench_path: str | Path, predictions_path: str | Path | None = N
         "results": results,
         "limitations": [
             "Reference-answer sanity mode checks dataset consistency, not model capability or truth.",
-            "exact_match, numeric_tolerance, numeric_steps, json_value and non-executing python_ast checks are supported.",
+            "exact_match, numeric_tolerance, numeric_steps, json_value, bounded logic_entailment and non-executing python_ast checks are supported.",
             "code_tests are deferred; python_ast checks syntax and declared structure only, and no arbitrary candidate code is executed.",
             "A passing result does not establish semantic quality, factuality, safety or production readiness.",
         ],
