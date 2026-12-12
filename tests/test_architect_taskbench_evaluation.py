@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from examples.evaluate_architect_taskbench import evaluate
+from examples.evaluate_architect_taskbench import evaluate, _verify_predicate_proof
 
 
 def record(task_id, method, expected, answer):
@@ -1258,25 +1258,13 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             {"id": "s", "formula": atom("b", "a"), "rule": "relation_symmetry",
              "relation": "R", "from": ["p"]},
         ]}
-        task = record("empty-relation-arity", "predicate_proof", expected, json.dumps(valid))
-        task_path = self.root / "empty-relation.jsonl"
-        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
-        prediction_path = self.root / "empty-relation-pred.jsonl"
-        prediction_path.write_text(json.dumps({
-            "id": "empty-relation-arity", "output": json.dumps(valid)
-        }) + "\n", encoding="utf-8")
-        result = evaluate(task_path, predictions_path=prediction_path)
-        self.assertEqual(result["passed"], 1)
+        passed, reason = _verify_predicate_proof(expected, valid)
+        self.assertTrue(passed, reason)
 
         invalid = json.loads(json.dumps(valid))
         invalid["steps"][0]["formula"] = atom("a", "b", "a")
-        task["messages"][1]["content"] = json.dumps(invalid)
-        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
-        prediction_path.write_text(json.dumps({
-            "id": "empty-relation-arity", "output": json.dumps(invalid)
-        }) + "\n", encoding="utf-8")
-        result = evaluate(task_path, predictions_path=prediction_path)
-        self.assertEqual(result["failed"], 1)
+        passed, _ = _verify_predicate_proof(expected, invalid)
+        self.assertFalse(passed)
 
 
 if __name__ == "__main__":
