@@ -707,5 +707,44 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(result["passed"], should_pass)
             self.assertEqual(result["failed"], 1 - should_pass)
 
+
+    def test_predicate_proof_supports_scoped_existential_elimination(self):
+        existential = {"exists": {"var": "x", "formula": {
+            "atom": {"predicate": "Human", "args": ["x"]}
+        }}}
+        witness_atom = {"atom": {"predicate": "Human", "args": ["witness"]}}
+        valid_proof = {"steps": [
+            {"id": "e", "formula": existential, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "wa", "formula": witness_atom, "rule": "exists_assumption",
+             "witness": "witness", "scope": "witness-scope", "from": ["e"]},
+            {"id": "branch", "formula": existential, "rule": "exists_intro",
+             "individual": "witness", "from": ["wa"]},
+            {"id": "out", "formula": existential, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["e", "branch"]},
+        ]}
+        invalid_discharge = json.loads(json.dumps(valid_proof))
+        invalid_discharge["steps"][-1]["discharge"] = "wrong-scope"
+        leaked_witness = json.loads(json.dumps(valid_proof))
+        leaked_witness["steps"].append({
+            "id": "leak", "formula": witness_atom, "rule": "exists_intro",
+            "individual": "witness", "from": ["wa"],
+        })
+        outer_premise = {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+                         "premises": [existential], "conclusion": existential}
+        cases = [
+            ("exists-elim-valid", outer_premise, valid_proof, 1),
+            ("exists-elim-wrong-discharge", outer_premise, invalid_discharge, 0),
+            ("exists-elim-witness-leak", outer_premise, leaked_witness, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
 if __name__ == "__main__":
     unittest.main()
