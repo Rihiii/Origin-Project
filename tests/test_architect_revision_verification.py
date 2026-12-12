@@ -4,6 +4,7 @@ import unittest
 
 from src.origin.architect_revision_verification import (
     create_manifest_revision_task_materializer,
+    create_revision_artifact_builder,
     create_polyglot_revision_adapter,
     run_principle_revision_verification,
 )
@@ -267,6 +268,60 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
         self.assertIn(test_path, result["files"])
         self.assertIn("Program.cs", result["files"])
 
+
+    def test_revision_artifact_builder_returns_hashed_unverified_files(self):
+        proposal = candidate()
+        builder = create_revision_artifact_builder(
+            lambda item, language: {"solution.py": "def answer(): return 42\\n"}
+        )
+        result = builder(proposal, "Python")
+        self.assertEqual(result["candidate_id"], proposal["candidate_id"])
+        self.assertEqual(result["language"], "python")
+        self.assertEqual(result["artifact_status"], "generated_unverified")
+        self.assertFalse(result["execution_authorized"])
+        self.assertEqual(len(result["artifact_sha256"]), 64)
+        self.assertEqual(result["implementation_files"]["solution.py"], "def answer(): return 42\\n")
+
+    def test_revision_artifact_builder_rejects_unsafe_or_untrusted_output(self):
+        proposal = candidate()
+        for files, message in (
+            ({"../escape.py": "x = 1"}, "inside the project root"),
+            ({"__origin_tests__/test_project.py": "x = 1"}, "reserved test files"),
+            ({"solution.txt": "x = 1"}, "unsupported python source extension"),
+            ({"solution.py": " "}, "non-empty text"),
+        ):
+            builder = create_revision_artifact_builder(lambda _item, _language, f=files: f)
+            with self.assertRaisesRegex(ValueError, message):
+                builder(proposal, "python")
+        verified = dict(proposal, is_verified=True)
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            create_revision_artifact_builder(lambda *_: {"solution.py": "x=1"})(verified, "python")
+
+    def test_revision_artifact_builder_enforces_size_and_file_limits(self):
+        proposal = candidate()
+        with self.assertRaisesRegex(ValueError, "max_files"):
+            create_revision_artifact_builder(
+                lambda *_: {"a.py": "a=1", "b.py": "b=2"}, max_files=1
+            )(proposal, "python")
+        with self.assertRaisesRegex(ValueError, "max_bytes"):
+            create_revision_artifact_builder(
+                lambda *_: {"a.py": "a" * 20}, max_bytes=10
+            )(proposal, "python")
+
+    def test_revision_artifact_builder_supports_all_four_language_extensions(self):
+        proposal = candidate()
+        fixtures = {
+            "python": {"main.py": "print(1)"},
+            "java": {"Main.java": "class Main {}"},
+            "csharp": {"Program.cs": "class Program {}"},
+            "cpp": {"main.cpp": "int main() { return 0; }"},
+        }
+        for language, files in fixtures.items():
+            result = create_revision_artifact_builder(lambda _item, _lang, f=files: f)(
+                proposal, language
+            )
+            self.assertEqual(result["language"], language)
+            self.assertEqual(result["implementation_files"], files)
 
 
 if __name__ == "__main__":

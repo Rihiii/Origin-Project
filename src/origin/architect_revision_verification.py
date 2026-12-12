@@ -160,6 +160,96 @@ def run_principle_revision_verification(
     }
 
 
+def create_revision_artifact_builder(
+    artifact_generator: Callable[[Mapping[str, Any], str], Mapping[str, str]],
+    *,
+    max_files: int = 40,
+    max_bytes: int = 256_000,
+) -> Callable[[Mapping[str, Any], str], dict[str, Any]]:
+    """Wrap a trusted generation backend with strict artifact validation.
+
+    The backend receives an unverified proposal and one canonical language.
+    It must return explicit path-to-source implementation files. This wrapper
+    does not execute code, invent tests, or infer code from proposal prose.
+    """
+    from pathlib import PurePosixPath
+
+    if not callable(artifact_generator):
+        raise TypeError("artifact_generator must be callable")
+    if isinstance(max_files, bool) or not isinstance(max_files, int) or not 1 <= max_files <= 100:
+        raise ValueError("max_files must be between 1 and 100")
+    if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 1 <= max_bytes <= 1_000_000:
+        raise ValueError("max_bytes must be between 1 and 1000000")
+
+    extensions = {
+        "python": {".py"},
+        "java": {".java"},
+        "csharp": {".cs"},
+        "cpp": {".h", ".hpp", ".hh", ".c", ".cc", ".cpp"},
+    }
+
+    def build(candidate: Mapping[str, Any], raw_language: str) -> dict[str, Any]:
+        if not isinstance(candidate, Mapping):
+            raise TypeError("candidate must be a mapping")
+        candidate_id = candidate.get("candidate_id")
+        if not isinstance(candidate_id, str) or not candidate_id.strip():
+            raise ValueError("candidate_id must be non-empty text")
+        if candidate.get("is_verified") is not False:
+            raise ValueError("only explicitly unverified proposals may be materialized")
+        if candidate.get("automatic_execution") is not False:
+            raise ValueError("automatic execution must remain disabled")
+        language = normalize_language(raw_language)
+        generated = artifact_generator(candidate, language)
+        if not isinstance(generated, Mapping) or not generated:
+            raise ValueError("artifact generator must return a non-empty file mapping")
+        if len(generated) > max_files:
+            raise ValueError("generated artifact exceeds max_files")
+        normalized: dict[str, str] = {}
+        total_bytes = 0
+        for raw_path, content in generated.items():
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                raise ValueError("generated paths must be non-empty strings")
+            if "\\\\" in raw_path or "\\x00" in raw_path:
+                raise ValueError("generated path contains an unsafe character")
+            path = PurePosixPath(raw_path)
+            if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+                raise ValueError("generated path must stay inside the project root")
+            canonical = path.as_posix()
+            if canonical.startswith("__origin_tests__/"):
+                raise ValueError("generated implementation cannot contain reserved test files")
+            if path.suffix.lower() not in extensions[language]:
+                raise ValueError(f"unsupported {language} source extension: {canonical}")
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("generated source files must contain non-empty text")
+            if canonical in normalized:
+                raise ValueError("generated artifact contains duplicate canonical paths")
+            normalized[canonical] = content
+            total_bytes += len(content.encode("utf-8"))
+            if total_bytes > max_bytes:
+                raise ValueError("generated artifact exceeds max_bytes")
+        normalized = dict(sorted(normalized.items()))
+        manifest = {
+            "format": "origin-architect-revision-implementation",
+            "version": 1,
+            "candidate_id": candidate_id,
+            "language": language,
+            "files": normalized,
+        }
+        artifact_digest = hashlib.sha256(
+            json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        return {
+            "candidate_id": candidate_id,
+            "language": language,
+            "implementation_files": normalized,
+            "artifact_sha256": artifact_digest,
+            "artifact_status": "generated_unverified",
+            "execution_authorized": False,
+        }
+
+    return build
+
+
 def create_manifest_revision_task_materializer(
     trusted_test_catalog: Mapping[str, Mapping[str, Mapping[str, str]]],
 ) -> Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]]:

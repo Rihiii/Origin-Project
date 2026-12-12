@@ -32,3 +32,6 @@ python -m unittest tests.test_architect_revision_verification -v
 
 - 明示的implementation_filesと外部trusted_test_catalogを結合するmaterializerを検証します。
 - 候補がテストハーネスを差し替えられないこと、テスト定義・実装が欠けた場合にfail closedとなること、C#表記を正規化することを確認します。
+
+- 実装アーティファクト生成境界が未検証候補だけを受け入れ、4言語のソース拡張子を検査することを確認します。
+- パストラバーサル、予約テスト領域、空ファイル、不正拡張子、ファイル数・サイズ超過を拒否し、SHA-256と未検証状態を返すことを確認します。
