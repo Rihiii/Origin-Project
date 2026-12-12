@@ -324,5 +324,59 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
             self.assertEqual(result["implementation_files"], files)
 
 
+    def test_revision_specification_builder_returns_bound_unverified_spec(self):
+        proposal = candidate()
+        spec = {
+            "candidate_id": proposal["candidate_id"], "language": "python",
+            "objective": "Preserve the declared output contract.",
+            "affected_files": ["solution.py"], "target_symbols": ["answer"],
+            "preconditions": ["Input is a finite integer."],
+            "postconditions": ["Return an integer."],
+            "constraints": ["Use only the Python standard library."],
+            "validation_case_ids": ["py-positive", "py-negative"],
+            "unresolved_assumptions": ["The maximum input size is not yet known."],
+        }
+        builder = create_revision_specification_builder(lambda _item, _language: spec)
+        result = builder(proposal, "Python")
+        self.assertEqual(result["candidate_id"], proposal["candidate_id"])
+        self.assertEqual(result["language"], "python")
+        self.assertEqual(result["specification_status"], "proposed_unverified")
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["automatic_knowledge_promotion"])
+        self.assertEqual(len(result["specification_sha256"]), 64)
+        self.assertEqual(result["validation_case_ids"], ["py-negative", "py-positive"])
+
+    def test_revision_specification_builder_rejects_mismatched_or_incomplete_specs(self):
+        proposal = candidate()
+        base = {
+            "candidate_id": proposal["candidate_id"], "language": "python",
+            "objective": "Preserve behavior.", "affected_files": ["solution.py"],
+            "target_symbols": ["answer"], "preconditions": ["Input is valid."],
+            "postconditions": ["Return is stable."], "constraints": ["No network access."],
+            "validation_case_ids": ["py-positive", "py-negative"],
+        }
+        for change, message in (
+            ({"candidate_id": "other"}, "does not match"),
+            ({"validation_case_ids": ["py-positive"]}, "do not match"),
+            ({"postconditions": []}, "postconditions"),
+            ({"language": "java"}, "language does not match"),
+            ({"validation_case_ids": ["py-positive", "py-positive"]}, "unique"),
+        ):
+            invalid = {**base, **change}
+            builder = create_revision_specification_builder(lambda _item, _language, s=invalid: s)
+            with self.assertRaisesRegex(ValueError, message):
+                builder(proposal, "python")
+
+    def test_revision_specification_builder_requires_candidate_case_binding(self):
+        proposal = candidate()
+        builder = create_revision_specification_builder(lambda *_: {})
+        with self.assertRaisesRegex(ValueError, "validation cases"):
+            builder(dict(proposal, validation_cases=[]), "python")
+        with self.assertRaisesRegex(ValueError, "no validation cases"):
+            builder(proposal, "java")
+        with self.assertRaisesRegex(ValueError, "unverified"):
+            builder(dict(proposal, is_verified=True), "python")
+
+
 if __name__ == "__main__":
     unittest.main()
