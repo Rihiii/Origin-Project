@@ -1,5 +1,16 @@
 # ORIGIN HTTP API
 
+> **Current hosted setup (December 2026):** The active control-plane API is the Supabase Edge Function `origin-api`, not the Render/Python deployment described in the historical local-server instructions below. Its base URL is `https://wxwcirlohijvzsxyrwpt.supabase.co/functions/v1/origin-api`. It currently supports `GET /health`, admin API-key management, authenticated `GET /v1/models`, authenticated `GET /v1/usage`, and authenticated `POST /v1/chat/completions`. The `/v1/models` endpoint returns an empty model list until an inference runtime with a loadable checkpoint is connected; chat completions therefore return HTTP 503 `inference_runtime_not_connected` after key validation and rate-limit checks. Supabase stores API-key hashes and usage state. The Python API instructions below remain for local development / a future separately hosted inference runtime and are not the current hosted API base URL.
+
+## Current Supabase client connection
+
+- API Base URL: `https://<project-ref>.supabase.co/functions/v1/origin-api`
+- ORIGIN client key: `Authorization: Bearer org_live_...`
+- Supabase Publishable Key: `apikey: sb_publishable_...`
+- Web clients must use HTTPS and the exact deployed website origin must be included in the Edge Function's `ORIGIN_CORS_ORIGINS` allowlist.
+- Never place `ORIGIN_ADMIN_KEY`, a Supabase Secret Key, or `service_role` in Web or iOS clients.
+- The raw ORIGIN client key is shown once. Store it securely; only its SHA-256 hash and prefix are retained server-side.
+
 The iOS application is a native SwiftUI client. It does not bundle the production model or a server API key. Chat requests are sent to the Python ORIGIN service, which loads the selected ORIGIN checkpoint and runs inference.
 
 ## 1. Install and start the API
