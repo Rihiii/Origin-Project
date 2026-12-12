@@ -25,10 +25,9 @@ function serviceKey(): string {
   if (mapText) {
     try {
       const map = JSON.parse(mapText) as Record<string, string>;
-      const envName = map.default;
-      if (envName) {
-        const value = Deno.env.get(envName);
-        if (value) return value;
+      const secretValue = map.default;
+      if (typeof secretValue === "string" && secretValue.length > 0) {
+        return secretValue;
       }
     } catch { /* legacy fallback below */ }
   }
