@@ -288,7 +288,6 @@ def _verify_predicate_proof(expected, observed):
     if len(observed["steps"]) > 128:
         return False, "predicate proof exceeds the 128-step limit"
 
-    proof_domain = list(domain)
     known = {}
     active_scopes = []
     scope_assumptions = {}
@@ -309,8 +308,16 @@ def _verify_predicate_proof(expected, observed):
         if step_id in known:
             return False, "duplicate predicate proof step id"
         formula = step.get("formula")
+        current_domain = list(domain) + [
+            scope_assumptions[scope_id]["witness"]
+            for scope_id in active_scopes
+            if scope_id in scope_assumptions
+        ]
+        pending_witness = step.get("witness") if step.get("rule") == "exists_assumption" else None
+        if isinstance(pending_witness, str) and pending_witness not in current_domain:
+            current_domain.append(pending_witness)
         try:
-            _predicate_formula_value(formula, predicates, proof_domain, {})
+            _predicate_formula_value(formula, predicates, current_domain, {})
         except (ValueError, TypeError, KeyError) as error:
             return False, f"invalid formula in step {step_id}: {error}"
         rule, refs = step.get("rule"), step.get("from")
@@ -387,7 +394,7 @@ def _verify_predicate_proof(expected, observed):
                 for scope_id in active_scopes
                 if isinstance(individual, str) and scope_id in scope_assumptions
             )
-            if (isinstance(individual, str) and individual in proof_domain
+            if (isinstance(individual, str) and individual in current_domain
                     and isinstance(variable, str) and variable.isidentifier()
                     and not any(witness_occurs_in(premise, individual) for premise in expected["premises"])
                     and not undischarged_assumption_uses
@@ -405,7 +412,7 @@ def _verify_predicate_proof(expected, observed):
                 quantifier = formula["exists"]
                 if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
                     individual = step.get("individual")
-                    if isinstance(individual, str) and individual in proof_domain:
+                    if isinstance(individual, str) and individual in current_domain:
                         try:
                             derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
                             valid = _predicate_formula_key(derived) == _predicate_formula_key(source)
@@ -420,8 +427,6 @@ def _verify_predicate_proof(expected, observed):
         if opens_scope is not None:
             scope_id, witness, existential_ref, assumption_formula = opens_scope
             active_scopes.append(scope_id)
-            proof_domain.append(witness)
-            predicates.update({name: set(members) for name, members in predicates.items()})
             used_witnesses.add(witness)
             scope_assumptions[scope_id] = {
                 "step_id": step_id,
