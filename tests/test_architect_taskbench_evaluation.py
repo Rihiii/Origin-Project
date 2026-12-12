@@ -233,6 +233,46 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertEqual(evaluate(unsafe, predictions_path=unsafe_predictions)["failed"], 1)
 
 
+
+    def test_logic_proof_verifies_premises_and_modus_ponens_trace(self):
+        expected = {"premises":["rain","(not rain) or wet"],"conclusion":"wet"}
+        proof = {"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"p2","formula":"(not rain) or wet","rule":"premise","premise_index":1,"from":[]},
+            {"id":"s3","formula":"wet","rule":"modus_ponens","from":["p1","p2"]}
+        ]}
+        task = record("proof", "logic_proof", expected, json.dumps(proof))
+        path = self.root / "proof.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "proof-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"proof","output":json.dumps(proof)}) + "\n", encoding="utf-8")
+        result = evaluate(path, predictions_path=predictions)
+        self.assertEqual(result["passed"], 1)
+        self.assertEqual(result["failed"], 0)
+
+    def test_logic_proof_rejects_invalid_rule_and_forward_reference(self):
+        expected = {"premises":["rain","(not rain) or wet"],"conclusion":"wet"}
+        invalid = {"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"bad","formula":"wet","rule":"modus_ponens","from":["p1","missing"]}
+        ]}
+        task = record("proof", "logic_proof", expected, json.dumps(invalid))
+        path = self.root / "proof-invalid.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "proof-invalid-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"proof","output":json.dumps(invalid)}) + "\n", encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
+
+    def test_logic_proof_requires_final_conclusion(self):
+        expected = {"premises":["rain"],"conclusion":"wet"}
+        proof = {"steps":[{"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]}]}
+        task = record("proof", "logic_proof", expected, json.dumps(proof))
+        path = self.root / "proof-final.jsonl"
+        path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "proof-final-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"proof","output":json.dumps(proof)}) + "\n", encoding="utf-8")
+        self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
+
     def test_predicate_entailment_handles_universal_and_existential_quantifiers(self):
         atom = lambda predicate, term: {"atom":{"predicate":predicate,"args":[term]}}
         universal = {"forall":{"var":"x","formula":{"implies":[atom("human","x"),atom("mortal","x")]}}}
