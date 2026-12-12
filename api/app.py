@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from src.origin.conversation import ConversationSession
 from api.session_store import APIUserRuntimeStore
+from api.postgres_key_store import PostgresAPIKeyStore
 from api.architect_catalog import TrustedArchitectTaskCatalog
 from src.origin.model_family import list_model_profiles
 from src.origin.transformer_language_model import TransformerLanguageModel
@@ -410,7 +411,13 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
     torch_device = os.getenv("ORIGIN_TORCH_DEVICE", "auto").strip()
     if backend_setting not in {"auto", "native", "pytorch"}:
         raise ValueError("ORIGIN_BACKEND must be auto, native, or pytorch")
-    store = key_store or APIKeyStore(database_path)
+    database_url = os.getenv("ORIGIN_DATABASE_URL", "").strip()
+    if key_store is not None:
+        store = key_store
+    elif database_url:
+        store = PostgresAPIKeyStore(database_url)
+    else:
+        store = APIKeyStore(database_path)
     inference_engines = {"origin-architect": engine} if engine is not None else {}
     engine_lock = threading.Lock()
 
