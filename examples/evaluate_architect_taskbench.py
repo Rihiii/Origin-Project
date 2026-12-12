@@ -54,15 +54,33 @@ def evaluate(taskbench_path: str | Path, predictions_path: str | Path | None = N
     tasks = _load_jsonl(taskbench_path)
     if not tasks:
         raise ValueError("taskbench is empty")
+    task_ids = []
+    for index, task in enumerate(tasks, 1):
+        metadata = task.get("metadata", {})
+        task_id = metadata.get("id") if isinstance(metadata, dict) else None
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError(f"task {index} has no non-empty metadata.id")
+        if task_id in task_ids:
+            raise ValueError(f"duplicate task id: {task_id}")
+        task_ids.append(task_id)
+
     predictions = {}
     if predictions_path:
         for row in _load_jsonl(predictions_path):
+            if not isinstance(row, dict):
+                raise ValueError("each prediction must be an object")
             task_id, output = row.get("id"), row.get("output")
-            if not isinstance(task_id, str) or not isinstance(output, str):
-                raise ValueError("each prediction needs string id and output")
+            if not isinstance(task_id, str) or not task_id.strip() or not isinstance(output, str):
+                raise ValueError("each prediction needs a non-empty string id and string output")
             if task_id in predictions:
                 raise ValueError(f"duplicate prediction id: {task_id}")
             predictions[task_id] = output
+        unknown_ids = sorted(set(predictions) - set(task_ids))
+        missing_ids = sorted(set(task_ids) - set(predictions))
+        if unknown_ids:
+            raise ValueError(f"predictions contain unknown task IDs: {unknown_ids}")
+        if missing_ids:
+            raise ValueError(f"predictions are missing task IDs: {missing_ids}")
 
     results = []
     seen_ids = set()
