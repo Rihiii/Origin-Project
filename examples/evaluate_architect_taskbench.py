@@ -1,0 +1,139 @@
+"""Evaluate candidate outputs against deterministic Architect Taskbench expectations.
+
+No candidate code is executed. This evaluator handles exact_match,
+numeric_tolerance and json_value only; code_tests is deliberately reported as
+unsupported until a separately sandboxed runner exists.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+from pathlib import Path
+
+
+def _load_jsonl(path: str | Path) -> list[dict]:
+    rows = []
+    with Path(path).open("r", encoding="utf-8") as handle:
+        for number, line in enumerate(handle, 1):
+            if line.strip():
+                try:
+                    rows.append(json.loads(line))
+                except json.JSONDecodeError as error:
+                    raise ValueError(f"{path}:{number}: invalid JSON") from error
+    return rows
+
+
+def _compare(method: str, expected, actual: str, tolerance: float = 0.0) -> tuple[bool | None, str]:
+    if method == "exact_match":
+        return actual.strip() == str(expected), "exact string comparison"
+    if method == "numeric_tolerance":
+        try:
+            observed = float(actual.strip())
+            target = float(expected)
+        except (TypeError, ValueError):
+            return False, "candidate output is not a plain number"
+        if not math.isfinite(observed) or not math.isfinite(target):
+            return False, "non-finite numbers are not accepted"
+        return abs(observed - target) <= tolerance, "absolute numeric tolerance"
+    if method == "json_value":
+        try:
+            observed = json.loads(actual)
+        except json.JSONDecodeError:
+            return False, "candidate output is not valid JSON"
+        return observed == expected, "parsed JSON value equality"
+    if method == "code_tests":
+        return None, "deferred: arbitrary code is never executed by this evaluator"
+    return None, "not machine-verifiable"
+
+
+def evaluate(taskbench_path: str | Path, predictions_path: str | Path | None = None,
+             use_reference_answers: bool = False) -> dict:
+    if predictions_path and use_reference_answers:
+        raise ValueError("choose predictions or reference-answer sanity mode, not both")
+    tasks = _load_jsonl(taskbench_path)
+    if not tasks:
+        raise ValueError("taskbench is empty")
+    predictions = {}
+    if predictions_path:
+        for row in _load_jsonl(predictions_path):
+            task_id, output = row.get("id"), row.get("output")
+            if not isinstance(task_id, str) or not isinstance(output, str):
+                raise ValueError("each prediction needs string id and output")
+            if task_id in predictions:
+                raise ValueError(f"duplicate prediction id: {task_id}")
+            predictions[task_id] = output
+
+    results = []
+    seen_ids = set()
+    for task in tasks:
+        metadata = task.get("metadata", {})
+        task_id = metadata.get("id")
+        if not isinstance(task_id, str) or task_id in seen_ids:
+            raise ValueError("task IDs must be unique non-empty strings")
+        seen_ids.add(task_id)
+        verification = task.get("verification", {})
+        method = verification.get("method", "not_machine_verifiable")
+        if predictions_path:
+            actual = predictions.get(task_id)
+        elif use_reference_answers:
+            assistant = [m.get("content") for m in task.get("messages", [])
+                         if m.get("role") == "assistant"]
+            actual = assistant[0] if len(assistant) == 1 else None
+        else:
+            actual = None
+
+        if actual is None:
+            passed, detail = None, "no candidate output supplied"
+        elif method == "not_machine_verifiable":
+            passed, detail = None, "not machine-verifiable"
+        else:
+            passed, detail = _compare(method, verification.get("expected"), actual,
+                                      verification.get("tolerance", 0.0))
+        results.append({"id": task_id, "task_type": metadata.get("task_type"),
+                        "method": method, "passed": passed, "detail": detail})
+
+    supported = [item for item in results if item["passed"] is not None]
+    passed_count = sum(item["passed"] is True for item in supported)
+    failed_count = sum(item["passed"] is False for item in supported)
+    skipped_count = len(results) - len(supported)
+    return {
+        "report_type": "architect_taskbench_deterministic_evaluation",
+        "mode": "reference_answer_sanity_check" if use_reference_answers else
+                ("candidate_predictions" if predictions_path else "no_predictions"),
+        "total_tasks": len(results),
+        "scored_tasks": len(supported),
+        "passed": passed_count,
+        "failed": failed_count,
+        "skipped": skipped_count,
+        "accuracy_on_scored_tasks": round(passed_count / len(supported), 6) if supported else None,
+        "results": results,
+        "limitations": [
+            "Reference-answer sanity mode checks dataset consistency, not model capability or truth.",
+            "Only exact_match, numeric_tolerance and json_value are executed.",
+            "code_tests are deferred; no arbitrary candidate code is executed.",
+            "A passing result does not establish semantic quality, factuality, safety or production readiness.",
+        ],
+        "human_review_required": True,
+        "automatic_quality_approval": False,
+        "production_deployment_allowed": False,
+    }
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--taskbench", required=True)
+    parser.add_argument("--predictions")
+    parser.add_argument("--use-reference-answers", action="store_true")
+    parser.add_argument("--output", default="reports/architect-taskbench-evaluation.json")
+    args = parser.parse_args(argv)
+    report = evaluate(args.taskbench, args.predictions, args.use_reference_answers)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
