@@ -104,15 +104,15 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         task = {
             "metadata": {"id": "py", "task_type": "programming"},
             "messages": [{"role": "user", "content": "write"},
-                         {"role": "assistant", "content": "def total_values(values):\\n    return sum(values)"}],
+                         {"role": "assistant", "content": "def total_values(values):\n    return sum(values)"}],
             "verification": {"method": "python_ast", "expected": {
                 "required_function_names": ["total_values"],
                 "required_names": ["sum", "values"],
                 "forbidden_imports": ["os"]}},
         }
-        task_path.write_text(json.dumps(task) + "\\n", encoding="utf-8")
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
         predictions = self.root / "python-predictions.jsonl"
-        predictions.write_text(json.dumps({"id": "py", "output": "def total_values(values):\\n    return sum(values)"}) + "\\n", encoding="utf-8")
+        predictions.write_text(json.dumps({"id": "py", "output": "def total_values(values):\n    return sum(values)"}) + "\n", encoding="utf-8")
         report = evaluate(task_path, predictions_path=predictions)
         self.assertEqual(report["passed"], 1)
 
@@ -121,15 +121,15 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         task = {
             "metadata": {"id": "py", "task_type": "programming"},
             "messages": [{"role": "user", "content": "write"},
-                         {"role": "assistant", "content": "def expected(values):\\n    return values"}],
+                         {"role": "assistant", "content": "def expected(values):\n    return values"}],
             "verification": {"method": "python_ast", "expected": {
                 "required_function_names": ["total_values"],
                 "required_names": ["values"],
                 "forbidden_imports": ["os"]}},
         }
-        task_path.write_text(json.dumps(task) + "\\n", encoding="utf-8")
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
         predictions = self.root / "python-predictions.jsonl"
-        predictions.write_text(json.dumps({"id": "py", "output": "import os\\ndef other():\\n    return os.getcwd()"}) + "\\n", encoding="utf-8")
+        predictions.write_text(json.dumps({"id": "py", "output": "import os\ndef other():\n    return os.getcwd()"}) + "\n", encoding="utf-8")
         report = evaluate(task_path, predictions_path=predictions)
         self.assertEqual(report["failed"], 1)
 
@@ -141,9 +141,9 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                          {"role": "assistant", "content": "def f(: pass"}],
             "verification": {"method": "python_ast", "expected": {}},
         }
-        task_path.write_text(json.dumps(task) + "\\n", encoding="utf-8")
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
         predictions = self.root / "python-predictions.jsonl"
-        predictions.write_text(json.dumps({"id": "py", "output": "def f(: pass"}) + "\\n", encoding="utf-8")
+        predictions.write_text(json.dumps({"id": "py", "output": "def f(: pass"}) + "\n", encoding="utf-8")
         report = evaluate(task_path, predictions_path=predictions)
         self.assertEqual(report["failed"], 1)
 
