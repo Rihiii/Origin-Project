@@ -144,6 +144,10 @@ def _predicate_relation_properties(raw_properties, relations, domain):
                 or len(set(declared)) != len(declared)):
             raise ValueError("relation properties must name declared relations and unique supported laws")
         extension = relations[name]
+        # Empty tuple sets carry no observable arity. Do not let a property
+        # declaration silently turn an untyped empty relation into a binary one.
+        if not extension:
+            raise ValueError("relation properties require a non-empty extension to establish binary arity")
         if any(len(row) != 2 for row in extension):
             raise ValueError("relation properties are supported only for binary relations")
         if "reflexive" in declared and any((item, item) not in extension for item in domain):
