@@ -87,7 +87,7 @@ class PostgresMemoryStore(MemoryStore):
                        (key_hash, memory_id, content, category, tags, importance,
                         metadata, created_at, updated_at)
                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                       ON CONFLICT (key_hash, category, lower(content)) DO NOTHING""",
+                       ON CONFLICT DO NOTHING""",
                     (self.key_hash, memory_id, content, category, Jsonb(clean_tags),
                      importance, Jsonb(metadata), timestamp, timestamp),
                 )
