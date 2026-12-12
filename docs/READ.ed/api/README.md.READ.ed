@@ -1,0 +1,11 @@
+# READ.ed — api/README.md
+
+役割: ORIGIN APIの導入、ローカル起動、モデルチェックポイント設定、管理者キー発行、チャットAPI利用方法を説明します。
+
+ホスト構成: ORIGIN_DATABASE_URLが設定されたサーバーはSupabase PostgreSQLのorigin_privateスキーマにAPIキー情報を保存します。未設定のローカル環境ではSQLiteを使用します。
+
+Render: render.yamlはFreeプランを明示したWeb Service定義です。RenderのBlueprint画面で無料プランであることを必ず確認し、課金が表示されたら作成を中止してください。Render Freeはスリープし、ローカルファイルを永続化しません。
+
+重要: 学習済みチェックポイントがない場合、APIは起動しても推論モデルを公開しません。/v1/chat/completionsは503を返します。ORIGIN_ADMIN_KEYとORIGIN_DATABASE_URLはサーバー専用の秘密情報です。
+
+テスト: python -m unittest discover -s tests -v

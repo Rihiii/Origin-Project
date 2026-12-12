@@ -1,0 +1,4 @@
+project_id = "wxwcirlohijvzsxyrwpt"
+
+[functions.origin-api]
+verify_jwt = false

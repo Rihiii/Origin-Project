@@ -1,0 +1,8 @@
+# READ.ed — docs/ORIGIN_API.md
+
+役割: ORIGIN APIのHTTP契約、サーバー構成、APIキー発行、iOS・Webクライアント接続手順と運用上の注意を説明します。
+
+Web連携: ORIGIN_CORS_ORIGINSに本番WebサイトのOriginを明示登録します。CORSは認証の代替ではなく、Bearer APIキー認証を維持します。
+
+
+現行ホスト構成: 2026年12月時点の稼働中Control PlaneはSupabase Edge Function origin-apiです。API Base URLは https://<project-ref>.supabase.co/functions/v1/origin-api。ORIGINクライアントキーはAuthorization Bearer、Supabase Publishable Keyはapikeyヘッダーで送信します。/v1/modelsは認証済みでも推論ランタイム未接続中は空dataを返し、/v1/chat/completionsはキー検証後に503 inference_runtime_not_connectedを返します。本文書内のPython API手順はローカル開発または将来の独立推論ホスト向けであり、現在のホストAPIと混同しないでください。
