@@ -1,0 +1,38 @@
+# ORIGIN Architect Taskbench データ仕様
+
+## 目的
+
+既存の1,152件のテンプレート拡張コーパスをすぐに増量するのではなく、独立した回答本文・出典情報・検証方法を持つ次世代の評価／学習候補データ形式を定義する。
+
+## 1レコードの構造
+
+各JSONL行は次の3要素を持つ。
+
+- `metadata`: 一意ID、topic_id、task_type、review_status、provenance
+- `messages`: user 1件、assistant 1件
+- `verification`: 正解を機械検証できる方法、または検証不能であることの明示
+
+task_type は explanation / comparison / procedure / math / programming / debugging / structured_output / counterexample のいずれか。
+
+verification.method は exact_match / numeric_tolerance / json_value / code_tests / not_machine_verifiable のいずれか。機械検証可能とする場合は expected を必須とし、numeric_tolerance には0以上の tolerance、code_tests には1件以上の tests を要求する。
+
+## 出典とレビュー状態
+
+provenance には source_type、source_reference、license、created_by を必須とする。現時点のsource_typeは synthetic_original と public_reference のみ。
+
+review_status は synthetic_draft_requires_human_review または reviewed_by_human。後者には reviewer と reviewed_at が必要。自動ツールが人間レビュー済みへ変更してはならない。
+
+## 検証の境界
+
+`examples/validate_architect_taskbench.py` はJSONLの構造、ID重複、検証メタデータ、回答文字列の完全一致再利用率を検査する。既定の再利用率上限は25%。この閾値はデータの多様性に関する構造ゲートであり、回答品質の合格点ではない。
+
+この検査は意味的な重複、言い換え、事実の正しさ、数学の解法過程、コードの安全性、日本語の自然さを評価しない。expected値が存在しても、その値自体が正しいとは限らない。コードテストは後続の専用サンドボックスで実行する必要があり、このバリデーターは任意コードを実行しない。
+
+## 安全分類
+
+- 全レポートは structural_and_provenance_diagnostic_only。
+- human_review_required=true。
+- automatic_quality_approval=false。
+- production_deployment_allowed=false。
+- 新形式のデータを追加しても、既存の合成ドラフトがレビュー済みになるわけではない。
+- 本仕様・検査器だけではチェックポイントをOrigin-Chatや本番APIへ接続しない。
