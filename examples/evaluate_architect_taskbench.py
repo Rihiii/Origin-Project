@@ -373,6 +373,25 @@ def _verify_predicate_proof(expected, observed):
                     and not any(witness_occurs_in(premise, assumption["witness"]) for premise in expected["premises"])):
                 closes_scope = scope_id
                 valid = True
+        elif rule == "and_intro" and len(refs) >= 2:
+            if isinstance(formula, dict) and len(formula) == 1 and "and" in formula:
+                parts = formula["and"]
+                valid = (isinstance(parts, list) and len(parts) == len(sources)
+                         and sorted(_predicate_formula_key(item) for item in parts)
+                         == sorted(_predicate_formula_key(item) for item in sources))
+        elif rule == "and_elim" and len(refs) == 1:
+            source = sources[0]
+            if isinstance(source, dict) and len(source) == 1 and "and" in source:
+                parts = source["and"]
+                valid = (isinstance(parts, list)
+                         and any(_predicate_formula_key(item) == _predicate_formula_key(formula)
+                                 for item in parts))
+        elif rule == "or_intro" and len(refs) == 1:
+            if isinstance(formula, dict) and len(formula) == 1 and "or" in formula:
+                parts = formula["or"]
+                valid = (isinstance(parts, list) and bool(parts)
+                         and any(_predicate_formula_key(item) == _predicate_formula_key(sources[0])
+                                 for item in parts))
         elif rule == "forall_elim" and len(refs) == 1:
             source = sources[0]
             if isinstance(source, dict) and len(source) == 1 and "forall" in source:
