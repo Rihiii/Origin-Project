@@ -133,7 +133,7 @@ class ModelBackedRevisionGenerationTests(unittest.TestCase):
         pipeline = create_model_backed_revision_generation_pipeline(
             FakeModel(), FakeTokenizer(), generator=generator
         )
-        with self.assertRaisesRegex(ValueError, "safe relative"):
+        with self.assertRaisesRegex(ValueError, "project root"):
             pipeline(self.candidate, "python")
 
     def test_rejects_prompt_larger_than_context(self):
