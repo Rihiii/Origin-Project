@@ -119,8 +119,10 @@ jobs:
           for name in ("generation_health", "sampling_generation_health"):
               if generation[name]["status"] == "collapsed":
                   print(f"::warning::{name} detected generation collapse; checkpoint remains research-only.")
-          if not generation.get("candidate_generation_usable", False):
+          if not generation.get("candidate_not_obviously_collapsed", False):
               print("::warning::At least one decoding strategy shows obvious collapse; do not connect this checkpoint to chat.")
+          similarity = generation["reference_similarity_diagnostic"]
+          print(json.dumps({"reference_similarity_diagnostic": similarity}, ensure_ascii=False, indent=2))
           PY
       - name: Upload experimental candidate and evidence
         uses: actions/upload-artifact@v4
