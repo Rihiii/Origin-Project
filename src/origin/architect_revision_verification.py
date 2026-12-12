@@ -209,7 +209,7 @@ def create_revision_artifact_builder(
         for raw_path, content in generated.items():
             if not isinstance(raw_path, str) or not raw_path.strip():
                 raise ValueError("generated paths must be non-empty strings")
-            if "\\\\" in raw_path or "\\x00" in raw_path:
+            if "\\" in raw_path or "\x00" in raw_path:
                 raise ValueError("generated path contains an unsafe character")
             path = PurePosixPath(raw_path)
             if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):

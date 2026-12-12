@@ -272,7 +272,7 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
     def test_revision_artifact_builder_returns_hashed_unverified_files(self):
         proposal = candidate()
         builder = create_revision_artifact_builder(
-            lambda item, language: {"solution.py": "def answer(): return 42\\n"}
+            lambda item, language: {"solution.py": "def answer(): return 42\n"}
         )
         result = builder(proposal, "Python")
         self.assertEqual(result["candidate_id"], proposal["candidate_id"])
@@ -280,7 +280,7 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
         self.assertEqual(result["artifact_status"], "generated_unverified")
         self.assertFalse(result["execution_authorized"])
         self.assertEqual(len(result["artifact_sha256"]), 64)
-        self.assertEqual(result["implementation_files"]["solution.py"], "def answer(): return 42\\n")
+        self.assertEqual(result["implementation_files"]["solution.py"], "def answer(): return 42\n")
 
     def test_revision_artifact_builder_rejects_unsafe_or_untrusted_output(self):
         proposal = candidate()
