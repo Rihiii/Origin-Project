@@ -623,7 +623,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             ("capture", {"domain":["y","b"],"predicates":{"Human":["y","b"]},
              "premises":[{"forall":{"var":"x","formula":{"forall":{"var":"y","formula":
                  {"atom":{"predicate":"Human","args":["x"]}}}}}}],
-             "conclusion":{"forall":{"var":"y","formula":{"atom":{"predicate":"Human","args":["y"]}}}},
+             "conclusion":{"forall":{"var":"y","formula":{"atom":{"predicate":"Human","args":["y"]}}}}},
              {"steps":[
                  {"id":"u","formula":{"forall":{"var":"x","formula":{"forall":{"var":"y","formula":
                      {"atom":{"predicate":"Human","args":["x"]}}}}}},"rule":"premise","premise_index":0,"from":[]},
