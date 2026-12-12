@@ -143,8 +143,7 @@ def plan_discriminating_checks(
         "execution_authorized": False,
         "cause_proven": False,
         "evidence_authority": "caller_supplied_check_estimates_not_authenticated",
-        "human_review_required": not trusted_evidence_verified,
-        "trusted_evidence_verified": trusted_evidence_verified,
+        "human_review_required": True,
     }
 
 
@@ -232,7 +231,8 @@ def evaluate_discriminating_check_results(
         "cause_proven": False,
         "repair_authorized": False,
         "evidence_authority": "caller_reported_results_not_authenticated",
-        "human_review_required": True,
+        "human_review_required": not trusted_evidence_verified,
+        "trusted_evidence_verified": trusted_evidence_verified,
     }
 
 
