@@ -216,8 +216,8 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
         for relation_name, declared in relation_properties.items():
             _require(isinstance(relation_name, str) and relation_name in relations
                      and isinstance(declared, list) and declared
-                     and len(set(declared)) == len(declared)
-                     and all(item in supported_relation_properties for item in declared),
+                     and all(isinstance(item, str) and item in supported_relation_properties for item in declared)
+                     and len(set(declared)) == len(declared),
                      prefix + "relation properties require a declared relation and unique supported laws")
             tuples = relations[relation_name]
             _require(all(len(row) == 2 for row in tuples),
