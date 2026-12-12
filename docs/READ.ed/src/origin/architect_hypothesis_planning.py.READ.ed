@@ -1,25 +1,26 @@
 # READ.ed — src/origin/architect_hypothesis_planning.py
 
 ## 役割
-Architectの複数の原因仮説を区別するため、候補チェックを情報量と推定コストで順位付けする純粋関数です。
+Architectの複数の原因仮説を区別する検証計画を作り、呼び出し元から報告された結果を予測と照合する純粋関数群です。
 
 ## 主な機能
-- `plan_discriminating_checks(analysis, candidate_checks, max_plan_size=5)` が仮説間の全ペアを対象に、識別できるペア数と推定コストから貪欲に検証計画を作ります。
+- `plan_discriminating_checks(analysis, candidate_checks, max_plan_size=5)` は仮説間の全ペアを対象に、識別ペア数と推定コストから貪欲に検証計画を作ります。
 - 同じ情報量/コストの場合はチェックIDで決定的に順序を固定します。
-- 未知の仮説ID、重複チェックID、識別不能なチェック、不正なコストや過大入力を拒否します。
-- 未識別の仮説ペアを明示し、計画の限界を隠しません。
+- `evaluate_discriminating_check_results(analysis, plan, check_results)` は計画に含まれるチェックの報告結果を期待結果と照合し、支持・反証・不確実を集計します。
+- 未報告チェック、予測一致・不一致数、不確実なチェック数を明示します。
+- 未知の仮説・チェック参照、重複ID、不正コスト、過大入力を拒否します。
 
 ## 入力・出力
-分析結果のhypothesesと、check_id・description・estimated_cost・expected_outcomesを持つ候補チェック一覧を受け取ります。選択チェック、識別ペア数、網羅率、未識別ペアを返します。
+仮説分析、候補チェック、実行結果の報告を受け取り、選択チェック、識別網羅率、仮説順位、結果集計を返します。
 
 ## 安全境界
-- 候補チェックとコスト・期待結果は呼び出し元の申告値であり、認証済み評価情報ではありません。
+- 候補チェック、推定コスト、実行結果は呼び出し元の申告値であり、認証済み評価情報ではありません。
 - 実際のテスト実行、修復認可、原因確定、知識昇格は行いません。
-- 出力は常にexecution_authorized=false、cause_proven=falseです。
+- 出力は常にexecution_authorized=false、cause_proven=false、repair_authorized=falseです。
 - 実行結果は別の信頼されたホスト評価器から取得し、出所を検証する必要があります。
 
 ## 制限
-候補チェックの品質に依存するため、良いチェックが入力されなければ良い計画は生成できません。貪欲法は決定的な近似選択であり、全候補の大域最適解を保証しません。
+候補チェックの品質に依存します。貪欲法は決定的な近似選択であり、大域最適解を保証しません。予測結果の照合は、結果の真正性を証明しません。
 
 ## テスト
 `python -m unittest tests.test_architect_hypothesis_planning -v`

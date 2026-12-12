@@ -1,7 +1,7 @@
-"""Plan discriminating checks for competing Architect hypotheses.
+"""Plan and interpret discriminating checks for Architect hypotheses.
 
-This module ranks caller-supplied checks only. It never executes checks or
-authenticates their results.
+This module ranks caller-supplied checks and interprets caller-reported results.
+It never executes checks or authenticates their results.
 """
 from __future__ import annotations
 
@@ -11,6 +11,26 @@ from typing import Any, Mapping
 MAX_CHECKS = 100
 MAX_PLAN_SIZE = 10
 MAX_COST = 10000.0
+MAX_RESULTS = 100
+
+
+def _validated_hypothesis_ids(analysis: Mapping[str, Any]) -> list[str]:
+    if not isinstance(analysis, Mapping):
+        raise ValueError("analysis must be a mapping")
+    hypotheses = analysis.get("hypotheses")
+    if not isinstance(hypotheses, list) or not hypotheses:
+        raise ValueError("analysis must contain hypotheses")
+    identifiers = []
+    for hypothesis in hypotheses:
+        if not isinstance(hypothesis, Mapping):
+            raise ValueError("each hypothesis must be a mapping")
+        identifier = hypothesis.get("hypothesis_id")
+        if not isinstance(identifier, str) or not identifier.strip():
+            raise ValueError("hypothesis_id must be non-empty text")
+        if identifier in identifiers:
+            raise ValueError("duplicate hypothesis_id")
+        identifiers.append(identifier)
+    return identifiers
 
 
 def plan_discriminating_checks(
@@ -20,22 +40,7 @@ def plan_discriminating_checks(
     max_plan_size: int = 5,
 ) -> dict[str, Any]:
     """Greedily choose low-cost checks that separate the most hypothesis pairs."""
-    if not isinstance(analysis, Mapping):
-        raise ValueError("analysis must be a mapping")
-    hypotheses = analysis.get("hypotheses")
-    if not isinstance(hypotheses, list) or not hypotheses:
-        raise ValueError("analysis must contain hypotheses")
-    hypothesis_ids: list[str] = []
-    for hypothesis in hypotheses:
-        if not isinstance(hypothesis, Mapping):
-            raise ValueError("each hypothesis must be a mapping")
-        identifier = hypothesis.get("hypothesis_id")
-        if not isinstance(identifier, str) or not identifier.strip():
-            raise ValueError("hypothesis_id must be non-empty text")
-        if identifier in hypothesis_ids:
-            raise ValueError("duplicate hypothesis_id")
-        hypothesis_ids.append(identifier)
-
+    hypothesis_ids = _validated_hypothesis_ids(analysis)
     if isinstance(max_plan_size, bool) or not isinstance(max_plan_size, int) or not 1 <= max_plan_size <= MAX_PLAN_SIZE:
         raise ValueError("max_plan_size must be between 1 and 10")
     if not isinstance(candidate_checks, list) or len(candidate_checks) > MAX_CHECKS:
@@ -57,7 +62,13 @@ def plan_discriminating_checks(
         seen_ids.add(check_id)
         if not isinstance(description, str) or not description.strip() or len(description) > 500:
             raise ValueError("description must be non-empty text up to 500 characters")
-        if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or not 0 < cost <= MAX_COST:
+        if isinstance(cost, bool) or not isinstance(cost, (int, float)):
+            raise ValueError("estimated_cost must be finite and between 0 and 10000")
+        try:
+            numeric_cost = float(cost)
+        except (OverflowError, ValueError):
+            raise ValueError("estimated_cost must be finite and between 0 and 10000") from None
+        if not math.isfinite(numeric_cost) or not 0 < numeric_cost <= MAX_COST:
             raise ValueError("estimated_cost must be finite and between 0 and 10000")
         if not isinstance(outcomes, Mapping) or len(outcomes) < 2:
             raise ValueError("expected_outcomes must map at least two hypotheses")
@@ -68,13 +79,12 @@ def plan_discriminating_checks(
             if not isinstance(outcome, str) or not outcome.strip() or len(outcome) > 120:
                 raise ValueError("expected outcomes must be non-empty text up to 120 characters")
             normalized[identifier] = outcome.strip()
-        distinct = set(normalized.values())
-        if len(distinct) < 2:
+        if len(set(normalized.values())) < 2:
             raise ValueError("check must distinguish at least two hypotheses")
         validated.append({
             "check_id": check_id,
             "description": description.strip(),
-            "estimated_cost": float(cost),
+            "estimated_cost": numeric_cost,
             "expected_outcomes": normalized,
         })
 
@@ -133,5 +143,88 @@ def plan_discriminating_checks(
         "execution_authorized": False,
         "cause_proven": False,
         "evidence_authority": "caller_supplied_check_estimates_not_authenticated",
+        "human_review_required": True,
+    }
+
+
+def evaluate_discriminating_check_results(
+    analysis: Mapping[str, Any],
+    plan: Mapping[str, Any],
+    check_results: list[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Compare caller-reported outcomes with predictions; this is not authentication."""
+    from .architect_lessons import evaluate_failure_hypothesis_evidence
+
+    hypothesis_ids = _validated_hypothesis_ids(analysis)
+    if not isinstance(plan, Mapping) or plan.get("planning_state") != "plan_only":
+        raise ValueError("plan must be a generated plan_only result")
+    planned = plan.get("selected_checks")
+    if not isinstance(planned, list) or not planned:
+        raise ValueError("plan must contain selected checks")
+    expected_by_check = {}
+    for item in planned:
+        if not isinstance(item, Mapping):
+            raise ValueError("planned check must be a mapping")
+        check_id = item.get("check_id")
+        expected = item.get("expected_outcomes")
+        if not isinstance(check_id, str) or check_id in expected_by_check:
+            raise ValueError("planned check IDs must be unique text")
+        if not isinstance(expected, Mapping):
+            raise ValueError("planned check expected_outcomes must be a mapping")
+        expected_by_check[check_id] = expected
+
+    if not isinstance(check_results, list) or len(check_results) > MAX_RESULTS:
+        raise ValueError("check_results must be a list of at most 100 results")
+    seen_results = set()
+    observations = []
+    matched = 0
+    mismatched = 0
+    inconclusive = 0
+    for result in check_results:
+        if not isinstance(result, Mapping):
+            raise ValueError("each check result must be a mapping")
+        check_id = result.get("check_id")
+        actual = result.get("actual_outcome")
+        evidence_ref = result.get("evidence_ref")
+        if not isinstance(check_id, str) or check_id not in expected_by_check:
+            raise ValueError("result references an unknown or unplanned check")
+        if check_id in seen_results:
+            raise ValueError("duplicate check result")
+        seen_results.add(check_id)
+        if not isinstance(actual, str) or not actual.strip() or len(actual) > 120:
+            raise ValueError("actual_outcome must be non-empty text up to 120 characters")
+        if not isinstance(evidence_ref, str) or not evidence_ref.strip() or len(evidence_ref) > 160:
+            raise ValueError("evidence_ref must be non-empty text up to 160 characters")
+        expected = expected_by_check[check_id]
+        if actual.strip().casefold() in {"unknown", "inconclusive", "not_run", "error"}:
+            inconclusive += 1
+            continue
+        for hypothesis_id, predicted in expected.items():
+            if hypothesis_id not in hypothesis_ids:
+                raise ValueError("planned check references unknown hypothesis")
+            outcome = "supports" if actual.strip() == predicted else "contradicts"
+            matched += outcome == "supports"
+            mismatched += outcome == "contradicts"
+            observations.append({
+                "hypothesis_id": hypothesis_id,
+                "outcome": outcome,
+                "evidence_ref": f"{evidence_ref}:{hypothesis_id}",
+            })
+
+    evaluation = evaluate_failure_hypothesis_evidence(analysis, observations)
+    return {
+        "evaluation_state": evaluation["evaluation_state"],
+        "ranked_hypotheses": evaluation["ranked_hypotheses"],
+        "result_summary": {
+            "checks_reported": len(seen_results),
+            "checks_planned": len(expected_by_check),
+            "predictions_matched": matched,
+            "predictions_mismatched": mismatched,
+            "inconclusive_checks": inconclusive,
+            "not_reported_check_ids": sorted(set(expected_by_check) - seen_results),
+        },
+        "cause_proven": False,
+        "repair_authorized": False,
+        "evidence_authority": "caller_reported_results_not_authenticated",
         "human_review_required": True,
     }

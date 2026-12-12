@@ -1,7 +1,10 @@
-"""Tests for safe, cost-aware Architect hypothesis check planning."""
+"""Tests for safe, cost-aware Architect hypothesis check planning and evaluation."""
 import unittest
 
-from src.origin.architect_hypothesis_planning import plan_discriminating_checks
+from src.origin.architect_hypothesis_planning import (
+    evaluate_discriminating_check_results,
+    plan_discriminating_checks,
+)
 
 
 class ArchitectHypothesisPlanningTests(unittest.TestCase):
@@ -9,15 +12,17 @@ class ArchitectHypothesisPlanningTests(unittest.TestCase):
         self.analysis = {"hypotheses": [
             {"hypothesis_id": "h1"}, {"hypothesis_id": "h2"}, {"hypothesis_id": "h3"}
         ]}
-
-    def test_selects_check_with_best_pair_separation_per_cost(self):
-        checks = [
-            {"check_id": "expensive", "description": "Broad integration check", "estimated_cost": 10,
-             "expected_outcomes": {"h1": "pass", "h2": "fail", "h3": "fail"}},
+        self.checks = [
             {"check_id": "cheap", "description": "Focused interface check", "estimated_cost": 1,
              "expected_outcomes": {"h1": "pass", "h2": "fail"}},
             {"check_id": "second", "description": "Boundary check", "estimated_cost": 1,
              "expected_outcomes": {"h2": "pass", "h3": "fail"}},
+        ]
+
+    def test_selects_cost_effective_checks_and_reports_coverage(self):
+        checks = self.checks + [
+            {"check_id": "expensive", "description": "Broad integration check", "estimated_cost": 10,
+             "expected_outcomes": {"h1": "pass", "h2": "fail", "h3": "fail"}}
         ]
         result = plan_discriminating_checks(self.analysis, checks, max_plan_size=2)
         self.assertEqual([item["check_id"] for item in result["selected_checks"]], ["cheap", "second"])
@@ -42,6 +47,8 @@ class ArchitectHypothesisPlanningTests(unittest.TestCase):
             plan_discriminating_checks(self.analysis, [base, base])
         with self.assertRaisesRegex(ValueError, "estimated_cost"):
             plan_discriminating_checks(self.analysis, [{**base, "estimated_cost": float("nan")}])
+        with self.assertRaisesRegex(ValueError, "estimated_cost"):
+            plan_discriminating_checks(self.analysis, [{**base, "estimated_cost": 10 ** 1000}])
 
     def test_no_discriminating_checks_returns_insufficient_evidence(self):
         result = plan_discriminating_checks(self.analysis, [])
@@ -54,6 +61,40 @@ class ArchitectHypothesisPlanningTests(unittest.TestCase):
             plan_discriminating_checks(self.analysis, [], max_plan_size=11)
         with self.assertRaisesRegex(ValueError, "at most 100"):
             plan_discriminating_checks(self.analysis, [{}] * 101)
+
+    def test_evaluates_reported_results_against_predictions(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        result = evaluate_discriminating_check_results(self.analysis, plan, [
+            {"check_id": "cheap", "actual_outcome": "pass", "evidence_ref": "run-001"}
+        ])
+        self.assertEqual(result["result_summary"]["predictions_matched"], 1)
+        self.assertEqual(result["result_summary"]["predictions_mismatched"], 1)
+        self.assertEqual(result["result_summary"]["not_reported_check_ids"], ["second"])
+        self.assertFalse(result["cause_proven"])
+        self.assertFalse(result["repair_authorized"])
+        self.assertEqual(result["evidence_authority"], "caller_reported_results_not_authenticated")
+
+    def test_unknown_or_duplicate_result_is_rejected(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        with self.assertRaisesRegex(ValueError, "unknown or unplanned"):
+            evaluate_discriminating_check_results(self.analysis, plan, [
+                {"check_id": "not-planned", "actual_outcome": "pass", "evidence_ref": "r1"}
+            ])
+        row = {"check_id": "cheap", "actual_outcome": "pass", "evidence_ref": "r1"}
+        with self.assertRaisesRegex(ValueError, "duplicate check result"):
+            evaluate_discriminating_check_results(self.analysis, plan, [row, row])
+
+    def test_inconclusive_result_does_not_rank_hypotheses(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        result = evaluate_discriminating_check_results(self.analysis, plan, [
+            {"check_id": "cheap", "actual_outcome": "inconclusive", "evidence_ref": "r1"}
+        ])
+        self.assertEqual(result["result_summary"]["inconclusive_checks"], 1)
+        self.assertEqual(result["evaluation_state"], "insufficient_evidence")
+
+    def test_result_requires_valid_plan(self):
+        with self.assertRaisesRegex(ValueError, "plan_only"):
+            evaluate_discriminating_check_results(self.analysis, {}, [])
 
 
 if __name__ == "__main__":
