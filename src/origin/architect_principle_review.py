@@ -181,6 +181,7 @@ class ArchitectPrincipleReviewStore:
                         "case_id": f"{candidate_id}:{language}:{polarity}",
                         "language": language,
                         "polarity": polarity,
+                        "evaluation_split": "principle_revision_validation",
                         "definition_status": "requires_fresh_host_test_definition",
                         "purpose": (
                             "Test a positive instance of the proposed revised scope."
@@ -251,10 +252,11 @@ def compare_principle_revision_candidates(
         if not isinstance(candidate_id, str) or not candidate_id or not isinstance(validation_cases, list) or not validation_cases:
             raise ValueError("candidate is missing an ID or validation cases")
         expected = {
-            (item.get("language"), item.get("case_id"))
+            (item.get("language"), item.get("case_id"), item.get("evaluation_split"))
             for item in validation_cases
             if isinstance(item, Mapping) and isinstance(item.get("language"), str)
             and isinstance(item.get("case_id"), str)
+            and isinstance(item.get("evaluation_split"), str)
         }
         if len(expected) != len(validation_cases):
             raise ValueError("candidate validation case definitions are invalid")
@@ -265,15 +267,17 @@ def compare_principle_revision_candidates(
                 continue
             if item.get("evaluation_source") != "host_independent":
                 continue
-            key = (item.get("language"), item.get("case_id"))
+            key = (item.get("language"), item.get("case_id"), item.get("evaluation_split"))
             if key not in expected or not isinstance(item.get("evaluator_id"), str) or not item["evaluator_id"]:
+                continue
+            if item.get("status") not in _STATUSES:
                 continue
             if not _HEX.fullmatch(str(item.get("task_set_sha256", ""))) or not _HEX.fullmatch(str(item.get("result_digest", ""))):
                 continue
             task_digests.add(item["task_set_sha256"])
             if item.get("status") == "counterexample_found":
                 counterexamples.append({
-                    "language": key[0], "case_id": key[1],
+                    "language": key[0], "case_id": key[1], "evaluation_split": key[2],
                     "evaluator_id": item["evaluator_id"], "result_digest": item["result_digest"],
                 })
             elif item.get("status") == "inconclusive":
