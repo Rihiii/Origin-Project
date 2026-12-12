@@ -5,6 +5,8 @@ import unittest
 from src.origin.architect_revision_verification import (
     create_manifest_revision_task_materializer,
     create_revision_artifact_builder,
+    create_revision_generation_pipeline,
+    create_revision_specification_builder,
     create_polyglot_revision_adapter,
     run_principle_revision_verification,
 )
@@ -376,6 +378,65 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
             builder(proposal, "java")
         with self.assertRaisesRegex(ValueError, "unverified"):
             builder(dict(proposal, is_verified=True), "python")
+
+
+    def test_revision_generation_pipeline_passes_validated_spec_to_artifact_backend(self):
+        proposal = candidate()
+        specification_payload = {
+            "candidate_id": proposal["candidate_id"], "language": "python",
+            "objective": "Preserve the declared behavior.",
+            "affected_files": ["solution.py"], "target_symbols": ["solve"],
+            "preconditions": ["Input follows the task schema."],
+            "postconditions": ["Output follows the task schema."],
+            "constraints": ["Do not modify trusted tests."],
+            "validation_case_ids": ["py-positive", "py-negative"],
+            "unresolved_assumptions": ["Maximum input size is unspecified."],
+        }
+        specification_builder = create_revision_specification_builder(
+            lambda _candidate, _language: specification_payload
+        )
+        observed = {}
+
+        def backend(enriched, language):
+            observed["specification"] = enriched["implementation_specification"]
+            return {"solution.py": "def solve(value):\\n    return value\\n"}
+
+        artifact_builder = create_revision_artifact_builder(backend)
+        pipeline = create_revision_generation_pipeline(specification_builder, artifact_builder)
+        result = pipeline(proposal, "Python")
+        self.assertEqual(result["pipeline_status"], "generated_unverified")
+        self.assertEqual(result["artifact"]["artifact_status"], "generated_unverified")
+        self.assertEqual(observed["specification"]["specification_status"], "proposed_unverified")
+        self.assertEqual(observed["specification"]["candidate_id"], proposal["candidate_id"])
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["automatic_knowledge_promotion"])
+
+    def test_revision_generation_pipeline_rejects_untrusted_builder_outputs(self):
+        proposal = candidate()
+        wrong_spec = {
+            "candidate_id": "another-candidate", "language": "python",
+            "specification_status": "proposed_unverified", "execution_authorized": False,
+        }
+        pipeline = create_revision_generation_pipeline(
+            lambda *_: wrong_spec,
+            lambda *_: {},
+        )
+        with self.assertRaisesRegex(ValueError, "candidate_id"):
+            pipeline(proposal, "python")
+
+        good_spec = {
+            "candidate_id": proposal["candidate_id"], "language": "python",
+            "specification_status": "proposed_unverified", "execution_authorized": False,
+        }
+        bad_artifact_pipeline = create_revision_generation_pipeline(
+            lambda *_: good_spec,
+            lambda *_: {
+                "candidate_id": proposal["candidate_id"], "language": "python",
+                "artifact_status": "verified", "execution_authorized": False,
+            },
+        )
+        with self.assertRaisesRegex(ValueError, "generated_unverified"):
+            bad_artifact_pipeline(proposal, "python")
 
 
 if __name__ == "__main__":
