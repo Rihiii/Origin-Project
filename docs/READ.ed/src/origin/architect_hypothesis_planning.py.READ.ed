@@ -1,24 +1,12 @@
-# READ.ed — src/origin/architect_hypothesis_planning.py
+# READ.ed — architect_hypothesis_planning.py
 
-## 役割
-Architectの複数仮説を区別する検証計画を作り、報告結果を予測と照合し、次の調査方針を提案します。
+役割: Architectの原因仮説に対して識別チェックを計画し、報告結果を予測と照合し、調査の継続・再計画・レビュー状態を判定します。
 
-## 主な機能
-- `plan_discriminating_checks` は仮説ペアの識別数と推定コストから、決定的な検証計画を作成します。
-- `evaluate_discriminating_check_results` は報告結果を期待値と照合し、仮説ごとの支持・反証を集計します。評価結果には形式識別子を付与します。
-- 実測結果は期待結果のいずれか、または明示的な不確実状態に限定し、タイプミスを反証として誤計上しません。
-- `decide_hypothesis_investigation_next_step` は未報告チェック、支持数、仮説間スコア差、ペア網羅率から、調査継続・再計画・レビュー候補を提案します。
-- ホストが注入する `trusted_evidence_verifier` が証拠の真正性を確認した場合に限り、調査レビューを自動完了できます。
+主なAPI:
+- plan_discriminating_checks: コスト効率に基づきチェックを選択。実行はしません。
+- evaluate_discriminating_check_results: 呼び出し側の報告結果を予測と照合。証拠の真正性は認証しません。
+- decide_hypothesis_investigation_next_step: 継続・再計画・暫定候補・調査証拠レビュー完了を判定します。
 
-## 自律化と安全境界
-- 検証器が未指定・失敗・例外の場合は人間レビューを維持します。
-- 検証器はホスト側で信頼できる実装を注入する必要があります。単なる呼び出し元の真偽値は認証ではありません。
-- 自動レビュー完了は調査結果の確認を意味し、原因確定・修復認可・コード実行・知識昇格を許可しません。
-- cause_proven=false、repair_authorized=false、execution_authorized=falseを維持します。
-- 推定コスト、期待値、実測結果は呼び出し元の申告であり、真正性を認証しません。
+信頼境界: 評価関数は常に人間レビュー必須・未認証を返します。レビュー省略はホスト注入の検証器が厳密なTrueを返した場合に限り、次段階の意思決定関数でのみ成立します。検証器の欠落・False・例外では人間レビューを維持します。レビュー完了は原因の証明、修復許可、コード実行許可、知識の自動昇格を意味しません。
 
-## 制限
-チェックの品質と報告内容に依存します。貪欲法は大域最適性を保証せず、スコアは証拠の真正性や因果関係を証明しません。
-
-## テスト
-`python -m unittest tests.test_architect_hypothesis_planning -v`
+テスト: python -m unittest tests.test_architect_hypothesis_planning -v
