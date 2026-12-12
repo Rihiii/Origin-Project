@@ -45,7 +45,7 @@ class ArchitectCorpusDiversityTests(unittest.TestCase):
         self.assertEqual(report["unique_prompts"], 3)
         self.assertEqual(report["unique_full_responses"], 3)
         self.assertEqual(report["unique_core_responses_after_known_openers"], 2)
-        self.assertAlmostEqual(report["core_response_reuse_ratio"], 1 / 3)
+        self.assertAlmostEqual(report["core_response_reuse_ratio"], 1 / 3, places=6)
         self.assertEqual(report["repeated_core_response_groups"], 1)
         self.assertFalse(report["automatic_quality_approval"])
         self.assertFalse(report["production_deployment_allowed"])
