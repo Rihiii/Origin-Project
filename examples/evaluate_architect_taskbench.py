@@ -110,7 +110,7 @@ def _predicate_formula_value(formula, predicates, domain, environment):
         return individual in predicates.get(predicate, set())
     if operator == "false":
         if value is not True:
-            raise ValueError("false must be represented as {\\"false\\": true}")
+            raise ValueError("false operator must be true")
         return False
     if operator == "not":
         return not _predicate_formula_value(value, predicates, domain, environment)
