@@ -566,5 +566,34 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertEqual(result["passed"],0)
         self.assertEqual(result["failed"],1)
 
+
+    def test_logic_proof_supports_double_negation_rules_and_rejects_mismatch(self):
+        cases = [
+            ("dn-elim", {"premises":["not not p"],"conclusion":"p"},
+             {"steps":[
+                 {"id":"p1","formula":"not not p","rule":"premise","premise_index":0,"from":[]},
+                 {"id":"d1","formula":"p","rule":"double_negation_elim","from":["p1"]},
+             ]}, 1),
+            ("dn-intro", {"premises":["p"],"conclusion":"not not p"},
+             {"steps":[
+                 {"id":"p1","formula":"p","rule":"premise","premise_index":0,"from":[]},
+                 {"id":"d1","formula":"not not p","rule":"double_negation_intro","from":["p1"]},
+             ]}, 1),
+            ("dn-bad", {"premises":["not not p"],"conclusion":"q"},
+             {"steps":[
+                 {"id":"p1","formula":"not not p","rule":"premise","premise_index":0,"from":[]},
+                 {"id":"d1","formula":"q","rule":"double_negation_elim","from":["p1"]},
+             ]}, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task=record(task_id,"logic_proof",expected,json.dumps(proof))
+            path=self.root/f"{task_id}.jsonl"
+            path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+            pred=self.root/f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id":task_id,"output":json.dumps(proof)})+"\n",encoding="utf-8")
+            result=evaluate(path,predictions_path=pred)
+            self.assertEqual(result["passed"],should_pass)
+            self.assertEqual(result["failed"],1-should_pass)
+
 if __name__ == "__main__":
     unittest.main()
