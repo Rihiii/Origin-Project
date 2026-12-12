@@ -90,7 +90,7 @@ def _logic_entails(spec):
     return _logic_counterexample(spec) is None
 
 
-def _predicate_interpretation(raw_predicates, raw_relations, domain):
+def _predicate_interpretation(raw_predicates, raw_relations, domain, raw_relation_arities=None):
     """Validate backward-compatible unary extensions and bounded n-ary relations."""
     if not isinstance(raw_predicates, dict):
         raise ValueError("predicates must be an object of unary extensions")
@@ -126,10 +126,31 @@ def _predicate_interpretation(raw_predicates, raw_relations, domain):
                 raise ValueError("relation extension contains duplicate tuples")
             normalized.add(key)
         relations[name] = normalized
-    return predicates, relations
+    if raw_relation_arities is None:
+        raw_relation_arities = {}
+    if not isinstance(raw_relation_arities, dict):
+        raise ValueError("relation_arities must be an object")
+    arities = {}
+    for name, arity in raw_relation_arities.items():
+        if (not isinstance(name, str) or name not in relations
+                or isinstance(arity, bool) or not isinstance(arity, int)
+                or not 2 <= arity <= 4):
+            raise ValueError("relation_arities must map declared relations to integer arities from 2 to 4")
+        observed = {len(row) for row in relations[name]}
+        if observed and observed != {arity}:
+            raise ValueError("declared relation arity does not match its tuples")
+        arities[name] = arity
+    for name, extension in relations.items():
+        observed = {len(row) for row in extension}
+        if observed:
+            inferred = next(iter(observed))
+            if name in arities and arities[name] != inferred:
+                raise ValueError("declared relation arity does not match its tuples")
+            arities[name] = inferred
+    return predicates, relations, arities
 
 
-def _predicate_relation_properties(raw_properties, relations, domain):
+def _predicate_relation_properties(raw_properties, relations, relation_arities, domain):
     """Validate explicitly declared binary relation laws against the finite extension."""
     if raw_properties is None:
         raw_properties = {}
@@ -144,11 +165,7 @@ def _predicate_relation_properties(raw_properties, relations, domain):
                 or len(set(declared)) != len(declared)):
             raise ValueError("relation properties must name declared relations and unique supported laws")
         extension = relations[name]
-        # Empty tuple sets carry no observable arity. Do not let a property
-        # declaration silently turn an untyped empty relation into a binary one.
-        if not extension:
-            raise ValueError("relation properties require a non-empty extension to establish binary arity")
-        if any(len(row) != 2 for row in extension):
+        if relation_arities.get(name) != 2:
             raise ValueError("relation properties are supported only for binary relations")
         if "reflexive" in declared and any((item, item) not in extension for item in domain):
             raise ValueError("declared reflexive relation is not reflexive over the finite domain")
@@ -160,9 +177,11 @@ def _predicate_relation_properties(raw_properties, relations, domain):
     return properties
 
 
-def _predicate_formula_value(formula, predicates, domain, environment, relations=None):
+def _predicate_formula_value(formula, predicates, domain, environment, relations=None, relation_arities=None):
     if relations is None:
         relations = {}
+    if relation_arities is None:
+        relation_arities = {}
     if not isinstance(formula, dict) or len(formula) != 1:
         raise ValueError("predicate formula nodes must contain exactly one operator")
     operator, value = next(iter(formula.items()))
@@ -185,10 +204,14 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
             return individuals[0] in predicates.get(predicate, set())
         if predicate in predicates:
             raise ValueError("unary predicate requires exactly one argument")
-        extension = relations.get(predicate, set())
-        if extension and len(individuals) != len(next(iter(extension))):
+        if predicate not in relations:
+            return False
+        declared_arity = relation_arities.get(predicate)
+        if declared_arity is None:
+            raise ValueError("empty relation requires an explicit relation_arities entry before use")
+        if len(individuals) != declared_arity:
             raise ValueError("relation atom arity does not match its declared extension")
-        return individuals in extension
+        return individuals in relations[predicate]
     if operator in ("equals", "not_equals"):
         if (not isinstance(value, list) or len(value) != 2
                 or any(not isinstance(term, str) for term in value)):
@@ -203,17 +226,17 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
             raise ValueError("false operator must be true")
         return False
     if operator == "not":
-        return not _predicate_formula_value(value, predicates, domain, environment, relations)
+        return not _predicate_formula_value(value, predicates, domain, environment, relations, relation_arities)
     if operator in ("and", "or"):
         if not isinstance(value, list) or not value:
             raise ValueError(f"{operator} requires a non-empty formula list")
-        results = [_predicate_formula_value(item, predicates, domain, environment, relations) for item in value]
+        results = [_predicate_formula_value(item, predicates, domain, environment, relations, relation_arities) for item in value]
         return all(results) if operator == "and" else any(results)
     if operator == "implies":
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError("implies requires exactly two formulas")
-        left = _predicate_formula_value(value[0], predicates, domain, environment, relations)
-        right = _predicate_formula_value(value[1], predicates, domain, environment, relations)
+        left = _predicate_formula_value(value[0], predicates, domain, environment, relations, relation_arities)
+        right = _predicate_formula_value(value[1], predicates, domain, environment, relations, relation_arities)
         return (not left) or right
     if operator in ("forall", "exists"):
         if not isinstance(value, dict) or not isinstance(value.get("var"), str) or not value["var"].isidentifier():
@@ -224,7 +247,7 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
         for individual in domain:
             nested = dict(environment)
             nested[variable] = individual
-            results.append(_predicate_formula_value(body, predicates, domain, nested, relations))
+            results.append(_predicate_formula_value(body, predicates, domain, nested, relations, relation_arities))
         return all(results) if operator == "forall" else any(results)
     raise ValueError("unsupported predicate logic operator")
 
@@ -237,18 +260,18 @@ def _predicate_entails(spec):
         raise ValueError("finite domain must contain between 1 and 8 individuals")
     if any(not isinstance(item, str) or not item for item in domain) or len(set(domain)) != len(domain):
         raise ValueError("domain individuals must be unique non-empty strings")
-    predicates, relations = _predicate_interpretation(
-        spec.get("predicates"), spec.get("relations", {}), domain
+    predicates, relations, relation_arities = _predicate_interpretation(
+        spec.get("predicates"), spec.get("relations", {}), domain, spec.get("relation_arities", {})
     )
-    _predicate_relation_properties(spec.get("relation_properties", {}), relations, domain)
+    _predicate_relation_properties(spec.get("relation_properties", {}), relations, relation_arities, domain)
     premises = spec.get("premises")
     if not isinstance(premises, list) or not premises:
         raise ValueError("predicate_entailment requires non-empty premises")
     conclusion = spec.get("conclusion")
     if not isinstance(conclusion, dict):
         raise ValueError("predicate_entailment requires a formula conclusion")
-    if all(_predicate_formula_value(item, predicates, domain, {}, relations) for item in premises):
-        return _predicate_formula_value(conclusion, predicates, domain, {}, relations)
+    if all(_predicate_formula_value(item, predicates, domain, {}, relations, relation_arities) for item in premises):
+        return _predicate_formula_value(conclusion, predicates, domain, {}, relations, relation_arities)
     return True
 
 
@@ -414,14 +437,15 @@ def _verify_predicate_proof(expected, observed):
     if any(not isinstance(item, str) or not item for item in domain) or len(set(domain)) != len(domain):
         return False, "predicate proof domain must contain unique non-empty strings"
     try:
-        predicates, relations = _predicate_interpretation(
-            expected.get("predicates"), expected.get("relations", {}), domain
+        predicates, relations, relation_arities = _predicate_interpretation(
+            expected.get("predicates"), expected.get("relations", {}), domain,
+            expected.get("relation_arities", {})
         )
         relation_properties = _predicate_relation_properties(
-            expected.get("relation_properties", {}), relations, domain
+            expected.get("relation_properties", {}), relations, relation_arities, domain
         )
         for formula in [*expected["premises"], expected["conclusion"]]:
-            _predicate_formula_value(formula, predicates, domain, {}, relations)
+            _predicate_formula_value(formula, predicates, domain, {}, relations, relation_arities)
     except (ValueError, TypeError, KeyError) as error:
         return False, f"invalid predicate proof formula: {error}"
     if not isinstance(observed, dict) or not isinstance(observed.get("steps"), list) or not observed["steps"]:
@@ -458,7 +482,7 @@ def _verify_predicate_proof(expected, observed):
         if isinstance(pending_witness, str) and pending_witness not in current_domain:
             current_domain.append(pending_witness)
         try:
-            _predicate_formula_value(formula, predicates, current_domain, {}, relations)
+            _predicate_formula_value(formula, predicates, current_domain, {}, relations, relation_arities)
         except (ValueError, TypeError, KeyError) as error:
             return False, f"invalid formula in step {step_id}: {error}"
         rule, refs = step.get("rule"), step.get("from")
