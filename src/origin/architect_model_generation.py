@@ -238,6 +238,8 @@ def create_model_backed_revision_generation_pipeline(
         cases = candidate.get("validation_cases")
         if not isinstance(cases, list) or not cases:
             raise ValueError("candidate must declare validation cases")
+        if len(cases) > 20:
+            raise ValueError("candidate must not exceed 20 validation cases")
         matching = [
             item for item in cases
             if isinstance(item, Mapping) and normalize_language(item.get("language")) == language
