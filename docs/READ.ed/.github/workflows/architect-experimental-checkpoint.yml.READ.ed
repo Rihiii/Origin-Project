@@ -7,7 +7,7 @@
 1. CPU版PyTorchを導入し、監査・診断スクリプトのテストを実行。
 2. 合成ドラフトコーパスの出典・ライセンス・review_status・構造を監査。
 3. 会話単位で固定train / validation / test splitを作成。
-4. Byte-BPEをtrain splitだけで作り、PyTorch SFTを実行。
+4. Byte-BPEをtrain splitだけで作り、PyTorch SFTを実行（語彙上限1,024、モデル次元96、3層、6 epoch、train 4,096 / validation 1,024 / test 1,024）。
 5. Validation Lossの品質ゲートが更新を採用した場合だけ、Test splitの生成診断を実行。
 6. チェックポイントと監査・学習・生成レポートを14日間のArtifactとして保存。
 
