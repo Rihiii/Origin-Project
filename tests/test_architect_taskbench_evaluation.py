@@ -61,6 +61,33 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate prediction"):
             evaluate(self.tasks, predictions_path=predictions)
 
+    def test_missing_prediction_ids_are_rejected(self):
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text('{"id":"n","output":"3.14"}\\n', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "missing task IDs"):
+            evaluate(self.tasks, predictions_path=predictions)
+
+    def test_unknown_prediction_ids_are_rejected(self):
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text("\\n".join([
+            json.dumps({"id": task_id, "output": "unused"})
+            for task_id in ("n", "j", "x", "c")
+        ] + [json.dumps({"id": "not-a-task", "output": "extra"})]) + "\\n",
+            encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "unknown task IDs"):
+            evaluate(self.tasks, predictions_path=predictions)
+
+    def test_duplicate_task_ids_are_rejected(self):
+        duplicate_tasks = self.root / "duplicate-tasks.jsonl"
+        duplicate_tasks.write_text("\\n".join([
+            json.dumps(record("same", "exact_match", "yes", "yes")),
+            json.dumps(record("same", "exact_match", "yes", "yes")),
+        ]) + "\\n", encoding="utf-8")
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text('{"id":"same","output":"yes"}\\n', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate task id"):
+            evaluate(duplicate_tasks, predictions_path=predictions)
+
     def test_non_finite_numeric_candidate_fails(self):
         predictions = self.root / "predictions.jsonl"
         predictions.write_text('{"id":"n","output":"NaN"}\n', encoding="utf-8")
