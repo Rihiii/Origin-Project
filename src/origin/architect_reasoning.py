@@ -20,7 +20,7 @@ from .architect_project_analysis import analyze_architect_project, analyze_archi
 
 def _format_execution_feedback(result: Mapping[str, Any]) -> dict[str, Any]:
     """Turn trusted compiler/test output into bounded, actionable repair feedback."""
-    from .architect_lessons import classify_failure, diagnose_failure
+    from .architect_lessons import diagnose_failure
 
     status = str(result.get("status", "unknown"))
     stdout = result.get("stdout", "")
@@ -35,10 +35,6 @@ def _format_execution_feedback(result: Mapping[str, Any]) -> dict[str, Any]:
         "stdout:\n" + stdout_tail if stdout_tail else "",
         "stderr:\n" + stderr_tail if stderr_tail else "",
     ) if part)[:4200]
-    if status in {"sandbox_unavailable", "resource_limit_or_timeout", "timeout"}:
-        failure_class = "infrastructure_unavailable" if status == "sandbox_unavailable" else "performance_or_timeout"
-    else:
-        failure_class = classify_failure(diagnostic)
     diagnosis = diagnose_failure(diagnostic, status=status)
     failure_class = diagnosis["failure_class"]
     feedback = (

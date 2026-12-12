@@ -74,19 +74,22 @@ def diagnose_failure(diagnostic: str, *, status: str | None = None) -> dict[str,
     if status is not None and not isinstance(status, str):
         raise TypeError("status must be text or None")
     failure_class = classify_failure(diagnostic)
-    if status == "sandbox_unavailable":
+    infrastructure_failure = status in {"sandbox_unavailable", "evaluator_error"}
+    if infrastructure_failure:
         failure_class = "infrastructure_unavailable"
     elif status in {"timeout", "resource_limit_or_timeout"}:
         failure_class = "performance_or_timeout"
     lowered = diagnostic.casefold()
-    signals = [
-        token for token in (
-            "syntaxerror", "syntax error", "cannot find symbol", "undefined reference",
-            "typeerror", "incompatible types", "assertionerror", "assertion failed",
-            "expected", "actual", "indexerror", "segmentation fault", "timeout",
-            "timed out", "compiler", "unresolved external",
-        ) if token in lowered
-    ]
+    signals = []
+    if not infrastructure_failure:
+        signals = [
+            token for token in (
+                "syntaxerror", "syntax error", "cannot find symbol", "undefined reference",
+                "typeerror", "incompatible types", "assertionerror", "assertion failed",
+                "expected", "actual", "indexerror", "segmentation fault", "timeout",
+                "timed out", "compiler", "unresolved external",
+            ) if token in lowered
+        ]
     if status and status not in {"passed", "unknown"}:
         signals.insert(0, "status=" + status[:80])
     confidence = "medium" if len(signals) >= 2 else "low" if signals else "insufficient"
