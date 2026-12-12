@@ -14,3 +14,4 @@ logic_proof は限定された命題論理証明規則、仮定スコープ、im
 ## 制約
 構造監査は意味の正しさやコードの実行時動作を保証しない。人間レビュー必須、自動品質承認なし、本番デプロイ不可。
 relation_arities は関係名ごとに2〜4の整数を宣言でき、非空タプルの引数数との一致を検証する。空の関係外延で原子式を使う場合や relation_properties を宣言する場合は arity の明示が必要。relation_properties は二項関係に限定する。
+relation_inverses は逆順外延の完全一致、relation_compositions は二項関係合成の完全一致、relation_inclusions は同一arityの部分集合条件を検証する。未知の関係名、arity不一致、重複宣言、外延不整合を拒否する。
