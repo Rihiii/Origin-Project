@@ -332,6 +332,24 @@ def _verify_logic_proof(expected, observed):
             node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
             valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
                      and any(_logic_canonical(item) == _logic_canonical(formula) for item in node.values))
+        elif rule == "double_negation_elim" and len(sources) == 1:
+            source_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
+            formula_node = formula.body if isinstance(formula, ast.Expression) else formula
+            valid = (
+                isinstance(source_node, ast.UnaryOp) and isinstance(source_node.op, ast.Not)
+                and isinstance(source_node.operand, ast.UnaryOp)
+                and isinstance(source_node.operand.op, ast.Not)
+                and _logic_canonical(source_node.operand.operand) == _logic_canonical(formula_node)
+            )
+        elif rule == "double_negation_intro" and len(sources) == 1:
+            source_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
+            formula_node = formula.body if isinstance(formula, ast.Expression) else formula
+            valid = (
+                isinstance(formula_node, ast.UnaryOp) and isinstance(formula_node.op, ast.Not)
+                and isinstance(formula_node.operand, ast.UnaryOp)
+                and isinstance(formula_node.operand.op, ast.Not)
+                and _logic_canonical(formula_node.operand.operand) == _logic_canonical(source_node)
+            )
         elif rule in ("modus_ponens", "modus_tollens") and len(sources) == 2:
             for implication, companion in ((sources[0], sources[1]), (sources[1], sources[0])):
                 parts = _logic_implication_parts(implication)
