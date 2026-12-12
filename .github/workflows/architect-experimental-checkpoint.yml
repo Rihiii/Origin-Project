@@ -69,6 +69,7 @@ jobs:
             --epochs 6 \
             --batch-size 16 \
             --learning-rate 0.0003 \
+            --dropout 0.1 \
             --device cpu \
             --precision fp32 \
             --max-train-samples 16384 \
