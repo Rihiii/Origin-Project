@@ -1,0 +1,21 @@
+# READ.ed — origin-api/index.ts
+
+## 役割
+Supabase Edge Functions上でORIGIN APIキーの発行・検証・失効・利用状況確認を提供するTypeScript/Deno API。
+
+## 実装
+- 32バイトの暗号学的乱数からorg_live_キーを生成。
+- 生キーは発行時に一度だけ返し、DBにはSHA-256ハッシュとprefixのみ保存。
+- DB操作はservice_role専用PostgreSQL RPCを通す。
+- 管理者操作はORIGIN_ADMIN_KEYを定時間比較で検証。
+- 利用者はBearer APIキーで認証。
+- レート制限と利用回数はDB側で原子的に更新。
+- CORSはORIGIN_CORS_ORIGINSの完全一致Originのみ許可。
+- 秘密値や生APIキーをログへ出力しない。
+
+## エンドポイント
+GET /health、POST/GET /admin/v1/api-keys、POST /admin/v1/api-keys/revoke、GET /v1/usage。
+POST /v1/chat/completionsは推論未接続を明示する503。
+
+## 未対応
+Architect推論、会話履歴、長期メモリはまだ移植していない。
