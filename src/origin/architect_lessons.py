@@ -10,6 +10,7 @@ import json
 import os
 import re
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -190,6 +191,19 @@ class ArchitectLessonStore:
             # aggregation was introduced.
             lesson.setdefault("success_count", 1)
             lesson.setdefault("successful_approaches", [])
+            lesson.setdefault("verified_at", None)
+            if lesson["verified_at"] is not None:
+                if not isinstance(lesson["verified_at"], str):
+                    raise ValueError("invalid verification timestamp")
+                try:
+                    parsed_verified_at = datetime.fromisoformat(lesson["verified_at"])
+                except ValueError as error:
+                    raise ValueError("invalid verification timestamp") from error
+                if parsed_verified_at.tzinfo is None or parsed_verified_at.utcoffset() is None:
+                    raise ValueError("verification timestamp must include a timezone")
+            if not isinstance(lesson.get("repair_strategy"), str) or not lesson["repair_strategy"].strip() or len(lesson["repair_strategy"]) > MAX_TEXT:
+                raise ValueError("invalid repair strategy")
+
             if (
                 isinstance(lesson["success_count"], bool)
                 or not isinstance(lesson["success_count"], int)
@@ -236,6 +250,7 @@ class ArchitectLessonStore:
                 "status": "passed",
                 "return_code": evaluator_result.get("return_code"),
             },
+            "verified_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "verified": True,
         }
         lessons = self._read()
@@ -254,6 +269,7 @@ class ArchitectLessonStore:
                 approaches.append(approach)
                 existing["successful_approaches"] = approaches[-8:]
             existing["verification"] = lesson["verification"]
+            existing["verified_at"] = lesson["verified_at"]
         lessons = lessons[-MAX_LESSONS:]
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(prefix=f".{self.path.name}.", suffix=".tmp", dir=self.path.parent)
@@ -269,6 +285,63 @@ class ArchitectLessonStore:
                 os.unlink(temporary)
         return lesson
 
+
+    @staticmethod
+    def _contradictory_ids(lessons: list[dict[str, Any]]) -> tuple[set[str], list[dict[str, Any]]]:
+        groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        for item in lessons:
+            key = (item.get("language", ""), item.get("category", ""), item.get("failure_signature", ""))
+            groups.setdefault(key, []).append(item)
+        conflicted: set[str] = set()
+        conflicts = []
+        for key, entries in groups.items():
+            strategies = {entry.get("repair_strategy") for entry in entries}
+            if len(strategies) > 1:
+                ids = sorted(str(entry.get("id", "")) for entry in entries)
+                conflicted.update(ids)
+                conflicts.append({
+                    "language": key[0], "category": key[1],
+                    "failure_signature": key[2], "lesson_ids": ids,
+                    "strategies": sorted(str(value) for value in strategies),
+                    "status": "quarantined_until_reverified",
+                })
+        return conflicted, conflicts
+
+    def audit_knowledge(self, *, max_age_days: int = 90, now: datetime | None = None) -> dict[str, Any]:
+        """Report stale and contradictory lessons; never silently refresh evidence."""
+        if isinstance(max_age_days, bool) or not isinstance(max_age_days, int) or not 1 <= max_age_days <= 3650:
+            raise ValueError("max_age_days must be between 1 and 3650")
+        current = now or datetime.now(timezone.utc)
+        if not isinstance(current, datetime) or current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now must be a timezone-aware datetime")
+        current = current.astimezone(timezone.utc)
+        lessons = self._read()
+        stale = []
+        for item in lessons:
+            verified_at = item.get("verified_at")
+            is_stale = verified_at is None
+            if verified_at is not None:
+                timestamp = datetime.fromisoformat(verified_at).astimezone(timezone.utc)
+                age = current - timestamp
+                is_stale = age > timedelta(days=max_age_days) or age < timedelta(0)
+            if is_stale:
+                stale.append({
+                    "lesson_id": item.get("id", ""),
+                    "language": item.get("language", ""),
+                    "failure_class": item.get("failure_class", ""),
+                    "reason": "missing_verification_timestamp" if verified_at is None else "verification_expired_or_future",
+                })
+        quarantined, conflicts = self._contradictory_ids(lessons)
+        return {
+            "total_lessons": len(lessons),
+            "fresh_lessons": len(lessons) - len(stale),
+            "stale_lessons": stale,
+            "contradictions": conflicts,
+            "quarantined_lesson_ids": sorted(quarantined),
+            "max_age_days": max_age_days,
+            "checked_at": current.isoformat(timespec="seconds"),
+        }
+
     def retrieve_for_task(
         self, *, language: str, category: str, limit: int = 5
     ) -> list[dict[str, Any]]:
@@ -281,9 +354,13 @@ class ArchitectLessonStore:
             raise ValueError("limit must be between 1 and 10")
         language = _text(language, "language").lower()
         category = _text(category, "category").lower()
+        all_lessons = self._read()
+        quarantined, _ = self._contradictory_ids(all_lessons)
         lessons = [
-            item for item in self._read()
-            if item.get("verified") is True and item.get("language") == language
+            item for item in all_lessons
+            if item.get("verified") is True
+            and item.get("language") == language
+            and item.get("id", "") not in quarantined
         ]
         lessons.sort(key=lambda item: (
             item.get("category") != category,
@@ -316,11 +393,14 @@ class ArchitectLessonStore:
             raise ValueError("limit must be between 1 and 10")
         language = _text(language, "language").lower()
         category = _text(category, "category").lower()
+        all_lessons = self._read()
+        quarantined, _ = self._contradictory_ids(all_lessons)
         source_lessons = [
-            item for item in self._read()
+            item for item in all_lessons
             if item.get("verified") is True
             and item.get("language") != language
             and item.get("failure_class") in _TRANSFER_PRINCIPLES
+            and item.get("id", "") not in quarantined
         ]
         source_lessons.sort(key=lambda item: (
             item.get("category") != category,

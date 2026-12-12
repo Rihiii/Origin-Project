@@ -128,6 +128,46 @@ class ArchitectLessonStoreTests(unittest.TestCase):
                 language="java", category="fundamentals"
             ), [])
 
+
+    def test_stale_legacy_lesson_is_reported_without_refreshing_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lessons.json"
+            store = ArchitectLessonStore(path)
+            store.add_verified_lesson(
+                language="python", category="fundamentals",
+                diagnostic="AssertionError: expected 4 actual 5",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+                approach="boundary checks",
+            )
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["lessons"][0].pop("verified_at")
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            audit = store.audit_knowledge()
+            self.assertEqual(len(audit["stale_lessons"]), 1)
+            self.assertEqual(audit["stale_lessons"][0]["reason"], "missing_verification_timestamp")
+            self.assertEqual(len(store.retrieve_for_task(language="python", category="fundamentals")), 1)
+
+    def test_contradictory_lessons_are_quarantined_from_retrieval(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lessons.json"
+            store = ArchitectLessonStore(path)
+            store.add_verified_lesson(
+                language="python", category="fundamentals",
+                diagnostic="AssertionError: expected 4 actual 5",
+                evaluator_result={"passed": True, "status": "passed", "return_code": 0},
+                approach="boundary checks",
+            )
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            duplicate = dict(payload["lessons"][0])
+            duplicate["repair_strategy"] = "Conflicting repair strategy"
+            payload["lessons"].append(duplicate)
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            audit = store.audit_knowledge()
+            self.assertEqual(len(audit["contradictions"]), 1)
+            self.assertEqual(audit["contradictions"][0]["status"], "quarantined_until_reverified")
+            self.assertEqual(store.retrieve_for_task(language="python", category="fundamentals"), [])
+            self.assertEqual(store.retrieve_transfer_hints_for_task(language="java", category="fundamentals"), [])
+
     def test_cross_language_hints_are_explicitly_unverified_for_target(self):
         with tempfile.TemporaryDirectory() as directory:
             store = ArchitectLessonStore(Path(directory) / "lessons.json")
