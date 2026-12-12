@@ -60,6 +60,75 @@ def _validate_candidates(candidates: list[Mapping[str, Any]]) -> None:
             case_keys.add(key)
 
 
+def create_principle_revision_candidate_provider(
+    lesson_store: Any,
+    principle_review_store: Any,
+    *,
+    max_challenges: int = 8,
+    max_candidates: int = 8,
+) -> Callable[[Mapping[str, Any], Mapping[str, Any]], list[dict[str, Any]]]:
+    """Discover bounded revision candidates from challenged, evidence-backed principles.
+
+    Only challenges whose review decision is exactly challenged can produce
+    candidates. The provider forwards conditional, unverified proposals and
+    never infers a correction from the counterexample.
+    """
+    if not callable(getattr(lesson_store, "propose_principle_challenges", None)):
+        raise TypeError("lesson_store must provide propose_principle_challenges")
+    if not callable(getattr(principle_review_store, "assess", None)):
+        raise TypeError("principle_review_store must provide assess")
+    if not callable(getattr(principle_review_store, "propose_principle_revisions", None)):
+        raise TypeError("principle_review_store must provide propose_principle_revisions")
+    for name, value, upper in (
+        ("max_challenges", max_challenges, 50),
+        ("max_candidates", max_candidates, 8),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= upper:
+            raise ValueError(f"{name} must be between 1 and {upper}")
+
+    def provide(
+        task: Mapping[str, Any], reasoning_result: Mapping[str, Any]
+    ) -> list[dict[str, Any]]:
+        if not isinstance(task, Mapping) or not isinstance(reasoning_result, Mapping):
+            raise TypeError("task and reasoning_result must be mappings")
+        challenges = lesson_store.propose_principle_challenges(max_tasks=max_challenges)
+        if not isinstance(challenges, list):
+            raise TypeError("lesson_store challenge provider must return a list")
+        candidates: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for challenge in challenges[:max_challenges]:
+            if not isinstance(challenge, Mapping):
+                raise ValueError("principle challenge must be a mapping")
+            challenge_id = challenge.get("challenge_id")
+            if not isinstance(challenge_id, str) or not challenge_id.strip():
+                raise ValueError("principle challenge requires a non-empty challenge_id")
+            assessment = principle_review_store.assess(challenge_id)
+            if not isinstance(assessment, Mapping):
+                raise ValueError("principle review assessment must be a mapping")
+            if assessment.get("decision") != "challenged":
+                continue
+            proposals = principle_review_store.propose_principle_revisions(challenge_id)
+            if not isinstance(proposals, list):
+                raise ValueError("revision proposal store must return a list")
+            for proposal in proposals:
+                if not isinstance(proposal, Mapping):
+                    raise ValueError("revision proposal must be a mapping")
+                candidate = dict(proposal)
+                candidate_id = candidate.get("candidate_id")
+                if not isinstance(candidate_id, str) or not candidate_id.strip():
+                    raise ValueError("revision proposal requires a candidate_id")
+                if candidate_id in seen:
+                    continue
+                _validate_candidates([candidate])
+                seen.add(candidate_id)
+                candidates.append(candidate)
+                if len(candidates) >= max_candidates:
+                    return candidates
+        return candidates
+
+    return provide
+
+
 def run_principle_revision_verification(
     candidates: list[Mapping[str, Any]],
     evaluators: Mapping[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]]],
