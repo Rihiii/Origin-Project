@@ -2,6 +2,7 @@
 import unittest
 
 from src.origin.architect_hypothesis_planning import (
+    decide_hypothesis_investigation_next_step,
     evaluate_discriminating_check_results,
     plan_discriminating_checks,
 )
@@ -9,7 +10,7 @@ from src.origin.architect_hypothesis_planning import (
 
 class ArchitectHypothesisPlanningTests(unittest.TestCase):
     def setUp(self):
-        self.analysis = {"hypotheses": [
+        self.analysis = {"format": "origin-architect-failure-analysis", "hypotheses": [
             {"hypothesis_id": "h1"}, {"hypothesis_id": "h2"}, {"hypothesis_id": "h3"}
         ]}
         self.checks = [
@@ -91,6 +92,56 @@ class ArchitectHypothesisPlanningTests(unittest.TestCase):
         ])
         self.assertEqual(result["result_summary"]["inconclusive_checks"], 1)
         self.assertEqual(result["evaluation_state"], "insufficient_evidence")
+
+    def test_rejects_unrecognized_actual_outcome_instead_of_treating_typo_as_counterexample(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        with self.assertRaisesRegex(ValueError, "match a predicted outcome"):
+            evaluate_discriminating_check_results(self.analysis, plan, [
+                {"check_id": "cheap", "actual_outcome": "pas", "evidence_ref": "r1"}
+            ])
+
+    def test_decision_continues_when_planned_checks_remain(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        evaluation = evaluate_discriminating_check_results(self.analysis, plan, [])
+        decision = decide_hypothesis_investigation_next_step(self.analysis, plan, evaluation)
+        self.assertEqual(decision["decision"], "continue_investigation")
+        self.assertFalse(decision["cause_proven"])
+        self.assertFalse(decision["repair_authorized"])
+
+    def test_decision_requests_replanning_after_weak_reported_results(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        results = [
+            {"check_id": item["check_id"], "actual_outcome": "inconclusive", "evidence_ref": f"r-{item['check_id']}"}
+            for item in plan["selected_checks"]
+        ]
+        evaluation = evaluate_discriminating_check_results(self.analysis, plan, results)
+        decision = decide_hypothesis_investigation_next_step(self.analysis, plan, evaluation)
+        self.assertEqual(decision["decision"], "replan_required")
+        self.assertFalse(decision["execution_authorized"])
+
+    def test_decision_keeps_caller_reported_evidence_provisional(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        results = [
+            {"check_id": item["check_id"], "actual_outcome": next(iter(item["expected_outcomes"].values())),
+             "evidence_ref": f"r-{item['check_id']}"}
+            for item in plan["selected_checks"]
+        ]
+        evaluation = evaluate_discriminating_check_results(self.analysis, plan, results)
+        decision = decide_hypothesis_investigation_next_step(
+            self.analysis, plan, evaluation, minimum_support=1, minimum_margin=0, minimum_pair_coverage=0
+        )
+        self.assertEqual(decision["decision"], "provisional_candidate_for_human_review")
+        self.assertTrue(decision["human_review_required"])
+        self.assertFalse(decision["cause_proven"])
+        self.assertFalse(decision["repair_authorized"])
+
+    def test_decision_rejects_invalid_thresholds(self):
+        plan = plan_discriminating_checks(self.analysis, self.checks)
+        evaluation = evaluate_discriminating_check_results(self.analysis, plan, [])
+        with self.assertRaisesRegex(ValueError, "minimum_support"):
+            decide_hypothesis_investigation_next_step(self.analysis, plan, evaluation, minimum_support=0)
+        with self.assertRaisesRegex(ValueError, "minimum_pair_coverage"):
+            decide_hypothesis_investigation_next_step(self.analysis, plan, evaluation, minimum_pair_coverage=float("nan"))
 
     def test_result_requires_valid_plan(self):
         with self.assertRaisesRegex(ValueError, "plan_only"):

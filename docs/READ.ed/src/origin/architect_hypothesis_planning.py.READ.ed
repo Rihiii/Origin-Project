@@ -1,26 +1,22 @@
 # READ.ed — src/origin/architect_hypothesis_planning.py
 
 ## 役割
-Architectの複数の原因仮説を区別する検証計画を作り、呼び出し元から報告された結果を予測と照合する純粋関数群です。
+Architectの複数仮説を区別する検証計画を作り、報告結果を予測と照合し、次の調査方針を提案します。
 
 ## 主な機能
-- `plan_discriminating_checks(analysis, candidate_checks, max_plan_size=5)` は仮説間の全ペアを対象に、識別ペア数と推定コストから貪欲に検証計画を作ります。
-- 同じ情報量/コストの場合はチェックIDで決定的に順序を固定します。
-- `evaluate_discriminating_check_results(analysis, plan, check_results)` は計画に含まれるチェックの報告結果を期待結果と照合し、支持・反証・不確実を集計します。
-- 未報告チェック、予測一致・不一致数、不確実なチェック数を明示します。
-- 未知の仮説・チェック参照、重複ID、不正コスト、過大入力を拒否します。
-
-## 入力・出力
-仮説分析、候補チェック、実行結果の報告を受け取り、選択チェック、識別網羅率、仮説順位、結果集計を返します。
+- `plan_discriminating_checks` は仮説ペアの識別数と推定コストから、決定的な検証計画を作成します。
+- `evaluate_discriminating_check_results` は報告結果を期待値と照合し、仮説ごとの支持・反証を集計します。
+- 実測結果は期待結果のいずれか、または明示的な不確実状態に限定し、タイプミスを反証として誤計上しません。
+- `decide_hypothesis_investigation_next_step` は未報告チェック、支持数、仮説間スコア差、ペア網羅率から、調査継続・再計画・人間レビュー候補を提案します。
 
 ## 安全境界
-- 候補チェック、推定コスト、実行結果は呼び出し元の申告値であり、認証済み評価情報ではありません。
-- 実際のテスト実行、修復認可、原因確定、知識昇格は行いません。
-- 出力は常にexecution_authorized=false、cause_proven=false、repair_authorized=falseです。
-- 実行結果は別の信頼されたホスト評価器から取得し、出所を検証する必要があります。
+- 推定コスト、期待値、実測結果は呼び出し元の申告であり、真正性を認証しません。
+- 人間レビュー候補は確定判定ではありません。
+- 原因確定、修復認可、検証実行、知識昇格は行いません。cause_proven=false、repair_authorized=false、execution_authorized=falseを維持します。
+- 信頼されたホスト評価器による独立検証が別途必要です。
 
 ## 制限
-候補チェックの品質に依存します。貪欲法は決定的な近似選択であり、大域最適解を保証しません。予測結果の照合は、結果の真正性を証明しません。
+チェックの品質と報告内容に依存します。貪欲法は大域最適性を保証せず、スコアは証拠の真正性や因果関係を証明しません。
 
 ## テスト
 `python -m unittest tests.test_architect_hypothesis_planning -v`

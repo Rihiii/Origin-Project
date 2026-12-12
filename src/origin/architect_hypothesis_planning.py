@@ -196,9 +196,12 @@ def evaluate_discriminating_check_results(
         if not isinstance(evidence_ref, str) or not evidence_ref.strip() or len(evidence_ref) > 160:
             raise ValueError("evidence_ref must be non-empty text up to 160 characters")
         expected = expected_by_check[check_id]
-        if actual.strip().casefold() in {"unknown", "inconclusive", "not_run", "error"}:
+        normalized_actual = actual.strip()
+        if normalized_actual.casefold() in {"unknown", "inconclusive", "not_run", "error"}:
             inconclusive += 1
             continue
+        if normalized_actual not in set(expected.values()):
+            raise ValueError("actual_outcome must match a predicted outcome or an inconclusive token")
         for hypothesis_id, predicted in expected.items():
             if hypothesis_id not in hypothesis_ids:
                 raise ValueError("planned check references unknown hypothesis")
@@ -225,6 +228,126 @@ def evaluate_discriminating_check_results(
         },
         "cause_proven": False,
         "repair_authorized": False,
+        "evidence_authority": "caller_reported_results_not_authenticated",
+        "human_review_required": True,
+    }
+
+
+
+def decide_hypothesis_investigation_next_step(
+    analysis: Mapping[str, Any],
+    plan: Mapping[str, Any],
+    evaluation: Mapping[str, Any],
+    *,
+    minimum_support: int = 2,
+    minimum_margin: int = 1,
+    minimum_pair_coverage: float = 0.75,
+) -> dict[str, Any]:
+    """Recommend whether to continue, replan, or request human review.
+
+    Evidence remains caller-reported and unauthenticated. No check is run,
+    no cause is proven, and no repair is authorized.
+    """
+    hypothesis_ids = _validated_hypothesis_ids(analysis)
+    if not isinstance(plan, Mapping) or plan.get("planning_state") != "plan_only":
+        raise ValueError("plan must be a generated plan_only result")
+    if not isinstance(evaluation, Mapping) or evaluation.get("format") != "origin-architect-hypothesis-evaluation":
+        raise ValueError("evaluation must be an Architect hypothesis evaluation")
+    if isinstance(minimum_support, bool) or not isinstance(minimum_support, int) or not 1 <= minimum_support <= 10:
+        raise ValueError("minimum_support must be between 1 and 10")
+    if isinstance(minimum_margin, bool) or not isinstance(minimum_margin, int) or not 0 <= minimum_margin <= 10:
+        raise ValueError("minimum_margin must be between 0 and 10")
+    if isinstance(minimum_pair_coverage, bool) or not isinstance(minimum_pair_coverage, (int, float)):
+        raise ValueError("minimum_pair_coverage must be between 0 and 1")
+    try:
+        coverage_threshold = float(minimum_pair_coverage)
+    except (OverflowError, ValueError):
+        raise ValueError("minimum_pair_coverage must be between 0 and 1") from None
+    if not math.isfinite(coverage_threshold) or not 0 <= coverage_threshold <= 1:
+        raise ValueError("minimum_pair_coverage must be between 0 and 1")
+
+    ranked = evaluation.get("ranked_hypotheses")
+    if not isinstance(ranked, list) or len(ranked) != len(hypothesis_ids):
+        raise ValueError("evaluation must rank every known hypothesis exactly once")
+    if any(not isinstance(row, Mapping) for row in ranked):
+        raise ValueError("evaluation must rank every known hypothesis exactly once")
+    ranked_ids = [row.get("hypothesis_id") for row in ranked]
+    if set(ranked_ids) != set(hypothesis_ids) or len(set(ranked_ids)) != len(ranked_ids):
+        raise ValueError("evaluation must rank every known hypothesis exactly once")
+
+    selected = plan.get("selected_checks")
+    if not isinstance(selected, list):
+        raise ValueError("plan selected_checks must be a list")
+    summary = evaluation.get("result_summary", {})
+    if not isinstance(summary, Mapping):
+        raise ValueError("evaluation result_summary must be a mapping")
+    planned_count = len(selected)
+    reported_count = summary.get("checks_reported")
+    if isinstance(reported_count, bool) or not isinstance(reported_count, int) or not 0 <= reported_count <= planned_count:
+        raise ValueError("checks_reported must be within the planned check count")
+    unreported = summary.get("not_reported_check_ids")
+    if not isinstance(unreported, list) or len(unreported) != planned_count - reported_count:
+        raise ValueError("not_reported_check_ids must match reported check count")
+
+    coverage = plan.get("pair_coverage", 0.0)
+    if isinstance(coverage, bool) or not isinstance(coverage, (int, float)):
+        raise ValueError("plan pair_coverage must be between 0 and 1")
+    try:
+        coverage = float(coverage)
+    except (OverflowError, ValueError):
+        raise ValueError("plan pair_coverage must be between 0 and 1") from None
+    if not math.isfinite(coverage) or not 0 <= coverage <= 1:
+        raise ValueError("plan pair_coverage must be between 0 and 1")
+
+    ordered = sorted(
+        ranked,
+        key=lambda row: (
+            -row.get("score", 0),
+            -row.get("support_count", 0),
+            row.get("hypothesis_id", ""),
+        ),
+    )
+    leader = ordered[0]
+    runner_up_score = ordered[1].get("score", 0) if len(ordered) > 1 else 0
+    support = leader.get("support_count", 0)
+    leader_score = leader.get("score", 0)
+    if (
+        isinstance(support, bool) or not isinstance(support, int) or support < 0
+        or isinstance(leader_score, bool) or not isinstance(leader_score, int)
+        or isinstance(runner_up_score, bool) or not isinstance(runner_up_score, int)
+    ):
+        raise ValueError("evaluation scores and counts must be integers with non-negative counts")
+    margin = leader_score - runner_up_score
+    if margin < 0:
+        raise ValueError("evaluation ranking is not ordered by score")
+
+    sufficient = (
+        support >= minimum_support
+        and margin >= minimum_margin
+        and coverage >= coverage_threshold
+    )
+    if sufficient:
+        decision = "provisional_candidate_for_human_review"
+        reason = "caller_reported_evidence_meets_thresholds_but_is_not_authenticated"
+    elif unreported:
+        decision = "continue_investigation"
+        reason = "planned_checks_remain_unreported"
+    else:
+        decision = "replan_required"
+        reason = "reported_checks_do_not_meet_review_thresholds"
+
+    return {
+        "decision": decision,
+        "reason": reason,
+        "leading_hypothesis_id": leader.get("hypothesis_id"),
+        "leading_support_count": support,
+        "leading_score_margin": margin,
+        "pair_coverage": round(coverage, 6),
+        "checks_reported": reported_count,
+        "checks_planned": planned_count,
+        "cause_proven": False,
+        "repair_authorized": False,
+        "execution_authorized": False,
         "evidence_authority": "caller_reported_results_not_authenticated",
         "human_review_required": True,
     }
