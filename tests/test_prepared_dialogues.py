@@ -56,7 +56,7 @@ class PreparedDialogueTests(unittest.TestCase):
                     })
             source = root / "topics.jsonl"
             source.write_text(
-                "".join(json.dumps(item, ensure_ascii=False) + "\\n" for item in rows),
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in rows),
                 encoding="utf-8",
             )
             output = root / "splits"
