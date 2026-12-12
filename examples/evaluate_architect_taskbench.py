@@ -335,6 +335,12 @@ def _predicate_entails(spec):
         spec.get("predicates"), spec.get("relations", {}), domain, spec.get("relation_arities", {})
     )
     _predicate_relation_properties(spec.get("relation_properties", {}), relations, relation_arities, domain)
+    _predicate_relation_operations(
+        spec.get("relation_inverses", {}),
+        spec.get("relation_compositions", []),
+        spec.get("relation_inclusions", []),
+        relations, relation_arities
+    )
     premises = spec.get("premises")
     if not isinstance(premises, list) or not premises:
         raise ValueError("predicate_entailment requires non-empty premises")
