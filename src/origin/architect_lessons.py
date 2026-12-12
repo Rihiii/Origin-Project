@@ -155,8 +155,9 @@ class ArchitectLessonStore:
             if (
                 isinstance(lesson["success_count"], bool)
                 or not isinstance(lesson["success_count"], int)
-                or lesson["success_count"] < 1
+                or not 1 <= lesson["success_count"] <= 100000
                 or not isinstance(lesson["successful_approaches"], list)
+                or len(lesson["successful_approaches"]) > 8
                 or any(
                     not isinstance(item, str) or not item.strip() or len(item) > 160
                     for item in lesson["successful_approaches"]

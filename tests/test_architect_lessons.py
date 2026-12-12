@@ -88,6 +88,22 @@ class ArchitectLessonStoreTests(unittest.TestCase):
             )
             self.assertEqual(found[0]["verification"]["status"], "passed")
 
+    def test_store_rejects_malformed_approach_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lessons.json"
+            store = ArchitectLessonStore(path)
+            store.add_verified_lesson(
+                language="python", category="fundamentals",
+                diagnostic="SyntaxError: invalid syntax",
+                evaluator_result={"passed": True, "status": "passed"},
+                approach="direct",
+            )
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["lessons"][0]["success_count"] = 100001
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid success history"):
+                store.retrieve_for_task(language="python", category="fundamentals")
+
     def test_task_retrieval_prefers_exact_category_and_only_verified_lessons(self):
         with tempfile.TemporaryDirectory() as directory:
             store = ArchitectLessonStore(Path(directory) / "lessons.json")

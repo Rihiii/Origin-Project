@@ -327,18 +327,6 @@ def create_reasoning_architect_handler(
                 evidence.append(f"duration_seconds={result.get('duration_seconds')}")
             if not passed:
                 last_failure_diagnostic = feedback_data["diagnostic"][:1200]
-            elif lesson_store is not None and passed and status == "passed" and last_failure_diagnostic:
-                lesson_store.add_verified_lesson(
-                    language=language_id,
-                    category=normalized["category"],
-                    diagnostic=last_failure_diagnostic,
-                    evaluator_result={
-                        "passed": True, "status": status,
-                        "return_code": result.get("return_code"),
-                    },
-                    approach=str(candidate.get("approach", "unspecified")),
-                )
-                last_failure_diagnostic = ""
             retryable = status not in {
                 "sandbox_unavailable", "resource_limit_or_timeout", "timeout",
                 "evaluator_error",
@@ -386,6 +374,26 @@ def create_reasoning_architect_handler(
             normalized["prompt"],
             context={"history": history[-8:], "language": language_id},
         )
+        # Persist the selected passing approach only after the full candidate
+        # comparison has chosen the accepted result. This also handles the case
+        # where a failing candidate appears after a passing candidate.
+        if (
+            lesson_store is not None
+            and result["status"] == "accepted"
+            and result["evaluation"].get("status") == "passed"
+            and last_failure_diagnostic
+        ):
+            lesson_store.add_verified_lesson(
+                language=language_id,
+                category=normalized["category"],
+                diagnostic=last_failure_diagnostic,
+                evaluator_result={
+                    "passed": True,
+                    "status": "passed",
+                    "return_code": result["evaluation"].get("return_code"),
+                },
+                approach=result["selected_candidate"]["approach"],
+            )
         try:
             source_files = parse_json_object(result["answer"], "selected Architect candidate")
             final_files = validate_polyglot_project(

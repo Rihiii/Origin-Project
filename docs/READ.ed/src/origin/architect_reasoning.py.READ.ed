@@ -43,3 +43,7 @@ API: create_reasoning_architect_handler(model, tokenizer, task_provider, ...) �
 - 同じ診断パターンの過去の成功回数・成功アプローチをPlannerと修復フィードバックに提示します。
 - statusがpassed以外の結果は、passedフラグだけで検証済みLessonへ登録しません。
 - 過去の成功方針は参考情報であり、現タスクの正しさを保証しません。
+
+
+- LessonStoreへの記録は、候補比較完了後に最終採用候補のapproachを用いて行います。個別候補の処理順に依存しません。
+- evaluatorのstatusが厳密にpassedである場合のみ、検証済み修復知識として保存します。
