@@ -201,12 +201,12 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                               '{"entailed":true,"counterexample":null}')),
             json.dumps(record("affirm", "logic_entailment",
                               {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
-                              '{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}')),
+                              '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')),
         ]) + "\n", encoding="utf-8")
         predictions = self.root / "logic-predictions.jsonl"
         predictions.write_text("\n".join([
             json.dumps({"id":"mp","output":'{"entailed":true,"counterexample":null}'}),
-            json.dumps({"id":"affirm","output":'{"entailed":false,"counterexample":{"domain":["A","B"],"predicates":{"student":["A"]}}}'}),
+            json.dumps({"id":"affirm","output":'{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}),
         ]) + "\n", encoding="utf-8")
         result = evaluate(tasks, predictions_path=predictions)
         self.assertEqual(result["passed"], 2)
