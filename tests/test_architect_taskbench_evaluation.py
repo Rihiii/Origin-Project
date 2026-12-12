@@ -756,6 +756,66 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(result["failed"], 1 - should_pass)
 
 
+    def test_predicate_proof_supports_negation_and_contradiction_rules(self):
+        atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
+        not_a = {"not": atom_a}
+        not_not_a = {"not": not_a}
+        implication = {"implies": [atom_a, atom_b]}
+        not_b = {"not": atom_b}
+        cases = [
+            ("predicate-double-negation-intro",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a], "conclusion": not_not_a},
+             {"steps": [
+                 {"id": "p", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "nn", "formula": not_not_a, "rule": "double_negation_intro", "from": ["p"]},
+             ]}, 1),
+            ("predicate-double-negation-elim",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [not_not_a], "conclusion": atom_a},
+             {"steps": [
+                 {"id": "nn", "formula": not_not_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "p", "formula": atom_a, "rule": "double_negation_elim", "from": ["nn"]},
+             ]}, 1),
+            ("predicate-modus-tollens",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [implication, not_b], "conclusion": not_a},
+             {"steps": [
+                 {"id": "i", "formula": implication, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "nb", "formula": not_b, "rule": "premise", "premise_index": 1, "from": []},
+                 {"id": "na", "formula": not_a, "rule": "modus_tollens", "from": ["i", "nb"]},
+             ]}, 1),
+            ("predicate-proof-by-contradiction",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a], "conclusion": atom_a},
+             {"steps": [
+                 {"id": "p", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "assume-not-a", "formula": not_a, "rule": "assumption", "scope": "not-a", "from": []},
+                 {"id": "false", "formula": {"false": True}, "rule": "contradiction", "from": ["p", "assume-not-a"]},
+                 {"id": "result", "formula": atom_a, "rule": "proof_by_contradiction",
+                  "discharge": "not-a", "from": ["false"]},
+             ]}, 1),
+            ("predicate-contradiction-wrong-pair",
+             {"domain": ["a", "b"], "predicates": {"Human": ["a", "b"]},
+              "premises": [atom_a, atom_b], "conclusion": {"false": True}},
+             {"steps": [
+                 {"id": "a", "formula": atom_a, "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "b", "formula": atom_b, "rule": "premise", "premise_index": 1, "from": []},
+                 {"id": "false", "formula": {"false": True}, "rule": "contradiction", "from": ["a", "b"]},
+             ]}, 0),
+        ]
+        for task_id, expected, proof, should_pass in cases:
+            task = record(task_id, "predicate_proof", expected, json.dumps(proof))
+            path = self.root / f"{task_id}.jsonl"
+            path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+            pred = self.root / f"{task_id}-pred.jsonl"
+            pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
+            result = evaluate(path, predictions_path=pred)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
+
+
     def test_predicate_proof_supports_universal_intro_with_eigenvariable_checks(self):
         human_a = {"atom": {"predicate": "Human", "args": ["a"]}}
         human_x = {"atom": {"predicate": "Human", "args": ["x"]}}
