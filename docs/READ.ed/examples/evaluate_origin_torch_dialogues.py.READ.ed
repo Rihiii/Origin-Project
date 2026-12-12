@@ -11,6 +11,8 @@ Compare bounded deterministic greedy decoding and controlled stochastic sampling
 - Prompt/reference/generated text samples for both strategies and SHA-256 hashes.
 - Greedy and sampling settings are recorded separately.
 - A lightweight generation-collapse heuristic is calculated independently for each strategy.
+- Unicode character-level SequenceMatcher overlap against reference answers is reported as a surface-form diagnostic only.
+- The non-collapse field is explicitly not a claim that the checkpoint is usable or quality-approved.
 
 ## Interpretation and safety
 - The heuristic only catches obvious repetition; passing is not a semantic-quality or production approval.
