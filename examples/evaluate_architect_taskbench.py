@@ -197,6 +197,60 @@ def _predicate_substitute(formula, variable, individual):
     raise ValueError("unsupported predicate proof operator")
 
 
+
+def _predicate_generalize(formula, individual, variable):
+    """Replace an eigen-individual with a bound variable without variable capture."""
+    if not isinstance(formula, dict) or len(formula) != 1:
+        raise ValueError("predicate proof formula nodes must contain exactly one operator")
+    operator, value = next(iter(formula.items()))
+    if operator == "atom":
+        if not isinstance(value, dict) or not isinstance(value.get("args"), list):
+            raise ValueError("invalid predicate atom")
+        return {"atom": {**value, "args": [
+            variable if term == individual else term for term in value["args"]
+        ]}}
+    if operator == "not":
+        return {"not": _predicate_generalize(value, individual, variable)}
+    if operator in ("and", "or"):
+        if not isinstance(value, list):
+            raise ValueError(f"{operator} must contain a formula list")
+        return {operator: [_predicate_generalize(item, individual, variable) for item in value]}
+    if operator == "implies":
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("implies must contain two formulas")
+        return {"implies": [
+            _predicate_generalize(item, individual, variable) for item in value
+        ]}
+    if operator in ("forall", "exists"):
+        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
+            raise ValueError(f"{operator} requires a variable")
+        if value["var"] == variable:
+            raise ValueError("generalization would capture a bound variable")
+        return {operator: {
+            **value,
+            "formula": _predicate_generalize(value.get("formula"), individual, variable),
+        }}
+    raise ValueError("unsupported predicate proof operator")
+
+
+def _predicate_term_occurs(formula, term):
+    """Conservatively detect an eigen-individual anywhere in a premise."""
+    if not isinstance(formula, dict) or len(formula) != 1:
+        return False
+    operator, value = next(iter(formula.items()))
+    if operator == "atom":
+        return isinstance(value, dict) and term in value.get("args", [])
+    if operator == "not":
+        return _predicate_term_occurs(value, term)
+    if operator in ("and", "or"):
+        return isinstance(value, list) and any(_predicate_term_occurs(item, term) for item in value)
+    if operator == "implies":
+        return isinstance(value, list) and any(_predicate_term_occurs(item, term) for item in value)
+    if operator in ("forall", "exists"):
+        return isinstance(value, dict) and _predicate_term_occurs(value.get("formula"), term)
+    return False
+
+
 def _predicate_formula_key(formula):
     return json.dumps(formula, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
@@ -267,6 +321,21 @@ def _verify_predicate_proof(expected, observed):
                             valid = _predicate_formula_key(derived) == _predicate_formula_key(formula)
                         except ValueError:
                             valid = False
+        elif rule == "forall_intro" and len(refs) == 1:
+            source = known[refs[0]]
+            individual = step.get("individual")
+            variable = step.get("variable")
+            if (isinstance(individual, str) and individual in domain
+                    and isinstance(variable, str) and variable.isidentifier()
+                    and not any(_predicate_term_occurs(premise, individual) for premise in expected["premises"])
+                    and isinstance(formula, dict) and len(formula) == 1 and "forall" in formula):
+                quantifier = formula["forall"]
+                if isinstance(quantifier, dict) and quantifier.get("var") == variable:
+                    try:
+                        generalized = _predicate_generalize(source, individual, variable)
+                        valid = _predicate_formula_key({"forall": {"var": variable, "formula": generalized}}) == _predicate_formula_key(formula)
+                    except ValueError:
+                        valid = False
         elif rule == "exists_intro" and len(refs) == 1:
             source = known[refs[0]]
             if isinstance(formula, dict) and len(formula) == 1 and "exists" in formula:
