@@ -339,12 +339,12 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         tasks.write_text(json.dumps(record(
             "binary-entails", "predicate_entailment", expected,
             '{"entailed":true,"counterexample":null}'
-        )) + "\\n", encoding="utf-8")
+        )) + "\n", encoding="utf-8")
         predictions = self.root / "binary-relations-predictions.jsonl"
         predictions.write_text(json.dumps({
             "id": "binary-entails",
             "output": '{"entailed":true,"counterexample":null}'
-        }) + "\\n", encoding="utf-8")
+        }) + "\n", encoding="utf-8")
         result = evaluate(tasks, predictions_path=predictions)
         self.assertEqual(result["passed"], 1)
         self.assertEqual(result["failed"], 0)
@@ -367,21 +367,23 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     _predicate_entails(spec)
 
-    def test_predicate_proof_supports_binary_relation_atoms(self):
+    def test_predicate_proof_supports_binary_and_ternary_relation_atoms(self):
         from examples.evaluate_architect_taskbench import _verify_predicate_proof
-        relation = {"atom": {"predicate": "Likes", "args": ["A", "B"]}}
-        existential = {"exists": {"var": "y", "formula": {
-            "atom": {"predicate": "Likes", "args": ["A", "y"]}
+        binary = {"atom": {"predicate": "Likes", "args": ["A", "B"]}}
+        ternary = {"atom": {"predicate": "Between", "args": ["A", "B", "C"]}}
+        existential = {"exists": {"var": "z", "formula": {
+            "atom": {"predicate": "Between", "args": ["A", "B", "z"]}
         }}}
         expected = {
-            "domain": ["A", "B"], "predicates": {},
-            "relations": {"Likes": [["A", "B"]]},
-            "premises": [relation], "conclusion": existential,
+            "domain": ["A", "B", "C"], "predicates": {},
+            "relations": {"Likes": [["A", "B"]], "Between": [["A", "B", "C"]]},
+            "premises": [binary, ternary], "conclusion": existential,
         }
         proof = {"steps": [
-            {"id": "p", "formula": relation, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "p1", "formula": binary, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "p2", "formula": ternary, "rule": "premise", "premise_index": 1, "from": []},
             {"id": "e", "formula": existential, "rule": "exists_intro",
-             "individual": "B", "from": ["p"]},
+             "individual": "C", "from": ["p2"]},
         ]}
         self.assertTrue(_verify_predicate_proof(expected, proof)[0])
 
