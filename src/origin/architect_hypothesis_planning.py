@@ -365,6 +365,7 @@ def decide_hypothesis_investigation_next_step(
         "cause_proven": False,
         "repair_authorized": False,
         "execution_authorized": False,
-        "evidence_authority": "caller_reported_results_not_authenticated",
-        "human_review_required": True,
+        "evidence_authority": "trusted_host_verifier" if trusted_evidence_verified else "caller_reported_results_not_authenticated",
+        "human_review_required": not trusted_evidence_verified,
+        "trusted_evidence_verified": trusted_evidence_verified,
     }
