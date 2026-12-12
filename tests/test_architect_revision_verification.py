@@ -4,6 +4,7 @@ import unittest
 
 from src.origin.architect_revision_verification import (
     create_manifest_revision_task_materializer,
+    create_principle_revision_candidate_provider,
     create_revision_artifact_builder,
     create_revision_generation_pipeline,
     create_revision_specification_builder,
@@ -43,6 +44,67 @@ def adapter_result(status="supports", task_set="fixed"):
 
 
 class ArchitectRevisionVerificationTests(unittest.TestCase):
+    def test_candidate_provider_discovers_only_challenged_principles(self):
+        class Lessons:
+            def propose_principle_challenges(self, *, max_tasks):
+                self.limit = max_tasks
+                return [
+                    {"challenge_id": "challenge-supported"},
+                    {"challenge_id": "challenge-counterexample"},
+                ]
+
+        class Reviews:
+            def assess(self, challenge_id):
+                return {"decision": "challenged" if challenge_id.endswith("counterexample") else "supported_provisionally"}
+
+            def propose_principle_revisions(self, challenge_id):
+                item = candidate()
+                item["candidate_id"] = "revision-from-evidence"
+                item["challenge_id"] = challenge_id
+                return [item]
+
+        lessons, reviews = Lessons(), Reviews()
+        provider = create_principle_revision_candidate_provider(lessons, reviews)
+        result = provider({"id": "task"}, {"status": "accepted"})
+        self.assertEqual(lessons.limit, 8)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["challenge_id"], "challenge-counterexample")
+        self.assertFalse(result[0]["is_verified"])
+        self.assertFalse(result[0]["automatic_execution"])
+        self.assertFalse(result[0]["automatic_knowledge_promotion"])
+
+    def test_candidate_provider_bounds_candidates_and_rejects_invalid_proposals(self):
+        class Lessons:
+            def propose_principle_challenges(self, *, max_tasks):
+                return [{"challenge_id": "challenge"}]
+
+        class Reviews:
+            def assess(self, challenge_id):
+                return {"decision": "challenged"}
+
+            def propose_principle_revisions(self, challenge_id):
+                items = []
+                for index in range(4):
+                    item = candidate()
+                    item["candidate_id"] = f"revision-{index}"
+                    items.append(item)
+                return items
+
+        provider = create_principle_revision_candidate_provider(
+            Lessons(), Reviews(), max_candidates=2
+        )
+        self.assertEqual(len(provider({}, {})), 2)
+
+        class InvalidReviews(Reviews):
+            def propose_principle_revisions(self, challenge_id):
+                item = candidate()
+                item["automatic_execution"] = True
+                return [item]
+
+        invalid = create_principle_revision_candidate_provider(Lessons(), InvalidReviews())
+        with self.assertRaisesRegex(ValueError, "automatic execution"):
+            invalid({}, {})
+
     def test_two_configured_adapters_support_all_cases_provisionally(self):
         def host_a(_candidate, _case):
             return adapter_result()
