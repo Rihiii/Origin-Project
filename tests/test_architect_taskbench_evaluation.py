@@ -153,5 +153,44 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertEqual(report["scored_tasks"], 0)
 
 
+
+    def test_numeric_steps_checks_all_intermediate_values_and_final(self):
+        task = {"metadata":{"id":"steps","task_type":"math"},
+                "messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}],
+                "verification":{"method":"numeric_steps","expected":{
+                    "steps":[{"name":"a","value":20},{"name":"b","value":80}],"final":90}}}
+        task_path = self.root / "steps.jsonl"
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "steps-predictions.jsonl"
+        output = {"steps":{"a":20,"b":80},"final":90}
+        predictions.write_text(json.dumps({"id":"steps","output":json.dumps(output)}) + "\n", encoding="utf-8")
+        self.assertEqual(evaluate(task_path, predictions_path=predictions)["passed"], 1)
+
+    def test_numeric_steps_rejects_wrong_intermediate_even_when_final_is_correct(self):
+        task = {"metadata":{"id":"steps","task_type":"math"},
+                "messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}],
+                "verification":{"method":"numeric_steps","expected":{
+                    "steps":[{"name":"a","value":20},{"name":"b","value":80}],"final":90}}}
+        task_path = self.root / "steps.jsonl"
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "steps-predictions.jsonl"
+        output = {"steps":{"a":25,"b":80},"final":90}
+        predictions.write_text(json.dumps({"id":"steps","output":json.dumps(output)}) + "\n", encoding="utf-8")
+        result = evaluate(task_path, predictions_path=predictions)
+        self.assertEqual(result["failed"], 1)
+        self.assertIn("incorrect step: a", result["results"][0]["detail"])
+
+    def test_numeric_steps_rejects_non_finite_values(self):
+        task = {"metadata":{"id":"steps","task_type":"math"},
+                "messages":[{"role":"user","content":"q"},{"role":"assistant","content":"a"}],
+                "verification":{"method":"numeric_steps","expected":{
+                    "steps":[{"name":"a","value":1}],"final":2}}}
+        task_path = self.root / "steps.jsonl"
+        task_path.write_text(json.dumps(task) + "\n", encoding="utf-8")
+        predictions = self.root / "steps-predictions.jsonl"
+        output = {"steps":{"a":"NaN"},"final":2}
+        predictions.write_text(json.dumps({"id":"steps","output":json.dumps(output)}) + "\n", encoding="utf-8")
+        self.assertEqual(evaluate(task_path, predictions_path=predictions)["failed"], 1)
+
 if __name__ == "__main__":
     unittest.main()
