@@ -356,6 +356,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             {"Likes": [["A", "UNKNOWN"]]},
             {"Likes": [["A", "B", "A", "B", "A"]]},
             {"Likes": [["A", "B"], ["A", "B"]]},
+            {"Likes": [["A", "B"], ["A", "B", "A"]]},
         )
         for relations in malformed:
             with self.subTest(relations=relations):
@@ -366,6 +367,15 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 }
                 with self.assertRaises(ValueError):
                     _predicate_entails(spec)
+
+        wrong_arity = {
+            "domain": ["A", "B", "C"], "predicates": {},
+            "relations": {"Between": [["A", "B", "C"]]},
+            "premises": [{"atom": {"predicate": "Between", "args": ["A", "B"]}}],
+            "conclusion": {"atom": {"predicate": "Between", "args": ["A", "B"]}},
+        }
+        with self.assertRaises(ValueError):
+            _predicate_entails(wrong_arity)
 
     def test_predicate_proof_supports_binary_and_ternary_relation_atoms(self):
         from examples.evaluate_architect_taskbench import _verify_predicate_proof
