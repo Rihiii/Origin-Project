@@ -7,6 +7,7 @@ from pathlib import Path
 
 from examples.audit_architect_experimental_corpus import audit_corpus
 from examples.evaluate_origin_torch_dialogues import evaluate_checkpoint
+from examples.train_origin_torch_sft import _bounded_sample_stream
 
 
 class ExperimentalCorpusAuditTests(unittest.TestCase):
@@ -57,6 +58,19 @@ class ExperimentalCorpusAuditTests(unittest.TestCase):
             report = audit_corpus(path)
         self.assertFalse(report["ready_for_experimental_training"])
         self.assertTrue(any("duplicate_id" in item for item in report["errors"]))
+
+
+class BoundedTrainingSampleTests(unittest.TestCase):
+    def test_reservoir_sampling_is_bounded_and_reproducible(self):
+        first = _bounded_sample_stream((( [i], i) for i in range(1000)), 25, 42)
+        second = _bounded_sample_stream((( [i], i) for i in range(1000)), 25, 42)
+        self.assertEqual(len(first), 25)
+        self.assertEqual(first, second)
+        self.assertGreater(max(target for _, target in first), 100)
+
+    def test_non_positive_limit_is_rejected(self):
+        with self.assertRaises(ValueError):
+            _bounded_sample_stream(iter([([1], 1)]), 0, 42)
 
 
 class ExperimentalGenerationDiagnosticTests(unittest.TestCase):
