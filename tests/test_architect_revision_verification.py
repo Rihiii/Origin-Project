@@ -590,5 +590,80 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
         self.assertEqual(report["verification"]["evaluation_count"], 0)
 
 
+    def test_feedback_iterations_revise_only_after_counterexamples(self):
+        parent = candidate()
+        generation_calls = []
+
+        def generate(item, language):
+            generation_calls.append(item["candidate_id"])
+            return {
+                "candidate_id": item["candidate_id"], "language": language,
+                "pipeline_status": "generated_unverified",
+                "execution_authorized": False, "automatic_knowledge_promotion": False,
+                "artifact": {
+                    "candidate_id": item["candidate_id"], "language": language,
+                    "artifact_status": "generated_unverified", "execution_authorized": False,
+                    "implementation_files": {"solution.py": "answer = 42\\n"},
+                    "artifact_sha256": digest(item["candidate_id"] + language),
+                },
+            }
+
+        def evaluator(item, case):
+            status = "counterexample_found" if item["candidate_id"] == "candidate-001" and case["case_id"] == "py-positive" else "supports"
+            return adapter_result(status, "same-task-set")
+
+        proposal_calls = []
+
+        def proposer(original, evidence):
+            proposal_calls.append((original["candidate_id"], len(evidence)))
+            child = dict(original)
+            child["candidate_id"] = "candidate-002"
+            return [child]
+
+        report = run_architect_revision_feedback_iterations(
+            [parent], generate,
+            {"host-A": evaluator, "host-B": evaluator},
+            proposer,
+            max_revision_rounds=1,
+        )
+        self.assertEqual(report["round_count"], 2)
+        self.assertEqual(proposal_calls, [("candidate-001", 2)])
+        self.assertEqual(report["candidate_status"]["candidate-001"], "rejected_counterexample")
+        self.assertEqual(report["candidate_status"]["candidate-002"], "supported_provisionally")
+        self.assertEqual(report["candidate_lineage"][0]["parent_candidate_id"], "candidate-001")
+        self.assertTrue(report["rounds"][1]["generated_candidate_count"] == 1)
+        self.assertFalse(report["automatic_execution"])
+        self.assertFalse(report["automatic_knowledge_promotion"])
+
+    def test_feedback_iterations_do_not_revise_inconclusive_candidates(self):
+        parent = candidate()
+        proposal_calls = []
+
+        def generate(item, language):
+            return {
+                "candidate_id": item["candidate_id"], "language": language,
+                "pipeline_status": "generated_unverified",
+                "execution_authorized": False, "automatic_knowledge_promotion": False,
+                "artifact": {
+                    "candidate_id": item["candidate_id"], "language": language,
+                    "artifact_status": "generated_unverified", "execution_authorized": False,
+                    "implementation_files": {"solution.py": "answer = 42\\n"},
+                    "artifact_sha256": digest(language),
+                },
+            }
+
+        def evaluator(_item, _case):
+            return adapter_result("inconclusive")
+
+        report = run_architect_revision_feedback_iterations(
+            [parent], generate, {"host-A": evaluator, "host-B": evaluator},
+            lambda *_: proposal_calls.append(True) or [],
+            max_revision_rounds=2,
+        )
+        self.assertEqual(report["round_count"], 1)
+        self.assertEqual(proposal_calls, [])
+        self.assertEqual(report["candidate_status"]["candidate-001"], "inconclusive")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -768,3 +768,123 @@ def run_architect_revision_feedback_loop(
             "Provisional support is not proof and never promotes knowledge automatically."
         ),
     }
+
+
+def run_architect_revision_feedback_iterations(
+    candidates: list[Mapping[str, Any]],
+    generation_pipeline: Callable[[Mapping[str, Any], str], Mapping[str, Any]],
+    evaluators: Mapping[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]]],
+    revision_proposer: Callable[[Mapping[str, Any], list[Mapping[str, Any]]], list[Mapping[str, Any]]],
+    *,
+    max_revision_rounds: int = 1,
+    max_followups_per_candidate: int = 2,
+    min_independent_evaluators: int = 2,
+) -> dict[str, Any]:
+    """Run bounded generate/evaluate/revise cycles from observed counterexamples.
+
+    Follow-up proposals are requested only for rejected candidates with
+    recorded counterexamples. They must keep the exact same validation cases;
+    the coordinator binds their parent and evidence digests. No proposal is
+    executed or promoted by this function.
+    """
+    if not callable(revision_proposer):
+        raise TypeError("revision_proposer must be callable")
+    if isinstance(max_revision_rounds, bool) or not isinstance(max_revision_rounds, int) or not 0 <= max_revision_rounds <= 3:
+        raise ValueError("max_revision_rounds must be between 0 and 3")
+    if isinstance(max_followups_per_candidate, bool) or not isinstance(max_followups_per_candidate, int) or not 1 <= max_followups_per_candidate <= 3:
+        raise ValueError("max_followups_per_candidate must be between 1 and 3")
+    _validate_candidates(candidates)
+
+    import copy
+
+    known_ids = {item["candidate_id"] for item in candidates}
+    current = [copy.deepcopy(dict(item)) for item in candidates]
+    rounds: list[dict[str, Any]] = []
+    lineage: list[dict[str, Any]] = []
+    proposer_errors: list[dict[str, str]] = []
+    all_statuses: dict[str, str] = {}
+
+    for round_number in range(max_revision_rounds + 1):
+        report = run_architect_revision_feedback_loop(
+            current,
+            generation_pipeline,
+            evaluators,
+            min_independent_evaluators=min_independent_evaluators,
+        )
+        rounds.append(report)
+        all_statuses.update(report["candidate_status"])
+        if round_number >= max_revision_rounds:
+            break
+
+        ranked = report["verification"]["comparison"].get("ranked_candidates", [])
+        parents = {item["candidate_id"]: item for item in current}
+        followups: list[dict[str, Any]] = []
+        for result in ranked:
+            if result.get("decision") != "rejected_counterexample":
+                continue
+            parent_id = result.get("candidate_id")
+            parent = parents.get(parent_id)
+            evidence = result.get("counterexamples")
+            if parent is None or not isinstance(evidence, list) or not evidence:
+                continue
+            try:
+                proposed = revision_proposer(copy.deepcopy(parent), copy.deepcopy(evidence))
+                if not isinstance(proposed, list):
+                    raise ValueError("revision proposer must return a list")
+                if len(proposed) > max_followups_per_candidate:
+                    raise ValueError("revision proposer exceeded the follow-up limit")
+                parent_cases = parent["validation_cases"]
+                evidence_digests = sorted({
+                    item["result_digest"] for item in evidence
+                    if isinstance(item.get("result_digest"), str)
+                    and _HEX.fullmatch(item["result_digest"])
+                })
+                if not evidence_digests:
+                    raise ValueError("counterexample evidence has no valid result digest")
+                staged: list[dict[str, Any]] = []
+                for item in proposed:
+                    if not isinstance(item, Mapping):
+                        raise TypeError("each follow-up proposal must be a mapping")
+                    child = copy.deepcopy(dict(item))
+                    _validate_candidates([child])
+                    child_id = child["candidate_id"]
+                    if child_id in known_ids:
+                        raise ValueError("follow-up candidate IDs must be globally unique")
+                    if child["validation_cases"] != parent_cases:
+                        raise ValueError("follow-up candidates must preserve the parent's validation cases")
+                    child["parent_candidate_id"] = parent_id
+                    child["revision_round"] = round_number + 1
+                    child["revision_evidence_digests"] = evidence_digests
+                    staged.append(child)
+                for child in staged:
+                    known_ids.add(child["candidate_id"])
+                    followups.append(child)
+                    lineage.append({
+                        "candidate_id": child["candidate_id"],
+                        "parent_candidate_id": parent_id,
+                        "revision_round": round_number + 1,
+                        "revision_evidence_digests": evidence_digests,
+                    })
+            except Exception as error:
+                proposer_errors.append({
+                    "parent_candidate_id": str(parent_id),
+                    "error": "revision_proposal_failed",
+                    "detail": type(error).__name__,
+                })
+        if not followups:
+            break
+        current = followups
+
+    return {
+        "format": "origin-architect-revision-feedback-iterations",
+        "version": 1,
+        "round_count": len(rounds),
+        "rounds": rounds,
+        "candidate_status": all_statuses,
+        "candidate_lineage": lineage,
+        "revision_proposer_errors": proposer_errors,
+        "is_verified": False,
+        "automatic_execution": False,
+        "automatic_knowledge_promotion": False,
+        "human_review_required": True,
+    }
