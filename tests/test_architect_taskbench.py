@@ -210,18 +210,24 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not reflexive"):
             validate_record(row, 1)
 
-    def test_relation_properties_reject_empty_extension_without_arity_evidence(self):
+    def test_empty_relation_properties_require_explicit_binary_arity(self):
         row = make_record(method="predicate_proof")
         row["metadata"]["task_type"] = "predicate_reasoning"
         row["verification"]["expected"] = {
             "domain": ["a", "b"],
             "predicates": {},
             "relations": {"R": []},
+            "relation_arities": {"R": 2},
             "relation_properties": {"R": ["symmetric", "transitive"]},
             "premises": [{"atom": {"predicate": "R", "args": ["a", "b"]}}],
             "conclusion": {"atom": {"predicate": "R", "args": ["b", "a"]}},
         }
-        with self.assertRaisesRegex(ValueError, "non-empty extension"):
+        self.assertTrue(validate_record(row, 1)[2])
+        row["verification"]["expected"].pop("relation_arities")
+        with self.assertRaisesRegex(ValueError, "declared or inferred arity"):
+            validate_record(row, 1)
+        row["verification"]["expected"]["relation_arities"] = {"R": 3}
+        with self.assertRaisesRegex(ValueError, "binary relations"):
             validate_record(row, 1)
 
 if __name__ == "__main__":
