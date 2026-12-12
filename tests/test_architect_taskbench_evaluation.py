@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from examples.evaluate_architect_taskbench import evaluate, _predicate_entails, _verify_predicate_proof
+from examples.evaluate_architect_taskbench import evaluate, _compare, _predicate_entails, _verify_predicate_proof
 
 
 def record(task_id, method, expected, answer):
@@ -1354,6 +1354,34 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         undeclared = {**inverse_expected, "relation_inverses": {}}
         passed, _ = _verify_predicate_proof(undeclared, inverse_proof)
         self.assertFalse(passed)
+
+    def test_countermodel_preserves_declared_relation_operations(self):
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": []},
+            "relations": {"R": [["a", "b"]], "R_inv": [["b", "a"]]},
+            "relation_arities": {"R": 2, "R_inv": 2},
+            "relation_inverses": {"R_inv": "R"},
+            "premises": [{"equals": ["a", "a"]}],
+            "conclusion": {"atom": {"predicate": "P", "args": ["a"]}},
+        }
+        candidate = {
+            "entailed": False,
+            "counterexample": {
+                "domain": ["a", "b"],
+                "predicates": {"P": []},
+                "relations": {"R": [["a", "b"]], "R_inv": [["b", "a"]]},
+            },
+        }
+        passed, reason = _compare("predicate_entailment", expected,
+                                  json.dumps(candidate), 0.0)
+        self.assertTrue(passed, reason)
+
+        candidate["counterexample"]["relations"]["R_inv"] = [["a", "b"]]
+        passed, reason = _compare("predicate_entailment", expected,
+                                  json.dumps(candidate), 0.0)
+        self.assertFalse(passed)
+        self.assertIn("countermodel", reason)
 
 if __name__ == "__main__":
     unittest.main()
