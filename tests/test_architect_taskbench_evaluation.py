@@ -198,15 +198,15 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         tasks.write_text("\n".join([
             json.dumps(record("mp", "logic_entailment",
                               {"premises":["rain","(not rain) or wet"],"conclusion":"wet"},
-                              '{"entailed":true}')),
+                              '{"entailed":true,"counterexample":null}')),
             json.dumps(record("affirm", "logic_entailment",
                               {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
-                              '{"entailed":false}')),
+                              '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')),
         ]) + "\n", encoding="utf-8")
         predictions = self.root / "logic-predictions.jsonl"
         predictions.write_text("\n".join([
-            json.dumps({"id":"mp","output":'{"entailed":true}'}),
-            json.dumps({"id":"affirm","output":'{"entailed":false}'}),
+            json.dumps({"id":"mp","output":'{"entailed":true,"counterexample":null}'}),
+            json.dumps({"id":"affirm","output":'{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}),
         ]) + "\n", encoding="utf-8")
         result = evaluate(tasks, predictions_path=predictions)
         self.assertEqual(result["passed"], 2)
@@ -217,18 +217,18 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         tasks.write_text(json.dumps(record(
             "logic", "logic_entailment",
             {"premises":["(not rain) or wet","wet"],"conclusion":"rain"},
-            '{"entailed":false}')) + "\n", encoding="utf-8")
+            '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')) + "\n", encoding="utf-8")
         predictions = self.root / "logic-predictions.jsonl"
-        predictions.write_text(json.dumps({"id":"logic","output":'{"entailed":true}'}) + "\n",
+        predictions.write_text(json.dumps({"id":"logic","output":'{"entailed":true,"counterexample":null}'}) + "\n",
                                encoding="utf-8")
         self.assertEqual(evaluate(tasks, predictions_path=predictions)["failed"], 1)
         unsafe = self.root / "unsafe.jsonl"
         unsafe.write_text(json.dumps(record(
             "unsafe", "logic_entailment",
             {"premises":["__import__('os').system('true')"],"conclusion":"p"},
-            '{"entailed":false}')) + "\n", encoding="utf-8")
+            '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')) + "\n", encoding="utf-8")
         unsafe_predictions = self.root / "unsafe-predictions.jsonl"
-        unsafe_predictions.write_text(json.dumps({"id":"unsafe","output":'{"entailed":false}'}) + "\n",
+        unsafe_predictions.write_text(json.dumps({"id":"unsafe","output":'{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}) + "\n",
                                       encoding="utf-8")
         self.assertEqual(evaluate(unsafe, predictions_path=unsafe_predictions)["failed"], 1)
 
@@ -243,17 +243,17 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 "domain":["Socrates","Plato"],
                 "predicates":{"human":["Socrates"],"mortal":["Socrates","Plato"]},
                 "premises":[universal,atom("human","Socrates")],
-                "conclusion":atom("mortal","Socrates")}, '{"entailed":true}')),
+                "conclusion":atom("mortal","Socrates")}, '{"entailed":true,"counterexample":null}')),
             json.dumps(record("exists", "predicate_entailment", {
                 "domain":["A","B"],"predicates":{"student":["A"]},
                 "premises":[existential],
                 "conclusion":{"forall":{"var":"x","formula":atom("student","x")}}
-            }, '{"entailed":false}')),
+            }, '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')),
         ]) + "\n", encoding="utf-8")
         predictions = self.root / "predicate-predictions.jsonl"
         predictions.write_text("\n".join([
-            json.dumps({"id":"forall","output":'{"entailed":true}'}),
-            json.dumps({"id":"exists","output":'{"entailed":false}'}),
+            json.dumps({"id":"forall","output":'{"entailed":true,"counterexample":null}'}),
+            json.dumps({"id":"exists","output":'{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}),
         ]) + "\n", encoding="utf-8")
         result = evaluate(tasks, predictions_path=predictions)
         self.assertEqual(result["passed"], 2)
@@ -264,9 +264,9 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         tasks.write_text(json.dumps(record("bad", "predicate_entailment", {
             "domain":["A"],"predicates":{},
             "premises":[{"call":"unsafe"}],"conclusion":{"atom":{"predicate":"P","args":["A"]}}
-        }, '{"entailed":false}')) + "\n", encoding="utf-8")
+        }, '{"entailed":false,"counterexample":{"rain":false,"wet":true}}')) + "\n", encoding="utf-8")
         predictions = self.root / "predicate-predictions.jsonl"
-        predictions.write_text(json.dumps({"id":"bad","output":'{"entailed":false}'}) + "\n",
+        predictions.write_text(json.dumps({"id":"bad","output":'{"entailed":false,"counterexample":{"rain":false,"wet":true}}'}) + "\n",
                                encoding="utf-8")
         self.assertEqual(evaluate(tasks, predictions_path=predictions)["failed"], 1)
 
