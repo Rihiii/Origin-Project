@@ -67,3 +67,8 @@ python -m unittest tests.test_architect_revision_verification -v
 - 初回CIで追加したフィードバックループ3テストがNameErrorになったため、テストモジュールのimport一覧へ run_architect_revision_feedback_loop を追加しました。
 - 失敗ログで確認した原因は関数のimport漏れです。実装コードの失敗とは区別して修正しています。
 - 修正後は同じ単体テストと全体CIで再確認します。
+
+
+## 実パイプライン契約の回帰テスト（2026-12-12）
+- 生成パイプラインの正式な戻り値である artifact 内包構造をテストデータに採用しました。
+- 成果物本体の候補ID・言語・generated_unverified・SHA-256・実装ファイルを統合ループが検査することを確認します。

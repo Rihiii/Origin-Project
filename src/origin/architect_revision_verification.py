@@ -682,12 +682,27 @@ def run_architect_revision_feedback_loop(
                     raise ValueError("generated artifact must not authorize execution")
                 if artifact.get("automatic_knowledge_promotion") is not False:
                     raise ValueError("automatic knowledge promotion must remain disabled")
-                implementation = artifact.get("implementation_files")
+                generated_payload = artifact.get("artifact")
+                if not isinstance(generated_payload, Mapping):
+                    raise ValueError("generation pipeline artifact payload is missing")
+                if generated_payload.get("candidate_id") != candidate_id:
+                    raise ValueError("generated artifact candidate identity mismatch")
+                if generated_payload.get("language") != language:
+                    raise ValueError("generated artifact language mismatch")
+                if generated_payload.get("artifact_status") != "generated_unverified":
+                    raise ValueError("artifact must remain generated_unverified")
+                artifact_digest = generated_payload.get("artifact_sha256")
+                if not isinstance(artifact_digest, str) or not _HEX.fullmatch(artifact_digest):
+                    raise ValueError("generated artifact must include a valid SHA-256 digest")
+                implementation = generated_payload.get("implementation_files")
                 if not isinstance(implementation, Mapping) or not implementation:
                     raise ValueError("generated implementation files are missing")
                 if any(not isinstance(path, str) or not isinstance(code, str) for path, code in implementation.items()):
                     raise ValueError("generated implementation files are invalid")
-                artifacts[language] = dict(artifact)
+                normalized_artifact = dict(artifact)
+                normalized_artifact["implementation_files"] = dict(implementation)
+                normalized_artifact["artifact_sha256"] = artifact_digest
+                artifacts[language] = normalized_artifact
             except Exception as error:
                 failed = True
                 generation_errors.append({

@@ -516,8 +516,14 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
                 "pipeline_status": "generated_unverified",
                 "execution_authorized": False,
                 "automatic_knowledge_promotion": False,
-                "implementation_files": {"solution.py": "answer = 42\\n"},
-                "artifact_sha256": digest(language),
+                "artifact": {
+                    "candidate_id": item["candidate_id"],
+                    "language": language,
+                    "artifact_status": "generated_unverified",
+                    "execution_authorized": False,
+                    "implementation_files": {"solution.py": "answer = 42\\n"},
+                    "artifact_sha256": digest(language),
+                },
             }
 
         def evaluator_a(item, case):
@@ -568,7 +574,13 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
                 "pipeline_status": "generated_unverified",
                 "execution_authorized": True,
                 "automatic_knowledge_promotion": False,
-                "implementation_files": {"solution.py": "answer = 42\\n"},
+                "artifact": {
+                    "candidate_id": item["candidate_id"], "language": language,
+                    "artifact_status": "generated_unverified",
+                    "execution_authorized": False,
+                    "implementation_files": {"solution.py": "answer = 42\\n"},
+                    "artifact_sha256": digest(language),
+                },
             }
 
         report = run_architect_revision_feedback_loop(
