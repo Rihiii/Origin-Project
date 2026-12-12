@@ -9,11 +9,13 @@ on:
       - "data/dialogues/architect_foundation_ja.jsonl"
       - "data/dialogues/architect_foundation_manifest.json"
       - "examples/audit_architect_experimental_corpus.py"
+      - "examples/analyze_architect_corpus_diversity.py"
       - "examples/evaluate_origin_torch_dialogues.py"
       - "examples/prepare_origin_dialogues.py"
       - "examples/train_origin_torch_sft.py"
       - "src/origin/**"
       - "tests/test_architect_experimental_training.py"
+      - "tests/test_architect_corpus_diversity.py"
       - "tests/test_prepared_dialogues.py"
       - "docs/ORIGIN_ARCHITECT_EXPERIMENTAL_TRAINING.md"
   workflow_dispatch:
@@ -42,13 +44,18 @@ jobs:
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Test experimental corpus audit and generation diagnostics
         run: |
-          python -m py_compile examples/audit_architect_experimental_corpus.py examples/evaluate_origin_torch_dialogues.py
-          python -m unittest tests.test_architect_experimental_training tests.test_prepared_dialogues -v
+          python -m py_compile examples/audit_architect_experimental_corpus.py examples/analyze_architect_corpus_diversity.py examples/evaluate_origin_torch_dialogues.py
+          python -m unittest tests.test_architect_experimental_training tests.test_architect_corpus_diversity tests.test_prepared_dialogues -v
       - name: Audit source corpus and provenance classification
         run: |
           python -m examples.audit_architect_experimental_corpus \
             --input data/dialogues/architect_foundation_ja.jsonl \
             --output reports/architect-experimental-corpus-audit.json
+      - name: Analyze source corpus structural diversity
+        run: |
+          python -m examples.analyze_architect_corpus_diversity \
+            --input data/dialogues/architect_foundation_ja.jsonl \
+            --output reports/architect-corpus-diversity.json
       - name: Prepare fixed train, validation and test splits
         run: |
           python -m examples.prepare_origin_dialogues \
@@ -110,11 +117,16 @@ jobs:
           import json
           from pathlib import Path
           audit = json.loads(Path("reports/architect-experimental-corpus-audit.json").read_text(encoding="utf-8"))
+          diversity = json.loads(Path("reports/architect-corpus-diversity.json").read_text(encoding="utf-8"))
           generation = json.loads(Path("reports/architect-experimental-generation.json").read_text(encoding="utf-8"))
           assert audit["training_classification"] == "experimental_only"
           assert audit["human_review_required"] is True
           assert audit["automatic_quality_approval"] is False
           assert audit["production_deployment_allowed"] is False
+          assert diversity["classification"] == "structural_diagnostic_only"
+          assert diversity["human_review_required"] is True
+          assert diversity["automatic_quality_approval"] is False
+          assert diversity["production_deployment_allowed"] is False
           assert generation["evaluation_classification"] == "experimental_diagnostic_only"
           assert generation["production_ready"] is False
           for name in ("generation_health", "sampling_generation_health"):
@@ -123,7 +135,14 @@ jobs:
           if not generation.get("candidate_not_obviously_collapsed", False):
               print("::warning::At least one decoding strategy shows obvious collapse; do not connect this checkpoint to chat.")
           similarity = generation["reference_similarity_diagnostic"]
-          print(json.dumps({"reference_similarity_diagnostic": similarity}, ensure_ascii=False, indent=2))
+          print(json.dumps({
+              "corpus_diversity": {
+                  "dialogues": diversity["dialogues"],
+                  "unique_core_responses_after_known_openers": diversity["unique_core_responses_after_known_openers"],
+                  "core_response_reuse_ratio": diversity["core_response_reuse_ratio"],
+              },
+              "reference_similarity_diagnostic": similarity,
+          }, ensure_ascii=False, indent=2))
           PY
       - name: Upload experimental candidate and evidence
         uses: actions/upload-artifact@v4
@@ -132,6 +151,7 @@ jobs:
           path: |
             checkpoints/origin-architect-experimental.pt
             reports/architect-experimental-corpus-audit.json
+            reports/architect-corpus-diversity.json
             reports/architect-experimental-training.json
             reports/architect-experimental-generation.json
             data/architect_experimental/splits/train.jsonl
