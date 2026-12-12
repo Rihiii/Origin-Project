@@ -357,5 +357,29 @@ class ArchitectLessonStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "max_hypotheses"):
                 store.propose_principle_hypotheses(max_hypotheses=0)
 
+
+
+    def test_failure_analysis_separates_observations_from_unproven_hypotheses(self):
+        report = analyze_failure_evidence(
+            "solution.py:12: TypeError: incompatible types in assignment",
+            status="compile_or_test_failed",
+            language="python",
+        )
+        self.assertEqual(report["analysis_state"], "hypotheses_only")
+        self.assertFalse(report["cause_proven"])
+        self.assertFalse(report["repair_authorized"])
+        self.assertEqual(report["observed_facts"]["language"], "python")
+        self.assertGreaterEqual(len(report["hypotheses"]), 2)
+        self.assertTrue(all(item["is_proven"] is False for item in report["hypotheses"]))
+        self.assertTrue(report["hypotheses"][0]["supporting_observations"])
+
+    def test_failure_analysis_bounds_hypotheses_and_rejects_invalid_limits(self):
+        report = analyze_failure_evidence("AssertionError: expected 2 actual 3", max_hypotheses=1)
+        self.assertEqual(len(report["hypotheses"]), 1)
+        with self.assertRaisesRegex(ValueError, "max_hypotheses"):
+            analyze_failure_evidence("failure", max_hypotheses=0)
+        with self.assertRaises(TypeError):
+            analyze_failure_evidence(123)
+
 if __name__ == "__main__":
     unittest.main()

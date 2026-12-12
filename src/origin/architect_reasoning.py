@@ -20,7 +20,7 @@ from .architect_project_analysis import analyze_architect_project, analyze_archi
 
 def _format_execution_feedback(result: Mapping[str, Any]) -> dict[str, Any]:
     """Turn trusted compiler/test output into bounded, actionable repair feedback."""
-    from .architect_lessons import diagnose_failure
+    from .architect_lessons import analyze_failure_evidence, diagnose_failure
 
     status = str(result.get("status", "unknown"))
     stdout = result.get("stdout", "")
@@ -35,14 +35,23 @@ def _format_execution_feedback(result: Mapping[str, Any]) -> dict[str, Any]:
         "stdout:\n" + stdout_tail if stdout_tail else "",
         "stderr:\n" + stderr_tail if stderr_tail else "",
     ) if part)[:4200]
+    analysis = analyze_failure_evidence(
+        diagnostic, status=status, language=str(result.get("language", "unknown"))
+    )
     diagnosis = diagnose_failure(diagnostic, status=status)
     failure_class = diagnosis["failure_class"]
+    hypothesis_lines = [
+        f"- {item['priority']}: {item['failure_class']} — {item['explanation']} "
+        f"確認: {'; '.join(item['discriminating_checks'])}"
+        for item in analysis["hypotheses"]
+    ]
     feedback = (
         "Trusted evaluator feedback (diagnostic output only; not test source):\n"
         + diagnostic
-        + "\nSuspected root cause (not proven): " + diagnosis["suspected_root_cause"]
-        + "\nConfidence: " + diagnosis["confidence"]
-        + "\nRecommended checks: " + "; ".join(diagnosis["recommended_checks"])
+        + "\nObserved facts and signals: " + "; ".join(analysis["observed_facts"]["signals"])
+        + "\nCause status: hypotheses only; no cause is proven."
+        + "\nCompeting cause hypotheses:\n" + "\n".join(hypothesis_lines)
+        + "\nNext action: run a discriminating check before choosing a repair."
         + "\nRepair instructions: identify the first actionable compiler/runtime/test failure, "
           "trace it to the relevant code, preserve the specified public interface, make the "
           "smallest justified correction, and do not weaken or replace the evaluator tests."

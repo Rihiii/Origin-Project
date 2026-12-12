@@ -104,6 +104,105 @@ def diagnose_failure(diagnostic: str, *, status: str | None = None) -> dict[str,
     }
 
 
+
+def analyze_failure_evidence(
+    diagnostic: str,
+    *,
+    status: str | None = None,
+    language: str | None = None,
+    max_hypotheses: int = 3,
+) -> dict[str, Any]:
+    """Build a bounded, falsifiable cause analysis from evaluator observations.
+
+    The function separates observed signals from candidate explanations.
+    It never labels a root cause as proven and never emits a repair as fact.
+    """
+    if not isinstance(diagnostic, str):
+        raise TypeError("diagnostic must be text")
+    if status is not None and not isinstance(status, str):
+        raise TypeError("status must be text or None")
+    if language is not None and (not isinstance(language, str) or not language.strip()):
+        raise ValueError("language must be non-empty text or None")
+    if isinstance(max_hypotheses, bool) or not isinstance(max_hypotheses, int) or not 1 <= max_hypotheses <= 5:
+        raise ValueError("max_hypotheses must be between 1 and 5")
+
+    base = diagnose_failure(diagnostic[:6000], status=status)
+    failure_class = base["failure_class"]
+    observed_signals = list(base["supporting_signals"])
+    if status:
+        observed_signals.insert(0, "evaluator_status=" + status[:80])
+
+    hypotheses: list[dict[str, Any]] = [{
+        "hypothesis_id": hashlib.sha256(
+            f"{language or 'unknown'}|{failure_class}|primary".encode("utf-8")
+        ).hexdigest()[:16],
+        "failure_class": failure_class,
+        "explanation": base["suspected_root_cause"],
+        "priority": "primary",
+        "supporting_observations": observed_signals[:6],
+        "discriminating_checks": base["recommended_checks"][:4],
+        "disconfirming_condition": (
+            "If the same failure persists after the suspected boundary is independently "
+            "verified, this explanation is insufficient."
+        ),
+        "is_proven": False,
+    }]
+
+    alternatives = {
+        "syntax": ["build_configuration", "missing_symbol"],
+        "missing_symbol": ["build_configuration", "type_mismatch"],
+        "type_mismatch": ["behavior_mismatch", "missing_symbol"],
+        "behavior_mismatch": ["runtime_error", "type_mismatch"],
+        "runtime_error": ["behavior_mismatch", "performance_or_timeout"],
+        "performance_or_timeout": ["runtime_error", "build_configuration"],
+        "build_configuration": ["missing_symbol", "syntax"],
+        "infrastructure_unavailable": ["performance_or_timeout", "unclassified"],
+        "unclassified": ["behavior_mismatch", "runtime_error"],
+    }
+    for alternative in alternatives.get(failure_class, ["unclassified"]):
+        if len(hypotheses) >= max_hypotheses:
+            break
+        hypotheses.append({
+            "hypothesis_id": hashlib.sha256(
+                f"{language or 'unknown'}|{alternative}|alternative".encode("utf-8")
+            ).hexdigest()[:16],
+            "failure_class": alternative,
+            "explanation": _DIAGNOSIS_ROOTS.get(
+                alternative, "別の原因が存在する可能性があります。"
+            ),
+            "priority": "alternative",
+            "supporting_observations": [],
+            "discriminating_checks": _DIAGNOSIS_CHECKS.get(
+                alternative, _DIAGNOSIS_CHECKS["unclassified"]
+            )[:3],
+            "disconfirming_condition": (
+                "The hypothesis should be deprioritized if its dedicated check passes "
+                "while the original failure remains unchanged."
+            ),
+            "is_proven": False,
+        })
+
+    return {
+        "format": "origin-architect-failure-analysis",
+        "version": 1,
+        "failure_class": failure_class,
+        "observed_facts": {
+            "evaluator_status": status or "unknown",
+            "language": language or "unknown",
+            "diagnostic_excerpt": diagnostic[-2400:],
+            "signals": observed_signals[:8],
+        },
+        "hypotheses": hypotheses,
+        "analysis_state": "hypotheses_only",
+        "cause_proven": False,
+        "repair_authorized": False,
+        "recommended_next_action": (
+            "Run a discriminating check for the leading hypothesis before selecting "
+            "a repair. Preserve the original trusted tests."
+        ),
+    }
+
+
 _STRATEGIES = {
     "syntax": "Check parser/compiler diagnostics first; make the smallest syntax correction, then recompile.",
     "missing_symbol": "Check declarations, spelling, imports, namespaces, and linker-visible definitions before changing the algorithm.",

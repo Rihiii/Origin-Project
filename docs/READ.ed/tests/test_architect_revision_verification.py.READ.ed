@@ -78,3 +78,8 @@ python -m unittest tests.test_architect_revision_verification -v
 - 反例が見つかった候補だけが再改訂提案器へ渡り、子候補が同じ検証ケースを維持することを確認します。
 - 子候補の親ID・改訂ラウンド・証拠ダイジェストが調整器側で記録されることを確認します。
 - inconclusive の場合は再改訂を要求せず、ラウンドを停止することを確認します。
+
+
+## 再改訂反復テストのCI import修正（2026-12-12）
+- CIログで確認した NameError に対応し、run_architect_revision_feedback_iterations をテストモジュールから明示的にimportします。
+- 関数の実装ではなくテスト側の名前解決が原因であることを記録します。

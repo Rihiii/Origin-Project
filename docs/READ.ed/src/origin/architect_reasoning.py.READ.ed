@@ -83,3 +83,9 @@ API: create_reasoning_architect_handler(model, tokenizer, task_provider, ...) �
 - revision_generation_pipelineが指定され、revision_candidate_providerが省略された場合、lesson_storeとprinciple_review_storeの両方があれば標準Providerを自動構成します。
 - Providerは反例確認済みの原則チャレンジからのみ候補を取得します。レビュー機能やLessonStoreがない場合は、曖昧な候補を作らず初期化時にエラーとします。
 - Providerを明示指定した場合の既存拡張方法も維持します。
+
+
+## 原因分析をArchitectの修正フィードバックへ接続（2026-12-12）
+- _format_execution_feedback() は単一の推定原因だけでなく、観測事実・主要仮説・代替仮説・識別チェックをPlanner向けフィードバックへ含めます。
+- 原因は未証明であることを明示し、識別チェックの実施後に修正を選ぶよう指示します。
+- 既存のホスト評価ログと元の信頼済みテストを保持し、テスト弱体化を禁止します。
