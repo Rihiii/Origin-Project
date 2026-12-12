@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -16,7 +17,7 @@ TASK_TYPES = {
     "debugging", "structured_output", "counterexample",
 }
 VERIFICATION_METHODS = {
-    "exact_match", "numeric_tolerance", "json_value", "python_ast", "code_tests",
+    "exact_match", "numeric_tolerance", "numeric_steps", "json_value", "python_ast", "code_tests",
     "not_machine_verifiable",
 }
 REVIEW_STATUSES = {
@@ -82,6 +83,31 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
         _require(isinstance(tolerance, (int, float)) and not isinstance(tolerance, bool)
                  and tolerance >= 0,
                  prefix + "numeric_tolerance requires a non-negative numeric tolerance")
+    if method == "numeric_steps":
+        spec = verification.get("expected")
+        _require(isinstance(spec, dict), prefix + "numeric_steps requires expected object")
+        steps = spec.get("steps")
+        _require(isinstance(steps, list) and len(steps) > 0, prefix + "numeric_steps requires non-empty steps")
+        names = set()
+        for step in steps:
+            _require(isinstance(step, dict) and isinstance(step.get("name"), str) and step["name"].strip(),
+                     prefix + "each step requires a name")
+            _require(step["name"] not in names, prefix + "step names must be unique")
+            names.add(step["name"])
+            _require("value" in step, prefix + "each step requires value")
+            for key in ("value", "tolerance"):
+                if key in step:
+                    _require(isinstance(step[key], (int, float)) and not isinstance(step[key], bool)
+                             and math.isfinite(step[key]) and (key != "tolerance" or step[key] >= 0),
+                             prefix + "step values must be finite and tolerances non-negative")
+        _require("final" in spec and isinstance(spec["final"], (int, float))
+                 and not isinstance(spec["final"], bool) and math.isfinite(spec["final"]),
+                 prefix + "numeric_steps requires finite expected.final")
+        if "final_tolerance" in spec:
+            _require(isinstance(spec["final_tolerance"], (int, float))
+                     and not isinstance(spec["final_tolerance"], bool)
+                     and math.isfinite(spec["final_tolerance"]) and spec["final_tolerance"] >= 0,
+                     prefix + "final_tolerance must be finite and non-negative")
     if method == "python_ast":
         constraints = verification.get("expected")
         _require(isinstance(constraints, dict), prefix + "python_ast requires an expected constraint object")
