@@ -20,7 +20,7 @@ from .architect_project_analysis import analyze_architect_project, analyze_archi
 
 def _format_execution_feedback(result: Mapping[str, Any]) -> dict[str, Any]:
     """Turn trusted compiler/test output into bounded, actionable repair feedback."""
-    from .architect_lessons import classify_failure
+    from .architect_lessons import classify_failure, diagnose_failure
 
     status = str(result.get("status", "unknown"))
     stdout = result.get("stdout", "")
@@ -39,15 +39,21 @@ def _format_execution_feedback(result: Mapping[str, Any]) -> dict[str, Any]:
         failure_class = "infrastructure_unavailable" if status == "sandbox_unavailable" else "performance_or_timeout"
     else:
         failure_class = classify_failure(diagnostic)
+    diagnosis = diagnose_failure(diagnostic, status=status)
+    failure_class = diagnosis["failure_class"]
     feedback = (
         "Trusted evaluator feedback (diagnostic output only; not test source):\n"
         + diagnostic
+        + "\nSuspected root cause (not proven): " + diagnosis["suspected_root_cause"]
+        + "\nConfidence: " + diagnosis["confidence"]
+        + "\nRecommended checks: " + "; ".join(diagnosis["recommended_checks"])
         + "\nRepair instructions: identify the first actionable compiler/runtime/test failure, "
           "trace it to the relevant code, preserve the specified public interface, make the "
           "smallest justified correction, and do not weaken or replace the evaluator tests."
     )
     return {
         "failure_class": failure_class,
+        "diagnosis": diagnosis,
         "diagnostic": diagnostic,
         "feedback": feedback[:4600],
         "issues": [diagnostic] if status != "passed" else [],
@@ -304,6 +310,7 @@ def create_reasoning_architect_handler(
                 f"evaluator_status={status}",
                 f"return_code={result.get('return_code')}",
                 f"failure_class={feedback_data['failure_class']}" if not passed else "failure_class=none",
+                f"root_cause_confidence={feedback_data['diagnosis']['confidence']}" if not passed else "root_cause_confidence=not_applicable",
             ]
             if result.get("duration_seconds") is not None:
                 evidence.append(f"duration_seconds={result.get('duration_seconds')}")
@@ -344,6 +351,7 @@ def create_reasoning_architect_handler(
                 "evidence": evidence, "issues": feedback_data["issues"],
                 "feedback": feedback,
                 "failure_class": feedback_data["failure_class"],
+                "diagnosis": feedback_data["diagnosis"] if not passed else None,
                 "status": status, "retryable": retryable,
             }
 

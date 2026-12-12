@@ -106,6 +106,18 @@ def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
     retryable = evaluation.get("retryable", True)
     if not isinstance(retryable, bool):
         raise ValueError("evaluation.retryable must be a boolean")
+    diagnosis = evaluation.get("diagnosis")
+    if diagnosis is not None:
+        if not isinstance(diagnosis, Mapping):
+            raise ValueError("evaluation.diagnosis must be a mapping or None")
+        diagnosis = {
+            "failure_class": _non_empty_text(diagnosis.get("failure_class"), "diagnosis.failure_class"),
+            "suspected_root_cause": _non_empty_text(diagnosis.get("suspected_root_cause"), "diagnosis.suspected_root_cause"),
+            "confidence": _non_empty_text(diagnosis.get("confidence"), "diagnosis.confidence"),
+            "supporting_signals": _string_list(diagnosis.get("supporting_signals", []), "diagnosis.supporting_signals"),
+            "recommended_checks": _string_list(diagnosis.get("recommended_checks", []), "diagnosis.recommended_checks"),
+            "is_proven": diagnosis.get("is_proven") is True,
+        }
     return {
         "passed": passed,
         "score": float(score),
@@ -114,6 +126,7 @@ def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
         "feedback": feedback.strip(),
         "status": status,
         "retryable": retryable,
+        "diagnosis": diagnosis,
     }
 
 
@@ -275,6 +288,7 @@ class ReasoningEngine:
                         "score": row["evaluation"]["score"],
                         "issues": row["evaluation"]["issues"],
                         "evidence": row["evaluation"]["evidence"],
+                        "diagnosis": row["evaluation"]["diagnosis"],
                         "review": row["review"],
                     }
                     for row in evaluated

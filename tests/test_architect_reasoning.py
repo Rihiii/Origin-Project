@@ -91,6 +91,7 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
         self.assertEqual(result["engine"], "origin_architect_reasoning")
         self.assertEqual(len(evaluations), 2)
         self.assertEqual(result["execution_status"], "passed")
+        self.assertIsNone(result["reasoning"]["evaluation"]["diagnosis"])
         self.assertIn("main.py", result["project_files"])
         self.assertEqual(result["reasoning"]["selected_candidate"]["approach"],
                          "modular implementation emphasizing edge cases and maintainability")

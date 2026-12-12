@@ -267,6 +267,21 @@ class ReasoningEngineTests(unittest.TestCase):
         self.assertEqual(observed, [expected, expected, expected, expected])
         self.assertEqual(result["plan"]["constraints"], expected)
 
+    def test_evaluation_diagnosis_is_validated_and_preserved(self):
+        diagnosis = {
+            "failure_class": "behavior_mismatch",
+            "suspected_root_cause": "Boundary behavior may differ",
+            "confidence": "low", "supporting_signals": ["expected"],
+            "recommended_checks": ["Test boundary values"], "is_proven": False,
+        }
+        engine = ReasoningEngine(
+            valid_plan, lambda *args: {"answer": "candidate"},
+            lambda *args: {"passed": False, "score": 0.0, "diagnosis": diagnosis},
+        )
+        result = engine.solve("diagnose failure")
+        self.assertEqual(result["evaluation"]["diagnosis"], diagnosis)
+        self.assertEqual(result["decision_trace"][0]["candidates"][0]["diagnosis"], diagnosis)
+
     def test_rejects_invalid_evaluator_score(self):
         engine = ReasoningEngine(
             valid_plan,
