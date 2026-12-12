@@ -69,3 +69,7 @@ unittest、json、tempfile、pathlib、`src.origin.architect_lessons`。
 - 観測事実と未証明の仮説が別々に返り、修正が自動認可されないことを確認します。
 - 主要仮説と代替仮説に識別チェックが付与されることを確認します。
 - 仮説数の上限、型、入力境界を検証します。
+
+
+## 原因分析テストのimport修正（2026-12-12）
+- analyze_failure_evidence をテストモジュールからimportし、追加テストが正しい関数を参照するようにしました。

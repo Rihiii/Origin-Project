@@ -83,3 +83,7 @@ python -m unittest tests.test_architect_revision_verification -v
 ## 再改訂反復テストのCI import修正（2026-12-12）
 - CIログで確認した NameError に対応し、run_architect_revision_feedback_iterations をテストモジュールから明示的にimportします。
 - 関数の実装ではなくテスト側の名前解決が原因であることを記録します。
+
+
+## import構文修正（2026-12-12）
+- 前回追加時に発生した二重カンマを修正し、feedback_iterationsのimportを正しいPython構文に戻しました。

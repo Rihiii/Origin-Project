@@ -10,7 +10,7 @@ from src.origin.architect_revision_verification import (
     create_revision_specification_builder,
     create_polyglot_revision_adapter,
     run_principle_revision_verification,
-    run_architect_revision_feedback_loop,,
+    run_architect_revision_feedback_loop,
     run_architect_revision_feedback_iterations
 )
 
