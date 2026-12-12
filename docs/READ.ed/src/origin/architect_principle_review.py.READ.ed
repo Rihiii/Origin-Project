@@ -41,3 +41,9 @@ python -m unittest tests.test_architect_principle_review -v
 - compare_principle_revision_candidates() は候補IDに紐付く host_independent 評価だけを比較します。反例1件で候補を棄却し、全言語・正負ケースで2者以上の独立評価器が支持した場合だけ supported_provisionally とします。
 - 課題セットSHA-256が候補内で一致しない場合は incomparable_task_sets とし、異なる課題セットの成績を混ぜません。
 - 結果は証拠状態の順位であり、真実の証明・検証済み候補の選出・自動採用・知識昇格は行いません。
+
+
+## 評価分割の固定（2026-12-12）
+- 修正候補の各検証ケースは evaluation_split=principle_revision_validation を明示します。
+- 比較時は候補ID・言語・ケースID・評価分割が一致する評価だけを集計します。別の評価分割の結果は混ぜません。
+- 評価状態は supports / counterexample_found / inconclusive のみを受理します。

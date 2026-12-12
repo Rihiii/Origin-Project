@@ -133,8 +133,8 @@ class ArchitectPrincipleReviewTests(unittest.TestCase):
         candidate = {
             "candidate_id": "candidate-A", "revision_strategy": "scope_narrowing",
             "validation_cases": [
-                {"case_id": "py-positive", "language": "python", "polarity": "positive"},
-                {"case_id": "py-negative", "language": "python", "polarity": "negative"},
+                {"case_id": "py-positive", "language": "python", "polarity": "positive", "evaluation_split": "principle_revision_validation"},
+                {"case_id": "py-negative", "language": "python", "polarity": "negative", "evaluation_split": "principle_revision_validation"},
             ],
         }
         evaluations = []
@@ -142,7 +142,7 @@ class ArchitectPrincipleReviewTests(unittest.TestCase):
             for evaluator in ("host-A", "host-B"):
                 evaluations.append({
                     "candidate_id": "candidate-A", "evaluation_source": "host_independent",
-                    "language": "python", "case_id": case_id, "evaluator_id": evaluator,
+                    "language": "python", "case_id": case_id, "evaluation_split": "principle_revision_validation", "evaluator_id": evaluator,
                     "status": "supports", "task_set_sha256": digest("candidate-task-set"),
                     "result_digest": digest(case_id + evaluator),
                 })
@@ -155,11 +155,11 @@ class ArchitectPrincipleReviewTests(unittest.TestCase):
     def test_any_candidate_counterexample_overrides_support(self):
         candidate = {
             "candidate_id": "candidate-B", "revision_strategy": "precondition_based",
-            "validation_cases": [{"case_id": "py-positive", "language": "python", "polarity": "positive"}],
+            "validation_cases": [{"case_id": "py-positive", "language": "python", "polarity": "positive", "evaluation_split": "principle_revision_validation"}],
         }
         evaluations = [{
             "candidate_id": "candidate-B", "evaluation_source": "host_independent",
-            "language": "python", "case_id": "py-positive", "evaluator_id": "host-A",
+            "language": "python", "case_id": "py-positive", "evaluation_split": "principle_revision_validation", "evaluator_id": "host-A",
             "status": "counterexample_found", "task_set_sha256": digest("set"),
             "result_digest": digest("counterexample"),
         }]
@@ -169,13 +169,13 @@ class ArchitectPrincipleReviewTests(unittest.TestCase):
     def test_candidate_comparison_does_not_mix_task_sets(self):
         candidate = {
             "candidate_id": "candidate-C", "revision_strategy": "exception_boundary",
-            "validation_cases": [{"case_id": "positive", "language": "java", "polarity": "positive"}],
+            "validation_cases": [{"case_id": "positive", "language": "java", "polarity": "positive", "evaluation_split": "principle_revision_validation"}],
         }
         evaluations = []
         for evaluator, task_set in (("host-A", "set-one"), ("host-B", "set-two")):
             evaluations.append({
                 "candidate_id": "candidate-C", "evaluation_source": "host_independent",
-                "language": "java", "case_id": "positive", "evaluator_id": evaluator,
+                "language": "java", "case_id": "positive", "evaluation_split": "principle_revision_validation", "evaluator_id": evaluator,
                 "status": "supports", "task_set_sha256": digest(task_set),
                 "result_digest": digest(evaluator),
             })
