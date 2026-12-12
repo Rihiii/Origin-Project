@@ -65,19 +65,19 @@ jobs:
             --split-dir data/architect_experimental/splits \
             --checkpoint checkpoints/origin-architect-experimental.pt \
             --report reports/architect-experimental-training.json \
-            --vocab-size 512 \
+            --vocab-size 1024 \
             --context-size 128 \
-            --model-dimension 64 \
+            --model-dimension 96 \
             --heads 4 \
-            --layers 2 \
-            --epochs 3 \
+            --layers 3 \
+            --epochs 6 \
             --batch-size 16 \
             --learning-rate 0.0003 \
             --device cpu \
             --precision fp32 \
-            --max-train-samples 2048 \
-            --max-validation-samples 512 \
-            --max-test-samples 512
+            --max-train-samples 4096 \
+            --max-validation-samples 1024 \
+            --max-test-samples 1024
 
       - name: Require an accepted validation-gated update
         run: |
