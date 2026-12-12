@@ -635,3 +635,121 @@ def create_polyglot_revision_adapter(
         return {"status": status, "task_set_sha256": task_digest, "result_digest": result_digest}
 
     return adapter
+
+
+def run_architect_revision_feedback_loop(
+    candidates: list[Mapping[str, Any]],
+    generation_pipeline: Callable[[Mapping[str, Any], str], Mapping[str, Any]],
+    evaluators: Mapping[str, Callable[[Mapping[str, Any], Mapping[str, Any]], Mapping[str, Any]]],
+    *,
+    min_independent_evaluators: int = 2,
+) -> dict[str, Any]:
+    """Generate each candidate/language artifact, then explicitly evaluate it.
+
+    Generation is performed once per candidate and declared language. Only
+    candidates with complete, correctly bound, unverified artifacts proceed
+    to the evaluator coordinator. Evaluators receive those artifacts attached
+    to a copy of the candidate. This function itself never executes source.
+    """
+    if not callable(generation_pipeline):
+        raise TypeError("generation_pipeline must be callable")
+    _validate_candidates(candidates)
+
+    generated: dict[str, dict[str, Mapping[str, Any]]] = {}
+    generation_errors: list[dict[str, str]] = []
+    candidate_status: dict[str, str] = {}
+
+    for candidate in candidates:
+        candidate_id = candidate["candidate_id"]
+        language_list = sorted({
+            normalize_language(case["language"])
+            for case in candidate["validation_cases"]
+        })
+        artifacts: dict[str, Mapping[str, Any]] = {}
+        failed = False
+        for language in language_list:
+            try:
+                artifact = generation_pipeline(candidate, language)
+                if not isinstance(artifact, Mapping):
+                    raise ValueError("generation pipeline must return a mapping")
+                if artifact.get("candidate_id") != candidate_id:
+                    raise ValueError("generated candidate identity mismatch")
+                if artifact.get("language") != language:
+                    raise ValueError("generated language mismatch")
+                if artifact.get("pipeline_status") != "generated_unverified":
+                    raise ValueError("generated artifact must remain generated_unverified")
+                if artifact.get("execution_authorized") is not False:
+                    raise ValueError("generated artifact must not authorize execution")
+                if artifact.get("automatic_knowledge_promotion") is not False:
+                    raise ValueError("automatic knowledge promotion must remain disabled")
+                implementation = artifact.get("implementation_files")
+                if not isinstance(implementation, Mapping) or not implementation:
+                    raise ValueError("generated implementation files are missing")
+                if any(not isinstance(path, str) or not isinstance(code, str) for path, code in implementation.items()):
+                    raise ValueError("generated implementation files are invalid")
+                artifacts[language] = dict(artifact)
+            except Exception as error:
+                failed = True
+                generation_errors.append({
+                    "candidate_id": candidate_id,
+                    "language": language,
+                    "error": "generation_failed",
+                    "detail": type(error).__name__,
+                })
+        if failed or len(artifacts) != len(language_list):
+            candidate_status[candidate_id] = "generation_failed"
+        else:
+            generated[candidate_id] = artifacts
+            candidate_status[candidate_id] = "generated_unverified"
+
+    evaluable_candidates = [
+        candidate for candidate in candidates
+        if candidate["candidate_id"] in generated
+    ]
+    bound_evaluators: dict[str, Callable[..., Any]] = {}
+    for evaluator_id, adapter in evaluators.items():
+        def bound(candidate: Mapping[str, Any], case: Mapping[str, Any], *,
+                  _adapter: Callable[..., Any] = adapter) -> Mapping[str, Any]:
+            candidate_id = candidate["candidate_id"]
+            language = normalize_language(case["language"])
+            enriched = dict(candidate)
+            enriched["generated_artifacts"] = dict(generated[candidate_id])
+            enriched["implementation_files"] = dict(
+                generated[candidate_id][language]["implementation_files"]
+            )
+            enriched["generation_status"] = "generated_unverified"
+            enriched["execution_authorized"] = False
+            enriched["automatic_knowledge_promotion"] = False
+            return _adapter(enriched, case)
+        bound_evaluators[evaluator_id] = bound
+
+    verification = run_principle_revision_verification(
+        evaluable_candidates,
+        bound_evaluators,
+        min_independent_evaluators=min_independent_evaluators,
+    )
+    decisions = {
+        item["candidate_id"]: item["decision"]
+        for item in verification["comparison"].get("ranked_candidates", [])
+    }
+    for candidate_id in candidate_status:
+        if candidate_status[candidate_id] == "generated_unverified":
+            candidate_status[candidate_id] = decisions.get(candidate_id, "insufficient_evidence")
+
+    return {
+        "format": "origin-architect-revision-feedback-loop",
+        "version": 1,
+        "candidate_count": len(candidates),
+        "generated_candidate_count": len(generated),
+        "generation_errors": generation_errors,
+        "candidate_status": candidate_status,
+        "generated_artifacts": generated,
+        "verification": verification,
+        "is_verified": False,
+        "automatic_execution": False,
+        "automatic_knowledge_promotion": False,
+        "next_step": (
+            "Human review and separately authorized follow-up are required. "
+            "Provisional support is not proof and never promotes knowledge automatically."
+        ),
+    }

@@ -502,5 +502,80 @@ class ArchitectRevisionVerificationTests(unittest.TestCase):
             bad_artifact_pipeline(proposal, "python")
 
 
+    def test_feedback_loop_generates_then_evaluates_bound_artifacts(self):
+        proposal = candidate()
+        generation_calls = []
+        evaluation_calls = []
+
+        def generate(item, language):
+            generation_calls.append((item["candidate_id"], language))
+            return {
+                "candidate_id": item["candidate_id"],
+                "language": language,
+                "pipeline_status": "generated_unverified",
+                "execution_authorized": False,
+                "automatic_knowledge_promotion": False,
+                "implementation_files": {"solution.py": "answer = 42\\n"},
+                "artifact_sha256": digest(language),
+            }
+
+        def evaluator_a(item, case):
+            evaluation_calls.append((item["candidate_id"], case["case_id"], item["implementation_files"]["solution.py"]))
+            return adapter_result()
+
+        def evaluator_b(item, case):
+            return adapter_result()
+
+        report = run_architect_revision_feedback_loop(
+            [proposal], generate,
+            {"host-A": evaluator_a, "host-B": evaluator_b},
+        )
+        self.assertEqual(len(generation_calls), 1)
+        self.assertEqual(len(evaluation_calls), 2)
+        self.assertEqual(report["generated_candidate_count"], 1)
+        self.assertEqual(report["candidate_status"]["candidate-001"], "supported_provisionally")
+        self.assertFalse(report["is_verified"])
+        self.assertFalse(report["automatic_execution"])
+        self.assertFalse(report["automatic_knowledge_promotion"])
+
+    def test_feedback_loop_skips_all_evaluation_after_generation_failure(self):
+        proposal = candidate()
+        calls = []
+
+        def failed_generation(_item, _language):
+            raise RuntimeError("backend unavailable")
+
+        def evaluator(_item, _case):
+            calls.append(True)
+            return adapter_result()
+
+        report = run_architect_revision_feedback_loop(
+            [proposal], failed_generation, {"host-A": evaluator},
+        )
+        self.assertEqual(report["generated_candidate_count"], 0)
+        self.assertEqual(calls, [])
+        self.assertEqual(report["candidate_status"]["candidate-001"], "generation_failed")
+        self.assertEqual(report["verification"]["evaluation_count"], 0)
+        self.assertEqual(report["generation_errors"][0]["detail"], "RuntimeError")
+
+    def test_feedback_loop_rejects_unsafe_generation_flags(self):
+        proposal = candidate()
+
+        def unsafe_generation(item, language):
+            return {
+                "candidate_id": item["candidate_id"], "language": language,
+                "pipeline_status": "generated_unverified",
+                "execution_authorized": True,
+                "automatic_knowledge_promotion": False,
+                "implementation_files": {"solution.py": "answer = 42\\n"},
+            }
+
+        report = run_architect_revision_feedback_loop(
+            [proposal], unsafe_generation, {},
+        )
+        self.assertEqual(report["candidate_status"]["candidate-001"], "generation_failed")
+        self.assertEqual(report["verification"]["evaluation_count"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
