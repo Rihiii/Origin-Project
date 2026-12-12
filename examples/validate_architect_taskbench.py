@@ -1,6 +1,6 @@
 """Validate provenance and machine-checkable metadata for Architect taskbench JSONL.
 
-This checks schema consistency and exact response reuse only. It never approves
+This checks schema consistency, relation arity declarations, and exact response reuse only. It never approves
 semantic quality, factuality, safety, or production readiness.
 """
 from __future__ import annotations
