@@ -383,5 +383,57 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             encoding="utf-8")
         self.assertEqual(evaluate(path, predictions_path=predictions)["failed"], 1)
 
+
+    def test_logic_proof_supports_assumption_scope_and_implication_introduction(self):
+        expected = {"premises":["rain"],"conclusion":"(not wet) or rain"}
+        proof = {"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"a1","formula":"wet","rule":"assumption","scope":"s1","from":[]},
+            {"id":"i1","formula":"(not wet) or rain","rule":"implication_intro","discharge":"a1","from":["p1"]},
+        ]}
+        task = record("scoped-proof","logic_proof",expected,json.dumps(proof))
+        path = self.root / "scoped-proof.jsonl"
+        path.write_text(json.dumps(task) + "\n",encoding="utf-8")
+        predictions = self.root / "scoped-proof-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"scoped-proof","output":json.dumps(proof)}) + "\n",encoding="utf-8")
+        result = evaluate(path,predictions_path=predictions)
+        self.assertEqual(result["passed"],1)
+        self.assertEqual(result["failed"],0)
+
+    def test_logic_proof_rejects_undischarged_or_wrong_assumption_scope(self):
+        expected = {"premises":["rain"],"conclusion":"(not wet) or rain"}
+        open_scope = {"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"a1","formula":"wet","rule":"assumption","scope":"s1","from":[]},
+            {"id":"i1","formula":"(not wet) or rain","rule":"implication_intro","discharge":"other","from":["p1"]},
+        ]}
+        wrong_consequent = {"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"a1","formula":"wet","rule":"assumption","scope":"s1","from":[]},
+            {"id":"i1","formula":"(not rain) or wet","rule":"implication_intro","discharge":"a1","from":["p1"]},
+        ]}
+        for index, proof in enumerate((open_scope,wrong_consequent)):
+            task=record(f"bad-scope-{index}","logic_proof",expected,json.dumps(proof))
+            path=self.root/f"bad-scope-{index}.jsonl"
+            path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+            predictions=self.root/f"bad-scope-predictions-{index}.jsonl"
+            predictions.write_text(json.dumps({"id":f"bad-scope-{index}","output":json.dumps(proof)})+"\n",encoding="utf-8")
+            self.assertEqual(evaluate(path,predictions_path=predictions)["failed"],1)
+
+    def test_logic_proof_cannot_reference_lines_from_closed_assumption_scopes(self):
+        expected={"premises":["rain"],"conclusion":"(not wet) or rain"}
+        proof={"steps":[
+            {"id":"p1","formula":"rain","rule":"premise","premise_index":0,"from":[]},
+            {"id":"a1","formula":"wet","rule":"assumption","scope":"s1","from":[]},
+            {"id":"i1","formula":"(not wet) or rain","rule":"implication_intro","discharge":"a1","from":["p1"]},
+            {"id":"leak","formula":"wet","rule":"and_elim","from":["a1"]},
+        ]}
+        task=record("scope-leak","logic_proof",expected,json.dumps(proof))
+        path=self.root/"scope-leak.jsonl"
+        path.write_text(json.dumps(task)+"\n",encoding="utf-8")
+        predictions=self.root/"scope-leak-predictions.jsonl"
+        predictions.write_text(json.dumps({"id":"scope-leak","output":json.dumps(proof)})+"\n",encoding="utf-8")
+        self.assertEqual(evaluate(path,predictions_path=predictions)["failed"],1)
+
 if __name__ == "__main__":
     unittest.main()
