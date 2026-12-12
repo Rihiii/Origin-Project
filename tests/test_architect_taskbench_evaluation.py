@@ -1,0 +1,77 @@
+"""Tests for deterministic Architect Taskbench evaluation."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from examples.evaluate_architect_taskbench import evaluate
+
+
+def record(task_id, method, expected, answer):
+    return {
+        "metadata": {"id": task_id, "task_type": "math"},
+        "messages": [{"role": "user", "content": "question"},
+                     {"role": "assistant", "content": answer}],
+        "verification": {"method": method, "expected": expected,
+                         **({"tolerance": 0.01} if method == "numeric_tolerance" else {})},
+    }
+
+
+class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.tasks = self.root / "tasks.jsonl"
+        self.tasks.write_text("\n".join([
+            json.dumps(record("n", "numeric_tolerance", 3.14, "3.141")),
+            json.dumps(record("j", "json_value", {"ok": True}, '{"ok":true}')),
+            json.dumps(record("x", "exact_match", "yes", "yes")),
+            json.dumps(record("c", "code_tests", "unused", "print(1)")),
+        ]) + "\n", encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_reference_answer_sanity_check(self):
+        report = evaluate(self.tasks, use_reference_answers=True)
+        self.assertEqual(report["scored_tasks"], 3)
+        self.assertEqual(report["passed"], 3)
+        self.assertEqual(report["skipped"], 1)
+        self.assertEqual(report["mode"], "reference_answer_sanity_check")
+        self.assertFalse(report["automatic_quality_approval"])
+        self.assertFalse(report["production_deployment_allowed"])
+
+    def test_candidate_predictions_are_matched_by_id(self):
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text("\n".join([
+            json.dumps({"id": "n", "output": "3.14"}),
+            json.dumps({"id": "j", "output": '{"ok":false}'}),
+            json.dumps({"id": "x", "output": "yes"}),
+            json.dumps({"id": "c", "output": "anything"}),
+        ]) + "\n", encoding="utf-8")
+        report = evaluate(self.tasks, predictions_path=predictions)
+        self.assertEqual(report["passed"], 2)
+        self.assertEqual(report["failed"], 1)
+        self.assertEqual(report["skipped"], 1)
+
+    def test_duplicate_prediction_ids_are_rejected(self):
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text('{"id":"n","output":"3.14"}\n{"id":"n","output":"3.14"}\n',
+                               encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate prediction"):
+            evaluate(self.tasks, predictions_path=predictions)
+
+    def test_non_finite_numeric_candidate_fails(self):
+        predictions = self.root / "predictions.jsonl"
+        predictions.write_text('{"id":"n","output":"NaN"}\n', encoding="utf-8")
+        report = evaluate(self.tasks, predictions_path=predictions)
+        self.assertEqual(report["failed"], 1)
+
+    def test_no_predictions_are_not_misreported_as_zero_score(self):
+        report = evaluate(self.tasks)
+        self.assertIsNone(report["accuracy_on_scored_tasks"])
+        self.assertEqual(report["scored_tasks"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
