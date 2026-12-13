@@ -483,3 +483,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **302 tests passed in 15.433s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. These tests cover proof trace identifier and reference validation only.
+
+
+## Predicate proof trace step-count boundaries — CI #407
+- Added a negative check for whitespace-only proof-step identifiers.
+- Added a positive boundary check accepting exactly 128 proof steps and a negative check rejecting 129 steps.
+- Workflow #407: https://github.com/Rihiii/Origin-Project/actions/runs/49160051023
+- Code/test head: `5acffb17306d63a9a04aad77ee5612d628b485dd`.
+- Result: **305 tests passed in 15.413s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. The tests confirm the configured 128-step input bound and do not imply arbitrary-length proof support.
