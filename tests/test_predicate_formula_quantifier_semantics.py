@@ -2532,3 +2532,55 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("outside the active assumption scopes", reason)
 
+    def _nested_problem(self):
+        equality = {"equals": ["a", "b"]}
+        outer = {"atom": {"predicate": "P", "args": ["a"]}}
+        inner = {"atom": {"predicate": "Q", "args": ["a"]}}
+        rewritten = {"atom": {"predicate": "P", "args": ["b"]}}
+        inner_result = {"implies": [inner, rewritten]}
+        conclusion = {"implies": [outer, rewritten]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "Q": ["a"]},
+            "premises": [equality],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "outer-open", "formula": outer, "rule": "assumption",
+             "scope": "outer-scope", "from": []},
+            {"id": "inner-open", "formula": inner, "rule": "assumption",
+             "scope": "inner-scope", "from": []},
+            {"id": "inner-rewrite", "formula": rewritten, "rule": "equality_elim",
+             "from": ["eq", "outer-open"]},
+            {"id": "inner-close", "formula": inner_result, "rule": "implication_intro",
+             "discharge": "inner-scope", "from": ["inner-open", "inner-rewrite"]},
+        ]
+        return expected, steps, outer, rewritten, inner_result
+
+    def test_parent_scope_remains_visible_after_nested_child_scope_closes(self):
+        expected, steps, outer, rewritten, _ = self._nested_problem()
+        steps.extend([
+            {"id": "parent-rewrite-after-child-close", "formula": rewritten,
+             "rule": "equality_elim", "from": ["eq", "outer-open"]},
+            {"id": "outer-close", "formula": expected["conclusion"],
+             "rule": "implication_intro", "discharge": "outer-scope",
+             "from": ["outer-open", "parent-rewrite-after-child-close"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_child_scope_line_is_not_visible_after_child_closes_inside_parent(self):
+        expected, steps, _, rewritten, _ = self._nested_problem()
+        steps.append({
+            "id": "reuse-child-line",
+            "formula": rewritten,
+            "rule": "equality_elim",
+            "from": ["eq", "inner-rewrite"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
+
+
