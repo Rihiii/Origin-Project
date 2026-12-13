@@ -2972,5 +2972,96 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'exists_elim' derivation", reason)
 
 
+    def test_nested_existential_equality_substitution_and_disjunction_share_witness_scopes(self):
+        atom = lambda predicate, term: {"atom": {"predicate": predicate, "args": [term]}}
+        result = atom("R", "a")
+        p_inner, q_inner = atom("P", "inner_w"), atom("Q", "inner_w")
+        p_outer, q_outer = atom("P", "outer_w"), atom("Q", "outer_w")
+        outer_exists = {"exists": {"var": "u", "formula": atom("T", "u")}}
+        inner_exists = {"exists": {"var": "x", "formula": {
+            "or": [
+                {"atom": {"predicate": "P", "args": ["x"]}},
+                {"atom": {"predicate": "Q", "args": ["x"]}},
+            ]
+        }}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        p_universal = {"forall": {"var": "z", "formula": {"implies": [
+            {"atom": {"predicate": "P", "args": ["z"]}}, result
+        ]}}}
+        q_universal = {"forall": {"var": "z", "formula": {"implies": [
+            {"atom": {"predicate": "Q", "args": ["z"]}}, result
+        ]}}}
+        p_to_r, q_to_r = {"implies": [p_outer, result]}, {"implies": [q_outer, result]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"T": ["a"], "P": ["a"], "Q": [], "R": ["a"]},
+            "premises": [outer_exists, inner_exists, universal_equality, p_universal, q_universal],
+            "conclusion": result,
+        }
+        proof = {"steps": [
+            {"id": "outer-premise", "formula": outer_exists, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "inner-premise", "formula": inner_exists, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "all-equal", "formula": universal_equality, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "p-universal", "formula": p_universal, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "q-universal", "formula": q_universal, "rule": "premise",
+             "premise_index": 4, "from": []},
+            {"id": "open-outer", "formula": atom("T", "outer_w"), "rule": "exists_assumption",
+             "witness": "outer_w", "scope": "outer-scope", "from": ["outer-premise"]},
+            {"id": "open-inner", "formula": {"or": [p_inner, q_inner]}, "rule": "exists_assumption",
+             "witness": "inner_w", "scope": "inner-scope", "from": ["inner-premise"]},
+            {"id": "eq-first", "formula": {"forall": {"var": "v", "formula": {
+                "equals": ["inner_w", "v"]
+            }}}, "rule": "forall_elim", "individual": "inner_w", "from": ["all-equal"]},
+            {"id": "witness-equality", "formula": {"equals": ["inner_w", "outer_w"]},
+             "rule": "forall_elim", "individual": "outer_w", "from": ["eq-first"]},
+            {"id": "p-outer-imp", "formula": p_to_r, "rule": "forall_elim",
+             "individual": "outer_w", "from": ["p-universal"]},
+            {"id": "q-outer-imp", "formula": q_to_r, "rule": "forall_elim",
+             "individual": "outer_w", "from": ["q-universal"]},
+            {"id": "assume-p", "formula": p_inner, "rule": "assumption",
+             "scope": "left-branch", "from": []},
+            {"id": "replace-p", "formula": p_outer, "rule": "equality_elim",
+             "from": ["witness-equality", "assume-p"]},
+            {"id": "derive-p", "formula": result, "rule": "modus_ponens",
+             "from": ["p-outer-imp", "replace-p"]},
+            {"id": "left-imp", "formula": p_to_r, "rule": "implication_intro",
+             "discharge": "left-branch", "from": ["assume-p", "derive-p"]},
+            {"id": "assume-q", "formula": q_inner, "rule": "assumption",
+             "scope": "right-branch", "from": []},
+            {"id": "replace-q", "formula": q_outer, "rule": "equality_elim",
+             "from": ["witness-equality", "assume-q"]},
+            {"id": "derive-q", "formula": result, "rule": "modus_ponens",
+             "from": ["q-outer-imp", "replace-q"]},
+            {"id": "right-imp", "formula": q_to_r, "rule": "implication_intro",
+             "discharge": "right-branch", "from": ["assume-q", "derive-q"]},
+            {"id": "case-result", "formula": result, "rule": "or_elim",
+             "from": ["open-inner", "left-imp", "right-imp"]},
+            {"id": "close-inner", "formula": result, "rule": "exists_elim",
+             "discharge": "inner-scope", "from": ["inner-premise", "case-result"]},
+            {"id": "close-outer", "formula": result, "rule": "exists_elim",
+             "discharge": "outer-scope", "from": ["outer-premise", "close-inner"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        wrong_substitution = {"steps": [dict(step) for step in proof["steps"]]}
+        wrong_substitution["steps"][12]["formula"] = atom("P", "a")
+        passed, reason = _verify_predicate_proof(expected, wrong_substitution)
+        self.assertFalse(passed, "equality elimination accepted a term not licensed by the witness equality")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+        outer_witness_leak = {"steps": [dict(step) for step in proof["steps"]]}
+        outer_witness_leak["steps"][-1]["formula"] = atom("R", "outer_w")
+        passed, reason = _verify_predicate_proof(expected, outer_witness_leak)
+        self.assertFalse(passed, "outer existential witness leaked through the final discharge")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
