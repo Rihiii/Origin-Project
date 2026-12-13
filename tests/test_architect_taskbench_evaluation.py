@@ -7565,5 +7565,74 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
 
+    def test_forall_intro_inside_existential_elimination_scope(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, term: {"atom": {"predicate": relation, "args": [term]}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        p_implies_q = {"forall": {"var": "x", "formula": {
+            "implies": [atom("P", "x"), atom("Q", "x")]
+        }}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        universal_q = {"forall": {"var": "y", "formula": atom("Q", "y")}}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [exists_p, p_implies_q, universal_equality],
+            "conclusion": universal_q,
+        }
+        steps = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "p-to-q", "formula": p_implies_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "all-equal", "formula": universal_equality, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": atom("P", "w"),
+             "rule": "exists_assumption", "witness": "w",
+             "scope": "existential-w", "from": ["exists-p"]},
+            {"id": "instantiate-p-to-q", "formula": {
+                "implies": [atom("P", "w"), atom("Q", "w")]
+            }, "rule": "forall_elim", "individual": "w", "from": ["p-to-q"]},
+            {"id": "derive-q-w", "formula": atom("Q", "w"),
+             "rule": "modus_ponens", "from": ["instantiate-p-to-q", "open-witness"]},
+            {"id": "equality-prefix", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w", "v"]}}},
+             "rule": "forall_elim", "individual": "w", "from": ["all-equal"]},
+            {"id": "w-equals-a", "formula": {"equals": ["w", "a"]},
+             "rule": "forall_elim", "individual": "a", "from": ["equality-prefix"]},
+            {"id": "derive-q-a", "formula": atom("Q", "a"),
+             "rule": "equality_elim", "from": ["w-equals-a", "derive-q-w"]},
+            # a is arbitrary: it occurs neither in the premises nor in the
+            # active existential assumption P(w). Generalization is valid
+            # even before the temporary witness scope is discharged.
+            {"id": "generalize-a", "formula": universal_q,
+             "rule": "forall_intro", "individual": "a", "variable": "y",
+             "from": ["derive-q-a"]},
+            {"id": "close-existential", "formula": universal_q,
+             "rule": "exists_elim", "discharge": "existential-w",
+             "from": ["exists-p", "generalize-a"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The existential witness itself is not arbitrary: the active
+        # witness assumption contains w, so forall_intro must reject it.
+        invalid = [dict(step) for step in steps[:6]]
+        invalid.append({
+            "id": "generalize-witness",
+            "formula": universal_q,
+            "rule": "forall_intro",
+            "individual": "w",
+            "variable": "y",
+            "from": ["derive-q-w"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": invalid})
+        self.assertFalse(passed, "forall_intro generalized an active existential witness")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
