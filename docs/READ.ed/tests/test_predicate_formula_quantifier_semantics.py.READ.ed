@@ -503,3 +503,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **310 tests passed in 16.753s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. These checks validate bounded premise-index input typing and range only; they do not establish unrestricted first-order logic completeness or production readiness.
+
+
+## Predicate proof reference-shape and self-reference validation — CI #409
+- Added negative cases for a missing `from` field, non-list values, non-string list members, self-reference, and unknown reference identifiers.
+- Added a positive control confirming a premise step with an empty reference list remains accepted.
+- Workflow #409: https://github.com/Rihiii/Origin-Project/actions/runs/49160708536
+- Code/test head: `5db3812497747c4aa628465bcc1ce35ab474db73`.
+- Result: **316 tests passed in 15.460s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. These tests validate proof-reference input shape and earlier-line availability in the bounded trace verifier; they do not establish unrestricted first-order logic completeness or production readiness.
