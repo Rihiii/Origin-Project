@@ -3548,15 +3548,17 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
              "rule": "equality_elim", "from": ["w1-equals-w2", "derive-r-w1"]},
             {"id": "repack", "formula": existential_result, "rule": "exists_intro",
              "individual": "w2", "from": ["rewrite-w1-to-w2"]},
+            # Discharge w2 while the negated-result assumption is still open:
+            # the existential conclusion is independent of this witness.
+            {"id": "close-w2", "formula": existential_result, "rule": "exists_elim",
+             "discharge": "witness-2", "from": ["exists-u", "repack"]},
             {"id": "contradiction", "formula": {"false": True}, "rule": "contradiction",
-             "from": ["repack", "open-negation"]},
+             "from": ["close-w2", "open-negation"]},
             {"id": "close-reductio", "formula": existential_result,
              "rule": "proof_by_contradiction", "discharge": "reductio",
              "from": ["contradiction"]},
-            {"id": "close-w2", "formula": existential_result, "rule": "exists_elim",
-             "discharge": "witness-2", "from": ["exists-u", "close-reductio"]},
             {"id": "close-w1", "formula": existential_result, "rule": "exists_elim",
-             "discharge": "witness-1", "from": ["exists-t", "close-w2"]},
+             "discharge": "witness-1", "from": ["exists-t", "close-reductio"]},
             {"id": "close-condition", "formula": implication_result,
              "rule": "implication_intro", "discharge": "condition",
              "from": ["open-condition", "close-w1"]},
@@ -3569,14 +3571,14 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # Equality substitution must not be able to use the inner witness
         # after its existential scope has been discharged.
         leaked_inner_witness = {"steps": [dict(step) for step in steps]}
-        leaked_inner_witness["steps"][19]["from"] = ["exists-u", "rewrite-w1-to-w2"]
+        leaked_inner_witness["steps"][20]["from"] = ["exists-t", "rewrite-w1-to-w2"]
         passed, reason = _verify_predicate_proof(expected, leaked_inner_witness)
         self.assertFalse(passed, "inner witness escaped through existential elimination")
         self.assertIn("outside the active assumption scopes", reason)
 
         # The reductio assumption must be discharged before either witness.
         premature_witness_close = {"steps": [dict(step) for step in steps]}
-        premature_witness_close["steps"][18]["discharge"] = "witness-2"
+        premature_witness_close["steps"][17]["discharge"] = "reductio"
         passed, reason = _verify_predicate_proof(expected, premature_witness_close)
         self.assertFalse(passed, "existential elimination closed a witness before reductio")
         self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
