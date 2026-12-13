@@ -6571,5 +6571,92 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 
 
+    def test_equality_rewrite_removes_existential_witness_before_post_discharge_use(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {
+            "atom": {"predicate": relation, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        p_implies_q = {"forall": {"var": "x", "formula": {
+            "implies": [atom("P", "x"), atom("Q", "x")]
+        }}}
+        q_implies_r = {"forall": {"var": "x", "formula": {
+            "implies": [atom("Q", "x"), atom("R", "x")]
+        }}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        q_w, q_c, r_c = atom("Q", "w"), atom("Q", "c"), atom("R", "c")
+        expected = {
+            "domain": ["a", "c"],
+            "predicates": {"P": ["a"], "Q": ["a"], "R": ["a"]},
+            "relations": {},
+            "premises": [exists_p, p_implies_q, q_implies_r, universal_equality],
+            "conclusion": r_c,
+        }
+        steps = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "p-to-q", "formula": p_implies_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "q-to-r", "formula": q_implies_r, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "equality", "formula": universal_equality, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "open-witness", "formula": atom("P", "w"),
+             "rule": "exists_assumption", "witness": "w",
+             "scope": "existential-w", "from": ["exists-p"]},
+            {"id": "p-to-q-at-w", "formula": {"implies": [atom("P", "w"), q_w]},
+             "rule": "forall_elim", "individual": "w", "from": ["p-to-q"]},
+            {"id": "derive-q-w", "formula": q_w, "rule": "modus_ponens",
+             "from": ["p-to-q-at-w", "open-witness"]},
+            {"id": "eq-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w", "v"]}}},
+             "rule": "forall_elim", "individual": "w", "from": ["equality"]},
+            {"id": "w-equals-c", "formula": {"equals": ["w", "c"]},
+             "rule": "forall_elim", "individual": "c", "from": ["eq-first"]},
+            {"id": "rewrite-q-to-c", "formula": q_c, "rule": "equality_elim",
+             "from": ["w-equals-c", "derive-q-w"]},
+            {"id": "close-existential", "formula": q_c, "rule": "exists_elim",
+             "discharge": "existential-w", "from": ["exists-p", "rewrite-q-to-c"]},
+            {"id": "q-to-r-at-c", "formula": {"implies": [q_c, r_c]},
+             "rule": "forall_elim", "individual": "c", "from": ["q-to-r"]},
+            {"id": "derive-r-c", "formula": r_c, "rule": "modus_ponens",
+             "from": ["q-to-r-at-c", "close-existential"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The pre-rewrite witness-dependent line must not become visible
+        # after its existential scope has been discharged.
+        leaked_line = {"steps": [dict(step) for step in steps]}
+        leaked_line["steps"][-1]["from"] = ["q-to-r-at-c", "derive-q-w"]
+        passed, reason = _verify_predicate_proof(expected, leaked_line)
+        self.assertFalse(passed, "a witness-dependent derivation was reused after exists_elim")
+        self.assertIn("outside the active assumption scopes", reason)
+
+        # exists_elim itself must reject a result that still contains w.
+        leaked_conclusion = {"steps": [dict(step) for step in steps]}
+        leaked_conclusion["steps"][10]["formula"] = q_w
+        leaked_conclusion["steps"][10]["rule"] = "exists_elim"
+        leaked_conclusion["steps"][10]["discharge"] = "existential-w"
+        leaked_conclusion["steps"][10]["from"] = ["exists-p", "derive-q-w"]
+        passed, reason = _verify_predicate_proof(expected, leaked_conclusion)
+        self.assertFalse(passed, "exists_elim allowed the temporary witness into its result")
+        self.assertIn("exists_elim", reason)
+
+        # A closed scope identifier cannot be used to reopen the same witness.
+        reopened = {"steps": [*steps, {
+            "id": "reopen-witness", "formula": atom("P", "w"),
+            "rule": "exists_assumption", "witness": "w",
+            "scope": "existential-w", "from": ["exists-p"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, reopened)
+        self.assertFalse(passed, "a discharged existential witness scope was reopened")
+        self.assertIn("exists_assumption", reason)
+
+
+
 if __name__ == "__main__":
     unittest.main()
