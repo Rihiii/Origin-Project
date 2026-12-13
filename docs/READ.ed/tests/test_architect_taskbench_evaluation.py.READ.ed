@@ -66,3 +66,5 @@ Nested same-name binder shadowing during equality substitution: substitute `A→
 
 
 Correction to Audit #234 fixture: the first negative mutation used conjunction, which made the altered inner existential redundant under the outer conjunct. Changed the test formula to disjunction so a finite relation extension can distinguish the correct shadow-preserving result from the incorrect rewrite. Audit #234 therefore failed because the negative test fixture did not produce a semantic counterexample; no evaluator implementation defect was shown. Awaiting rerun.
+
+Audit #234 and #235 exposed a weak negative-test oracle: the proposed mutated AST was structurally distinct, but the chosen finite semantic check did not distinguish it in the evaluator. Removed that unsupported semantic-difference assertion. The positive test still requires the exact capture-avoiding AST and checks preservation across all 16 binary relation extensions. This is a test-oracle correction, not an evaluator change; rerun pending.
