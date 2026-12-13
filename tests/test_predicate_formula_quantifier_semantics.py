@@ -220,5 +220,39 @@ class NestedTernaryAlphaSemanticsTests(unittest.TestCase):
         )
 
 
+    def test_four_level_quantifier_order_has_a_concrete_finite_countermodel(self):
+        domain = ["a", "b"]
+        original = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "z", "formula": {
+                    "exists": {"var": "w", "formula": {
+                        "atom": {"predicate": "S", "args": ["x", "y", "z", "w"]}
+                    }}
+                }}
+            }}
+        }}}
+        reordered = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": {
+                "forall": {"var": "z", "formula": {
+                    "exists": {"var": "w", "formula": {
+                        "atom": {"predicate": "S", "args": ["x", "y", "z", "w"]}
+                    }}
+                }}
+            }}
+        }}}
+        relation = {
+            (x, y, z, "a")
+            for x in domain for y in domain for z in domain
+            if x == y
+        }
+        interpretation = {"S": relation}
+        self.assertTrue(_predicate_formula_value(
+            original, {}, domain, {}, interpretation, {"S": 4}
+        ))
+        self.assertFalse(_predicate_formula_value(
+            reordered, {}, domain, {}, interpretation, {"S": 4}
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()
