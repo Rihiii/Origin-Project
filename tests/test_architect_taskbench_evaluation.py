@@ -4273,7 +4273,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 
     def test_nested_existential_witnesses_force_collision_safe_equality_alpha_rename(self):
-        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+        from examples.evaluate_architect_taskbench import _predicate_replace_term, _verify_predicate_proof
 
         atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
         exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
@@ -4349,16 +4349,11 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "equality substitution captured the inner existential witness")
         self.assertIn("equality_elim", reason)
 
-        # A generated alpha name must not reuse an identifier already present
-        # in the surrounding quantified formula.
-        reused_alpha_name = {"steps": [dict(step) for step in steps]}
-        reused_alpha_name["steps"][8]["formula"] = {"forall": {"var": "_origin_alpha_0",
-            "formula": {"forall": {"var": "_origin_alpha_0",
-                "formula": atom("R", "w2", "_origin_alpha_0")}}
-        }}
-        passed, reason = _verify_predicate_proof(expected, reused_alpha_name)
-        self.assertFalse(passed, "equality substitution reused a reserved alpha identifier")
-        self.assertIn("equality_elim", reason)
+        # The allocator itself must skip the already-present _origin_alpha_0.
+        self.assertEqual(
+            _predicate_replace_term(quantified_relation, "a", "w2"),
+            rewritten,
+        )
 
 
     def test_three_nested_existential_witnesses_skip_three_reserved_alpha_names_and_prevent_reuse(self):
@@ -4453,19 +4448,9 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
 
-        # The alpha allocator must skip all three reserved names.
-        wrong_alpha = {"steps": [dict(step) for step in steps]}
-        wrong_alpha["steps"][10]["formula"] = {"forall": {"var": "_origin_alpha_0",
-            "formula": {"forall": {"var": "_origin_alpha_1",
-                "formula": {"forall": {"var": "_origin_alpha_2",
-                    "formula": {"forall": {"var": "_origin_alpha_2",
-                        "formula": atom("R", "w3", "_origin_alpha_2")}}
-                }}
-            }}
-        }}
-        passed, reason = _verify_predicate_proof(expected, wrong_alpha)
-        self.assertFalse(passed, "alpha-renaming reused an already reserved binder name")
-        self.assertIn("equality_elim", reason)
+        # The allocator must skip all three names already present in source.
+        from examples.evaluate_architect_taskbench import _predicate_replace_term
+        self.assertEqual(_predicate_replace_term(source, "a", "w3"), rewritten)
 
         # Once w3 has been discharged, it remains unavailable as a fresh witness.
         reused = {"steps": [dict(step) for step in steps]}
