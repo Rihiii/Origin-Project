@@ -7320,6 +7320,111 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("outside the active assumption scopes", reason)
 
 
+    def test_two_reductio_scopes_with_witnesses_at_distinct_depths_and_equality_chain(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {
+            "atom": {"predicate": relation, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "y", "formula": atom("Q", "y")}}
+        equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        result = {"exists": {"var": "z", "formula": atom("Q", "z")}}
+        negated_result = {"not": result}
+        q_w1 = atom("Q", "w1")
+        q_w2 = atom("Q", "w2")
+        q_w3 = atom("Q", "w3")
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [exists_p, exists_q, equality],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-eq", "formula": equality, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"),
+             "rule": "exists_assumption", "witness": "w1",
+             "scope": "scope-w1", "from": ["prem-p"]},
+            {"id": "assume-not-result", "formula": negated_result,
+             "rule": "assumption", "scope": "outer-reductio", "from": []},
+            {"id": "open-w2", "formula": q_w2,
+             "rule": "exists_assumption", "witness": "w2",
+             "scope": "scope-w2", "from": ["prem-q"]},
+            {"id": "assume-not-qw1", "formula": {"not": q_w1},
+             "rule": "assumption", "scope": "inner-reductio", "from": []},
+            {"id": "open-w3", "formula": q_w3,
+             "rule": "exists_assumption", "witness": "w3",
+             "scope": "scope-w3", "from": ["prem-q"]},
+            {"id": "eq-u-w1", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w1", "v"]}}},
+             "rule": "forall_elim", "individual": "w1", "from": ["prem-eq"]},
+            {"id": "eq-w1-w2", "formula": {"equals": ["w1", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq-u-w1"]},
+            {"id": "eq-u-w2", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w2", "v"]}}},
+             "rule": "forall_elim", "individual": "w2", "from": ["prem-eq"]},
+            {"id": "eq-w2-w3", "formula": {"equals": ["w2", "w3"]},
+             "rule": "forall_elim", "individual": "w3", "from": ["eq-u-w2"]},
+            {"id": "rewrite-w3-to-w2", "formula": q_w2,
+             "rule": "equality_elim", "from": ["eq-w2-w3", "open-w3"]},
+            {"id": "rewrite-w2-to-w1", "formula": q_w1,
+             "rule": "equality_elim", "from": ["eq-w1-w2", "rewrite-w3-to-w2"]},
+            {"id": "close-w3", "formula": q_w1, "rule": "exists_elim",
+             "discharge": "scope-w3", "from": ["prem-q", "rewrite-w2-to-w1"]},
+            {"id": "inner-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["close-w3", "assume-not-qw1"]},
+            {"id": "close-inner-reductio", "formula": q_w1,
+             "rule": "proof_by_contradiction", "discharge": "inner-reductio",
+             "from": ["inner-contradiction"]},
+            {"id": "package-result", "formula": result, "rule": "exists_intro",
+             "individual": "w1", "from": ["close-inner-reductio"]},
+            {"id": "close-w2", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w2", "from": ["prem-q", "package-result"]},
+            {"id": "outer-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["close-w2", "assume-not-result"]},
+            {"id": "close-outer-reductio", "formula": result,
+             "rule": "proof_by_contradiction", "discharge": "outer-reductio",
+             "from": ["outer-contradiction"]},
+            {"id": "close-w1", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w1", "from": ["prem-p", "close-outer-reductio"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The outer reductio cannot close while the witness opened between
+        # the two reductio scopes remains active.
+        premature_outer = [dict(step) for step in steps[:19]]
+        premature_outer.extend([
+            {"id": "premature-outer-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["package-result", "assume-not-result"]},
+            {"id": "premature-outer-close", "formula": result,
+             "rule": "proof_by_contradiction", "discharge": "outer-reductio",
+             "from": ["premature-outer-contradiction"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": premature_outer})
+        self.assertFalse(passed, "outer reductio closed while w2 remained active")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # A derivation depending on the innermost witness cannot be reused
+        # after that witness scope has been discharged.
+        stale_w3 = [dict(step) for step in steps]
+        stale_w3.append({
+            "id": "reuse-closed-w3", "formula": result,
+            "rule": "exists_intro", "individual": "w3",
+            "from": ["open-w3"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": stale_w3})
+        self.assertFalse(passed, "a line depending on closed w3 remained reusable")
+        self.assertIn("outside the active assumption scopes", reason)
+
+
 
 if __name__ == "__main__":
     unittest.main()
