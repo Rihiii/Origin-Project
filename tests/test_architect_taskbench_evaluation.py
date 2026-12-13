@@ -34,7 +34,6 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
     def test_alpha_renaming_preserves_finite_formula_semantics(self):
         domain = ["a", "b"]
-        relations = {"R": {("a", "a"), ("b", "b")}}
         arities = {"R": 2}
         formula = {"forall": {"var": "x", "formula": {
             "exists": {"var": "y", "formula": {
@@ -44,10 +43,19 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         renamed = {"forall": {"var": "_origin_alpha_0", "formula":
             _predicate_rename_bound_variable(formula["forall"]["formula"], "x", "_origin_alpha_0")
         }}
-        self.assertEqual(
-            _predicate_formula_value(formula, {}, domain, {}, relations, arities),
-            _predicate_formula_value(renamed, {}, domain, {}, relations, arities),
-        )
+
+        # Exhaust all 16 binary relation extensions over a two-element domain.
+        # Alpha-renaming must preserve truth in every finite interpretation.
+        pairs = [("a", "a"), ("a", "b"), ("b", "a"), ("b", "b")]
+        for mask in range(1 << len(pairs)):
+            relations = {"R": {
+                pair for index, pair in enumerate(pairs) if mask & (1 << index)
+            }}
+            self.assertEqual(
+                _predicate_formula_value(formula, {}, domain, {}, relations, arities),
+                _predicate_formula_value(renamed, {}, domain, {}, relations, arities),
+                msg=f"alpha-renaming changed truth for relation mask {mask}",
+            )
 
         # Renaming an outer binder must stop at an inner same-name binder:
         # the inner occurrences remain bound by the inner quantifier.
@@ -60,13 +68,18 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             _predicate_rename_bound_variable(shadowed["forall"]["formula"], "x", "_origin_alpha_0")
         }}
         self.assertEqual(
-            _predicate_formula_value(shadowed, {}, domain, {}, relations, arities),
-            _predicate_formula_value(shadowed_renamed, {}, domain, {}, relations, arities),
-        )
-        self.assertEqual(
             shadowed_renamed["forall"]["formula"]["exists"]["var"],
             "x",
         )
+        for mask in range(1 << len(pairs)):
+            relations = {"R": {
+                pair for index, pair in enumerate(pairs) if mask & (1 << index)
+            }}
+            self.assertEqual(
+                _predicate_formula_value(shadowed, {}, domain, {}, relations, arities),
+                _predicate_formula_value(shadowed_renamed, {}, domain, {}, relations, arities),
+                msg=f"shadowed alpha-renaming changed truth for relation mask {mask}",
+            )
 
     def test_reference_answer_sanity_check(self):
         report = evaluate(self.tasks, use_reference_answers=True)
