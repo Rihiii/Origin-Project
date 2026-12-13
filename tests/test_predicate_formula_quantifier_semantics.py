@@ -593,3 +593,180 @@ class BiconditionalLogicTests(unittest.TestCase):
                     _predicate_formula_value(formula, predicates, domain, {}),
                     expected,
                 )
+
+
+class BiconditionalExistentialScopeIntegrationTests(unittest.TestCase):
+    def _problem(self):
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        p_x, q_x = atom("P", "x"), atom("Q", "x")
+        exists_p = {"exists": {"var": "x", "formula": p_x}}
+        p_to_q = {"forall": {"var": "x", "formula": {"implies": [p_x, q_x]}}}
+        q_to_p = {"forall": {"var": "x", "formula": {"implies": [q_x, p_x]}}}
+        exists_iff = {"exists": {"var": "x", "formula": {
+            "iff": [p_x, q_x]
+        }}}
+        return atom, exists_p, p_to_q, q_to_p, exists_iff
+
+    def test_iff_intro_elim_and_exists_intro_discharge_one_witness(self):
+        atom, exists_p, p_to_q, q_to_p, exists_iff = self._problem()
+        p_w, q_w = atom("P", "w"), atom("Q", "w")
+        iff_w = {"iff": [p_w, q_w]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [exists_p, p_to_q, q_to_p],
+            "conclusion": exists_iff,
+        }
+        steps = [
+            {"id": "prem-exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-pq", "formula": p_to_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-qp", "formula": q_to_p, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-w", "formula": p_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "w-scope", "from": ["prem-exists-p"]},
+            {"id": "pq-w", "formula": {"implies": [p_w, q_w]},
+             "rule": "forall_elim", "individual": "w", "from": ["prem-pq"]},
+            {"id": "qp-w", "formula": {"implies": [q_w, p_w]},
+             "rule": "forall_elim", "individual": "w", "from": ["prem-qp"]},
+            {"id": "iff-w", "formula": iff_w, "rule": "iff_intro",
+             "from": ["pq-w", "qp-w"]},
+            {"id": "q-from-iff", "formula": q_w, "rule": "iff_elim",
+             "from": ["iff-w", "open-w"]},
+            {"id": "package-exists-iff", "formula": exists_iff,
+             "rule": "exists_intro", "individual": "w", "from": ["iff-w"]},
+            {"id": "close-w", "formula": exists_iff, "rule": "exists_elim",
+             "discharge": "w-scope",
+             "from": ["prem-exists-p", "package-exists-iff"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_exists_elim_rejects_biconditional_that_leaks_witness(self):
+        atom, exists_p, p_to_q, q_to_p, exists_iff = self._problem()
+        p_w, q_w = atom("P", "w"), atom("Q", "w")
+        iff_w = {"iff": [p_w, q_w]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [exists_p, p_to_q, q_to_p],
+            "conclusion": exists_iff,
+        }
+        steps = [
+            {"id": "prem-exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-pq", "formula": p_to_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-qp", "formula": q_to_p, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-w", "formula": p_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "w-scope", "from": ["prem-exists-p"]},
+            {"id": "pq-w", "formula": {"implies": [p_w, q_w]},
+             "rule": "forall_elim", "individual": "w", "from": ["prem-pq"]},
+            {"id": "qp-w", "formula": {"implies": [q_w, p_w]},
+             "rule": "forall_elim", "individual": "w", "from": ["prem-qp"]},
+            {"id": "iff-w", "formula": iff_w, "rule": "iff_intro",
+             "from": ["pq-w", "qp-w"]},
+            {"id": "leak-w", "formula": iff_w, "rule": "exists_elim",
+             "discharge": "w-scope", "from": ["prem-exists-p", "iff-w"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+    def test_biconditional_line_cannot_be_reused_after_witness_scope_closes(self):
+        atom, exists_p, p_to_q, q_to_p, exists_iff = self._problem()
+        p_w, q_w = atom("P", "w"), atom("Q", "w")
+        iff_w = {"iff": [p_w, q_w]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [exists_p, p_to_q, q_to_p],
+            "conclusion": exists_iff,
+        }
+        steps = [
+            {"id": "prem-exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-pq", "formula": p_to_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-qp", "formula": q_to_p, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-w", "formula": p_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "w-scope", "from": ["prem-exists-p"]},
+            {"id": "pq-w", "formula": {"implies": [p_w, q_w]},
+             "rule": "forall_elim", "individual": "w", "from": ["prem-pq"]},
+            {"id": "qp-w", "formula": {"implies": [q_w, p_w]},
+             "rule": "forall_elim", "individual": "w", "from": ["prem-qp"]},
+            {"id": "iff-w", "formula": iff_w, "rule": "iff_intro",
+             "from": ["pq-w", "qp-w"]},
+            {"id": "package-exists-iff", "formula": exists_iff,
+             "rule": "exists_intro", "individual": "w", "from": ["iff-w"]},
+            {"id": "close-w", "formula": exists_iff, "rule": "exists_elim",
+             "discharge": "w-scope",
+             "from": ["prem-exists-p", "package-exists-iff"]},
+            {"id": "reuse-closed-iff", "formula": iff_w, "rule": "iff_elim",
+             "from": ["iff-w", "iff-w"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
+
+    def test_nested_witnesses_keep_biconditional_dependencies_separate(self):
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        exists_p, exists_q = (
+            {"exists": {"var": "x", "formula": atom("P", "x")}},
+            {"exists": {"var": "y", "formula": atom("Q", "y")}},
+        )
+        p_w, q_v = atom("P", "w"), atom("Q", "v")
+        r_w, s_v = atom("R", "w"), atom("S", "v")
+        left_iff, right_iff = {"iff": [p_w, r_w]}, {"iff": [q_v, s_v]}
+        exists_left = {"exists": {"var": "x", "formula": {
+            "iff": [atom("P", "x"), atom("R", "x")]
+        }}}
+        exists_right = {"exists": {"var": "y", "formula": {
+            "iff": [atom("Q", "y"), atom("S", "y")]
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "R": ["a"], "Q": ["b"], "S": ["b"]},
+            "premises": [exists_p, exists_q,
+                {"forall": {"var": "x", "formula": {"implies": [atom("P", "x"), atom("R", "x")]}}},
+                {"forall": {"var": "x", "formula": {"implies": [atom("R", "x"), atom("P", "x")]}}},
+                {"forall": {"var": "y", "formula": {"implies": [atom("Q", "y"), atom("S", "y")]}}},
+                {"forall": {"var": "y", "formula": {"implies": [atom("S", "y"), atom("Q", "y")]}}},
+            ],
+            "conclusion": {"and": [exists_left, exists_right]},
+        }
+        steps = [
+            {"id": "ep", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "eq", "formula": exists_q, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "pr", "formula": expected["premises"][2], "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "rp", "formula": expected["premises"][3], "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "qs", "formula": expected["premises"][4], "rule": "premise", "premise_index": 4, "from": []},
+            {"id": "sq", "formula": expected["premises"][5], "rule": "premise", "premise_index": 5, "from": []},
+            {"id": "open-w", "formula": p_w, "rule": "exists_assumption", "witness": "w", "scope": "w-scope", "from": ["ep"]},
+            {"id": "open-v", "formula": q_v, "rule": "exists_assumption", "witness": "v", "scope": "v-scope", "from": ["eq"]},
+            {"id": "pr-w", "formula": {"implies": [p_w, r_w]}, "rule": "forall_elim", "individual": "w", "from": ["pr"]},
+            {"id": "rp-w", "formula": {"implies": [r_w, p_w]}, "rule": "forall_elim", "individual": "w", "from": ["rp"]},
+            {"id": "iff-w", "formula": left_iff, "rule": "iff_intro", "from": ["pr-w", "rp-w"]},
+            {"id": "package-left", "formula": exists_left, "rule": "exists_intro", "individual": "w", "from": ["iff-w"]},
+            {"id": "close-w", "formula": exists_left, "rule": "exists_elim", "discharge": "w-scope", "from": ["ep", "package-left"]},
+            {"id": "qs-v", "formula": {"implies": [q_v, s_v]}, "rule": "forall_elim", "individual": "v", "from": ["qs"]},
+            {"id": "sq-v", "formula": {"implies": [s_v, q_v]}, "rule": "forall_elim", "individual": "v", "from": ["sq"]},
+            {"id": "iff-v", "formula": right_iff, "rule": "iff_intro", "from": ["qs-v", "sq-v"]},
+            {"id": "package-right", "formula": exists_right, "rule": "exists_intro", "individual": "v", "from": ["iff-v"]},
+            {"id": "close-v", "formula": exists_right, "rule": "exists_elim", "discharge": "v-scope", "from": ["eq", "package-right"]},
+            {"id": "combine", "formula": {"and": [exists_left, exists_right]}, "rule": "and_intro", "from": ["close-w", "close-v"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        wrong_order = [dict(step) for step in steps]
+        wrong_order[12] = dict(
+            wrong_order[12], discharge="v-scope",
+            **{"from": ["eq", "package-right"]}
+        )
+        passed, reason = _verify_predicate_proof(expected, {"steps": wrong_order})
+        self.assertFalse(passed, "the inner witness scope was not discharged in stack order")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
