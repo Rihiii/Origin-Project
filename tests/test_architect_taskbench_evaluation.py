@@ -4058,5 +4058,62 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         }}}
         self.assertNotEqual(captured_source, expected)
 
+
+
+    def test_equality_alpha_rename_then_forall_intro_preserves_eigenvariable_rules(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        equality = {"equals": ["a", "b"]}
+        quantified = {"forall": {"var": "b", "formula": atom("R", "a", "b")}}
+        rewritten = {"forall": {"var": "_origin_alpha_0", "formula": atom("R", "b", "_origin_alpha_0")}}
+        instance = atom("R", "b", "c")
+        generalized = {"forall": {"var": "z", "formula": atom("R", "b", "z")}}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "relations": {"R": [["b", "c"]]},
+            "premises": [equality, quantified],
+            "conclusion": generalized,
+        }
+        steps = [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "quantified", "formula": quantified, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": rewritten, "rule": "equality_elim",
+             "from": ["eq", "quantified"]},
+            {"id": "instantiate", "formula": instance, "rule": "forall_elim",
+             "individual": "c", "from": ["rewrite"]},
+            {"id": "generalize", "formula": generalized, "rule": "forall_intro",
+             "individual": "c", "variable": "z", "from": ["instantiate"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Reusing b as the generalized variable is forbidden because b is
+        # free in the original equality premise, even though it is bound in
+        # the rewritten quantified relation.
+        captured_generalization = {"steps": [*steps[:-1], {
+            "id": "bad-generalize",
+            "formula": {"forall": {"var": "b", "formula": atom("R", "b", "b")}},
+            "rule": "forall_intro", "individual": "c", "variable": "b",
+            "from": ["instantiate"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, captured_generalization)
+        self.assertFalse(passed, "forall_intro generalized a term free in an original premise")
+        self.assertIn("forall_intro", reason)
+
+        # If equality substitution leaves the quantified binder named b,
+        # the replacement term b is captured; the incorrect rewrite is rejected.
+        captured_rewrite = {"steps": [*steps]}
+        captured_rewrite["steps"][2] = {
+            "id": "rewrite", "formula": {"forall": {"var": "b",
+                "formula": atom("R", "b", "b")}},
+            "rule": "equality_elim", "from": ["eq", "quantified"],
+        }
+        passed, reason = _verify_predicate_proof(expected, captured_rewrite)
+        self.assertFalse(passed, "equality_elim accepted a capture-prone quantified result")
+        self.assertIn("equality_elim", reason)
+
 if __name__ == "__main__":
     unittest.main()
