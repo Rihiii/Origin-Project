@@ -5384,6 +5384,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "temporary witness leaked into the final theorem")
 
 
+
     def test_equality_symmetry_and_transitivity_are_branch_local_until_disjunction_remerge(self):
         from examples.evaluate_architect_taskbench import _verify_predicate_proof
 
@@ -5395,12 +5396,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         cases = {"or": [atom("X", "a"), atom("Y", "a")]}
         x_to_rb = {"implies": [atom("X", "a"), atom("R", "b")]}
         y_to_rc = {"implies": [atom("Y", "a"), atom("R", "c")]}
-        reflexive_a = {"equals": ["a", "a"]}
-        ba = {"equals": ["b", "a"]}
+        ra, rb, rc = atom("R", "a"), atom("R", "b"), atom("R", "c")
         ac = {"equals": ["a", "c"]}
-        rb = atom("R", "b")
-        ra = atom("R", "a")
-        rc = atom("R", "c")
         expected = {
             "domain": ["a", "b", "c"],
             "predicates": {"X": ["a"], "Y": ["a"], "R": ["c"]},
@@ -5423,19 +5420,14 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
              "scope": "x-branch", "from": []},
             {"id": "derive-rb", "formula": rb, "rule": "modus_ponens",
              "from": ["x-to-rb-premise", "assume-x"]},
-            {"id": "reflexive-a", "formula": reflexive_a, "rule": "equality_intro",
-             "term": "a", "from": []},
-            # From a=a and a=b, replace the first a with b to obtain b=a.
-            {"id": "derive-symmetry", "formula": ba, "rule": "equality_elim",
-             "from": ["ab-premise", "reflexive-a"]},
-            # Replace b by c in a=b, using b=c, to obtain a=c.
+            # Equality substitution is bidirectional: from a=b and R(b), infer R(a).
+            {"id": "derive-ra-by-symmetry", "formula": ra, "rule": "equality_elim",
+             "from": ["ab-premise", "derive-rb"]},
+            # Replace b by c in a=b, using b=c, to establish transitivity a=c.
             {"id": "derive-transitivity", "formula": ac, "rule": "equality_elim",
              "from": ["bc-premise", "ab-premise"]},
-            # Apply symmetry, then transitivity, to the relation fact.
-            {"id": "rewrite-rb-to-ra", "formula": ra, "rule": "equality_elim",
-             "from": ["derive-symmetry", "derive-rb"]},
             {"id": "rewrite-ra-to-rc", "formula": rc, "rule": "equality_elim",
-             "from": ["derive-transitivity", "rewrite-rb-to-ra"]},
+             "from": ["derive-transitivity", "derive-ra-by-symmetry"]},
             {"id": "close-x", "formula": {"implies": [atom("X", "a"), rc]},
              "rule": "implication_intro", "discharge": "x-branch",
              "from": ["assume-x", "rewrite-ra-to-rc"]},
@@ -5455,7 +5447,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # Equality-derived facts and rewritten formulas from X cannot cross
         # into the sibling Y branch before the disjunction is remerged.
         cross_branch_leak = {"steps": [dict(step) for step in steps]}
-        cross_branch_leak["steps"][14]["from"] = ["y-to-rc-premise", "rewrite-ra-to-rc"]
+        cross_branch_leak["steps"][12]["from"] = ["y-to-rc-premise", "rewrite-ra-to-rc"]
         passed, reason = _verify_predicate_proof(expected, cross_branch_leak)
         self.assertFalse(passed, "an equality rewrite from the closed X branch leaked into Y")
         self.assertIn("outside the active assumption scopes", reason)
@@ -5463,7 +5455,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # A branch cannot be closed using a result that depends on the other
         # branch's still-open assumption.
         wrong_branch_close = {"steps": [dict(step) for step in steps]}
-        wrong_branch_close["steps"][12]["from"] = ["assume-x", "derive-rc-y"]
+        wrong_branch_close["steps"][10]["from"] = ["assume-x", "derive-rc-y"]
         passed, reason = _verify_predicate_proof(expected, wrong_branch_close)
         self.assertFalse(passed, "X branch closed using a Y-branch derivation")
         self.assertIn("outside the active assumption scopes", reason)
@@ -5471,10 +5463,11 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # Transitivity must use the second equality as the replacement license;
         # an unrelated equality cannot manufacture a=c.
         wrong_transitivity = {"steps": [dict(step) for step in steps]}
-        wrong_transitivity["steps"][9]["from"] = ["ab-premise", "ab-premise"]
+        wrong_transitivity["steps"][8]["from"] = ["ab-premise", "ab-premise"]
         passed, reason = _verify_predicate_proof(expected, wrong_transitivity)
         self.assertFalse(passed, "equality elimination accepted a non-transitive rewrite")
         self.assertIn("invalid 'equality_elim' derivation", reason)
+
 
 if __name__ == "__main__":
     unittest.main()
