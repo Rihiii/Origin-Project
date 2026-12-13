@@ -4995,5 +4995,69 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, witness_leak)
         self.assertFalse(passed, "existential witness leaked through reductio and existential elimination")
 
+
+    def test_nested_reductio_inside_outer_reductio_under_existential_witness(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *terms: {"atom": {"predicate": predicate, "args": list(terms)}}
+        exists_t = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        fact_r = atom("R", "a")
+        fact_s = atom("S", "a")
+        not_r = {"not": fact_r}
+        not_s = {"not": fact_s}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"T": ["a"], "R": ["a"], "S": ["a"]},
+            "premises": [exists_t, fact_r, fact_s],
+            "conclusion": fact_r,
+        }
+        steps = [
+            {"id": "exists-premise", "formula": exists_t, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "r-premise", "formula": fact_r, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "s-premise", "formula": fact_s, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": atom("T", "w"), "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["exists-premise"]},
+            {"id": "assume-not-r", "formula": not_r, "rule": "assumption",
+             "scope": "outer-reductio", "from": []},
+            {"id": "assume-not-s", "formula": not_s, "rule": "assumption",
+             "scope": "inner-reductio", "from": []},
+            {"id": "inner-contradiction", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["s-premise", "assume-not-s"]},
+            {"id": "close-inner-reductio", "formula": fact_s,
+             "rule": "proof_by_contradiction", "discharge": "inner-reductio",
+             "from": ["inner-contradiction"]},
+            {"id": "outer-contradiction", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["r-premise", "assume-not-r"]},
+            {"id": "close-outer-reductio", "formula": fact_r,
+             "rule": "proof_by_contradiction", "discharge": "outer-reductio",
+             "from": ["outer-contradiction"]},
+            {"id": "close-witness", "formula": fact_r, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-premise", "close-outer-reductio"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The outer reductio cannot close while the inner reductio assumption is active.
+        premature_outer = {"steps": [dict(step) for step in steps]}
+        premature_outer["steps"][7]["discharge"] = "outer-reductio"
+        passed, reason = _verify_predicate_proof(expected, premature_outer)
+        self.assertFalse(passed, "outer reductio discharged before the inner reductio")
+
+        # A discharged inner assumption must not be referenceable by the outer proof.
+        leaked_inner_assumption = {"steps": [dict(step) for step in steps]}
+        leaked_inner_assumption["steps"][8]["from"] = ["r-premise", "assume-not-s"]
+        passed, reason = _verify_predicate_proof(expected, leaked_inner_assumption)
+        self.assertFalse(passed, "closed inner reductio assumption leaked into outer contradiction")
+        self.assertIn("outside the active assumption scopes", reason)
+
+        # The enclosing witness remains active until both reductio scopes have closed.
+        premature_witness = {"steps": [dict(step) for step in steps]}
+        premature_witness["steps"][9]["discharge"] = "witness-scope"
+        passed, reason = _verify_predicate_proof(expected, premature_witness)
+        self.assertFalse(passed, "existential witness closed before outer reductio")
+
 if __name__ == "__main__":
     unittest.main()
