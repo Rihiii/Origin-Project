@@ -1991,5 +1991,50 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("invalid 'forall_elim'", reason)
 
+
+    def test_equality_substitution_preserves_finite_semantics_under_nested_shadowing(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value, _predicate_replace_term,
+        )
+
+        cases = (
+            {"forall": {"var": "z", "formula": {
+                "exists": {"var": "y", "formula": {
+                    "atom": {"predicate": "R", "args": ["A", "z", "y"]}
+                }}
+            }}},
+            {"forall": {"var": "y", "formula": {
+                "exists": {"var": "y", "formula": {
+                    "atom": {"predicate": "R", "args": ["A", "y"]}
+                }}
+            }}},
+        )
+        domain = ["A", "B"]
+        for formula_index, formula in enumerate(cases):
+            with self.subTest(formula=formula_index):
+                substituted = _predicate_replace_term(formula, "A", "y")
+                # The equality premise A=y is represented by evaluating both
+                # formulas with free y assigned A. Enumerate every binary
+                # relation extension over the two-element domain.
+                for mask in range(16):
+                    extension = [
+                        [left, right]
+                        for bit, (left, right) in enumerate(
+                            (("A", "A"), ("A", "B"), ("B", "A"), ("B", "B"))
+                        )
+                        if mask & (1 << bit)
+                    ]
+                    relations = {"R": extension}
+                    before = _predicate_formula_value(
+                        formula, {}, domain, {"y": "A"}, relations, {"R": 2}
+                    )
+                    after = _predicate_formula_value(
+                        substituted, {}, domain, {"y": "A"}, relations, {"R": 2}
+                    )
+                    self.assertEqual(
+                        before, after,
+                        f"substitution changed truth for formula {formula_index}, relation mask {mask}",
+                    )
+
 if __name__ == "__main__":
     unittest.main()
