@@ -3598,7 +3598,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         }]}
         passed, reason = _verify_predicate_proof(expected, premature_generalization)
         self.assertFalse(passed, "forall_intro generalized b while its condition remained active")
-        self.assertIn("invalid 'forall_intro' derivation", reason)
+        self.assertIn("outside the active assumption scopes", reason)
 
 if __name__ == "__main__":
     unittest.main()
