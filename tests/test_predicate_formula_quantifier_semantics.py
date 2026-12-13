@@ -1209,6 +1209,8 @@ class NestedExistentialThreeWayDisjunctionCompositionTests(unittest.TestCase):
              "rule": "forall_elim", "individual": "inner_w", "from": ["q-universal"]},
             {"id": "u-inst", "formula": {"iff": [u_w, result]},
              "rule": "forall_elim", "individual": "inner_w", "from": ["u-universal"]},
+            {"id": "assume-left", "formula": left_disjunction,
+             "rule": "assumption", "scope": "left-branch", "from": []},
             {"id": "assume-p", "formula": p_w, "rule": "assumption",
              "scope": "p-branch", "from": []},
             {"id": "derive-r-p", "formula": result, "rule": "iff_elim",
@@ -1224,9 +1226,7 @@ class NestedExistentialThreeWayDisjunctionCompositionTests(unittest.TestCase):
              "rule": "implication_intro", "discharge": "q-branch",
              "from": ["assume-q", "derive-r-q"]},
             {"id": "merge-pq", "formula": result, "rule": "or_elim",
-             "from": ["open-inner", "close-p", "close-q"]},
-            {"id": "assume-left", "formula": left_disjunction,
-             "rule": "assumption", "scope": "left-branch", "from": []},
+             "from": ["assume-left", "close-p", "close-q"]},
             {"id": "close-left", "formula": {"implies": [left_disjunction, result]},
              "rule": "implication_intro", "discharge": "left-branch",
              "from": ["assume-left", "merge-pq"]},
@@ -1253,9 +1253,13 @@ class NestedExistentialThreeWayDisjunctionCompositionTests(unittest.TestCase):
 
     def test_three_way_merge_rejects_wrong_formula_for_second_inner_branch(self):
         expected, proof = self._fixture()
-        wrong = dict(proof["steps"][14])
-        wrong["formula"] = {"implies": [proof["steps"][9]["formula"], expected["conclusion"]]}
-        proof["steps"][14] = wrong
+        close_q = next(step for step in proof["steps"] if step["id"] == "close-q")
+        close_q["formula"] = {
+            "implies": [
+                {"atom": {"predicate": "P", "args": ["inner_w"]}},
+                expected["conclusion"],
+            ]
+        }
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
 
