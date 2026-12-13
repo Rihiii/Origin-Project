@@ -2621,3 +2621,17 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         steps.insert(-1, premature_close)
         passed, _ = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
+
+    def test_closed_sibling_scope_line_is_not_visible_in_next_sibling(self):
+        expected, steps, _, rewritten, _ = self._nested_problem()
+        sibling = {"atom": {"predicate": "S", "args": ["a"]}}
+        expected["predicates"]["S"] = ["a"]
+        steps.extend([
+            {"id": "sibling-open", "formula": sibling, "rule": "assumption",
+             "scope": "sibling-scope", "from": []},
+            {"id": "reuse-closed-sibling-line", "formula": rewritten,
+             "rule": "equality_elim", "from": ["eq", "inner-rewrite"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
