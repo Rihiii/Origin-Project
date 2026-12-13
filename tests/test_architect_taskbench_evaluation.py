@@ -4678,5 +4678,93 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "equality substitution captured the active witness")
         self.assertIn("invalid 'equality_elim' derivation", reason)
 
+
+    def test_sequential_quantifier_elimination_and_introduction_after_existential_branch_closes(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *terms: {"atom": {"predicate": predicate, "args": list(terms)}}
+        all_p = {"forall": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "x", "formula": atom("Q", "x")}}
+        all_q_to_r = {"forall": {"var": "x", "formula": {
+            "implies": [atom("Q", "x"), atom("R", "x")]
+        }}}
+        all_r_to_s = {"forall": {"var": "x", "formula": {
+            "implies": [atom("R", "x"), atom("S", "x")]
+        }}}
+        condition = atom("P", "y")
+        existential_s = {"exists": {"var": "z", "formula": atom("S", "z")}}
+        implication = {"implies": [condition, existential_s]}
+        conclusion = {"forall": {"var": "y", "formula": implication}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "Q": ["a"], "R": ["a"], "S": ["a"]},
+            "premises": [all_p, exists_q, all_q_to_r, all_r_to_s],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "all-p", "formula": all_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "exists-q", "formula": exists_q, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "all-q-r", "formula": all_q_to_r, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "all-r-s", "formula": all_r_to_s, "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "open-condition", "formula": condition, "rule": "assumption",
+             "scope": "condition", "from": []},
+            {"id": "open-witness", "formula": atom("Q", "w"),
+             "rule": "exists_assumption", "witness": "w", "scope": "witness",
+             "from": ["exists-q"]},
+            {"id": "p-universal-instance", "formula": atom("P", "y"),
+             "rule": "forall_elim", "individual": "y", "from": ["all-p"]},
+            {"id": "q-to-r-instance", "formula": {"implies": [atom("Q", "w"), atom("R", "w")]},
+             "rule": "forall_elim", "individual": "w", "from": ["all-q-r"]},
+            {"id": "derive-r", "formula": atom("R", "w"), "rule": "modus_ponens",
+             "from": ["q-to-r-instance", "open-witness"]},
+            {"id": "r-to-s-instance", "formula": {"implies": [atom("R", "w"), atom("S", "w")]},
+             "rule": "forall_elim", "individual": "w", "from": ["all-r-s"]},
+            {"id": "derive-s", "formula": atom("S", "w"), "rule": "modus_ponens",
+             "from": ["r-to-s-instance", "derive-r"]},
+            {"id": "introduce-exists", "formula": existential_s, "rule": "exists_intro",
+             "individual": "w", "from": ["derive-s"]},
+            {"id": "close-witness", "formula": existential_s, "rule": "exists_elim",
+             "discharge": "witness", "from": ["exists-q", "introduce-exists"]},
+            {"id": "close-condition", "formula": implication, "rule": "implication_intro",
+             "discharge": "condition", "from": ["open-condition", "close-witness"]},
+            {"id": "generalize-condition", "formula": conclusion, "rule": "forall_intro",
+             "individual": "y", "variable": "y", "from": ["close-condition"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The existential witness must be discharged before implication closure,
+        # and the implication must close before universal generalization.
+        premature_implication = {"steps": [dict(step) for step in steps]}
+        premature_implication["steps"][12]["rule"] = "implication_intro"
+        premature_implication["steps"][12]["discharge"] = "condition"
+        passed, reason = _verify_predicate_proof(expected, premature_implication)
+        self.assertFalse(passed, "implication closed while existential witness remained active")
+        self.assertIn("invalid 'implication_intro' derivation", reason)
+
+        premature_generalization = {"steps": [dict(step) for step in steps]}
+        premature_generalization["steps"][14]["from"] = ["introduce-exists"]
+        passed, reason = _verify_predicate_proof(expected, premature_generalization)
+        self.assertFalse(passed, "universal introduction generalized while assumptions remained open")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+        # The witness may not occur in the conclusion after existential elimination.
+        leaked = {"steps": [dict(step) for step in steps]}
+        leaked["steps"][12]["formula"] = {"exists": {"var": "z",
+            "formula": atom("S", "w")}}
+        passed, reason = _verify_predicate_proof(expected, leaked)
+        self.assertFalse(passed, "existential witness leaked into the discharged result")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        # A discharged condition line is no longer referenceable after implication introduction.
+        stale_reference = {"steps": [dict(step) for step in steps]}
+        stale_reference["steps"].append({
+            "id": "use-closed-condition", "formula": condition,
+            "rule": "reiteration", "from": ["open-condition"],
+        })
+        passed, reason = _verify_predicate_proof(expected, stale_reference)
+        self.assertFalse(passed, "a closed implication assumption remained referenceable")
+        self.assertIn("outside the active assumption scopes", reason)
+
 if __name__ == "__main__":
     unittest.main()
