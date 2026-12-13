@@ -2234,9 +2234,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 # In reverse order B→C is correctly blocked by the outer
                 # forall B binder; that binder is renamed only by A→B later.
                 self.assertTrue(names[0].startswith("_origin_alpha_"))
-                self.assertEqual(names[1], "C")
-                self.assertTrue(names[2].startswith("_origin_alpha_"))
-                self.assertTrue(names[3].startswith("_origin_alpha_"))
+                self.assertEqual(names[1:], ["C", "D", "E"])
                 self.assertEqual(node["atom"]["args"][0], "B")
 
         domain = ["a", "b"]
