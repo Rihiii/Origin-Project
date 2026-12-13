@@ -5403,8 +5403,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         rc = atom("R", "c")
         expected = {
             "domain": ["a", "b", "c"],
-            "predicates": {"X": ["a"], "Y": ["a"]},
-            "relations": {"R": [["c"]]},
+            "predicates": {"X": ["a"], "Y": ["a"], "R": ["c"]},
+            "relations": {},
             "premises": [ab, bc, cases, x_to_rb, y_to_rc],
             "conclusion": rc,
         }
