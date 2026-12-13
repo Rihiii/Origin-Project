@@ -444,3 +444,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **292 tests passed in 12.210s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. The result covers nested proof-line visibility within bounded assumption scopes only.
+
+
+## Three-level assumption-scope ordering — CI #403
+- Added a negative trace that attempts to close a middle assumption while its grandchild scope is still active; the verifier rejects premature closure.
+- Added a positive three-level trace that closes the grandchild, middle, and outer scopes in reverse nesting order.
+- Workflow #403: https://github.com/Rihiii/Origin-Project/actions/runs/49159634620
+- Code/test head: `36d664e17870136ff26ee5c0b663a440980d3e13`.
+- Result: **294 tests passed in 15.195s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This is a bounded three-level scope-order regression, not a completeness or deployment claim.
