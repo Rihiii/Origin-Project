@@ -5752,5 +5752,54 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertNotEqual(key, _predicate_formula_key(swapped_binding))
 
 
+    def test_alpha_equivalence_proof_matching_preserves_quantifier_order(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_key, _verify_predicate_proof,
+        )
+
+        relation = lambda left, right: {
+            "atom": {"predicate": "R", "args": [left, right]}
+        }
+        source = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": relation("x", "y")}
+        }}}
+        alpha_renamed = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": relation("a", "b")}
+        }}}
+        quantifier_order_changed = {"exists": {"var": "b", "formula": {
+            "forall": {"var": "a", "formula": relation("a", "b")}
+        }}}
+
+        # Renaming bound variables is allowed; changing quantifier order is not.
+        self.assertEqual(
+            _predicate_formula_key(source),
+            _predicate_formula_key(alpha_renamed),
+        )
+        self.assertNotEqual(
+            _predicate_formula_key(source),
+            _predicate_formula_key(quantifier_order_changed),
+        )
+
+        expected = {
+            "domain": ["A", "B"],
+            "predicates": {},
+            "relations": {"R": [
+                ["A", "A"], ["A", "B"], ["B", "A"], ["B", "B"],
+            ]},
+            "premises": [source],
+            "conclusion": source,
+        }
+        accepted = {"steps": [
+            {"id": "p", "formula": alpha_renamed, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]}
+        rejected = {"steps": [
+            {"id": "p", "formula": quantifier_order_changed, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]}
+        self.assertTrue(_verify_predicate_proof(expected, accepted)[0])
+        self.assertFalse(_verify_predicate_proof(expected, rejected)[0])
+
+
 if __name__ == "__main__":
     unittest.main()
