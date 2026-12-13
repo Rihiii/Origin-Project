@@ -268,5 +268,37 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "undeclared relation"):
             validate_record(row, 1)
 
+    def test_nary_inverse_and_multistage_composition_metadata(self):
+        row = make_record(method="predicate_proof")
+        row["metadata"]["task_type"] = "predicate_reasoning"
+        row["verification"]["expected"] = {
+            "domain": ["a", "b", "c", "d"],
+            "predicates": {},
+            "relations": {
+                "R3": [["a", "b", "c"]], "R3_inv": [["c", "b", "a"]],
+                "R4": [["a", "b", "c", "d"]], "R4_inv": [["d", "c", "b", "a"]],
+                "Sym": [["a", "b"], ["b", "a"]],
+                "R": [["a", "b"]], "S": [["b", "c"]], "T": [["a", "c"]],
+                "U": [["c", "d"]], "V": [["a", "d"]],
+            },
+            "relation_arities": {
+                "R3": 3, "R3_inv": 3, "R4": 4, "R4_inv": 4, "Sym": 2,
+                "R": 2, "S": 2, "T": 2, "U": 2, "V": 2,
+            },
+            "relation_inverses": {"R3_inv": "R3", "R4_inv": "R4", "Sym": "Sym"},
+            "relation_compositions": [
+                {"result": "T", "left": "R", "right": "S"},
+                {"result": "V", "left": "T", "right": "U"},
+            ],
+            "premises": [{"atom": {"predicate": "R3", "args": ["a", "b", "c"]}}],
+            "conclusion": {"atom": {"predicate": "R3_inv", "args": ["c", "b", "a"]}},
+        }
+        self.assertTrue(validate_record(row, 1)[2])
+
+        spec = row["verification"]["expected"]
+        spec["relations"]["R4_inv"] = [["a", "b", "c", "d"]]
+        with self.assertRaisesRegex(ValueError, "inverse relation"):
+            validate_record(row, 1)
+
 if __name__ == "__main__":
     unittest.main()
