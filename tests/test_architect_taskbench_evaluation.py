@@ -803,6 +803,38 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                  {"id":"d1","formula":"q","rule":"double_negation_elim","from":["p1"]},
              ]}, 0),
         ]
+            ("forall-intro-free-variable-capture",
+             {"domain": ["a", "b", "y"],
+              "predicates": {"Q": ["y"]},
+              "relations": {"R": [["a", "y"]]},
+              "premises": [
+                  {"atom": {"predicate": "Q", "args": ["y"]}},
+                  {"forall": {"var": "x", "formula": {"implies": [
+                      {"atom": {"predicate": "Q", "args": ["y"]}},
+                      {"atom": {"predicate": "R", "args": ["x", "y"]}},
+                  ]}}},
+              ],
+              "conclusion": {"forall": {"var": "y", "formula": {
+                  "atom": {"predicate": "R", "args": ["y", "y"]}
+              }}}},
+             {"steps": [
+                 {"id": "q", "formula": {"atom": {"predicate": "Q", "args": ["y"]}},
+                  "rule": "premise", "premise_index": 0, "from": []},
+                 {"id": "all", "formula": {"forall": {"var": "x", "formula": {"implies": [
+                     {"atom": {"predicate": "Q", "args": ["y"]}},
+                     {"atom": {"predicate": "R", "args": ["x", "y"]}},
+                 ]}}}, "rule": "premise", "premise_index": 1, "from": []},
+                 {"id": "inst", "formula": {"implies": [
+                     {"atom": {"predicate": "Q", "args": ["y"]}},
+                     {"atom": {"predicate": "R", "args": ["a", "y"]}},
+                 ]}, "rule": "forall_elim", "individual": "a", "from": ["all"]},
+                 {"id": "derived", "formula": {"atom": {"predicate": "R", "args": ["a", "y"]}},
+                  "rule": "modus_ponens", "from": ["inst", "q"]},
+                 {"id": "bad-generalization", "formula": {"forall": {"var": "y", "formula": {
+                     "atom": {"predicate": "R", "args": ["y", "y"]}
+                 }}}, "rule": "forall_intro", "individual": "a", "variable": "y",
+                  "from": ["derived"]},
+             ]}, 0),
         for task_id, expected, proof, should_pass in cases:
             task=record(task_id,"logic_proof",expected,json.dumps(proof))
             path=self.root/f"{task_id}.jsonl"
