@@ -493,3 +493,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **305 tests passed in 15.413s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. The tests confirm the configured 128-step input bound and do not imply arbitrary-length proof support.
+
+
+## Predicate premise-index type and range validation — CI #408
+- Added negative cases confirming boolean `False` is not accepted as integer premise index zero, negative and out-of-range indexes are rejected, and numeric strings are not coerced.
+- Added a positive case confirming the exact integer index zero remains valid.
+- Workflow #408: https://github.com/Rihiii/Origin-Project/actions/runs/49160563165
+- Code/test head: `47cb2d3c2d8d453d8dcdeac06ada1721288e7130`.
+- Result: **310 tests passed in 16.753s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. These checks validate bounded premise-index input typing and range only; they do not establish unrestricted first-order logic completeness or production readiness.
