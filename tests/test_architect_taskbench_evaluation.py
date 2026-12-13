@@ -1660,5 +1660,37 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("invalid 'exists_assumption'", reason)
 
+
+    def test_existential_witness_name_may_match_a_shadowed_bound_variable(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        existential = {"exists": {"var": "x", "formula": {
+            "atom": {"predicate": "Human", "args": ["x"]}
+        }}}
+        universally_bound_w = {"forall": {"var": "w", "formula": {
+            "atom": {"predicate": "Human", "args": ["w"]}
+        }}}
+        witness_formula = {"atom": {"predicate": "Human", "args": ["w"]}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"Human": ["a", "b"]},
+            "premises": [existential, universally_bound_w],
+            "conclusion": universally_bound_w,
+        }
+        proof = {"steps": [
+            {"id": "exists-premise", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "universal-premise", "formula": universally_bound_w, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "witness", "formula": witness_formula, "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["exists-premise"]},
+            {"id": "branch-premise", "formula": universally_bound_w, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "close", "formula": universally_bound_w, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-premise", "branch-premise"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
 if __name__ == "__main__":
     unittest.main()
