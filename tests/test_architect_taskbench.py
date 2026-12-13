@@ -309,10 +309,10 @@ class ArchitectTaskbenchTests(unittest.TestCase):
             "predicates": {},
             "relations": {"R": []},
             "relation_arities": {"R": 3},
-            "premises": [{"atom": {"predicate": "R", "args": ["a", "b"]}}],
+            "premises": [{"atom": {"predicate": "R", "args": ["a", "b", "a"]}}],
             "conclusion": {"atom": {"predicate": "R", "args": ["a", "b", "a"]}},
         }
-        self.assertFalse(validate_record(row, 1)[2] is False)
+        self.assertTrue(validate_record(row, 1)[2])
         row["verification"]["expected"]["premises"] = [
             {"atom": {"predicate": "R", "args": ["a", "b"]}}
         ]
