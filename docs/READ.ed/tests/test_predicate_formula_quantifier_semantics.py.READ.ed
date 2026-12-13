@@ -1,0 +1,23 @@
+# READ.ed — test_predicate_formula_quantifier_semantics.py
+
+## Purpose
+This test module adds exhaustive finite-model checks for alpha-renaming across three nested quantifier levels and a ternary relation.
+
+## Coverage
+- Compare alpha-equivalent formulas:
+  - Source: forall x (P(x) -> exists y (Q(y) and forall z R(x,y,z))).
+  - Renamed: forall u (P(u) -> exists v (Q(v) and forall w R(u,v,w))).
+- Exhaust all unary P and Q extensions over a two-individual domain and all 256 ternary R extensions: 4 × 4 × 256 = 4,096 finite interpretations.
+- Check semantic equality between the source and renamed formulas in every interpretation.
+- Confirm that changing the order of forall and exists is not treated as alpha-renaming, including with a free constant.
+
+## Validation
+- Workflow: ORIGIN Architect taskbench corpus audit, run #338.
+- Run ID: 49149113628.
+- Result: success.
+- Full suite: 190 tests passed in 10.517 seconds.
+- Taskbench reference-answer sanity: 19 scored / 19 passed / 0 failed; 2 tasks are not machine-verifiable.
+- The 1.0 score is fixed-reference consistency only, not model accuracy or semantic quality.
+
+## Scope and limitations
+This is exhaustive only for the stated two-individual finite domain and formula family. It does not prove general first-order logic completeness, model capability, or natural-language reasoning quality. The Taskbench corpus remains synthetic draft material requiring human review. Automatic quality approval and production deployment remain disabled.
