@@ -44,3 +44,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: success; 194 tests passed.
 - Taskbench reference sanity: 19 scored / 19 passed / 0 failed; 2 non-machine-verifiable.
 - This countermodel illustrates one formula family and does not establish general proof-system completeness.
+
+## Equality replacement beneath repeated quantifier shadowing — workflow run #342
+- Added a capture-avoidance regression where replacing free term `a` with `y` crosses an outer `forall y` and a nested shadowing `exists y`.
+- Require both conflicting binders to be renamed to distinct fresh identifiers, while the inserted `y` remains free.
+- Exhaustively compare original and replaced formula truth values across all 16 binary-relation interpretations on a two-element domain, with the free target term assigned the same individual as the source term.
+- Added a guard that occurrences bound by a quantifier named as the source term are not rewritten.
+- Added structural coverage for replacement inside `equals`, `not_equals`, `not`, `or`, and `implies`.
+- Workflow run #342: https://github.com/Rihiii/Origin-Project/actions/runs/49149812370
+- Result: success; **197 tests passed in 12.039 seconds**. Taskbench reference sanity: **19 scored / 19 passed / 0 failed**, with 2 non-machine-verifiable records.
+- The exhaustive semantic check is limited to the stated finite domain and relation family. The 1.0 figure is fixed-reference consistency only, not model accuracy, natural-language quality, or proof-system completeness. Human review remains required; production deployment remains disabled.
