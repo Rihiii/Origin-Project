@@ -29,3 +29,6 @@ Predicate proof scope-composition regression: open a fresh existential witness f
 
 
 Nested existential/disjunction regression: introduce two distinct existential witnesses in nested scopes; perform disjunction elimination using the inner witness; derive a conclusion independent of both witnesses; close the inner scope before the outer scope. Negative mutations verify that closing the outer scope first is rejected and that an inner witness cannot leak through its existential-elimination conclusion. This is a bounded regression for ordering and witness isolation, not a completeness proof.
+
+
+Nested witness/equality/cases regression: open distinct outer and inner existential witnesses, derive their equality from a universally quantified equality premise, use equality elimination in both disjunction branches to rewrite predicates from the inner witness to the outer witness, derive one common witness-independent result, apply disjunction elimination, then discharge inner and outer existential scopes in order. Negative mutations reject an equality substitution not licensed by the equality premise and a final conclusion that leaks the outer witness. This is a bounded proof-trace regression, not a completeness or model-capability claim.
