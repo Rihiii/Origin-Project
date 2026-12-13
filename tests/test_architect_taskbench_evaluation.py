@@ -4478,5 +4478,89 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "a discharged existential witness was reused")
         self.assertIn("exists_assumption", reason)
 
+
+    def test_three_nested_witnesses_contain_reductio_and_equality_capture_avoidance(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "x", "formula": atom("Q", "x")}}
+        exists_u = {"exists": {"var": "x", "formula": atom("U", "x")}}
+        equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        source = {"forall": {"var": "w3", "formula": atom("R", "a", "w3")}}
+        rewritten = {"forall": {"var": "_origin_alpha_0", "formula": atom("R", "w3", "_origin_alpha_0")}}
+        result = {"exists": {"var": "z", "formula": atom("R", "z", "c")}}
+        negated_result = {"not": result}
+        expected = {
+            "domain": ["a", "c"],
+            "predicates": {"P": ["a"], "Q": ["a"], "U": ["a"]},
+            "relations": {"R": [["a", "c"]]},
+            "premises": [exists_p, exists_q, exists_u, equality, source],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "exists-q", "formula": exists_q, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "exists-u", "formula": exists_u, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "equality", "formula": equality, "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "relation", "formula": source, "rule": "premise", "premise_index": 4, "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"), "rule": "exists_assumption",
+             "witness": "w1", "scope": "scope-w1", "from": ["exists-p"]},
+            {"id": "open-w2", "formula": atom("Q", "w2"), "rule": "exists_assumption",
+             "witness": "w2", "scope": "scope-w2", "from": ["exists-q"]},
+            {"id": "open-w3", "formula": atom("U", "w3"), "rule": "exists_assumption",
+             "witness": "w3", "scope": "scope-w3", "from": ["exists-u"]},
+            {"id": "open-reductio", "formula": negated_result, "rule": "assumption",
+             "scope": "scope-reductio", "from": []},
+            {"id": "eq-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["a", "v"]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["equality"]},
+            {"id": "a-equals-w3", "formula": {"equals": ["a", "w3"]},
+             "rule": "forall_elim", "individual": "w3", "from": ["eq-first"]},
+            {"id": "capture-avoiding-rewrite", "formula": rewritten,
+             "rule": "equality_elim", "from": ["a-equals-w3", "relation"]},
+            {"id": "instantiate", "formula": atom("R", "w3", "c"),
+             "rule": "forall_elim", "individual": "c", "from": ["capture-avoiding-rewrite"]},
+            {"id": "repack", "formula": result, "rule": "exists_intro",
+             "individual": "w3", "from": ["instantiate"]},
+            {"id": "contradiction", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["repack", "open-reductio"]},
+            {"id": "close-reductio", "formula": result, "rule": "proof_by_contradiction",
+             "discharge": "scope-reductio", "from": ["contradiction"]},
+            {"id": "close-w3", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w3", "from": ["exists-u", "close-reductio"]},
+            {"id": "close-w2", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w2", "from": ["exists-q", "close-w3"]},
+            {"id": "close-w1", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w1", "from": ["exists-p", "close-w2"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The innermost witness must remain open until the nested reductio closes.
+        wrong_order = {"steps": [dict(step) for step in steps]}
+        wrong_order["steps"][15]["discharge"] = "scope-w3"
+        passed, reason = _verify_predicate_proof(expected, wrong_order)
+        self.assertFalse(passed, "exists_elim discharged an outer scope before reductio")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # Omitting alpha-renaming would capture the free witness in the source binder.
+        captured = {"steps": [dict(step) for step in steps]}
+        captured["steps"][11]["formula"] = {"forall": {"var": "w3",
+            "formula": atom("R", "w3", "w3")}}
+        passed, reason = _verify_predicate_proof(expected, captured)
+        self.assertFalse(passed, "equality substitution captured the innermost witness")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+        # The theorem and the innermost discharge may not expose any temporary witness.
+        leaked = {"steps": [dict(step) for step in steps]}
+        leaked["steps"][16]["formula"] = {"exists": {"var": "z",
+            "formula": atom("R", "z", "w3")}}
+        passed, reason = _verify_predicate_proof(expected, leaked)
+        self.assertFalse(passed, "the innermost witness escaped existential elimination")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
 if __name__ == "__main__":
     unittest.main()
