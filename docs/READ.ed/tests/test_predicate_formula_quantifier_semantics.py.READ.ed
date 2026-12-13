@@ -63,3 +63,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Workflow run #343: https://github.com/Rihiii/Origin-Project/actions/runs/49150073222
 - Result: success; **200 tests passed in 22.147 seconds**. Taskbench reference sanity: **19 scored / 19 passed / 0 failed**, with 2 non-machine-verifiable records.
 - These tests validate the bounded proof checker's equality-elimination behavior on the stated formulas. They do not prove completeness or soundness for unrestricted first-order logic. The fixed-reference 1.0 score is not model accuracy.
+
+
+## Biconditional connective and proof rules — implementation candidate
+- Add the predicate-formula operator `iff` with exactly two formula operands.
+- Finite semantics evaluates it as Boolean equivalence (both sides have the same truth value).
+- Carry the operator through alpha-normalization, alpha-renaming, equality replacement, quantifier substitution, universal generalization, and free-term occurrence checks.
+- Add bounded proof rules:
+  - `iff_intro`: derive A iff B from A implies B and B implies A, in that order.
+  - `iff_elim`: from A iff B and either side, derive the other side.
+- Add negative cases for an incorrect reverse implication, unrelated elimination input, and malformed operand arity; add finite truth-table and quantifier/transformer regressions.
+- This extends only the finite predicate formula/proof-trace language. It does not introduce unrestricted first-order theorem proving or establish model capability.
