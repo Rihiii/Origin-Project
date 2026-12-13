@@ -7040,7 +7040,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
         # Reductio must close before any existential witness can be discharged.
         premature_witness = [dict(step) for step in steps]
-        premature_witness[21] = dict(premature_witness[21], discharge="scope-w3")
+        premature_witness[20] = dict(premature_witness[20], discharge="scope-w3")
         passed, reason = _verify_predicate_proof(expected, {"steps": premature_witness})
         self.assertFalse(passed, "the innermost witness closed before reductio")
         self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
