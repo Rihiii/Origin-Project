@@ -147,3 +147,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **224 tests passed in 22.127s**, failures 0, errors 0。
 - Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
+
+
+## 入れ子存在証人の双条件・選言分岐統合 — CI #361
+- 外側・内側の存在証人スコープを開き、内側の証人を使う選言 `P(w) or Q(w)` を処理。
+- それぞれ別の全称双条件 `forall x (P(x) iff R(a))` / `forall x (Q(x) iff R(a))` を `forall_elim` で具体化し、各分岐で `iff_elim` を実行。
+- `implication_intro` で分岐仮定を閉じ、`or_elim` で共通結論を再結合。存在証人は内側から外側の順に閉じる。
+- 負例: 内側証人を存在除去の結論へ漏らすケース、および内側スコープが残ったまま外側を先に閉じるケース。
+- Workflow #361: https://github.com/Rihiii/Origin-Project/actions/runs/49152565719
+- 結果: **227 tests passed in 20.165s**, failures 0, errors 0。
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
