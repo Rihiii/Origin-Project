@@ -176,3 +176,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Workflow #363: https://github.com/Rihiii/Origin-Project/actions/runs/49153056060
 - 結果: **231 tests passed in 11.327s**。Workflow/job は success。Taskbench参照整合性は **19 scored / 19 passed / 0 failed / 2 skipped**。2件は機械検証対象外。
 - `production_deployment_allowed=false`。この結果は固定参照回答との整合性および限定された証明トレース回帰を示すもので、モデル精度や一般一階論理の完全性を示さない。人手レビュー・本番接続・デプロイは引き続き未完了。
+
+
+## 入れ子三分岐選言の再結合と証人スコープ — CI #365
+- #364で追加した三分岐の入れ子選言再結合テストについて、内側の選言仮定を正しいスコープで開くようテストfixtureを修正。
+- 内側のP/Q分岐を `or_elim` で再結合した後に内側仮定を閉じ、外側のU分岐と `or_elim` で再結合する構成を検証。
+- 負例として、内側第2分岐の誤った式を使うケースと、内側分岐を閉じる前に外側証人／分岐を閉じようとするケースを拒否。
+- #364の失敗は実装ではなく、内側 `or_elim` が参照する選言仮定の取り違え。#365でfixtureを修正し再検証。
+- Workflow #365: https://github.com/Rihiii/Origin-Project/actions/runs/49153464850
+- 結果: **234 tests passed in 15.347s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。2件は機械検証対象外。固定参照との整合性であり、モデル精度・知能の評価ではない。
+- `production_deployment_allowed=false`。証明器は引き続き限定された有限述語論理の証明トレース検証器であり、完全な一階論理定理証明器ではない。
