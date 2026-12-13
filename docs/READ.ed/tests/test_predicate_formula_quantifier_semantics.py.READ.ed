@@ -314,3 +314,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **269 tests passed in 20.956s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - production_deployment_allowed=false。有限モデルでの代入意味論監査であり、一般一階論理の完全性・健全性を証明するものではない。
+## 等号置換の自由変数捕獲回避 — CI #386
+- 3個体領域の二項関係Rについて全512モデルを列挙し、全称・存在量化子の下で、aをbに置換する際にbを束縛する量化子を新鮮変数へα変換した結果の意味値を照合。
+- 置換対象a自身を束縛する量化子の内側では置換しないことも確認。
+- Workflow #386: https://github.com/Rihiii/Origin-Project/actions/runs/49156073537
+- Code/test head: c87e130aeffafe019b9a2d26ff80d60f460800fe。
+- 結果: **271 tests passed in 17.982s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- production_deployment_allowed=false。有限モデルでの等号置換監査であり、一般一階論理の完全性・健全性を示すものではない。
