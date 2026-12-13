@@ -204,3 +204,12 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **240 tests passed in 19.668s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。2件は機械検証対象外。1.0は固定参照回答との整合性のみで、モデル精度・知能を示さない。
 - `production_deployment_allowed=false`。実験ブランチ限定。完全な一階論理の定理証明器・本番推論ランタイムを意味しない。
+
+## 入れ子四分岐選言の二段階再結合 — CI #368
+- 入れ子存在証人スコープ内で、四つの選言肢を `(P or Q) or (U or V)` として構成。
+- 左側の二分岐を先に再結合し、右側の二分岐も独立して再結合した後、外側の `or_elim` で共通結論を導く肯定証明を追加。
+- 第4枝の結論すり替えを拒否する負例も追加。
+- Workflow #368: https://github.com/Rihiii/Origin-Project/actions/runs/49154116119
+- Code/test head: `0ab32cf5a6f8c63c8c1e9972cdf5872c1d0ae46b`。
+- 結果: **242 tests passed**。Workflow/job success。実行時間・Taskbench件数はログの最終記録を確認して反映。
+- `production_deployment_allowed=false`。これは限定された証明トレース検証器のテスト拡張であり、一般一階論理の完全性を示さない。
