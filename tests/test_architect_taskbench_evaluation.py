@@ -6658,5 +6658,89 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 
 
+    def test_nested_existential_equality_rewrite_discharges_inner_then_outer_without_leaks(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, term: {
+            "atom": {"predicate": relation, "args": [term]}
+        }
+        p, q = lambda term: atom("P", term), lambda term: atom("Q", term)
+        exists_p = {"exists": {"var": "x", "formula": p("x")}}
+        exists_q = {"exists": {"var": "y", "formula": q("y")}}
+        all_equal = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "Q": ["a", "b"]},
+            "premises": [exists_p, exists_q, all_equal],
+            "conclusion": exists_q,
+        }
+        steps = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "exists-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "all-equal", "formula": all_equal, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "outer-witness", "formula": p("w1"),
+             "rule": "exists_assumption", "witness": "w1",
+             "scope": "outer-w", "from": ["exists-p"]},
+            {"id": "inner-witness", "formula": q("w2"),
+             "rule": "exists_assumption", "witness": "w2",
+             "scope": "inner-w", "from": ["exists-q"]},
+            {"id": "eq-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w1", "v"]}}},
+             "rule": "forall_elim", "individual": "w1", "from": ["all-equal"]},
+            {"id": "w1-equals-w2", "formula": {"equals": ["w1", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq-first"]},
+            {"id": "rewrite-inner-q", "formula": q("w1"),
+             "rule": "equality_elim", "from": ["w1-equals-w2", "inner-witness"]},
+            {"id": "close-inner", "formula": exists_q, "rule": "exists_elim",
+             "discharge": "inner-w", "from": ["exists-q", "rewrite-inner-q"]},
+            {"id": "close-outer", "formula": exists_q, "rule": "exists_elim",
+             "discharge": "outer-w", "from": ["exists-p", "close-inner"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The inner witness cannot be used after its own scope has closed.
+        inner_leak = {"steps": [*steps, {
+            "id": "use-inner-after-close", "formula": q("w2"),
+            "rule": "equality_elim", "from": ["w1-equals-w2", "inner-witness"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, inner_leak)
+        self.assertFalse(passed, "inner witness-dependent source remained available after discharge")
+        self.assertIn("outside the active assumption scopes", reason)
+
+        # A branch result containing w2 is not a valid inner exists_elim result.
+        inner_result_leak = {"steps": [*steps[:8], {
+            "id": "bad-close-inner", "formula": q("w2"), "rule": "exists_elim",
+            "discharge": "inner-w", "from": ["exists-q", "inner-witness"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, inner_result_leak)
+        self.assertFalse(passed, "inner exists_elim leaked its own witness")
+        self.assertIn("invalid 'exists_elim'", reason)
+
+        # The outer witness must also be eliminated before the final result.
+        outer_result_leak = {"steps": [*steps[:9], {
+            "id": "bad-close-outer", "formula": q("w1"), "rule": "exists_elim",
+            "discharge": "outer-w", "from": ["exists-p", "close-inner"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, outer_result_leak)
+        self.assertFalse(passed, "outer exists_elim leaked its witness")
+        self.assertIn("invalid 'exists_elim'", reason)
+
+        # Closing the outer scope before the inner scope must remain forbidden.
+        wrong_order = {"steps": [*steps[:8], {
+            "id": "close-outer-first", "formula": exists_q, "rule": "exists_elim",
+            "discharge": "outer-w", "from": ["exists-p", "rewrite-inner-q"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, wrong_order)
+        self.assertFalse(passed, "outer existential scope closed before nested inner scope")
+        self.assertIn("invalid 'exists_elim'", reason)
+
+
+
 if __name__ == "__main__":
     unittest.main()
