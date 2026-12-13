@@ -7862,16 +7862,17 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "outer existential witness was discharged before inner witness")
         self.assertIn("invalid 'exists_elim' derivation", reason)
 
-        # A line depending on w2 must not be reused after its scope closes.
+        # A derivation that still depends on the inner witness cannot be
+        # reused after its scope closes, even when its result S(a) is closed.
         stale_inner = [dict(step) for step in steps]
         stale_inner.insert(15, {
             "id": "reuse-closed-w2",
-            "formula": atom("Q", "w2"),
-            "rule": "and_elim",
-            "from": ["combine-witnesses"],
+            "formula": s_a,
+            "rule": "modus_ponens",
+            "from": ["arbitrary-at-a", "derive-g"],
         })
         passed, reason = _verify_predicate_proof(expected, {"steps": stale_inner})
-        self.assertFalse(passed, "a line depending on the closed inner witness was reused")
+        self.assertFalse(passed, "a derivation depending on the closed inner witness was reused")
         self.assertIn("outside the active assumption scopes", reason)
 
 
