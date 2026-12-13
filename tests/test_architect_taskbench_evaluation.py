@@ -2785,30 +2785,41 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("128-step limit", reason)
 
 
+
     def test_predicate_proof_supports_disjunction_elimination_from_scoped_branches(self):
         p = {"atom": {"predicate": "P", "args": ["a"]}}
         q = {"atom": {"predicate": "Q", "args": ["a"]}}
         result = {"atom": {"predicate": "R", "args": ["a"]}}
         disjunction = {"or": [p, q]}
+        p_implies_r = {"implies": [p, result]}
+        q_implies_r = {"implies": [q, result]}
         expected = {
             "domain": ["a"],
             "predicates": {"P": ["a"], "Q": ["a"], "R": ["a"]},
-            "premises": [disjunction],
+            "premises": [disjunction, p_implies_r, q_implies_r],
             "conclusion": result,
         }
         proof = {"steps": [
             {"id": "premise-or", "formula": disjunction, "rule": "premise",
              "premise_index": 0, "from": []},
+            {"id": "premise-p-r", "formula": p_implies_r, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "premise-q-r", "formula": q_implies_r, "rule": "premise",
+             "premise_index": 2, "from": []},
             {"id": "assume-p", "formula": p, "rule": "assumption",
              "scope": "left", "from": []},
-            {"id": "left-result", "formula": {"implies": [p, result]},
+            {"id": "derive-r-left", "formula": result, "rule": "modus_ponens",
+             "from": ["premise-p-r", "assume-p"]},
+            {"id": "left-result", "formula": p_implies_r,
              "rule": "implication_intro", "discharge": "left",
-             "from": ["assume-p", "premise-or"]},
+             "from": ["assume-p", "derive-r-left"]},
             {"id": "assume-q", "formula": q, "rule": "assumption",
              "scope": "right", "from": []},
-            {"id": "right-result", "formula": {"implies": [q, result]},
+            {"id": "derive-r-right", "formula": result, "rule": "modus_ponens",
+             "from": ["premise-q-r", "assume-q"]},
+            {"id": "right-result", "formula": q_implies_r,
              "rule": "implication_intro", "discharge": "right",
-             "from": ["assume-q", "premise-or"]},
+             "from": ["assume-q", "derive-r-right"]},
             {"id": "or-result", "formula": result, "rule": "or_elim",
              "from": ["premise-or", "left-result", "right-result"]},
         ]}
