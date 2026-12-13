@@ -2900,5 +2900,77 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'exists_elim' derivation", reason)
 
 
+    def test_nested_existential_scopes_contain_disjunction_elimination_and_discharge_inner_first(self):
+        atom = lambda predicate, term: {"atom": {"predicate": predicate, "args": [term]}}
+        result = atom("R", "a")
+        outer_exists = {"exists": {"var": "u", "formula": atom("T", "u")}}
+        inner_exists = {"exists": {"var": "x", "formula": {
+            "or": [atom("P", "x"), atom("Q", "x")]
+        }}}
+        p_implication = {"forall": {"var": "x", "formula": {"implies": [atom("P", "x"), result]}}}
+        q_implication = {"forall": {"var": "x", "formula": {"implies": [atom("Q", "x"), result]}}}
+        p_w, q_w = atom("P", "inner_w"), atom("Q", "inner_w")
+        disjunction_w = {"or": [p_w, q_w]}
+        p_to_r, q_to_r = {"implies": [p_w, result]}, {"implies": [q_w, result]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"T": ["a"], "P": ["a"], "Q": [], "R": ["a"]},
+            "premises": [outer_exists, inner_exists, p_implication, q_implication],
+            "conclusion": result,
+        }
+        proof = {"steps": [
+            {"id": "outer-premise", "formula": outer_exists, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "inner-premise", "formula": inner_exists, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "p-universal", "formula": p_implication, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "q-universal", "formula": q_implication, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "open-outer", "formula": atom("T", "outer_w"), "rule": "exists_assumption",
+             "witness": "outer_w", "scope": "outer-scope", "from": ["outer-premise"]},
+            {"id": "open-inner", "formula": disjunction_w, "rule": "exists_assumption",
+             "witness": "inner_w", "scope": "inner-scope", "from": ["inner-premise"]},
+            {"id": "p-instantiated", "formula": p_to_r, "rule": "forall_elim",
+             "individual": "inner_w", "from": ["p-universal"]},
+            {"id": "q-instantiated", "formula": q_to_r, "rule": "forall_elim",
+             "individual": "inner_w", "from": ["q-universal"]},
+            {"id": "assume-p", "formula": p_w, "rule": "assumption",
+             "scope": "left-branch", "from": []},
+            {"id": "derive-left", "formula": result, "rule": "modus_ponens",
+             "from": ["p-instantiated", "assume-p"]},
+            {"id": "left-implication", "formula": p_to_r, "rule": "implication_intro",
+             "discharge": "left-branch", "from": ["assume-p", "derive-left"]},
+            {"id": "assume-q", "formula": q_w, "rule": "assumption",
+             "scope": "right-branch", "from": []},
+            {"id": "derive-right", "formula": result, "rule": "modus_ponens",
+             "from": ["q-instantiated", "assume-q"]},
+            {"id": "right-implication", "formula": q_to_r, "rule": "implication_intro",
+             "discharge": "right-branch", "from": ["assume-q", "derive-right"]},
+            {"id": "case-result", "formula": result, "rule": "or_elim",
+             "from": ["open-inner", "left-implication", "right-implication"]},
+            {"id": "close-inner", "formula": result, "rule": "exists_elim",
+             "discharge": "inner-scope", "from": ["inner-premise", "case-result"]},
+            {"id": "close-outer", "formula": result, "rule": "exists_elim",
+             "discharge": "outer-scope", "from": ["outer-premise", "close-inner"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        wrong_order = {"steps": [*proof["steps"][:15], {
+            "id": "close-outer-first", "formula": result, "rule": "exists_elim",
+            "discharge": "outer-scope", "from": ["outer-premise", "case-result"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, wrong_order)
+        self.assertFalse(passed, "outer existential scope closed while inner witness scope remained active")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        inner_leak = {"steps": [dict(step) for step in proof["steps"]]}
+        inner_leak["steps"][15]["formula"] = atom("R", "inner_w")
+        passed, reason = _verify_predicate_proof(expected, inner_leak)
+        self.assertFalse(passed, "inner witness leaked through existential elimination")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
