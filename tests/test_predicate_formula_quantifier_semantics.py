@@ -1436,6 +1436,8 @@ class DuplicateDisjunctOrEliminationAuditTests(unittest.TestCase):
         assume_left["formula"] = duplicate
         assume_q = next(step for step in proof["steps"] if step["id"] == "assume-q")
         assume_q["formula"] = p_w
+        derive_q = next(step for step in proof["steps"] if step["id"] == "derive-r-q")
+        derive_q["from"] = ["p-inst", "assume-q"]
         close_q = next(step for step in proof["steps"] if step["id"] == "close-q")
         close_q["formula"] = {"implies": [p_w, result]}
         return expected, proof
