@@ -488,18 +488,28 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         quantified = {"forall": {"var": "y", "formula": {
             "atom": {"predicate": "Human", "args": ["A"]}
         }}}
-        with self.assertRaises(ValueError):
-            _predicate_replace_term(quantified, "A", "y")
+        self.assertEqual(
+            _predicate_replace_term(quantified, "A", "y"),
+            {"forall": {"var": "_origin_alpha_0", "formula": {
+                "atom": {"predicate": "Human", "args": ["y"]}
+            }}},
+        )
 
-        # Capture must also be rejected when the conflicting binder is nested
-        # several quantifier levels below the replaced free occurrence.
+        # Alpha-renaming must also work several quantifier levels below the
+        # replaced free occurrence, without changing the inner binder's scope.
         nested_capture = {"forall": {"var": "z", "formula": {
             "exists": {"var": "y", "formula": {
                 "atom": {"predicate": "R", "args": ["A", "z", "y"]}
             }}
         }}}
-        with self.assertRaises(ValueError):
-            _predicate_replace_term(nested_capture, "A", "y")
+        self.assertEqual(
+            _predicate_replace_term(nested_capture, "A", "y"),
+            {"forall": {"var": "z", "formula": {
+                "exists": {"var": "_origin_alpha_0", "formula": {
+                    "atom": {"predicate": "R", "args": ["y", "z", "_origin_alpha_0"]}
+                }}
+            }}},
+        )
 
         # A binder for the source term shadows that term: do not replace it,
         # and do not descend into its scope.
@@ -550,15 +560,26 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 "atom": {"predicate": "R", "args": ["A", "z", "x"]}
             }}
         }}}
-        with self.assertRaises(ValueError):
-            _predicate_generalize(nested_binder_collision, "A", "x")
+        self.assertEqual(
+            _predicate_generalize(nested_binder_collision, "A", "x"),
+            {"forall": {"var": "z", "formula": {
+                "exists": {"var": "_origin_alpha_0", "formula": {
+                    "atom": {"predicate": "R", "args": ["x", "z", "_origin_alpha_0"]}
+                }}
+            }}},
+        )
 
-        # An eigen-individual shadowed by a quantifier is not generalized.
+        # A binder named like the eigen-individual is alpha-renamed; its
+        # bound occurrences stay bound and are not generalized.
         shadowed_eigen = {"forall": {"var": "A", "formula": {
             "atom": {"predicate": "R", "args": ["A"]}
         }}}
-        with self.assertRaises(ValueError):
-            _predicate_generalize(shadowed_eigen, "A", "x")
+        self.assertEqual(
+            _predicate_generalize(shadowed_eigen, "A", "x"),
+            {"forall": {"var": "_origin_alpha_0", "formula": {
+                "atom": {"predicate": "R", "args": ["_origin_alpha_0"]}
+            }}},
+        )
 
         parent = {"atom": {"predicate": "Parent", "args": ["A", "B"]}}
         ancestor = {"atom": {"predicate": "Ancestor", "args": ["A", "B"]}}
