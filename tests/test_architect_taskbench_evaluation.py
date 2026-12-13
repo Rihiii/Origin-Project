@@ -3875,5 +3875,125 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             )
             self.assertEqual(before, after, f"chained capture-avoidance, mask {mask}")
 
+
+    def test_three_stage_rewrite_chain_reserves_each_generated_alpha_name(self):
+        from examples.evaluate_architect_taskbench import _predicate_formula_value
+
+        equalities = [
+            {"equals": ["A", "B"]},
+            {"equals": ["C", "_origin_alpha_0"]},
+            {"equals": ["D", "_origin_alpha_1"]},
+        ]
+        source = {"forall": {"var": "B", "formula": {
+            "exists": {"var": "Y", "formula": {
+                "forall": {"var": "Z", "formula": {
+                    "and": [
+                        {"atom": {"predicate": "R4", "args": ["A", "C", "D", "B"]}},
+                        {"atom": {"predicate": "S", "args": ["Y"]}},
+                        {"atom": {"predicate": "T", "args": ["Z"]}},
+                    ]
+                }}
+            }}
+        }}}
+        after_one = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "exists": {"var": "Y", "formula": {
+                "forall": {"var": "Z", "formula": {
+                    "and": [
+                        {"atom": {"predicate": "R4", "args": ["B", "C", "D", "_origin_alpha_0"]}},
+                        {"atom": {"predicate": "S", "args": ["Y"]}},
+                        {"atom": {"predicate": "T", "args": ["Z"]}},
+                    ]
+                }}
+            }}
+        }}}
+        after_two = {"forall": {"var": "_origin_alpha_1", "formula": {
+            "exists": {"var": "Y", "formula": {
+                "forall": {"var": "Z", "formula": {
+                    "and": [
+                        {"atom": {"predicate": "R4", "args": ["B", "_origin_alpha_0", "D", "_origin_alpha_1"]}},
+                        {"atom": {"predicate": "S", "args": ["Y"]}},
+                        {"atom": {"predicate": "T", "args": ["Z"]}},
+                    ]
+                }}
+            }}
+        }}}
+        after_three = {"forall": {"var": "_origin_alpha_2", "formula": {
+            "exists": {"var": "Y", "formula": {
+                "forall": {"var": "Z", "formula": {
+                    "and": [
+                        {"atom": {"predicate": "R4", "args": ["B", "_origin_alpha_0", "_origin_alpha_1", "_origin_alpha_2"]}},
+                        {"atom": {"predicate": "S", "args": ["Y"]}},
+                        {"atom": {"predicate": "T", "args": ["Z"]}},
+                    ]
+                }}
+            }}
+        }}}
+        expected = {
+            "domain": ["A", "B", "C", "D", "_origin_alpha_0", "_origin_alpha_1", "a", "b"],
+            "predicates": {"S": ["a"], "T": ["a"]},
+            "relation_arities": {"R4": 4},
+            "relations": {"R4": []},
+            "premises": equalities + [source],
+            "conclusion": after_three,
+        }
+        steps = [
+            {"id": f"eq-{i}", "formula": equality, "rule": "premise",
+             "premise_index": i, "from": []}
+            for i, equality in enumerate(equalities)
+        ]
+        steps.append({"id": "source", "formula": source, "rule": "premise",
+                      "premise_index": 3, "from": []})
+        for i, (equality_id, prior_id, result) in enumerate([
+            ("eq-0", "source", after_one),
+            ("eq-1", "rewrite-1", after_two),
+            ("eq-2", "rewrite-2", after_three),
+        ], start=1):
+            steps.append({"id": f"rewrite-{i}", "formula": result,
+                          "rule": "equality_elim",
+                          "from": [equality_id, prior_id]})
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Each generated alpha name is deliberately used as the next
+        # equality's replacement target. Leaving the binder unchanged at
+        # any stage captures a term that must remain free.
+        for index, wrong in enumerate((after_one, after_two, after_three)):
+            mutated = {"steps": [dict(step) for step in steps]}
+            target_step = mutated["steps"][5 + index]
+            wrong_formula = {
+                0: {"forall": {"var": "B", "formula": after_one["forall"]["formula"]}},
+                1: {"forall": {"var": "_origin_alpha_0", "formula": after_two["forall"]["formula"]}},
+                2: {"forall": {"var": "_origin_alpha_1", "formula": after_three["forall"]["formula"]}},
+            }[index]
+            target_step["formula"] = wrong_formula
+            passed, reason = _verify_predicate_proof(expected, mutated)
+            self.assertFalse(passed, f"stage {index + 1} accepted a captured replacement")
+            self.assertIn("invalid 'equality_elim' derivation", reason)
+
+        # Under assignments satisfying all three equalities, exhaust all
+        # 65,536 extensions of R4 on a two-element domain.
+        domain = ["a", "b"]
+        environment = {
+            "A": "a", "B": "a", "C": "a", "D": "a",
+            "_origin_alpha_0": "a", "_origin_alpha_1": "a",
+        }
+        tuples = [
+            [first, second, third, fourth]
+            for first in domain for second in domain
+            for third in domain for fourth in domain
+        ]
+        for mask in range(1 << len(tuples)):
+            extension = [
+                item for bit, item in enumerate(tuples) if mask & (1 << bit)
+            ]
+            relations = {"R4": extension}
+            before = _predicate_formula_value(
+                source, {}, domain, environment, relations, {"R4": 4}
+            )
+            after = _predicate_formula_value(
+                after_three, {}, domain, environment, relations, {"R4": 4}
+            )
+            self.assertEqual(before, after, f"three-stage alpha reservation, mask {mask}")
+
 if __name__ == "__main__":
     unittest.main()
