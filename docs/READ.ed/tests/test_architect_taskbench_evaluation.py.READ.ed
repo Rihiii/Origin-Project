@@ -17,3 +17,6 @@ A connective/equality traversal regression checks replacement through atoms, equ
 False-constant quantifier regression: verify forall_elim on `forall x false`, exists_intro from `false` to `exists x false`, and forall_intro from `false` to `forall x false`. The constant contains no terms, so each transformation must preserve it unchanged.
 
 Nested generalization-capture regression: generalize free eigen-individual a to x beneath an outer exists x and a nested forall x. Both binders must be alpha-renamed independently, preserving the shadowing boundary and leaving the generalized x free. Compare the source formula with the generalized formula body under a=x across all 16³ interpretations of binary R/S/T on a two-element domain; this does not claim equivalence between the source instance and the universally quantified conclusion. This is bounded finite-model regression evidence, not a general proof of universal-generalization completeness.
+
+
+Predicate proof resource-boundary regression: verify that exactly eight nested assumption scopes can be discharged from the inside outward, while a ninth simultaneously open scope is rejected. Also verify that a 128-step proof is accepted and a 129-step proof is rejected. These are boundary checks for the documented resource limits, not evidence of full first-order proof completeness.
