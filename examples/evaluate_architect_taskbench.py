@@ -608,38 +608,65 @@ def _predicate_formula_key(formula):
 
     Free individual names remain literal. Bound variables are represented by
     their distance to the nearest matching quantifier, so shadowing is handled
-    without conflating distinct binding levels.
+    without conflating distinct binding levels. Malformed formula trees are
+    rejected rather than being compared as opaque values.
     """
     def normalize(node, binders):
         if not isinstance(node, dict) or len(node) != 1:
-            return node
+            raise ValueError("predicate formula nodes must contain exactly one operator")
         operator, value = next(iter(node.items()))
 
         def term_key(term):
+            if not isinstance(term, str):
+                raise ValueError("formula terms must be strings")
             for distance, binder in enumerate(reversed(binders)):
                 if term == binder:
                     return {"bound": distance}
             return {"free": term}
 
-        if operator == "atom" and isinstance(value, dict):
+        if operator == "atom":
+            if (not isinstance(value, dict) or set(value) != {"predicate", "args"}
+                    or not isinstance(value.get("predicate"), str)
+                    or not value["predicate"].isidentifier()):
+                raise ValueError("atom requires exactly a valid predicate and args")
+            args = value["args"]
+            if not isinstance(args, list) or not 1 <= len(args) <= 4:
+                raise ValueError("predicate atoms require 1 to 4 string terms")
             return {"atom": {
-                **{key: item for key, item in value.items() if key != "args"},
-                "args": [term_key(term) for term in value.get("args", [])],
+                "predicate": value["predicate"],
+                "args": [term_key(term) for term in args],
             }}
-        if operator in ("equals", "not_equals") and isinstance(value, list):
+        if operator in ("equals", "not_equals"):
+            if (not isinstance(value, list) or len(value) != 2
+                    or any(not isinstance(term, str) for term in value)):
+                raise ValueError(f"{operator} requires exactly two string terms")
             return {operator: [term_key(term) for term in value]}
-        if operator in ("not",):
-            return {operator: normalize(value, binders)}
-        if operator in ("and", "or", "implies") and isinstance(value, list):
+        if operator == "false":
+            if value is not True:
+                raise ValueError("false operator must be true")
+            return {"false": True}
+        if operator == "not":
+            return {"not": normalize(value, binders)}
+        if operator in ("and", "or"):
+            if not isinstance(value, list) or not value:
+                raise ValueError(f"{operator} requires a non-empty formula list")
             return {operator: [normalize(item, binders) for item in value]}
-        if operator in ("forall", "exists") and isinstance(value, dict):
-            binder = value.get("var")
-            return {operator: normalize(value.get("formula"), binders + [binder])}
-        return node
+        if operator == "implies":
+            if not isinstance(value, list) or len(value) != 2:
+                raise ValueError("implies requires exactly two formulas")
+            return {operator: [normalize(item, binders) for item in value]}
+        if operator in ("forall", "exists"):
+            if (not isinstance(value, dict) or set(value) != {"var", "formula"}
+                    or not isinstance(value.get("var"), str)
+                    or not value["var"].isidentifier()):
+                raise ValueError(
+                    f"{operator} requires exactly var and formula fields with an identifier variable"
+                )
+            return {operator: normalize(value["formula"], binders + [value["var"]])}
+        raise ValueError("unsupported predicate logic operator")
 
     return json.dumps(normalize(formula, []), ensure_ascii=False,
                       sort_keys=True, separators=(",", ":"))
-
 
 def _verify_predicate_proof(expected, observed):
     """Verify a bounded predicate proof with explicit existential witness scopes."""
