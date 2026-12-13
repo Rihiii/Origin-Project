@@ -4696,8 +4696,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         implication = {"implies": [condition, existential_s]}
         conclusion = {"forall": {"var": "y", "formula": implication}}
         expected = {
-            "domain": ["a", "b"],
-            "predicates": {"P": ["a", "b"], "Q": ["a"], "R": ["a"], "S": ["a"]},
+            "domain": ["a", "b", "y"],
+            "predicates": {"P": ["a", "b", "y"], "Q": ["a"], "R": ["a"], "S": ["a"]},
             "premises": [all_p, exists_q, all_q_to_r, all_r_to_s],
             "conclusion": conclusion,
         }
