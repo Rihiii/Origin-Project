@@ -8367,10 +8367,10 @@ class PredicateFormulaSemanticCrossChecks(unittest.TestCase):
                     interpretation = {"P": p, "Q": q}
                     relations = {"R": r}
                     original_value = _predicate_formula_value(
-                        formula, interpretation, domain, {}, relations, {"R": 2}
+                        formula, interpretation, domain, {"z": "a"}, relations, {"R": 2}
                     )
                     renamed_value = _predicate_formula_value(
-                        renamed, interpretation, domain, {}, relations, {"R": 2}
+                        renamed, interpretation, domain, {"z": "a"}, relations, {"R": 2}
                     )
                     self.assertEqual(original_value, renamed_value)
 
