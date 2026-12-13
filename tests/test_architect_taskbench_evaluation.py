@@ -6495,9 +6495,6 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_chained_replacement_through_negation_and_connectives_preserves_semantics(self):
         from examples.evaluate_architect_taskbench import (
             _predicate_formula_key,
@@ -6571,3 +6568,8 @@ if __name__ == "__main__":
                         before, after,
                         "chained substitution through negation/connectives changed finite semantics",
                     )
+
+
+
+if __name__ == "__main__":
+    unittest.main()
