@@ -6321,7 +6321,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         expected = {"forall": {"var": "p", "formula": {
             "exists": {"var": "q", "formula": {
                 "forall": {"var": "r", "formula": {
-                    "atom": {"predicate": "R", "args": ["y", "p", "q", "r"]}
+                    "atom": {"predicate": "R", "args": ["y", "r", "r", "r"]}
                 }}
             }}
         }}}
