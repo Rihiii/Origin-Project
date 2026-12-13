@@ -6,6 +6,9 @@ from examples.evaluate_architect_taskbench import (
     _predicate_formula_key,
     _predicate_formula_value,
     _predicate_replace_term,
+    _predicate_substitute,
+    _predicate_generalize,
+    _predicate_term_occurs,
     _verify_predicate_proof,
 )
 
@@ -522,6 +525,7 @@ class BiconditionalLogicTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
+        expected["premises"] = [p_to_q, q_to_p, self.q]
         reverse = {"steps": [
             {"id": "pq", "formula": p_to_q, "rule": "premise", "premise_index": 0, "from": []},
             {"id": "qp", "formula": q_to_p, "rule": "premise", "premise_index": 1, "from": []},
