@@ -2056,3 +2056,65 @@ class PredicateSubstitutionFiniteSemanticsAuditTests(unittest.TestCase):
                     after,
                     msg=f"q={quantifier}, relation interpretation mask={mask}",
                 )
+
+
+class EqualityReplacementCaptureFiniteSemanticsTests(unittest.TestCase):
+    DOMAIN = ["a", "b", "c"]
+
+    def _models(self, mask):
+        return {
+            "R": {
+                (self.DOMAIN[i], self.DOMAIN[j])
+                for i in range(3)
+                for j in range(3)
+                if mask & (1 << (i * 3 + j))
+            }
+        }
+
+    def _value(self, formula, env, relations):
+        return _predicate_formula_value(
+            formula, {}, self.DOMAIN, env, relations, {"R": 2}
+        )
+
+    def test_replacement_avoids_capture_for_both_quantifiers_all_512_models(self):
+        for quantifier in ("forall", "exists"):
+            source = {
+                quantifier: {
+                    "var": "b",
+                    "formula": {
+                        "atom": {"predicate": "R", "args": ["a", "b"]},
+                    },
+                },
+            }
+            replaced = _predicate_replace_term(source, "a", "b")
+            renamed_binder = replaced[quantifier]["var"]
+            self.assertNotEqual(renamed_binder, "b")
+            self.assertEqual(
+                replaced[quantifier]["formula"]["atom"]["args"],
+                ["b", renamed_binder],
+            )
+            for mask in range(1 << 9):
+                relations = self._models(mask)
+                for individual in self.DOMAIN:
+                    before = self._value(
+                        source, {"a": individual, "b": individual}, relations
+                    )
+                    after = self._value(
+                        replaced, {"b": individual}, relations
+                    )
+                    self.assertEqual(
+                        before,
+                        after,
+                        msg=f"q={quantifier}, mask={mask}, individual={individual}",
+                    )
+
+    def test_replacement_does_not_cross_binder_for_old_term(self):
+        source = {
+            "forall": {
+                "var": "a",
+                "formula": {
+                    "atom": {"predicate": "R", "args": ["a", "b"]},
+                },
+            },
+        }
+        self.assertEqual(_predicate_replace_term(source, "a", "c"), source)
