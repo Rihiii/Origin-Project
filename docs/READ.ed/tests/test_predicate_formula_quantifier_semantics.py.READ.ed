@@ -307,3 +307,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **268 tests passed in 11.666s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - production_deployment_allowed=false。捕獲回避代入の限定テストであり、一般一階論理の完全性・健全性を示すものではない。
+## 量化子内の代入・全512モデル意味論監査 — CI #385
+- 全称量化・存在量化の双方で、二項関係Rの全512解釈に対し、自由変数xへの定数aの代入前後で真偽値が一致することを検証。
+- Workflow #385: https://github.com/Rihiii/Origin-Project/actions/runs/49155882567
+- Code/test head: c30d53a439e9f17644eabc903baed153dffd2323。
+- 結果: **269 tests passed in 20.956s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- production_deployment_allowed=false。有限モデルでの代入意味論監査であり、一般一階論理の完全性・健全性を証明するものではない。
