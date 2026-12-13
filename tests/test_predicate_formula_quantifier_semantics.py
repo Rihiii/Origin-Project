@@ -5,6 +5,7 @@ import unittest
 from examples.evaluate_architect_taskbench import (
     _predicate_formula_key,
     _predicate_formula_value,
+    _predicate_replace_term,
 )
 
 
@@ -252,6 +253,89 @@ class NestedTernaryAlphaSemanticsTests(unittest.TestCase):
         self.assertFalse(_predicate_formula_value(
             reordered, {}, domain, {}, interpretation, {"S": 4}
         ))
+
+
+class EqualityReplacementQuantifierSemanticsTests(unittest.TestCase):
+    def test_replacement_renames_repeated_conflicting_binders_and_preserves_meaning(self):
+        source = {"forall": {"var": "y", "formula": {
+            "implies": [
+                {"atom": {"predicate": "R", "args": ["a", "y"]}},
+                {"exists": {"var": "y", "formula": {
+                    "and": [
+                        {"atom": {"predicate": "R", "args": ["a", "y"]}},
+                        {"not_equals": ["a", "y"]},
+                    ]
+                }}},
+            ]
+        }}}
+        replaced = _predicate_replace_term(source, "a", "y")
+
+        # Both the outer and shadowing inner y binders conflict with the
+        # inserted free y and therefore must be renamed independently.
+        outer = replaced["forall"]["var"]
+        inner = replaced["forall"]["formula"]["implies"][1]["exists"]["var"]
+        self.assertNotEqual(outer, "y")
+        self.assertNotEqual(inner, "y")
+        self.assertNotEqual(outer, inner)
+        self.assertEqual(
+            replaced["forall"]["formula"]["implies"][0]["atom"]["args"][0],
+            "y",
+        )
+        self.assertEqual(
+            replaced["forall"]["formula"]["implies"][1]["exists"]["formula"]["and"][1],
+            {"not_equals": ["y", inner]},
+        )
+
+        domain = ["a", "b"]
+        pairs = [(left, right) for left in domain for right in domain]
+        for mask in range(1 << len(pairs)):
+            relation = {
+                pair for index, pair in enumerate(pairs)
+                if mask & (1 << index)
+            }
+            interpretation = {"R": relation}
+            original_value = _predicate_formula_value(
+                source, {}, domain, {"a": "a", "y": "a"},
+                interpretation, {"R": 2},
+            )
+            replaced_value = _predicate_formula_value(
+                replaced, {}, domain, {"a": "a", "y": "a"},
+                interpretation, {"R": 2},
+            )
+            self.assertEqual(
+                original_value, replaced_value,
+                msg=f"relation interpretation mask={mask}",
+            )
+
+    def test_replacement_does_not_rewrite_occurrences_bound_by_old_term(self):
+        source = {"exists": {"var": "a", "formula": {
+            "and": [
+                {"atom": {"predicate": "R", "args": ["a", "b"]}},
+                {"equals": ["a", "a"]},
+            ]
+        }}}
+        self.assertEqual(_predicate_replace_term(source, "a", "b"), source)
+
+    def test_replacement_covers_equality_terms_and_nested_connectives(self):
+        source = {"forall": {"var": "z", "formula": {
+            "not": {"or": [
+                {"equals": ["a", "z"]},
+                {"implies": [
+                    {"not_equals": ["b", "a"]},
+                    {"equals": ["a", "a"]},
+                ]},
+            ]}
+        }}}
+        expected = {"forall": {"var": "z", "formula": {
+            "not": {"or": [
+                {"equals": ["c", "z"]},
+                {"implies": [
+                    {"not_equals": ["b", "c"]},
+                    {"equals": ["c", "c"]},
+                ]},
+            ]}
+        }}}
+        self.assertEqual(_predicate_replace_term(source, "a", "c"), expected)
 
 
 if __name__ == "__main__":
