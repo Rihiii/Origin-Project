@@ -6918,9 +6918,12 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
         # The middle witness cannot be discharged while the innermost scope is open.
         wrong_order = {"steps": [
-            *steps[:14],
+            *steps[:13],
+            {"id": "package-before-inner-close", "formula": exists_r,
+             "rule": "exists_intro", "individual": "w1",
+             "from": ["rewrite-w2-to-w1"]},
             {"id": "close-s2-early", "formula": exists_r, "rule": "exists_elim",
-             "discharge": "s2", "from": ["prem-q", "package-exists-r"]},
+             "discharge": "s2", "from": ["prem-q", "package-before-inner-close"]},
         ]}
         passed, reason = _verify_predicate_proof(expected, wrong_order)
         self.assertFalse(passed, "middle witness closed before innermost witness")
