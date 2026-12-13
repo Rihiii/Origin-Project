@@ -4071,6 +4071,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         generalized = {"forall": {"var": "z", "formula": atom("R", "b", "z")}}
         expected = {
             "domain": ["a", "b", "c"],
+            "predicates": {},
             "relations": {"R": [["b", "c"]]},
             "premises": [equality, quantified],
             "conclusion": generalized,
