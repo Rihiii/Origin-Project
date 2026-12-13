@@ -95,6 +95,17 @@ class NestedTernaryAlphaSemanticsTests(unittest.TestCase):
             _predicate_formula_key(exists_forall),
         )
 
+        # The diagonal ternary relation witnesses the semantic distinction:
+        # each x has a matching y, but no single y works for every x.
+        domain = ["a", "b"]
+        diagonal = {"R": {("a", "a", "a"), ("b", "b", "a")}}
+        self.assertTrue(_predicate_formula_value(
+            forall_exists, {}, domain, {}, diagonal, {"R": 3}
+        ))
+        self.assertFalse(_predicate_formula_value(
+            exists_forall, {}, domain, {}, diagonal, {"R": 3}
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
