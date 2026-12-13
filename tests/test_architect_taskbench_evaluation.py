@@ -6238,5 +6238,55 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid formula in step bad", reason)
 
 
+    def test_alpha_formula_key_rejects_malformed_formula_trees(self):
+        from examples.evaluate_architect_taskbench import _predicate_formula_key
+
+        malformed = [
+            None,
+            "atom",
+            [],
+            7,
+            {},
+            {"atom": {"predicate": "P", "args": ["A"], "metadata": 1}},
+            {"atom": {"predicate": "P", "args": "A"}},
+            {"atom": {"predicate": "not-valid!", "args": ["A"]}},
+            {"equals": ["A"]},
+            {"false": False},
+            {"not": None},
+            {"and": []},
+            {"or": [{"atom": {"predicate": "P", "args": ["A"]}}, None]},
+            {"implies": [{"false": True}]},
+            {"forall": {"var": "x"}},
+            {"exists": {"var": "x", "formula": {"false": True}, "extra": 1}},
+            {"mystery": {"anything": "goes"}},
+            {"forall": {"var": 3, "formula": {"false": True}}},
+            {"atom": {"predicate": "P", "args": [3]}},
+        ]
+        for formula in malformed:
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_formula_key(formula)
+
+    def test_alpha_formula_key_distinguishes_free_terms_and_binder_depth(self):
+        from examples.evaluate_architect_taskbench import _predicate_formula_key
+
+        atom = lambda *terms: {"atom": {"predicate": "R", "args": list(terms)}}
+        first = {"forall": {"var": "x", "formula": atom("x", "free")}}
+        renamed = {"forall": {"var": "a", "formula": atom("a", "free")}}
+        changed_free = {"forall": {"var": "a", "formula": atom("a", "other")}}
+        shadowed = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "x", "formula": atom("x", "x")}
+        }}}
+        distinct_binders = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": atom("y", "x")}
+        }}}
+
+        self.assertEqual(_predicate_formula_key(first), _predicate_formula_key(renamed))
+        self.assertNotEqual(_predicate_formula_key(first), _predicate_formula_key(changed_free))
+        self.assertNotEqual(
+            _predicate_formula_key(shadowed),
+            _predicate_formula_key(distinct_binders),
+        )
+
 if __name__ == "__main__":
     unittest.main()
