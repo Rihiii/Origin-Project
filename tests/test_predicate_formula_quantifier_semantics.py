@@ -1735,3 +1735,82 @@ class QuantifierConnectiveDistributionAuditTests(unittest.TestCase):
                         != _predicate_formula_value(right, predicates, self.DOMAIN, {})):
                     witnesses.append((p_mask, q_mask))
         self.assertTrue(witnesses)
+
+
+
+class BinaryRelationQuantifierLawAuditTests(unittest.TestCase):
+    DOMAIN = ["a", "b", "c"]
+
+    def _relation(self, left, right):
+        return {"atom": {"predicate": "R", "args": [left, right]}}
+
+    def _models(self, mask):
+        return {
+            "R": {
+                (self.DOMAIN[i], self.DOMAIN[j])
+                for i in range(3)
+                for j in range(3)
+                if mask & (1 << (i * 3 + j))
+            }
+        }
+
+    def _value(self, formula, relations):
+        return _predicate_formula_value(
+            formula, {}, self.DOMAIN, {}, relations, {"R": 2}
+        )
+
+    def test_exists_forall_implies_forall_exists_for_all_512_models(self):
+        exists_forall = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": self._relation("x", "y")}
+        }}}
+        forall_exists = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": self._relation("x", "y")}
+        }}}
+        countermodels = []
+        for mask in range(1 << 9):
+            relations = self._models(mask)
+            if (self._value(exists_forall, relations)
+                    and not self._value(forall_exists, relations)):
+                countermodels.append(mask)
+        self.assertEqual(countermodels, [])
+
+    def test_forall_exists_does_not_imply_exists_forall_and_has_countermodel(self):
+        forall_exists = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": self._relation("x", "y")}
+        }}}
+        exists_forall = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": self._relation("x", "y")}
+        }}}
+        countermodels = []
+        for mask in range(1 << 9):
+            relations = self._models(mask)
+            if (self._value(forall_exists, relations)
+                    and not self._value(exists_forall, relations)):
+                countermodels.append(mask)
+        self.assertTrue(countermodels)
+
+    def test_same_kind_quantifiers_commute_for_all_512_models(self):
+        universal_xy = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": self._relation("x", "y")}
+        }}}
+        universal_yx = {"forall": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": self._relation("x", "y")}
+        }}}
+        existential_xy = {"exists": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": self._relation("x", "y")}
+        }}}
+        existential_yx = {"exists": {"var": "y", "formula": {
+            "exists": {"var": "x", "formula": self._relation("x", "y)}
+        }}}
+        for mask in range(1 << 9):
+            relations = self._models(mask)
+            self.assertEqual(
+                self._value(universal_xy, relations),
+                self._value(universal_yx, relations),
+                msg=f"universal quantifier order mask={mask}",
+            )
+            self.assertEqual(
+                self._value(existential_xy, relations),
+                self._value(existential_yx, relations),
+                msg=f"existential quantifier order mask={mask}",
+            )
