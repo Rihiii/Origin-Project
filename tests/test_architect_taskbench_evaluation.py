@@ -7787,7 +7787,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                     "implies": [atom("G", "x", "y"), atom("S", "z")]
                 }}
             }}
-        }}
+        }}}
         conjunction = {"and": [atom("P", "w1"), atom("Q", "w2")]}
         expected = {
             "domain": ["a", "b"],
