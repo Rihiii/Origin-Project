@@ -23,3 +23,6 @@ Predicate proof resource-boundary regression: verify that exactly eight nested a
 
 
 Predicate disjunction-elimination regression: derive the same result independently under both disjunct assumptions, discharge each assumption through implication introduction, then apply disjunction elimination. Also verify that changing the resulting conclusion to a branch-only formula is rejected. This exercises the scoped branch linkage for the predicate proof checker.
+
+
+Predicate proof scope-composition regression: open a fresh existential witness for a disjunction, instantiate two universal implications at that witness, derive the same witness-independent result in each disjunct branch, discharge both branch assumptions, apply disjunction elimination, then close the existential witness scope. A negative mutation that leaves the temporary witness free in the existential-elimination conclusion must be rejected. This tests one bounded composition of scope rules; it does not establish general first-order completeness.
