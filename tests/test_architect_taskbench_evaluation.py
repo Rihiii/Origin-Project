@@ -6288,5 +6288,76 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             _predicate_formula_key(distinct_binders),
         )
 
+
+    def test_three_level_shadowed_capture_avoidance_preserves_alpha_structure_and_semantics(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_key,
+            _predicate_formula_value,
+            _predicate_replace_term,
+        )
+
+        original = {"forall": {"var": "y", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "y", "formula": {
+                    "atom": {"predicate": "R", "args": ["A", "y", "y", "y"]}
+                }}
+            }}
+        }}}
+        replaced = _predicate_replace_term(original, "A", "y")
+        outer = replaced["forall"]["var"]
+        middle = replaced["forall"]["formula"]["exists"]["var"]
+        inner = replaced["forall"]["formula"]["exists"]["formula"]["forall"]["var"]
+        self.assertEqual((outer, middle, inner), (
+            "_origin_alpha_0", "_origin_alpha_1", "_origin_alpha_2"
+        ))
+        self.assertEqual(
+            replaced["forall"]["formula"]["exists"]["formula"]["forall"]["formula"]
+            ["atom"]["args"],
+            ["y", outer, middle, inner],
+        )
+
+        # The transformed tree must be alpha-equivalent to the explicitly
+        # written capture-avoiding result, not to a tree that captures y.
+        expected = {"forall": {"var": "p", "formula": {
+            "exists": {"var": "q", "formula": {
+                "forall": {"var": "r", "formula": {
+                    "atom": {"predicate": "R", "args": ["y", "p", "q", "r"]}
+                }}
+            }}
+        }}}
+        self.assertEqual(_predicate_formula_key(replaced), _predicate_formula_key(expected))
+        captured = {"forall": {"var": "y", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "y", "formula": {
+                    "atom": {"predicate": "R", "args": ["y", "y", "y", "y"]}
+                }}
+            }}
+        }}}
+        self.assertNotEqual(_predicate_formula_key(replaced), _predicate_formula_key(captured))
+
+        # Exhaust all 4-ary relation extensions over a two-element domain.
+        # The equality condition A=y is represented by assigning free y to A.
+        domain = ["A", "B"]
+        tuples = [
+            (a, b, c, d)
+            for a in domain for b in domain for c in domain for d in domain
+        ]
+        for mask in range(1 << len(tuples)):
+            extension = {
+                item for bit, item in enumerate(tuples) if mask & (1 << bit)
+            }
+            relations = {"R": extension}
+            before = _predicate_formula_value(
+                original, {}, domain, {"y": "A"}, relations, {"R": 4}
+            )
+            after = _predicate_formula_value(
+                replaced, {}, domain, {"y": "A"}, relations, {"R": 4}
+            )
+            self.assertEqual(
+                before, after,
+                f"capture-avoiding replacement changed truth for relation mask {mask}",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
