@@ -54,3 +54,12 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Workflow run #342: https://github.com/Rihiii/Origin-Project/actions/runs/49149812370
 - Result: success; **197 tests passed in 12.039 seconds**. Taskbench reference sanity: **19 scored / 19 passed / 0 failed**, with 2 non-machine-verifiable records.
 - The exhaustive semantic check is limited to the stated finite domain and relation family. The 1.0 figure is fixed-reference consistency only, not model accuracy, natural-language quality, or proof-system completeness. Human review remains required; production deployment remains disabled.
+
+## Equality elimination through quantified formulas — workflow run #343
+- Added proof-checker integration tests for `equality_elim`, not only direct helper tests.
+- Positive case: from equality `a=b` and `forall b (P(a) -> Q(b))`, accept the capture-avoiding result `forall _origin_alpha_0 (P(b) -> Q(_origin_alpha_0))`.
+- Negative case: reject the incorrectly captured result `forall b (P(b) -> Q(b))`.
+- Shadowing case: confirm equality replacement does not rewrite occurrences bound by a quantifier whose variable matches the source term.
+- Workflow run #343: https://github.com/Rihiii/Origin-Project/actions/runs/49150073222
+- Result: success; **200 tests passed in 22.147 seconds**. Taskbench reference sanity: **19 scored / 19 passed / 0 failed**, with 2 non-machine-verifiable records.
+- These tests validate the bounded proof checker's equality-elimination behavior on the stated formulas. They do not prove completeness or soundness for unrestricted first-order logic. The fixed-reference 1.0 score is not model accuracy.
