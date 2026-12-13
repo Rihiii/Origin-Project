@@ -1,3 +1,4 @@
+# Regression suite includes n-ary inverse relations and explicitly chained binary compositions.
 name: ORIGIN Architect taskbench validation
 
 on:
