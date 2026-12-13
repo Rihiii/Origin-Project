@@ -474,3 +474,12 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **299 tests passed in 21.121s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. Scope identifier validation remains a bounded proof-trace property, not a production-readiness claim.
+
+
+## Predicate proof step identity and reference integrity — CI #406
+- Added negative traces for duplicate proof-step identifiers, forward references to steps that have not yet appeared, and duplicate references within one inference step.
+- Workflow #406: https://github.com/Rihiii/Origin-Project/actions/runs/49160000480
+- Code/test head: `02663fd2ea9b1ca3518258e1c7894a10907d7812`.
+- Result: **302 tests passed in 15.433s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. These tests cover proof trace identifier and reference validation only.
