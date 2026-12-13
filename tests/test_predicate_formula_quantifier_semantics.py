@@ -1799,9 +1799,17 @@ class BinaryRelationQuantifierLawAuditTests(unittest.TestCase):
         existential_xy = {"exists": {"var": "x", "formula": {
             "exists": {"var": "y", "formula": self._relation("x", "y")}
         }}}
-        existential_yx = {"exists": {"var": "y", "formula": {
-            "exists": {"var": "x", "formula": self._relation("x", "y")}}
-        }}}}
+        existential_yx = {
+            "exists": {
+                "var": "y",
+                "formula": {
+                    "exists": {
+                        "var": "x",
+                        "formula": self._relation("x", "y"),
+                    },
+                },
+            },
+        }
         for mask in range(1 << 9):
             relations = self._models(mask)
             self.assertEqual(
