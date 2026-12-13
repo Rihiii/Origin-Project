@@ -1640,7 +1640,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             "domain": ["a", "b"], "predicates": {},
             "relations": {"R": [["a", "b"]]},
             "relation_arities": {"R": 2},
-            "premises": [existential], "conclusion": atom("R", "a", "b"),
+            "premises": [existential], "conclusion": existential,
         }
         proof = {"steps": [
             {"id": "exists-premise", "formula": existential, "rule": "premise",
@@ -1648,8 +1648,10 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             {"id": "witness", "formula": atom("R", "a", "w"),
              "rule": "exists_assumption", "scope": "first",
              "witness": "w", "from": ["exists-premise"]},
-            {"id": "close", "formula": atom("R", "a", "b"), "rule": "exists_elim",
-             "discharge": "first", "from": ["exists-premise", "witness"]},
+            {"id": "repack", "formula": existential, "rule": "exists_intro",
+             "individual": "w", "from": ["witness"]},
+            {"id": "close", "formula": existential, "rule": "exists_elim",
+             "discharge": "first", "from": ["exists-premise", "repack"]},
             {"id": "reuse", "formula": atom("R", "a", "w"),
              "rule": "exists_assumption", "scope": "second",
              "witness": "w", "from": ["exists-premise"]},
