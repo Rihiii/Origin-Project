@@ -103,5 +103,110 @@ class ExistentialScopeCompositionTests(unittest.TestCase):
         self.assertIn("outside the active assumption scopes", reason)
 
 
+    def test_three_witnesses_allow_partial_discharge_without_losing_outer_dependency(self):
+        atom = lambda name, *terms: {
+            "atom": {"predicate": name, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "y", "formula": atom("Q", "y")}}
+        exists_r = {"exists": {"var": "z", "formula": atom("R", "z")}}
+        result = {"or": [atom("P", "w1"), atom("Q", "w1")]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["b"], "R": ["a"]},
+            "premises": [exists_p, exists_q, exists_r],
+            "conclusion": exists_p,
+        }
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "prem-q", "formula": exists_q, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "prem-r", "formula": exists_r, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"), "rule": "exists_assumption",
+             "witness": "w1", "scope": "scope-w1", "from": ["prem-p"]},
+            {"id": "open-w2", "formula": atom("Q", "w2"), "rule": "exists_assumption",
+             "witness": "w2", "scope": "scope-w2", "from": ["prem-q"]},
+            {"id": "open-w3", "formula": atom("R", "w3"), "rule": "exists_assumption",
+             "witness": "w3", "scope": "scope-w3", "from": ["prem-r"]},
+            {"id": "derive-with-three-open", "formula": result, "rule": "or_intro",
+             "from": ["open-w1"]},
+            {"id": "close-w3", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w3", "from": ["prem-r", "derive-with-three-open"]},
+            {"id": "derive-with-two-open", "formula": result, "rule": "or_intro",
+             "from": ["open-w1"]},
+            {"id": "close-w2", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w2", "from": ["prem-q", "derive-with-two-open"]},
+            {"id": "repackage-w1", "formula": exists_p, "rule": "exists_intro",
+             "individual": "w1", "from": ["open-w1"]},
+            {"id": "close-w1", "formula": exists_p, "rule": "exists_elim",
+             "discharge": "scope-w1", "from": ["prem-p", "repackage-w1"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The line created under all three witnesses must not be reused after w3 closes.
+        stale = [dict(step) for step in steps]
+        stale.insert(8, {
+            "id": "reuse-three-deep-line", "formula": result,
+            "rule": "or_intro", "from": ["derive-with-three-open"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": stale})
+        self.assertFalse(passed, "a line from the discharged w3 scope was reused")
+        self.assertIn("outside the active assumption scopes", reason)
+
+        # The inner witness cannot escape by being placed in the discharge result.
+        leaking = [dict(step) for step in steps]
+        leaking[9] = dict(
+            leaking[9],
+            formula=atom("Q", "w2"),
+            **{"rule": "exists_elim", "discharge": "scope-w2",
+               "from": ["prem-q", "open-w2"]}
+        )
+        passed, reason = _verify_predicate_proof(expected, {"steps": leaking})
+        self.assertFalse(passed, "the w2 witness leaked through exists_elim")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+    def test_ordinary_assumption_outlives_existential_witness_and_is_discharged_last(self):
+        atom = lambda name, *terms: {
+            "atom": {"predicate": name, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        condition = atom("S", "a")
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "S": ["a"]},
+            "premises": [exists_p],
+            "conclusion": {"implies": [condition, exists_p]},
+        }
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "assume-condition", "formula": condition, "rule": "assumption",
+             "scope": "condition-scope", "from": []},
+            {"id": "open-w", "formula": atom("P", "w"), "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["prem-p"]},
+            {"id": "repackage", "formula": exists_p, "rule": "exists_intro",
+             "individual": "w", "from": ["open-w"]},
+            {"id": "close-w", "formula": exists_p, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["prem-p", "repackage"]},
+            {"id": "close-condition", "formula": {"implies": [condition, exists_p]},
+             "rule": "implication_intro", "discharge": "condition-scope",
+             "from": ["assume-condition", "close-w"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The ordinary assumption is outermost and cannot close while the witness is open.
+        wrong_order = [dict(step) for step in steps]
+        wrong_order[4] = dict(
+            wrong_order[4],
+            formula={"implies": [condition, exists_p]},
+            rule="implication_intro",
+            discharge="condition-scope",
+            **{"from": ["assume-condition", "repackage"]}
+        )
+        passed, reason = _verify_predicate_proof(expected, {"steps": wrong_order})
+        self.assertFalse(passed, "the outer condition scope closed before its witness child")
+        self.assertIn("invalid 'implication_intro' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
