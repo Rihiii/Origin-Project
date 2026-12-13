@@ -5820,5 +5820,111 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(_verify_predicate_proof(expected_elim, wrong_instance)[0])
 
 
+    def test_alpha_equivalence_survives_existential_and_scope_discharges(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, term: {
+            "atom": {"predicate": predicate, "args": [term]}
+        }
+        exists_source = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_renamed = {"exists": {"var": "u", "formula": atom("P", "u")}}
+        target = atom("Q", "A")
+        expected_exists = {
+            "domain": ["A", "B"],
+            "predicates": {"P": ["A"], "Q": ["A"]},
+            "premises": [exists_source, target],
+            "conclusion": target,
+        }
+        existential_discharge = {"steps": [
+            {"id": "e", "formula": exists_renamed, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "w", "formula": atom("P", "fresh"), "rule": "exists_assumption",
+             "witness": "fresh", "scope": "witness", "from": ["e"]},
+            {"id": "q", "formula": target, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "out", "formula": target, "rule": "exists_elim",
+             "discharge": "witness", "from": ["e", "q"]},
+        ]}
+        self.assertTrue(
+            _verify_predicate_proof(expected_exists, existential_discharge)[0]
+        )
+
+        # Alpha-renaming must also be respected at both ends of implication
+        # introduction, without weakening the discharged-assumption check.
+        antecedent = {"forall": {"var": "x", "formula": atom("P", "x")}}
+        antecedent_renamed = {"forall": {"var": "a", "formula": atom("P", "a")}}
+        consequent = {"forall": {"var": "y", "formula": atom("Q", "y")}}
+        consequent_renamed = {"forall": {"var": "b", "formula": atom("Q", "b")}}
+        implication = {"implies": [antecedent, consequent]}
+        expected_implication = {
+            "domain": ["A", "B"],
+            "predicates": {"P": ["A", "B"], "Q": ["A", "B"]},
+            "premises": [antecedent, consequent],
+            "conclusion": implication,
+        }
+        implication_proof = {"steps": [
+            {"id": "assume", "formula": antecedent_renamed,
+             "rule": "assumption", "scope": "assumption", "from": []},
+            {"id": "branch", "formula": consequent_renamed, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "out", "formula": implication, "rule": "implication_intro",
+             "discharge": "assumption", "from": ["assume", "branch"]},
+        ]}
+        self.assertTrue(
+            _verify_predicate_proof(expected_implication, implication_proof)[0]
+        )
+
+        wrong_antecedent = {"forall": {"var": "a", "formula": atom("P", "B")}}
+        invalid_implication = {"steps": [
+            {"id": "assume", "formula": wrong_antecedent,
+             "rule": "assumption", "scope": "assumption", "from": []},
+            {"id": "branch", "formula": consequent_renamed, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "out", "formula": implication, "rule": "implication_intro",
+             "discharge": "assumption", "from": ["assume", "branch"]},
+        ]}
+        self.assertFalse(
+            _verify_predicate_proof(expected_implication, invalid_implication)[0]
+        )
+
+    def test_alpha_equivalence_is_used_in_reductio_discharge_without_scope_leak(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda term: {"atom": {"predicate": "Human", "args": [term]}}
+        premise = {"forall": {"var": "x", "formula": atom("x")}}
+        conclusion = {"forall": {"var": "z", "formula": atom("z")}}
+        negated_alpha = {"not": {"forall": {"var": "a", "formula": atom("a")}}}
+        expected = {
+            "domain": ["A", "B"],
+            "predicates": {"Human": ["A", "B"]},
+            "premises": [premise],
+            "conclusion": conclusion,
+        }
+        valid = {"steps": [
+            {"id": "p", "formula": premise, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "n", "formula": negated_alpha, "rule": "assumption",
+             "scope": "reductio", "from": []},
+            {"id": "c", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["p", "n"]},
+            {"id": "out", "formula": conclusion, "rule": "proof_by_contradiction",
+             "discharge": "reductio", "from": ["c"]},
+        ]}
+        self.assertTrue(_verify_predicate_proof(expected, valid)[0])
+
+        leaked = {"steps": [
+            {"id": "p", "formula": premise, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "n", "formula": negated_alpha, "rule": "assumption",
+             "scope": "reductio", "from": []},
+            {"id": "c", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["p", "n"]},
+            {"id": "out", "formula": {"not": {"forall": {
+                "var": "a", "formula": atom("a")}}},
+             "rule": "proof_by_contradiction", "discharge": "reductio", "from": ["c"]},
+        ]}
+        self.assertFalse(_verify_predicate_proof(expected, leaked)[0])
+
+
 if __name__ == "__main__":
     unittest.main()
