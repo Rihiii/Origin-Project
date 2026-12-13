@@ -2894,7 +2894,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertTrue(passed, reason)
 
         leaking = {"steps": [dict(step) for step in proof["steps"]]}
-        leaking[-1]["formula"] = {"atom": {"predicate": "R", "args": ["w"]}}
+        leaking["steps"][-1]["formula"] = {"atom": {"predicate": "R", "args": ["w"]}}
         passed, reason = _verify_predicate_proof(expected, leaking)
         self.assertFalse(passed, "existential elimination accepted a conclusion containing its witness")
         self.assertIn("invalid 'exists_elim' derivation", reason)
