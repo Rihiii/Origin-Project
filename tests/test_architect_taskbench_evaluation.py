@@ -8331,5 +8331,138 @@ class PredicateFormulaKeyAdversarialTests(unittest.TestCase):
                     _predicate_formula_key(formula)
 
 
+class PredicateFormulaSemanticCrossChecks(unittest.TestCase):
+    def test_nested_shadowing_alpha_renaming_preserves_all_small_interpretations(self):
+        domain = ["a", "b"]
+        pairs = [(left, right) for left in domain for right in domain]
+        formula = {"forall": {"var": "x", "formula": {
+            "and": [
+                {"atom": {"predicate": "P", "args": ["x"]}},
+                {"exists": {"var": "x", "formula": {
+                    "and": [
+                        {"atom": {"predicate": "Q", "args": ["x"]}},
+                        {"atom": {"predicate": "R", "args": ["x", "z"]}},
+                    ]
+                }}},
+            ]
+        }}}
+        renamed_body = _predicate_rename_bound_variable(
+            formula["forall"]["formula"], "x", "outer"
+        )
+        renamed = {"forall": {"var": "outer", "formula": renamed_body}}
+        self.assertEqual(_predicate_formula_key(formula), _predicate_formula_key(renamed))
+
+        # Exhaust all unary P/Q extensions and binary R extensions. The free
+        # constant z is deliberately fixed to a, while the inner x shadows
+        # the outer x only in the existential branch.
+        for p_mask in range(4):
+            p = {domain[i] for i in range(2) if p_mask & (1 << i)}
+            for q_mask in range(4):
+                q = {domain[i] for i in range(2) if q_mask & (1 << i)}
+                for r_mask in range(16):
+                    r = {
+                        pair for index, pair in enumerate(pairs)
+                        if r_mask & (1 << index)
+                    }
+                    interpretation = {"P": p, "Q": q}
+                    relations = {"R": r}
+                    original_value = _predicate_formula_value(
+                        formula, interpretation, domain, {}, relations, {"R": 2}
+                    )
+                    renamed_value = _predicate_formula_value(
+                        renamed, interpretation, domain, {}, relations, {"R": 2}
+                    )
+                    self.assertEqual(original_value, renamed_value)
+
+    def test_free_constant_is_not_captured_by_alpha_renaming(self):
+        domain = ["a", "b"]
+        relation = {"R": {("a", "a"), ("b", "a")}}
+        formula_a = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["x", "a"]}
+        }}}
+        formula_b = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["x", "b"]}
+        }}}
+        self.assertNotEqual(
+            _predicate_formula_key(formula_a),
+            _predicate_formula_key(formula_b),
+        )
+        self.assertTrue(_predicate_formula_value(
+            formula_a, {}, domain, {}, relation, {"R": 2}
+        ))
+        self.assertFalse(_predicate_formula_value(
+            formula_b, {}, domain, {}, relation, {"R": 2}
+        ))
+
+        # Renaming the binder to the free constant's spelling changes
+        # binding structure and therefore must not count as alpha-equivalence.
+        captured = {"forall": {"var": "a", "formula": {
+            "atom": {"predicate": "R", "args": ["a", "b"]}
+        }}}
+        self.assertNotEqual(
+            _predicate_formula_key(formula_a),
+            _predicate_formula_key(captured),
+        )
+
+    def test_semantic_evaluator_rejects_malformed_subformulas_even_in_inactive_branches(self):
+        domain = ["a", "b"]
+        malformed = [
+            {"atom": {"predicate": "P", "args": ["a", "b", "a", "b", "a"]}},
+            {"atom": {"predicate": "not-valid!", "args": ["a"]}},
+            {"equals": ["a"]},
+            {"not_equals": ["a", "b", "a"]},
+            {"false": False},
+            {"and": []},
+            {"or": []},
+            {"implies": [{"false": True}]},
+            {"forall": {"var": "x", "formula": {"unknown": True}}},
+            {"exists": {"var": "not-valid!", "formula": {"false": True}}},
+            {"unknown": {"false": True}},
+        ]
+        for formula in malformed:
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_formula_value(formula, {}, domain, {})
+
+        # A false antecedent must not hide malformed syntax in the consequent.
+        hidden_malformed = {"implies": [{"false": True}, malformed[0]]}
+        with self.assertRaises(ValueError):
+            _predicate_formula_value(hidden_malformed, {}, domain, {})
+
+    def test_formula_key_and_semantic_evaluator_agree_on_alpha_equivalence(self):
+        domain = ["a", "b"]
+        source = {"forall": {"var": "x", "formula": {
+            "implies": [
+                {"atom": {"predicate": "P", "args": ["x"]}},
+                {"exists": {"var": "y", "formula": {
+                    "and": [
+                        {"atom": {"predicate": "Q", "args": ["y"]}},
+                        {"equals": ["x", "y"]},
+                    ]
+                }}},
+            ]
+        }}}
+        renamed = {"forall": {"var": "u", "formula": {
+            "implies": [
+                {"atom": {"predicate": "P", "args": ["u"]}},
+                {"exists": {"var": "v", "formula": {
+                    "and": [
+                        {"atom": {"predicate": "Q", "args": ["v"]}},
+                        {"equals": ["u", "v"]},
+                    ]
+                }}},
+            ]
+        }}}
+        self.assertEqual(_predicate_formula_key(source), _predicate_formula_key(renamed))
+        for p_mask in range(4):
+            p = {domain[i] for i in range(2) if p_mask & (1 << i)}
+            for q_mask in range(4):
+                q = {domain[i] for i in range(2) if q_mask & (1 << i)}
+                self.assertEqual(
+                    _predicate_formula_value(source, {"P": p, "Q": q}, domain, {}),
+                    _predicate_formula_value(renamed, {"P": p, "Q": q}, domain, {}),
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
