@@ -352,3 +352,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **277 tests passed in 19.777s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。限定された有限モデルと証明トレース検査であり、一般一階論理の完全性・健全性を証明するものではない。
+
+## 3段階等号除去・論理結合内の置換・未来行参照拒否 — CI #391
+- `a=b`、`b=c`、`c=d` を順に適用し、`forall` / `exists` / `forall` の3階層にある束縛子を各段階で別々の新鮮変数へα変換する証明トレースを追加。
+- 置換対象を `and` / `implies` / `or` の内側に配置し、複数の4項関係にわたる全出現が正しく置換されることを確認。
+- 後続ステップを先に参照する未来行参照を拒否する回帰テストを追加。証明トレースは既出の利用可能な行だけを参照できる。
+- Workflow #391: https://github.com/Rihiii/Origin-Project/actions/runs/49156900787
+- Code/test head: 58f898220b12c9743d61af56e9d908efccf5b1f8。
+- 結果: **279 tests passed in 15.069s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。この結果は限定された有限モデルと証明トレース検査の回帰テストであり、一般一階論理の完全性・健全性、ORIGINモデルの推論能力、実運用可能性を示すものではない。
+
