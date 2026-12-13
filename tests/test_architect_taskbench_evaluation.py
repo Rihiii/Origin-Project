@@ -7474,5 +7474,46 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
 
+    def test_forall_intro_alpha_renames_inner_binder_when_generalizing_to_its_name(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        relation = lambda *terms: {"atom": {"predicate": "R", "args": list(terms)}}
+        premise = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": relation("x", "y")}
+        }}}
+        instantiated = {"exists": {"var": "y", "formula": relation("a", "y")}}
+        expected_conclusion = {"forall": {"var": "y", "formula": {
+            "exists": {"var": "z", "formula": relation("y", "z")}
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
+            "premises": [premise],
+            "conclusion": expected_conclusion,
+        }
+        steps = [
+            {"id": "universal-premise", "formula": premise, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "instantiate-a", "formula": instantiated, "rule": "forall_elim",
+             "individual": "a", "from": ["universal-premise"]},
+            {"id": "generalize-a-to-y", "formula": expected_conclusion,
+             "rule": "forall_intro", "individual": "a", "variable": "y",
+             "from": ["instantiate-a"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # A formula that captures the newly introduced free y under the old
+        # existential binder is not alpha-equivalent to the intended result.
+        captured = {"forall": {"var": "y", "formula": {
+            "exists": {"var": "y", "formula": relation("y", "y")}
+        }}}
+        invalid = [dict(step) for step in steps]
+        invalid[-1]["formula"] = captured
+        passed, reason = _verify_predicate_proof(expected, {"steps": invalid})
+        self.assertFalse(passed, "forall_intro accepted a capture-producing generalization")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
