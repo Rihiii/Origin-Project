@@ -341,3 +341,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **274 tests passed in 22.582s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。限定された有限ドメイン・証明トレース検査であり、一般一階論理の完全性・健全性の証明ではない。
+
+## 連続する等号除去と中間行の捕獲検査 — CI #390
+- 3項関係Rと3個体領域を使い、`a=b` と `b=c` の等号除去を連続適用する証明トレースを追加。
+- 第1段階で衝突する `forall b` を `_origin_alpha_0` に、第2段階で衝突する `exists c` を `_origin_alpha_1` に別々にα変換し、最終式まで連続して検証。
+- 等号の逆方向（`b=a` による b→a）でも、束縛変数aとの捕獲を回避した証明トレースを追加。
+- さらに、最初の等号除去で捕獲された中間式を提示した場合、後続ステップが存在してもその不正な中間行で証明を拒否することを確認。
+- Workflow #390: https://github.com/Rihiii/Origin-Project/actions/runs/49156640098
+- Code/test head: d22a22f0e3c55a0766390b60cd664769fe82b9c4。
+- 結果: **277 tests passed in 19.777s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。限定された有限モデルと証明トレース検査であり、一般一階論理の完全性・健全性を証明するものではない。
