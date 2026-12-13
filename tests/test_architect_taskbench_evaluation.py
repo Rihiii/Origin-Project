@@ -6420,5 +6420,80 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 
 
+    def test_chained_replacement_inside_implication_and_existential_scope_preserves_semantics(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_key,
+            _predicate_formula_value,
+            _predicate_replace_term,
+        )
+
+        original = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "z", "formula": {
+                    "implies": [
+                        {"atom": {"predicate": "P", "args": ["x"]}},
+                        {"exists": {"var": "w", "formula": {
+                            "atom": {"predicate": "R", "args": ["y", "z", "A"]}
+                        }}},
+                    ]
+                }}
+            }}
+        }}}
+
+        first = _predicate_replace_term(original, "A", "w")
+        chained = _predicate_replace_term(first, "w", "z")
+        self.assertEqual(chained["forall"]["formula"]["exists"]["var"], "y")
+        inner = chained["forall"]["formula"]["exists"]["formula"]["forall"]
+        self.assertNotEqual(inner["var"], "z")
+        implication = inner["formula"]["implies"]
+        existential = implication[1]["exists"]
+        self.assertNotEqual(existential["var"], "w")
+        self.assertEqual(
+            implication[1]["exists"]["formula"]["atom"]["args"],
+            ["y", inner["var"], "z"],
+        )
+
+        alpha_equivalent = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": {
+                "forall": {"var": "c", "formula": {
+                    "implies": [
+                        {"atom": {"predicate": "P", "args": ["a"]}},
+                        {"exists": {"var": "d", "formula": {
+                            "atom": {"predicate": "R", "args": ["b", "c", "z"]}
+                        }}},
+                    ]
+                }}
+            }}
+        }}}
+        self.assertEqual(
+            _predicate_formula_key(chained),
+            _predicate_formula_key(alpha_equivalent),
+        )
+
+        domain = ["A", "B"]
+        unary_extensions = [
+            {item for bit, item in enumerate(domain) if mask & (1 << bit)}
+            for mask in range(1 << len(domain))
+        ]
+        triples = [(a, b, c) for a in domain for b in domain for c in domain]
+        for p_extension in unary_extensions:
+            for mask in range(1 << len(triples)):
+                r_extension = {
+                    item for bit, item in enumerate(triples) if mask & (1 << bit)
+                }
+                relations = {"R": r_extension}
+                predicates = {"P": p_extension}
+                before = _predicate_formula_value(
+                    original, predicates, domain, {}, relations, {"R": 3}
+                )
+                after = _predicate_formula_value(
+                    chained, predicates, domain, {"z": "A"}, relations, {"R": 3}
+                )
+                self.assertEqual(
+                    before, after,
+                    "chained capture-avoiding replacement changed finite semantics",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
