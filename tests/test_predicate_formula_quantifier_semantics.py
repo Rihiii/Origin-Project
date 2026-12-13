@@ -3054,3 +3054,49 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         )
         self.assertFalse(passed)
         self.assertIn("128-step limit", reason)
+
+
+
+class PredicatePremiseIndexValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.premise = {"atom": {"predicate": "P", "args": ["a"]}}
+        self.expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [self.premise],
+            "conclusion": self.premise,
+        }
+
+    def verify_index(self, index):
+        proof = {"steps": [{
+            "id": "premise",
+            "formula": self.premise,
+            "rule": "premise",
+            "premise_index": index,
+            "from": [],
+        }]}
+        return _verify_predicate_proof(self.expected, proof)
+
+    def test_boolean_premise_index_is_not_accepted_as_integer_zero(self):
+        passed, reason = self.verify_index(False)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'premise' derivation", reason)
+
+    def test_negative_premise_index_is_rejected(self):
+        passed, reason = self.verify_index(-1)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'premise' derivation", reason)
+
+    def test_out_of_range_premise_index_is_rejected(self):
+        passed, reason = self.verify_index(1)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'premise' derivation", reason)
+
+    def test_string_premise_index_is_not_coerced_to_integer(self):
+        passed, reason = self.verify_index("0")
+        self.assertFalse(passed)
+        self.assertIn("invalid 'premise' derivation", reason)
+
+    def test_exact_integer_premise_index_is_accepted(self):
+        passed, reason = self.verify_index(0)
+        self.assertTrue(passed, reason)
