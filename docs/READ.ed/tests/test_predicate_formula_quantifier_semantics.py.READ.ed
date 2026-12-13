@@ -454,3 +454,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **294 tests passed in 15.195s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. This is a bounded three-level scope-order regression, not a completeness or deployment claim.
+
+
+## Predicate assumption-scope depth and identity boundaries — CI #404
+- Added a positive boundary test accepting exactly eight nested assumption scopes and discharging them in reverse order.
+- Added a negative boundary test rejecting a ninth nested assumption scope.
+- Added a negative identity-lifetime test confirming a closed predicate assumption-scope identifier cannot be reused.
+- Workflow #404: https://github.com/Rihiii/Origin-Project/actions/runs/49159750559
+- Code/test head: `d1c532fcc4de7aed955a50f60f03473e85012a09`.
+- Result: **297 tests passed in 11.846s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This validates the explicit eight-level bound and scope-ID lifecycle, not unrestricted proof depth or production readiness.
