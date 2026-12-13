@@ -7816,7 +7816,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             {"id": "combine-witnesses", "formula": conjunction,
              "rule": "and_intro", "from": ["open-w1", "open-w2"]},
             {"id": "joint-at-w1", "formula": {"forall": {"var": "y", "formula": {
-                "implies": [conjunction, atom("G", "w1", "y")]
+                "implies": [{"and": [atom("P", "w1"), atom("Q", "y")]},
+                            atom("G", "w1", "y")]
             }}}, "rule": "forall_elim", "individual": "w1",
              "from": ["prem-joint"]},
             {"id": "joint-at-both", "formula": {
