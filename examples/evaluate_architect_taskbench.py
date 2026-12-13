@@ -488,6 +488,8 @@ def _predicate_substitute(formula, variable, individual, bound=None):
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError("equality formula requires two terms")
         return {operator: [individual if item == variable else item for item in value]}
+    if operator == "false":
+        return {"false": value}
     if operator == "not":
         return {"not": _predicate_substitute(value, variable, individual, bound)}
     if operator in ("and", "or"):
@@ -535,6 +537,8 @@ def _predicate_generalize(formula, individual, variable, bound=None):
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError("equality formula requires two terms")
         return {operator: [variable if term == individual else term for term in value]}
+    if operator == "false":
+        return {"false": value}
     if operator == "not":
         return {"not": _predicate_generalize(value, individual, variable, bound)}
     if operator in ("and", "or"):
