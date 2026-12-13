@@ -4843,5 +4843,85 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, reused_name)
         self.assertFalse(passed, "a witness name was reused after its earlier scope had closed")
 
+
+    def test_nested_disjunction_branches_remerge_inside_existential_witness_scope(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *terms: {"atom": {"predicate": predicate, "args": list(terms)}}
+        exists_t = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        outer_cases = {"or": [atom("A", "a"), atom("B", "a")]}
+        inner_cases = {"or": [atom("C", "a"), atom("D", "a")]}
+        c_to_r = {"implies": [atom("C", "a"), atom("R", "a")]}
+        d_to_r = {"implies": [atom("D", "a"), atom("R", "a")]}
+        b_to_r = {"implies": [atom("B", "a"), atom("R", "a")]}
+        inner_result = {"implies": [atom("A", "a"), atom("R", "a")]}
+        outer_left_result = inner_result
+        outer_right_result = b_to_r
+        result = atom("R", "a")
+        expected = {
+            "domain": ["a"],
+            "predicates": {"T": ["a"], "A": ["a"], "B": [], "C": ["a"], "D": [], "R": ["a"]},
+            "premises": [exists_t, outer_cases, inner_cases, c_to_r, d_to_r, b_to_r],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "exists-premise", "formula": exists_t, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "outer-cases-premise", "formula": outer_cases, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "inner-cases-premise", "formula": inner_cases, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "c-to-r-premise", "formula": c_to_r, "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "d-to-r-premise", "formula": d_to_r, "rule": "premise", "premise_index": 4, "from": []},
+            {"id": "b-to-r-premise", "formula": b_to_r, "rule": "premise", "premise_index": 5, "from": []},
+            {"id": "open-witness", "formula": atom("T", "w"), "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["exists-premise"]},
+            {"id": "assume-a", "formula": atom("A", "a"), "rule": "assumption",
+             "scope": "outer-left", "from": []},
+            {"id": "assume-c", "formula": atom("C", "a"), "rule": "assumption",
+             "scope": "inner-c", "from": []},
+            {"id": "derive-r-c", "formula": result, "rule": "modus_ponens",
+             "from": ["c-to-r-premise", "assume-c"]},
+            {"id": "close-c", "formula": {"implies": [atom("C", "a"), result]},
+             "rule": "implication_intro", "discharge": "inner-c", "from": ["assume-c", "derive-r-c"]},
+            {"id": "assume-d", "formula": atom("D", "a"), "rule": "assumption",
+             "scope": "inner-d", "from": []},
+            {"id": "derive-r-d", "formula": result, "rule": "modus_ponens",
+             "from": ["d-to-r-premise", "assume-d"]},
+            {"id": "close-d", "formula": {"implies": [atom("D", "a"), result]},
+             "rule": "implication_intro", "discharge": "inner-d", "from": ["assume-d", "derive-r-d"]},
+            {"id": "inner-remerge", "formula": result, "rule": "or_elim",
+             "from": ["inner-cases-premise", "close-c", "close-d"]},
+            {"id": "close-a", "formula": inner_result, "rule": "implication_intro",
+             "discharge": "outer-left", "from": ["assume-a", "inner-remerge"]},
+            {"id": "assume-b", "formula": atom("B", "a"), "rule": "assumption",
+             "scope": "outer-right", "from": []},
+            {"id": "derive-r-b", "formula": result, "rule": "modus_ponens",
+             "from": ["b-to-r-premise", "assume-b"]},
+            {"id": "close-b", "formula": outer_right_result, "rule": "implication_intro",
+             "discharge": "outer-right", "from": ["assume-b", "derive-r-b"]},
+            {"id": "outer-remerge", "formula": result, "rule": "or_elim",
+             "from": ["outer-cases-premise", "close-a", "close-b"]},
+            {"id": "close-witness", "formula": result, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-premise", "outer-remerge"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The inner C/D branches must both close before A can be discharged.
+        premature_outer_close = {"steps": [dict(step) for step in steps]}
+        premature_outer_close["steps"][15]["from"] = ["assume-a", "derive-r-c"]
+        passed, reason = _verify_predicate_proof(expected, premature_outer_close)
+        self.assertFalse(passed, "outer A branch closed using a still-scoped inner C branch line")
+
+        # A line from the closed inner case split cannot be reused in the sibling B branch.
+        stale_inner_line = {"steps": [dict(step) for step in steps]}
+        stale_inner_line["steps"][17]["from"] = ["b-to-r-premise", "derive-r-c"]
+        passed, reason = _verify_predicate_proof(expected, stale_inner_line)
+        self.assertFalse(passed, "closed inner-branch derivation remained visible in sibling branch")
+
+        # The existential witness scope must remain open until both case splits remerge.
+        premature_witness_close = {"steps": [dict(step) for step in steps]}
+        premature_witness_close["steps"][20]["from"] = ["exists-premise", "inner-remerge"]
+        passed, reason = _verify_predicate_proof(expected, premature_witness_close)
+        self.assertFalse(passed, "existential witness closed before outer disjunction remerged")
+
 if __name__ == "__main__":
     unittest.main()
