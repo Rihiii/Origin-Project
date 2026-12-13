@@ -8061,7 +8061,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
     def test_exists_elim_composes_implication_and_nested_proof_by_contradiction(self):
         from examples.evaluate_architect_taskbench import _verify_predicate_proof
 
-        atom = lambda name: {"atom": {"predicate": name, "args": []}}
+        atom = lambda name: {"atom": {"predicate": name, "args": ["a"]}}
         exists_p = {"exists": {"var": "x", "formula": {
             "atom": {"predicate": "P", "args": ["x"]}
         }}}
@@ -8071,7 +8071,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         false = {"false": True}
         expected = {
             "domain": ["A", "B"],
-            "predicates": {"P": ["A"], "Q": ["A", "B"], "T": ["A", "B"]},
+            "predicates": {"P": ["A"], "Q": ["A"], "T": ["A"]},
             "premises": [exists_p, q, q_to_t],
             "conclusion": t,
         }
