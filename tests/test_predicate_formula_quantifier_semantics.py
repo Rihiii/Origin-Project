@@ -3265,7 +3265,7 @@ class PredicateQuantifierEqualityCompositionTests(unittest.TestCase):
             "atom": {"predicate": "Q", "args": ["y"]}
         }}}
         expected = dict(self.expected, conclusion=wrong_target)
-        steps = self.proof()
+        steps = self.proof()["steps"]
         steps[-1]["formula"] = wrong_target
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
