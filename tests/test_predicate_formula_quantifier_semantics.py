@@ -3158,3 +3158,60 @@ class PredicateProofReferenceShapeValidationTests(unittest.TestCase):
     def test_empty_reference_list_remains_valid_for_premise(self):
         passed, reason = self.verify_refs([])
         self.assertTrue(passed, reason)
+
+
+class PredicateComposedInferenceChainTests(unittest.TestCase):
+    def setUp(self):
+        self.p = {"atom": {"predicate": "P", "args": ["a"]}}
+        self.q = {"atom": {"predicate": "Q", "args": ["a"]}}
+        self.r = {"atom": {"predicate": "R", "args": ["a"]}}
+        self.p_and_q = {"and": [self.p, self.q]}
+        self.q_or_r = {"or": [self.q, self.r]}
+        self.expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"], "R": []},
+            "premises": [self.p, self.q],
+            "conclusion": self.q_or_r,
+        }
+
+    def verify(self, steps):
+        return _verify_predicate_proof(self.expected, {"steps": steps})
+
+    def base_steps(self):
+        return [
+            {"id": "p", "formula": self.p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "q", "formula": self.q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "pq", "formula": self.p_and_q, "rule": "and_intro",
+             "from": ["p", "q"]},
+            {"id": "extract-q", "formula": self.q, "rule": "and_elim",
+             "from": ["pq"]},
+            {"id": "q-or-r", "formula": self.q_or_r, "rule": "or_intro",
+             "from": ["extract-q"]},
+        ]
+
+    def test_valid_premise_conjunction_elimination_disjunction_chain(self):
+        passed, reason = self.verify(self.base_steps())
+        self.assertTrue(passed, reason)
+
+    def test_chain_rejects_conjunction_with_unproved_component(self):
+        steps = self.base_steps()
+        steps[2]["formula"] = {"and": [self.p, self.r]}
+        passed, reason = self.verify(steps)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'and_intro' derivation", reason)
+
+    def test_chain_rejects_elimination_of_non_conjunct(self):
+        steps = self.base_steps()
+        steps[3]["formula"] = self.r
+        passed, reason = self.verify(steps)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'and_elim' derivation", reason)
+
+    def test_chain_rejects_disjunction_that_omits_derived_formula(self):
+        steps = self.base_steps()
+        steps[4]["formula"] = {"or": [self.p, self.r]}
+        passed, reason = self.verify(steps)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'or_intro' derivation", reason)
