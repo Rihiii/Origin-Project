@@ -2233,3 +2233,128 @@ class NestedEqualityReplacementProofTraceTests(unittest.TestCase):
         )
         self.assertFalse(passed)
         self.assertIn("invalid 'equality_elim' derivation", reason)
+
+class ChainedEqualityReplacementProofTraceTests(unittest.TestCase):
+    def _relation(self):
+        import itertools
+        individuals = ["a", "b", "c"]
+        return [list(item) for item in itertools.product(individuals, repeat=3)]
+
+    def test_two_step_equality_elimination_renames_distinct_nested_binders(self):
+        first_equality = {"equals": ["a", "b"]}
+        second_equality = {"equals": ["b", "c"]}
+        source = {"forall": {"var": "b", "formula": {
+            "exists": {"var": "c", "formula": {
+                "atom": {"predicate": "R", "args": ["a", "b", "c"]}
+            }}
+        }}}
+        after_first = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "exists": {"var": "c", "formula": {
+                "atom": {
+                    "predicate": "R",
+                    "args": ["b", "_origin_alpha_0", "c"],
+                }
+            }}
+        }}}
+        after_second = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "exists": {"var": "_origin_alpha_1", "formula": {
+                "atom": {
+                    "predicate": "R",
+                    "args": ["c", "_origin_alpha_0", "_origin_alpha_1"],
+                }
+            }}
+        }}}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "relations": {"R": self._relation()},
+            "relation_arities": {"R": 3},
+            "premises": [first_equality, second_equality, source],
+            "conclusion": after_second,
+        }
+        proof = {"steps": [
+            {"id": "eq_ab", "formula": first_equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "eq_bc", "formula": second_equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "rewrite_ab", "formula": after_first, "rule": "equality_elim",
+             "from": ["eq_ab", "source"]},
+            {"id": "rewrite_bc", "formula": after_second, "rule": "equality_elim",
+             "from": ["eq_bc", "rewrite_ab"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_reverse_direction_equality_elimination_avoids_capture(self):
+        equality = {"equals": ["b", "a"]}
+        source = {"forall": {"var": "a", "formula": {
+            "atom": {"predicate": "R", "args": ["b", "a"]}
+        }}}
+        rewritten = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "atom": {
+                "predicate": "R",
+                "args": ["a", "_origin_alpha_0"],
+            }
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
+            "relation_arities": {"R": 2},
+            "premises": [equality, source],
+            "conclusion": rewritten,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": rewritten, "rule": "equality_elim",
+             "from": ["eq", "source"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_chained_trace_rejects_capture_in_first_intermediate_step(self):
+        first_equality = {"equals": ["a", "b"]}
+        second_equality = {"equals": ["b", "c"]}
+        source = {"forall": {"var": "b", "formula": {
+            "atom": {"predicate": "R", "args": ["a", "b"]}
+        }}}
+        captured_intermediate = {"forall": {"var": "b", "formula": {
+            "atom": {"predicate": "R", "args": ["b", "b"]}
+        }}}
+        final_formula = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "atom": {
+                "predicate": "R",
+                "args": ["c", "_origin_alpha_0"],
+            }
+        }}}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "relations": {"R": [
+                [x, y] for x in ("a", "b", "c") for y in ("a", "b", "c")
+            ]},
+            "relation_arities": {"R": 2},
+            "premises": [first_equality, second_equality, source],
+            "conclusion": final_formula,
+        }
+        proof = {"steps": [
+            {"id": "eq_ab", "formula": first_equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "eq_bc", "formula": second_equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "bad_first", "formula": captured_intermediate,
+             "rule": "equality_elim", "from": ["eq_ab", "source"]},
+            {"id": "rewrite_second", "formula": final_formula,
+             "rule": "equality_elim", "from": ["eq_bc", "bad_first"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
