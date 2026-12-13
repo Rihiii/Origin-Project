@@ -3821,6 +3821,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         }}}
         expected = {
             "domain": ["A", "B", "C", "_origin_alpha_0", "a", "b"],
+            "predicates": {},
             "relation_arities": {"R3": 3},
             "relations": {"R3": []},
             "premises": [first_equality, second_equality, source],
