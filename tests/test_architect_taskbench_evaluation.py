@@ -5991,7 +5991,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # A rewrite that leaves A unchanged cannot close the contradiction
         # against the explicitly negated R(B,w) assumption.
         skipped_rewrite = {"steps": [dict(step) for step in steps]}
-        skipped_rewrite["steps"][5]["formula"] = atom("R", "A", "w")
+        skipped_rewrite["steps"][5]["formula"] = atom("R", "B", "A")
         passed, reason = _verify_predicate_proof(expected, skipped_rewrite)
         self.assertFalse(passed, "reductio accepted a proof with the equality rewrite skipped")
         self.assertIn("invalid 'equality_elim' derivation", reason)
