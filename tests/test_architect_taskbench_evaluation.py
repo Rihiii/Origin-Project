@@ -103,6 +103,24 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertEqual(report["failed"], 1)
         self.assertEqual(report["skipped"], 1)
 
+    def test_duplicate_json_object_keys_are_rejected_in_taskbench(self):
+        duplicate_tasks = self.root / "duplicate-json-keys.jsonl"
+        duplicate_tasks.write_text(
+            '{"metadata":{"id":"first","id":"second"},"messages":[],"verification":{}}\\n',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, r"duplicate-json-keys.jsonl:1: invalid JSON.*duplicate JSON object key"):
+            evaluate(duplicate_tasks)
+
+    def test_duplicate_json_object_keys_are_rejected_in_predictions(self):
+        predictions = self.root / "duplicate-json-keys-predictions.jsonl"
+        predictions.write_text(
+            '{"id":"n","id":"j","output":"3.14"}\\n',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, r"duplicate-json-keys-predictions.jsonl:1: invalid JSON.*duplicate JSON object key"):
+            evaluate(self.tasks, predictions_path=predictions)
+
     def test_duplicate_prediction_ids_are_rejected(self):
         predictions = self.root / "predictions.jsonl"
         predictions.write_text('{"id":"n","output":"3.14"}\n{"id":"n","output":"3.14"}\n',
