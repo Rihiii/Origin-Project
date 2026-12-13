@@ -3100,3 +3100,61 @@ class PredicatePremiseIndexValidationTests(unittest.TestCase):
     def test_exact_integer_premise_index_is_accepted(self):
         passed, reason = self.verify_index(0)
         self.assertTrue(passed, reason)
+
+
+class PredicateProofReferenceShapeValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.formula = {"atom": {"predicate": "P", "args": ["a"]}}
+        self.expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [self.formula],
+            "conclusion": self.formula,
+        }
+
+    def verify_refs(self, refs):
+        proof = {"steps": [{
+            "id": "premise",
+            "formula": self.formula,
+            "rule": "premise",
+            "premise_index": 0,
+            "from": refs,
+        }]}
+        return _verify_predicate_proof(self.expected, proof)
+
+    def test_missing_from_field_is_rejected(self):
+        proof = {"steps": [{
+            "id": "premise", "formula": self.formula,
+            "rule": "premise", "premise_index": 0,
+        }]}
+        passed, reason = _verify_predicate_proof(self.expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("requires a from list", reason)
+
+    def test_non_list_from_field_is_rejected(self):
+        for refs in ("premise", None, 0, {}):
+            with self.subTest(refs=refs):
+                passed, reason = self.verify_refs(refs)
+                self.assertFalse(passed)
+                self.assertIn("requires a from list", reason)
+
+    def test_non_string_reference_is_rejected(self):
+        for refs in ([0], [None], [True], [{}]):
+            with self.subTest(refs=refs):
+                passed, reason = self.verify_refs(refs)
+                self.assertFalse(passed)
+                self.assertIn("requires a from list", reason)
+
+    def test_self_reference_is_rejected_as_unavailable(self):
+        passed, reason = self.verify_refs(["premise"])
+        self.assertFalse(passed)
+        self.assertIn("duplicate or unavailable earlier steps", reason)
+
+    def test_unknown_reference_is_rejected(self):
+        passed, reason = self.verify_refs(["missing"])
+        self.assertFalse(passed)
+        self.assertIn("duplicate or unavailable earlier steps", reason)
+
+    def test_empty_reference_list_remains_valid_for_premise(self):
+        passed, reason = self.verify_refs([])
+        self.assertTrue(passed, reason)
