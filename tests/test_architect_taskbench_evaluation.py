@@ -2993,7 +2993,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         q_universal = {"forall": {"var": "z", "formula": {"implies": [
             {"atom": {"predicate": "Q", "args": ["z"]}}, result
         ]}}}
-        p_to_r, q_to_r = {"implies": [p_outer, result]}, {"implies": [q_outer, result]}
+        p_to_r, q_to_r = {"implies": [p_inner, result]}, {"implies": [q_inner, result]}
         expected = {
             "domain": ["a"],
             "predicates": {"T": ["a"], "P": ["a"], "Q": [], "R": ["a"]},
