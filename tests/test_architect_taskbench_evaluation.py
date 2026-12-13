@@ -1196,7 +1196,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             pred = self.root / f"{task_id}-pred.jsonl"
             pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
             result = evaluate(path, predictions_path=pred)
-            self.assertEqual(result["passed"], should_pass)            self.assertEqual(result["failed"], 1 - should_pass)
+            self.assertEqual(result["passed"], should_pass)
+            self.assertEqual(result["failed"], 1 - should_pass)
 
 
     def test_predicate_proof_rejects_unsound_negation_and_scope_shortcuts(self):
