@@ -1936,3 +1936,82 @@ class BinaryRelationVariableCaptureAuditTests(unittest.TestCase):
 
     def test_free_variable_is_not_captured_by_existential_binder(self):
         self._audit_capture("exists")
+
+
+class PredicateSubstitutionCaptureAuditTests(unittest.TestCase):
+    def test_substitution_alpha_renames_repeated_shadowing_binders(self):
+        source = {
+            "forall": {
+                "var": "y",
+                "formula": {
+                    "and": [
+                        {"atom": {"predicate": "R", "args": ["x", "y"]}},
+                        {
+                            "exists": {
+                                "var": "y",
+                                "formula": {
+                                    "atom": {
+                                        "predicate": "R",
+                                        "args": ["x", "y"],
+                                    },
+                                },
+                            },
+                        },
+                    ],
+                },
+            },
+        }
+        result = _predicate_substitute(source, "x", "y")
+        outer = result["forall"]["var"]
+        inner = result["forall"]["formula"]["and"][1]["exists"]["var"]
+        self.assertNotEqual(outer, "y")
+        self.assertNotEqual(inner, "y")
+        self.assertNotEqual(outer, inner)
+        self.assertEqual(
+            result["forall"]["formula"]["and"][0]["atom"]["args"],
+            ["y", outer],
+        )
+        self.assertEqual(
+            result["forall"]["formula"]["and"][1]["exists"]["formula"]["atom"]["args"],
+            ["y", inner],
+        )
+
+    def test_substitution_stops_at_binder_for_the_substituted_variable(self):
+        source = {
+            "exists": {
+                "var": "x",
+                "formula": {
+                    "atom": {"predicate": "R", "args": ["x", "y"]},
+                },
+            },
+        }
+        self.assertEqual(_predicate_substitute(source, "x", "a"), source)
+
+    def test_substitution_preserves_free_occurrences_outside_shadowed_scope(self):
+        source = {
+            "and": [
+                {"atom": {"predicate": "R", "args": ["x", "a"]}},
+                {
+                    "forall": {
+                        "var": "x",
+                        "formula": {
+                            "atom": {"predicate": "R", "args": ["x", "a"]},
+                        },
+                    },
+                },
+            ],
+        }
+        expected = {
+            "and": [
+                {"atom": {"predicate": "R", "args": ["b", "a"]}},
+                {
+                    "forall": {
+                        "var": "x",
+                        "formula": {
+                            "atom": {"predicate": "R", "args": ["x", "a"]},
+                        },
+                    },
+                },
+            ],
+        }
+        self.assertEqual(_predicate_substitute(source, "x", "b"), expected)
