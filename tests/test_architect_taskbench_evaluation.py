@@ -3801,5 +3801,78 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "equality substitution captured the existential witness")
         self.assertIn("invalid 'equality_elim' derivation", reason)
 
+
+    def test_chained_equality_rewrite_avoids_next_replacement_target_capture(self):
+        from examples.evaluate_architect_taskbench import _predicate_formula_value
+
+        # First A→B renames the B-binder to _origin_alpha_0.
+        # The next C→_origin_alpha_0 would capture its inserted term unless
+        # the second pass renames that binder again to _origin_alpha_1.
+        first_equality = {"equals": ["A", "B"]}
+        second_equality = {"equals": ["C", "_origin_alpha_0"]}
+        source = {"forall": {"var": "B", "formula": {
+            "atom": {"predicate": "R3", "args": ["A", "C", "B"]}
+        }}}
+        after_first = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "atom": {"predicate": "R3", "args": ["B", "C", "_origin_alpha_0"]}
+        }}}
+        after_second = {"forall": {"var": "_origin_alpha_1", "formula": {
+            "atom": {"predicate": "R3", "args": ["B", "_origin_alpha_0", "_origin_alpha_1"]}
+        }}}
+        expected = {
+            "domain": ["A", "B", "C", "_origin_alpha_0", "a", "b"],
+            "relation_arities": {"R3": 3},
+            "relations": {"R3": []},
+            "premises": [first_equality, second_equality, source],
+            "conclusion": after_second,
+        }
+        proof = {"steps": [
+            {"id": "eq-ab", "formula": first_equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "eq-c-alpha0", "formula": second_equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "rewrite-a-to-b", "formula": after_first,
+             "rule": "equality_elim", "from": ["eq-ab", "source"]},
+            {"id": "rewrite-c-to-alpha0", "formula": after_second,
+             "rule": "equality_elim", "from": ["eq-c-alpha0", "rewrite-a-to-b"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        # If the second pass leaves the binder unchanged, the inserted
+        # _origin_alpha_0 is captured and the result is not derivable.
+        captured = {"steps": [dict(step) for step in proof["steps"]]}
+        captured["steps"][-1]["formula"] = {"forall": {
+            "var": "_origin_alpha_0",
+            "formula": {"atom": {"predicate": "R3",
+                "args": ["B", "_origin_alpha_0", "_origin_alpha_0"]}},
+        }}
+        passed, reason = _verify_predicate_proof(expected, captured)
+        self.assertFalse(passed, "second equality substitution captured its replacement term")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+        # Both equalities hold under this assignment. Check preservation for
+        # every ternary relation extension on a two-element domain.
+        domain = ["a", "b"]
+        environment = {"A": "a", "B": "a", "C": "a", "_origin_alpha_0": "a"}
+        tuples = [
+            [first, second, third]
+            for first in domain for second in domain for third in domain
+        ]
+        for mask in range(1 << len(tuples)):
+            extension = [
+                item for bit, item in enumerate(tuples) if mask & (1 << bit)
+            ]
+            relations = {"R3": extension}
+            before = _predicate_formula_value(
+                source, {}, domain, environment, relations, {"R3": 3}
+            )
+            after = _predicate_formula_value(
+                after_second, {}, domain, environment, relations, {"R3": 3}
+            )
+            self.assertEqual(before, after, f"chained capture-avoidance, mask {mask}")
+
 if __name__ == "__main__":
     unittest.main()
