@@ -2008,6 +2008,11 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                     "atom": {"predicate": "R", "args": ["A", "y"]}
                 }}
             }}},
+            {"forall": {"var": "y", "formula": {
+                "exists": {"var": "y", "formula": {
+                    "atom": {"predicate": "R", "args": ["A", "y", "_origin_alpha_0"]}
+                }}
+            }}},
         )
         domain = ["A", "B"]
         for formula_index, formula in enumerate(cases):
