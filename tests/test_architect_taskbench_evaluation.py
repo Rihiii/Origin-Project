@@ -3402,5 +3402,85 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertFalse(passed, f"closed assumption line {assumption_ref} remained referenceable")
             self.assertIn("outside the active assumption scopes", reason)
 
+
+    def test_alternating_existential_and_reductio_scopes_close_in_reverse_order(self):
+        atom = lambda predicate, *terms: {"atom": {"predicate": predicate, "args": list(terms)}}
+        exists_t = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        exists_u = {"exists": {"var": "y", "formula": atom("U", "y")}}
+        fact_p = atom("P", "a")
+        fact_q = atom("Q", "a")
+        neg_p = {"not": fact_p}
+        neg_q = {"not": fact_q}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"T": ["a"], "U": ["b"], "P": ["a"], "Q": ["a"]},
+            "premises": [exists_t, exists_u, fact_p, fact_q],
+            "conclusion": fact_p,
+        }
+        steps = [
+            {"id": "exists-t-premise", "formula": exists_t, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "exists-u-premise", "formula": exists_u, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "p-premise", "formula": fact_p, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "q-premise", "formula": fact_q, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "open-witness-t", "formula": atom("T", "w1"),
+             "rule": "exists_assumption", "witness": "w1", "scope": "witness-t",
+             "from": ["exists-t-premise"]},
+            {"id": "open-neg-p", "formula": neg_p, "rule": "assumption",
+             "scope": "reductio-p", "from": []},
+            {"id": "open-witness-u", "formula": atom("U", "w2"),
+             "rule": "exists_assumption", "witness": "w2", "scope": "witness-u",
+             "from": ["exists-u-premise"]},
+            {"id": "open-neg-q", "formula": neg_q, "rule": "assumption",
+             "scope": "reductio-q", "from": []},
+            {"id": "contradict-q", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["q-premise", "open-neg-q"]},
+            {"id": "close-neg-q", "formula": fact_q, "rule": "proof_by_contradiction",
+             "discharge": "reductio-q", "from": ["contradict-q"]},
+            {"id": "close-witness-u", "formula": fact_q, "rule": "exists_elim",
+             "discharge": "witness-u", "from": ["exists-u-premise", "close-neg-q"]},
+            {"id": "contradict-p", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["p-premise", "open-neg-p"]},
+            {"id": "close-neg-p", "formula": fact_p, "rule": "proof_by_contradiction",
+             "discharge": "reductio-p", "from": ["contradict-p"]},
+            {"id": "close-witness-t", "formula": fact_p, "rule": "exists_elim",
+             "discharge": "witness-t", "from": ["exists-t-premise", "close-neg-p"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Reductio must close its own innermost assumption, not the
+        # simultaneously active existential witness scope.
+        wrong_inner_reductio = {"steps": [dict(step) for step in steps]}
+        wrong_inner_reductio["steps"][9]["discharge"] = "witness-u"
+        passed, reason = _verify_predicate_proof(expected, wrong_inner_reductio)
+        self.assertFalse(passed, "inner reductio discharged an existential witness scope")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # Existential elimination must close the innermost witness, not w1.
+        wrong_inner_existential = {"steps": [dict(step) for step in steps]}
+        wrong_inner_existential["steps"][10]["discharge"] = "witness-t"
+        passed, reason = _verify_predicate_proof(expected, wrong_inner_existential)
+        self.assertFalse(passed, "inner existential elimination closed the outer witness")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        # The outer reductio cannot close while the inner witness scope is open.
+        wrong_outer_reductio = {"steps": [dict(step) for step in steps]}
+        wrong_outer_reductio["steps"][12]["discharge"] = "witness-u"
+        passed, reason = _verify_predicate_proof(expected, wrong_outer_reductio)
+        self.assertFalse(passed, "outer reductio discharged a non-assumption scope")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # The final existential elimination must close w1 only after the
+        # intervening reductio scope has already been discharged.
+        wrong_outer_existential = {"steps": [dict(step) for step in steps]}
+        wrong_outer_existential["steps"][13]["discharge"] = "reductio-p"
+        passed, reason = _verify_predicate_proof(expected, wrong_outer_existential)
+        self.assertFalse(passed, "outer existential elimination discharged a reductio scope")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
 if __name__ == "__main__":
     unittest.main()
