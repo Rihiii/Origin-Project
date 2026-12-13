@@ -5059,5 +5059,86 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, premature_witness)
         self.assertFalse(passed, "existential witness closed before outer reductio")
 
+
+    def test_nested_existential_introduction_and_elimination_inside_reductio_and_outer_witness(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *terms: {"atom": {"predicate": predicate, "args": list(terms)}}
+        exists_t = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        exists_u = {"exists": {"var": "y", "formula": atom("U", "y")}}
+        exists_p = {"exists": {"var": "z", "formula": atom("P", "z")}}
+        universal_rule = {"forall": {"var": "y", "formula": {
+            "implies": [atom("U", "y"), atom("P", "y")]
+        }}}
+        negated_goal = {"not": exists_p}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"T": ["a"], "U": ["b"], "P": ["b"]},
+            "premises": [exists_t, exists_u, universal_rule],
+            "conclusion": exists_p,
+        }
+        steps = [
+            {"id": "exists-t-premise", "formula": exists_t, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "exists-u-premise", "formula": exists_u, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "universal-rule-premise", "formula": universal_rule, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-outer-witness", "formula": atom("T", "w1"),
+             "rule": "exists_assumption", "witness": "w1", "scope": "outer-witness",
+             "from": ["exists-t-premise"]},
+            {"id": "assume-not-goal", "formula": negated_goal, "rule": "assumption",
+             "scope": "outer-reductio", "from": []},
+            {"id": "open-inner-witness", "formula": atom("U", "w2"),
+             "rule": "exists_assumption", "witness": "w2", "scope": "inner-witness",
+             "from": ["exists-u-premise"]},
+            {"id": "instantiate-rule", "formula": {"implies": [
+                atom("U", "w2"), atom("P", "w2")
+            ]}, "rule": "forall_elim", "individual": "w2",
+             "from": ["universal-rule-premise"]},
+            {"id": "derive-p-w2", "formula": atom("P", "w2"),
+             "rule": "modus_ponens", "from": ["instantiate-rule", "open-inner-witness"]},
+            {"id": "introduce-exists-p", "formula": exists_p, "rule": "exists_intro",
+             "individual": "w2", "from": ["derive-p-w2"]},
+            {"id": "close-inner-witness", "formula": exists_p, "rule": "exists_elim",
+             "discharge": "inner-witness", "from": ["exists-u-premise", "introduce-exists-p"]},
+            {"id": "derive-contradiction", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["close-inner-witness", "assume-not-goal"]},
+            {"id": "close-outer-reductio", "formula": exists_p,
+             "rule": "proof_by_contradiction", "discharge": "outer-reductio",
+             "from": ["derive-contradiction"]},
+            {"id": "close-outer-witness", "formula": exists_p, "rule": "exists_elim",
+             "discharge": "outer-witness", "from": ["exists-t-premise", "close-outer-reductio"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The inner existential witness must close before the reductio assumption.
+        wrong_inner_discharge = {"steps": [dict(step) for step in steps]}
+        wrong_inner_discharge["steps"][9]["discharge"] = "outer-reductio"
+        passed, reason = _verify_predicate_proof(expected, wrong_inner_discharge)
+        self.assertFalse(passed, "inner existential elimination discharged the reductio assumption")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        # Once the inner witness is discharged, its local derivation cannot be reused.
+        leaked_inner_witness = {"steps": [dict(step) for step in steps]}
+        leaked_inner_witness["steps"][10]["from"] = ["introduce-exists-p", "assume-not-goal"]
+        passed, reason = _verify_predicate_proof(expected, leaked_inner_witness)
+        self.assertFalse(passed, "inner witness-dependent line leaked into the contradiction")
+        self.assertIn("outside the active assumption scopes", reason)
+
+        # The outer witness cannot close while the reductio assumption remains active.
+        premature_outer_discharge = {"steps": [dict(step) for step in steps]}
+        premature_outer_discharge["steps"][11]["discharge"] = "outer-witness"
+        passed, reason = _verify_predicate_proof(expected, premature_outer_discharge)
+        self.assertFalse(passed, "outer existential witness closed before reductio")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # The outer witness remains globally unavailable after its scope is closed.
+        reused_outer_witness = {"steps": [dict(step) for step in steps]}
+        reused_outer_witness["steps"][12]["formula"] = atom("T", "w1")
+        passed, reason = _verify_predicate_proof(expected, reused_outer_witness)
+        self.assertFalse(passed, "outer witness leaked into the final conclusion")
+
 if __name__ == "__main__":
     unittest.main()
