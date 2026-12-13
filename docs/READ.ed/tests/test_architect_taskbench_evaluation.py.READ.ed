@@ -20,3 +20,6 @@ Nested generalization-capture regression: generalize free eigen-individual a to 
 
 
 Predicate proof resource-boundary regression: verify that exactly eight nested assumption scopes can be discharged from the inside outward, while a ninth simultaneously open scope is rejected. Also verify that a 128-step proof is accepted and a 129-step proof is rejected. These are boundary checks for the documented resource limits, not evidence of full first-order proof completeness.
+
+
+Predicate disjunction-elimination regression: derive the same result independently under both disjunct assumptions, discharge each assumption through implication introduction, then apply disjunction elimination. Also verify that changing the resulting conclusion to a branch-only formula is rejected. This exercises the scoped branch linkage for the predicate proof checker.
