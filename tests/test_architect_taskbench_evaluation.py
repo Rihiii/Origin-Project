@@ -3482,5 +3482,115 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "outer existential elimination discharged a reductio scope")
         self.assertIn("invalid 'exists_elim' derivation", reason)
 
+
+    def test_nested_existential_equality_rewrites_under_reductio_before_ordered_discharge(self):
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        exists_t = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        exists_u = {"exists": {"var": "y", "formula": atom("U", "y")}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        quantified_relation = {"forall": {"var": "x", "formula": {
+            "implies": [atom("S", "x"), atom("R", "a", "x")]
+        }}}
+        assumption = atom("S", "b")
+        existential_result = {"exists": {"var": "z", "formula": atom("R", "z", "b")}}
+        negated_result = {"not": existential_result}
+        implication_result = {"implies": [assumption, existential_result]}
+        conclusion = {"forall": {"var": "y", "formula": {
+            "implies": [atom("S", "y"), {"exists": {
+                "var": "z", "formula": atom("R", "z", "y")
+            }}]
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"T": ["a"], "U": ["b"], "S": ["b"]},
+            "relations": {"R": [["a", "b"]]},
+            "premises": [exists_t, exists_u, universal_equality, quantified_relation],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "exists-t", "formula": exists_t, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "exists-u", "formula": exists_u, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "equality-premise", "formula": universal_equality, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "relation-premise", "formula": quantified_relation, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "open-condition", "formula": assumption, "rule": "assumption",
+             "scope": "condition", "from": []},
+            {"id": "open-w1", "formula": atom("T", "w1"), "rule": "exists_assumption",
+             "witness": "w1", "scope": "witness-1", "from": ["exists-t"]},
+            {"id": "open-negation", "formula": negated_result, "rule": "assumption",
+             "scope": "reductio", "from": []},
+            {"id": "open-w2", "formula": atom("U", "w2"), "rule": "exists_assumption",
+             "witness": "w2", "scope": "witness-2", "from": ["exists-u"]},
+            {"id": "eq-a-first", "formula": {"forall": {"var": "v", "formula": {
+                "equals": ["a", "v"]
+            }}}, "rule": "forall_elim", "individual": "a", "from": ["equality-premise"]},
+            {"id": "a-equals-w1", "formula": {"equals": ["a", "w1"]},
+             "rule": "forall_elim", "individual": "w1", "from": ["eq-a-first"]},
+            {"id": "rewrite-a-to-w1", "formula": {"forall": {"var": "x", "formula": {
+                "implies": [atom("S", "x"), atom("R", "w1", "x")]
+            }}}, "rule": "equality_elim", "from": ["a-equals-w1", "relation-premise"]},
+            {"id": "instantiate", "formula": {"implies": [
+                assumption, atom("R", "w1", "b")
+            ]}, "rule": "forall_elim", "individual": "b", "from": ["rewrite-a-to-w1"]},
+            {"id": "derive-r-w1", "formula": atom("R", "w1", "b"),
+             "rule": "modus_ponens", "from": ["instantiate", "open-condition"]},
+            {"id": "eq-w1-first", "formula": {"forall": {"var": "v", "formula": {
+                "equals": ["w1", "v"]
+            }}}, "rule": "forall_elim", "individual": "w1", "from": ["equality-premise"]},
+            {"id": "w1-equals-w2", "formula": {"equals": ["w1", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq-w1-first"]},
+            {"id": "rewrite-w1-to-w2", "formula": atom("R", "w2", "b"),
+             "rule": "equality_elim", "from": ["w1-equals-w2", "derive-r-w1"]},
+            {"id": "repack", "formula": existential_result, "rule": "exists_intro",
+             "individual": "w2", "from": ["rewrite-w1-to-w2"]},
+            {"id": "contradiction", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["repack", "open-negation"]},
+            {"id": "close-reductio", "formula": existential_result,
+             "rule": "proof_by_contradiction", "discharge": "reductio",
+             "from": ["contradiction"]},
+            {"id": "close-w2", "formula": existential_result, "rule": "exists_elim",
+             "discharge": "witness-2", "from": ["exists-u", "close-reductio"]},
+            {"id": "close-w1", "formula": existential_result, "rule": "exists_elim",
+             "discharge": "witness-1", "from": ["exists-t", "close-w2"]},
+            {"id": "close-condition", "formula": implication_result,
+             "rule": "implication_intro", "discharge": "condition",
+             "from": ["open-condition", "close-w1"]},
+            {"id": "generalize", "formula": conclusion, "rule": "forall_intro",
+             "individual": "b", "variable": "y", "from": ["close-condition"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Equality substitution must not be able to use the inner witness
+        # after its existential scope has been discharged.
+        leaked_inner_witness = {"steps": [dict(step) for step in steps]}
+        leaked_inner_witness["steps"][19]["from"] = ["exists-u", "rewrite-w1-to-w2"]
+        passed, reason = _verify_predicate_proof(expected, leaked_inner_witness)
+        self.assertFalse(passed, "inner witness escaped through existential elimination")
+        self.assertIn("outside the active assumption scopes", reason)
+
+        # The reductio assumption must be discharged before either witness.
+        premature_witness_close = {"steps": [dict(step) for step in steps]}
+        premature_witness_close["steps"][18]["discharge"] = "witness-2"
+        passed, reason = _verify_predicate_proof(expected, premature_witness_close)
+        self.assertFalse(passed, "existential elimination closed a witness before reductio")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # Generalization is forbidden while the ordinary condition remains open.
+        premature_generalization = {"steps": [*steps[:22], {
+            "id": "premature-generalize",
+            "formula": {"forall": {"var": "y", "formula": existential_result}},
+            "rule": "forall_intro", "individual": "b", "variable": "y",
+            "from": ["close-w1"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, premature_generalization)
+        self.assertFalse(passed, "forall_intro generalized b while its condition remained active")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
 if __name__ == "__main__":
     unittest.main()
