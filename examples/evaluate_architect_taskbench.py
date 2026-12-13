@@ -687,6 +687,11 @@ def _verify_predicate_proof(expected, observed):
                     and isinstance(witness, str) and witness.isidentifier()
                     and witness not in domain and witness not in used_witnesses
                     and not any(witness_occurs_in(premise, witness) for premise in expected["premises"])
+                    and not any(
+                        witness_occurs_in(scope_assumptions[scope_id]["formula"], witness)
+                        for scope_id in active_scopes
+                        if scope_id in scope_assumptions
+                    )
                     and not witness_occurs_in(expected["conclusion"], witness)
                     and isinstance(source, dict) and len(source) == 1 and "exists" in source):
                 quantifier = source["exists"]
@@ -711,7 +716,13 @@ def _verify_predicate_proof(expected, observed):
                     and _predicate_formula_key(sources[1]) == _predicate_formula_key(formula)
                     and branch["scope_path"] == tuple(active_scopes)
                     and not witness_occurs_in(formula, assumption["witness"])
-                    and not any(witness_occurs_in(premise, assumption["witness"]) for premise in expected["premises"])):
+                    and not any(witness_occurs_in(premise, assumption["witness"]) for premise in expected["premises"])
+                    and not any(
+                        witness_occurs_in(scope_assumptions[outer_scope]["formula"], assumption["witness"])
+                        for outer_scope in active_scopes[:-1]
+                        if outer_scope in scope_assumptions
+                    )):
+
                 closes_scope = scope_id
                 valid = True
         elif rule == "assumption" and not refs:
