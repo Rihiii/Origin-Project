@@ -6843,6 +6843,90 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'exists_elim'", reason)
 
 
+    def test_three_nested_witnesses_chain_two_equalities_before_ordered_discharge(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, term: {
+            "atom": {"predicate": relation, "args": [term]}
+        }
+        p, q, r = (lambda term: atom(name, term) for name in ("P", "Q", "R"))
+        exists_p = {"exists": {"var": "x", "formula": p("x")}}
+        exists_q = {"exists": {"var": "y", "formula": q("y")}}
+        exists_r = {"exists": {"var": "z", "formula": r("z")}}
+        all_equal = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {
+                "P": ["a", "b"], "Q": ["a", "b"], "R": ["a", "b"]
+            },
+            "premises": [exists_p, exists_q, exists_r, all_equal],
+            "conclusion": exists_r,
+        }
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-r", "formula": exists_r, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "prem-eq", "formula": all_equal, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "w1", "formula": p("w1"), "rule": "exists_assumption",
+             "witness": "w1", "scope": "s1", "from": ["prem-p"]},
+            {"id": "w2", "formula": q("w2"), "rule": "exists_assumption",
+             "witness": "w2", "scope": "s2", "from": ["prem-q"]},
+            {"id": "w3", "formula": r("w3"), "rule": "exists_assumption",
+             "witness": "w3", "scope": "s3", "from": ["prem-r"]},
+            {"id": "eq-u-w1", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w1", "v"]}}},
+             "rule": "forall_elim", "individual": "w1", "from": ["prem-eq"]},
+            {"id": "w1-eq-w2", "formula": {"equals": ["w1", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq-u-w1"]},
+            {"id": "eq-u-w2", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w2", "v"]}}},
+             "rule": "forall_elim", "individual": "w2", "from": ["prem-eq"]},
+            {"id": "w2-eq-w3", "formula": {"equals": ["w2", "w3"]},
+             "rule": "forall_elim", "individual": "w3", "from": ["eq-u-w2"]},
+            {"id": "rewrite-w3-to-w2", "formula": r("w2"),
+             "rule": "equality_elim", "from": ["w2-eq-w3", "w3"]},
+            {"id": "rewrite-w2-to-w1", "formula": r("w1"),
+             "rule": "equality_elim", "from": ["w1-eq-w2", "rewrite-w3-to-w2"]},
+            {"id": "close-s3", "formula": r("w1"), "rule": "exists_elim",
+             "discharge": "s3", "from": ["prem-r", "rewrite-w2-to-w1"]},
+            {"id": "package-exists-r", "formula": exists_r,
+             "rule": "exists_intro", "individual": "w1", "from": ["close-s3"]},
+            {"id": "close-s2", "formula": exists_r, "rule": "exists_elim",
+             "discharge": "s2", "from": ["prem-q", "package-exists-r"]},
+            {"id": "close-s1", "formula": exists_r, "rule": "exists_elim",
+             "discharge": "s1", "from": ["prem-p", "close-s2"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Both equality links are necessary: bypassing the second rewrite
+        # cannot justify the asserted R(w1) branch result.
+        skipped_link = [dict(step) for step in steps]
+        skipped_link[12] = {
+            "id": "rewrite-w2-to-w1", "formula": r("w1"),
+            "rule": "equality_elim", "from": ["w1-eq-w2", "w3"],
+        }
+        passed, reason = _verify_predicate_proof(expected, {"steps": skipped_link})
+        self.assertFalse(passed, "the proof accepted a rewrite that skipped the intermediate term")
+        self.assertIn("invalid 'equality_elim'", reason)
+
+        # The middle witness cannot be discharged while the innermost scope is open.
+        wrong_order = {"steps": [
+            *steps[:14],
+            {"id": "close-s2-early", "formula": exists_r, "rule": "exists_elim",
+             "discharge": "s2", "from": ["prem-q", "package-exists-r"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, wrong_order)
+        self.assertFalse(passed, "middle witness closed before innermost witness")
+        self.assertIn("invalid 'exists_elim'", reason)
+
+
 
 if __name__ == "__main__":
     unittest.main()
