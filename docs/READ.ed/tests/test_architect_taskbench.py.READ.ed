@@ -7,6 +7,7 @@ Architect Taskbench検査器の入力検証・安全境界を確認するユニ�
 - 正常な機械検証可能メタデータを受理する。
 - 空の関係外延は relation_arities の明示があれば受理し、未指定や二項以外の宣言を拒否する。
 - relation_inverses / relation_compositions / relation_inclusions の参照先、arity、有限外延の整合性を検証する。
+- 3項・4項の逆関係と、複数段の二項関係合成宣言を受理し、逆関係外延の不一致を拒否する。
 - 同一回答の完全一致再利用率を検出し、閾値超過を判定する。
 - レコードID重複を拒否する。
 - expected欠落、負の数値許容誤差を拒否する。
