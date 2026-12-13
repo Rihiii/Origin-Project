@@ -3763,26 +3763,40 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # Reusing the already-active outer alpha name for the inner binder
         # would capture the outer S-variable and must be rejected.
         colliding_alpha = {"steps": [dict(step) for step in steps]}
-        colliding_alpha["steps"][8]["formula"] = {"forall": {"var": "_origin_alpha_0",
-            "formula": {"forall": {"var": "_origin_alpha_0", "formula": {
-                "implies": [
-                    atom("S", "_origin_alpha_0"),
-                    atom("R", "w", "_origin_alpha_0"),
-                ]
-            }}}}
+        colliding_alpha["steps"][8]["formula"] = {
+            "forall": {
+                "var": "_origin_alpha_0",
+                "formula": {
+                    "forall": {
+                        "var": "_origin_alpha_0",
+                        "formula": {"implies": [
+                            atom("S", "_origin_alpha_0"),
+                            atom("R", "w", "_origin_alpha_0"),
+                        ]},
+                    }
+                },
+            }
+        }
         passed, reason = _verify_predicate_proof(expected, colliding_alpha)
         self.assertFalse(passed, "inner alpha-renaming reused an enclosing binder name")
         self.assertIn("invalid 'equality_elim' derivation", reason)
 
         # Omitting alpha-renaming captures w as the inner bound variable.
         captured_witness = {"steps": [dict(step) for step in steps]}
-        captured_witness["steps"][8]["formula"] = {"forall": {"var": "_origin_alpha_0",
-            "formula": {"forall": {"var": "w", "formula": {
-                "implies": [
-                    atom("S", "_origin_alpha_0"),
-                    atom("R", "w", "w"),
-                ]
-            }}}}
+        captured_witness["steps"][8]["formula"] = {
+            "forall": {
+                "var": "_origin_alpha_0",
+                "formula": {
+                    "forall": {
+                        "var": "w",
+                        "formula": {"implies": [
+                            atom("S", "_origin_alpha_0"),
+                            atom("R", "w", "w"),
+                        ]},
+                    }
+                },
+            }
+        }
         passed, reason = _verify_predicate_proof(expected, captured_witness)
         self.assertFalse(passed, "equality substitution captured the existential witness")
         self.assertIn("invalid 'equality_elim' derivation", reason)
