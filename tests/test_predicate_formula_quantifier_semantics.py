@@ -759,7 +759,12 @@ class BiconditionalExistentialScopeIntegrationTests(unittest.TestCase):
             {"id": "iff-v", "formula": right_iff, "rule": "iff_intro", "from": ["qs-v", "sq-v"]},
             {"id": "package-right", "formula": exists_right, "rule": "exists_intro", "individual": "v", "from": ["iff-v"]},
             {"id": "close-v", "formula": exists_right, "rule": "exists_elim", "discharge": "v-scope", "from": ["eq", "package-right"]},
-            {"id": "package-left", "formula": exists_left, "rule": "exists_intro", "individual": "w", "from": ["iff-w"]},
+            # The earlier w-dependent derivations were made inside v's child scope.
+            # Re-derive the left equivalence after v closes, while w remains active.
+            {"id": "pr-w-after-v", "formula": {"implies": [p_w, r_w]}, "rule": "forall_elim", "individual": "w", "from": ["pr"]},
+            {"id": "rp-w-after-v", "formula": {"implies": [r_w, p_w]}, "rule": "forall_elim", "individual": "w", "from": ["rp"]},
+            {"id": "iff-w-after-v", "formula": left_iff, "rule": "iff_intro", "from": ["pr-w-after-v", "rp-w-after-v"]},
+            {"id": "package-left", "formula": exists_left, "rule": "exists_intro", "individual": "w", "from": ["iff-w-after-v"]},
             {"id": "close-w", "formula": exists_left, "rule": "exists_elim", "discharge": "w-scope", "from": ["ep", "package-left"]},
             {"id": "combine", "formula": {"and": [exists_left, exists_right]}, "rule": "and_intro", "from": ["close-w", "close-v"]},
         ]
