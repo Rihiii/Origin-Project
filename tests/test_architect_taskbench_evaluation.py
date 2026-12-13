@@ -511,6 +511,22 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             }}},
         )
 
+        # Nested shadowing binders are renamed independently; generated names
+        # must not collide with an already-renamed enclosing binder.
+        shadowed_binders = {"forall": {"var": "y", "formula": {
+            "exists": {"var": "y", "formula": {
+                "atom": {"predicate": "R", "args": ["A", "y"]}
+            }}
+        }}}
+        self.assertEqual(
+            _predicate_replace_term(shadowed_binders, "A", "y"),
+            {"forall": {"var": "_origin_alpha_0", "formula": {
+                "exists": {"var": "_origin_alpha_1", "formula": {
+                    "atom": {"predicate": "R", "args": ["y", "_origin_alpha_1"]}
+                }}
+            }}},
+        )
+
         # A binder for the source term shadows that term: do not replace it,
         # and do not descend into its scope.
         shadowed_source = {"forall": {"var": "A", "formula": {
