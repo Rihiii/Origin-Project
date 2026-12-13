@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from examples.evaluate_architect_taskbench import evaluate, _compare, _predicate_entails, _verify_predicate_proof
+from examples.evaluate_architect_taskbench import (evaluate, _compare, _predicate_entails, _verify_predicate_proof, _predicate_formula_value, _predicate_rename_bound_variable)
 
 
 def record(task_id, method, expected, answer):
@@ -31,6 +31,42 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_alpha_renaming_preserves_finite_formula_semantics(self):
+        domain = ["a", "b"]
+        relations = {"R": {("a", "a"), ("b", "b")}}
+        arities = {"R": 2}
+        formula = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "atom": {"predicate": "R", "args": ["x", "y"]}
+            }}
+        }}}
+        renamed = {"forall": {"var": "_origin_alpha_0", "formula":
+            _predicate_rename_bound_variable(formula["forall"]["formula"], "x", "_origin_alpha_0")
+        }}
+        self.assertEqual(
+            _predicate_formula_value(formula, {}, domain, {}, relations, arities),
+            _predicate_formula_value(renamed, {}, domain, {}, relations, arities),
+        )
+
+        # Renaming an outer binder must stop at an inner same-name binder:
+        # the inner occurrences remain bound by the inner quantifier.
+        shadowed = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "x", "formula": {
+                "atom": {"predicate": "R", "args": ["x", "x"]}
+            }}
+        }}}
+        shadowed_renamed = {"forall": {"var": "_origin_alpha_0", "formula":
+            _predicate_rename_bound_variable(shadowed["forall"]["formula"], "x", "_origin_alpha_0")
+        }}
+        self.assertEqual(
+            _predicate_formula_value(shadowed, {}, domain, {}, relations, arities),
+            _predicate_formula_value(shadowed_renamed, {}, domain, {}, relations, arities),
+        )
+        self.assertEqual(
+            shadowed_renamed["forall"]["formula"]["exists"]["var"],
+            "x",
+        )
 
     def test_reference_answer_sanity_check(self):
         report = evaluate(self.tasks, use_reference_answers=True)
