@@ -8058,5 +8058,75 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'exists_elim' derivation", reason)
 
 
+    def test_exists_elim_composes_implication_and_nested_proof_by_contradiction(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda name: {"atom": {"predicate": name, "args": []}}
+        exists_p = {"exists": {"var": "x", "formula": {
+            "atom": {"predicate": "P", "args": ["x"]}
+        }}}
+        q, t = atom("Q"), atom("T")
+        q_to_t = {"implies": [q, t]}
+        not_t = {"not": t}
+        false = {"false": True}
+        expected = {
+            "domain": ["A", "B"],
+            "predicates": {"P": ["A"], "Q": ["A", "B"], "T": ["A", "B"]},
+            "premises": [exists_p, q, q_to_t],
+            "conclusion": t,
+        }
+        steps = [
+            {"id": "exists", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "q-premise", "formula": q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "imp-premise", "formula": q_to_t, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "witness", "formula": {"atom": {"predicate": "P", "args": ["w"]}},
+             "rule": "exists_assumption", "witness": "w",
+             "scope": "witness-scope", "from": ["exists"]},
+            {"id": "assume-q", "formula": q, "rule": "assumption",
+             "scope": "implication-scope", "from": []},
+            {"id": "derive-t-in-q", "formula": t, "rule": "modus_ponens",
+             "from": ["imp-premise", "q-premise"]},
+            {"id": "introduce-implication", "formula": q_to_t,
+             "rule": "implication_intro", "discharge": "implication-scope",
+             "from": ["assume-q", "derive-t-in-q"]},
+            {"id": "derive-t", "formula": t, "rule": "modus_ponens",
+             "from": ["introduce-implication", "q-premise"]},
+            {"id": "assume-not-t", "formula": not_t, "rule": "assumption",
+             "scope": "negation-scope", "from": []},
+            {"id": "contradiction", "formula": false, "rule": "contradiction",
+             "from": ["derive-t", "assume-not-t"]},
+            {"id": "pbc", "formula": t, "rule": "proof_by_contradiction",
+             "discharge": "negation-scope", "from": ["contradiction"]},
+            {"id": "close-exists", "formula": t, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists", "pbc"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The existential witness scope cannot close while the inner
+        # negation assumption is still active, even with a witness-free target.
+        premature = [dict(step) for step in steps[:10]]
+        premature.append({
+            "id": "premature-close", "formula": t, "rule": "exists_elim",
+            "discharge": "witness-scope", "from": ["exists", "contradiction"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": premature})
+        self.assertFalse(passed, "exists_elim closed an outer witness before inner PBC")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        # A contradiction line from the discharged negation scope cannot be
+        # used as a fresh result after that scope has been closed.
+        stale = [dict(step) for step in steps]
+        stale.insert(11, {
+            "id": "stale-contradiction", "formula": false,
+            "rule": "contradiction", "from": ["derive-t", "assume-not-t"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": stale})
+        self.assertFalse(passed, "a discharged negation-scope line was reused")
+
+
 if __name__ == "__main__":
     unittest.main()
