@@ -4006,7 +4006,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # The innermost A binder shadows the source term and must remain intact.
         source = {"forall": {"var": "B", "formula": {
             "exists": {"var": "B", "formula": {
-                "and": [
+                "or": [
                     {"atom": {"predicate": "R", "args": ["A", "B"]}},
                     {"exists": {"var": "A", "formula": {
                         "atom": {"predicate": "R", "args": ["A", "B"]}
@@ -4016,7 +4016,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         }}}
         expected = {"forall": {"var": "_origin_alpha_0", "formula": {
             "exists": {"var": "_origin_alpha_1", "formula": {
-                "and": [
+                "or": [
                     {"atom": {"predicate": "R", "args": ["B", "_origin_alpha_1"]}},
                     {"exists": {"var": "A", "formula": {
                         "atom": {"predicate": "R", "args": ["A", "_origin_alpha_1"]}
@@ -4048,7 +4048,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # changes the meaning and must not be accepted as the substitution.
         captured_source = {"forall": {"var": "_origin_alpha_0", "formula": {
             "exists": {"var": "_origin_alpha_1", "formula": {
-                "and": [
+                "or": [
                     {"atom": {"predicate": "R", "args": ["B", "_origin_alpha_1"]}},
                     {"exists": {"var": "A", "formula": {
                         "atom": {"predicate": "R", "args": ["B", "_origin_alpha_1"]}
