@@ -1692,5 +1692,57 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
+
+    def test_nested_existential_witnesses_support_equality_substitution_and_ordered_discharge(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        p = lambda term: {"atom": {"predicate": "P", "args": [term]}}
+        q = lambda term: {"atom": {"predicate": "Q", "args": [term]}}
+        exists_p = {"exists": {"var": "x", "formula": p("x")}}
+        exists_q = {"exists": {"var": "y", "formula": q("y")}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        expected = {
+            "domain": ["a", "b"], "predicates": {"P": ["a", "b"], "Q": ["a", "b"]},
+            "premises": [exists_p, exists_q, universal_equality],
+            "conclusion": exists_p,
+        }
+        proof = {"steps": [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "exists-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "all-equal", "formula": universal_equality, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "w1", "formula": p("w1"), "rule": "exists_assumption",
+             "witness": "w1", "scope": "outer", "from": ["exists-p"]},
+            {"id": "w2", "formula": q("w2"), "rule": "exists_assumption",
+             "witness": "w2", "scope": "inner", "from": ["exists-q"]},
+            {"id": "eq1", "formula": {"forall": {"var": "v", "formula": {
+                "equals": ["w1", "v"]
+            }}}, "rule": "forall_elim", "individual": "w1", "from": ["all-equal"]},
+            {"id": "eq12", "formula": {"equals": ["w1", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq1"]},
+            {"id": "substitute", "formula": p("w2"), "rule": "equality_elim",
+             "from": ["eq12", "w1"]},
+            {"id": "repack", "formula": exists_p, "rule": "exists_intro",
+             "individual": "w2", "from": ["substitute"]},
+            {"id": "close-inner", "formula": exists_p, "rule": "exists_elim",
+             "discharge": "inner", "from": ["exists-q", "repack"]},
+            {"id": "close-outer", "formula": exists_p, "rule": "exists_elim",
+             "discharge": "outer", "from": ["exists-p", "close-inner"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        wrong_order = {"steps": [*proof["steps"][:9], {
+            "id": "close-outer-first", "formula": exists_p, "rule": "exists_elim",
+            "discharge": "outer", "from": ["exists-p", "repack"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, wrong_order)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_elim'", reason)
+
 if __name__ == "__main__":
     unittest.main()
