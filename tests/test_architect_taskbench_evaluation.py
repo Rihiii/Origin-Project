@@ -7764,5 +7764,114 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
 
+    def test_two_independent_existential_witnesses_close_before_universal_generalization(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {
+            "atom": {"predicate": relation, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "y", "formula": atom("Q", "y")}}
+        joint_rule = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "implies": [
+                    {"and": [atom("P", "x"), atom("Q", "y")]},
+                    atom("G", "x", "y"),
+                ]
+            }}
+        }}
+        arbitrary_rule = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "forall": {"var": "z", "formula": {
+                    "implies": [atom("G", "x", "y"), atom("S", "z")]
+                }}
+            }}
+        }}
+        conjunction = {"and": [atom("P", "w1"), atom("Q", "w2")]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["b"], "S": ["a", "b"]},
+            "relations": {"G": [["a", "b"]]},
+            "premises": [exists_p, exists_q, joint_rule, arbitrary_rule],
+            "conclusion": {"forall": {"var": "z", "formula": atom("S", "z")}},
+        }
+        s_a = atom("S", "a")
+        universal_s = expected["conclusion"]
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-joint", "formula": joint_rule, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "prem-arbitrary", "formula": arbitrary_rule, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"),
+             "rule": "exists_assumption", "witness": "w1",
+             "scope": "outer-w1", "from": ["prem-p"]},
+            {"id": "open-w2", "formula": atom("Q", "w2"),
+             "rule": "exists_assumption", "witness": "w2",
+             "scope": "inner-w2", "from": ["prem-q"]},
+            {"id": "combine-witnesses", "formula": conjunction,
+             "rule": "and_intro", "from": ["open-w1", "open-w2"]},
+            {"id": "joint-at-w1", "formula": {"forall": {"var": "y", "formula": {
+                "implies": [conjunction, atom("G", "w1", "y")]
+            }}}, "rule": "forall_elim", "individual": "w1",
+             "from": ["prem-joint"]},
+            {"id": "joint-at-both", "formula": {
+                "implies": [conjunction, atom("G", "w1", "w2")]
+            }, "rule": "forall_elim", "individual": "w2",
+             "from": ["joint-at-w1"]},
+            {"id": "derive-g", "formula": atom("G", "w1", "w2"),
+             "rule": "modus_ponens", "from": ["joint-at-both", "combine-witnesses"]},
+            {"id": "arbitrary-at-w1", "formula": {"forall": {"var": "y", "formula": {
+                "forall": {"var": "z", "formula": {
+                    "implies": [atom("G", "w1", "y"), atom("S", "z")]
+                }}
+            }}}, "rule": "forall_elim", "individual": "w1",
+             "from": ["prem-arbitrary"]},
+            {"id": "arbitrary-at-w2", "formula": {"forall": {"var": "z", "formula": {
+                "implies": [atom("G", "w1", "w2"), atom("S", "z")]
+            }}}, "rule": "forall_elim", "individual": "w2",
+             "from": ["arbitrary-at-w1"]},
+            {"id": "arbitrary-at-a", "formula": {
+                "implies": [atom("G", "w1", "w2"), s_a]
+            }, "rule": "forall_elim", "individual": "a",
+             "from": ["arbitrary-at-w2"]},
+            {"id": "derive-s-a", "formula": s_a, "rule": "modus_ponens",
+             "from": ["arbitrary-at-a", "derive-g"]},
+            {"id": "close-w2", "formula": s_a, "rule": "exists_elim",
+             "discharge": "inner-w2", "from": ["prem-q", "derive-s-a"]},
+            {"id": "close-w1", "formula": s_a, "rule": "exists_elim",
+             "discharge": "outer-w1", "from": ["prem-p", "close-w2"]},
+            {"id": "generalize-a", "formula": universal_s,
+             "rule": "forall_intro", "individual": "a", "variable": "z",
+             "from": ["close-w1"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The outer witness cannot be discharged while the inner witness
+        # scope is still active, even when the branch result is witness-free.
+        wrong_order = [dict(step) for step in steps]
+        wrong_order[14] = dict(wrong_order[14], discharge="outer-w1",
+                               **{"from": ["prem-p", "derive-s-a"]})
+        passed, reason = _verify_predicate_proof(expected, {"steps": wrong_order})
+        self.assertFalse(passed, "outer existential witness was discharged before inner witness")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        # A line depending on w2 must not be reused after its scope closes.
+        stale_inner = [dict(step) for step in steps]
+        stale_inner.insert(15, {
+            "id": "reuse-closed-w2",
+            "formula": atom("Q", "w2"),
+            "rule": "and_elim",
+            "from": ["combine-witnesses"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": stale_inner})
+        self.assertFalse(passed, "a line depending on the closed inner witness was reused")
+        self.assertIn("outside the active assumption scopes", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
