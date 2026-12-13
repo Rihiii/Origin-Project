@@ -5800,6 +5800,25 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertTrue(_verify_predicate_proof(expected, accepted)[0])
         self.assertFalse(_verify_predicate_proof(expected, rejected)[0])
 
+        # The same alpha-equivalent source must remain usable by forall_elim.
+        instantiated = {"exists": {"var": "z", "formula": relation("A", "z")}}
+        expected_elim = {**expected, "conclusion": instantiated}
+        elimination = {"steps": [
+            {"id": "p", "formula": alpha_renamed, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "i", "formula": instantiated, "rule": "forall_elim",
+             "individual": "A", "from": ["p"]},
+        ]}
+        wrong_instance = {"steps": [
+            {"id": "p", "formula": alpha_renamed, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "i", "formula": {"exists": {"var": "z",
+                 "formula": relation("B", "z")}}, "rule": "forall_elim",
+             "individual": "A", "from": ["p"]},
+        ]}
+        self.assertTrue(_verify_predicate_proof(expected_elim, elimination)[0])
+        self.assertFalse(_verify_predicate_proof(expected_elim, wrong_instance)[0])
+
 
 if __name__ == "__main__":
     unittest.main()
