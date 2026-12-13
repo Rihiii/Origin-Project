@@ -2490,3 +2490,47 @@ class DeepChainedEqualityTraceAuditTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("unavailable earlier steps", reason)
 
+class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
+    def _problem(self):
+        equality = {"equals": ["a", "b"]}
+        assumption = {"atom": {"predicate": "R", "args": ["a"]}}
+        rewritten = {"atom": {"predicate": "R", "args": ["b"]}}
+        conclusion = {"implies": [assumption, rewritten]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": [["a"], ["b"]]},
+            "relation_arities": {"R": 1},
+            "premises": [equality],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "open-assumption", "formula": assumption, "rule": "assumption",
+             "scope": "rewrite-scope", "from": []},
+            {"id": "rewrite-in-scope", "formula": rewritten, "rule": "equality_elim",
+             "from": ["eq", "open-assumption"]},
+            {"id": "close-scope", "formula": conclusion, "rule": "implication_intro",
+             "discharge": "rewrite-scope",
+             "from": ["open-assumption", "rewrite-in-scope"]},
+        ]
+        return expected, steps, rewritten
+
+    def test_equality_elimination_is_valid_inside_active_assumption_scope(self):
+        expected, steps, _ = self._problem()
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_rewritten_line_cannot_be_reused_after_its_assumption_scope_closes(self):
+        expected, steps, rewritten = self._problem()
+        steps.append({
+            "id": "reuse-after-close",
+            "formula": rewritten,
+            "rule": "equality_elim",
+            "from": ["eq", "rewrite-in-scope"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
+
