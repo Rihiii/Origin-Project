@@ -2118,3 +2118,82 @@ class EqualityReplacementCaptureFiniteSemanticsTests(unittest.TestCase):
             },
         }
         self.assertEqual(_predicate_replace_term(source, "a", "c"), source)
+
+
+class NestedEqualityReplacementProofTraceTests(unittest.TestCase):
+    def _fixture(self):
+        equality = {"equals": ["a", "b"]}
+        source = {
+            "forall": {
+                "var": "c",
+                "formula": {
+                    "exists": {
+                        "var": "b",
+                        "formula": {
+                            "atom": {"predicate": "R", "args": ["a", "b"]},
+                        },
+                    },
+                },
+            },
+        }
+        expected_result = {
+            "forall": {
+                "var": "c",
+                "formula": {
+                    "exists": {
+                        "var": "_origin_alpha_0",
+                        "formula": {
+                            "atom": {
+                                "predicate": "R",
+                                "args": ["b", "_origin_alpha_0"],
+                            },
+                        },
+                    },
+                },
+            },
+        }
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"R": ["a", "b"]},
+            "premises": [equality, source],
+            "conclusion": expected_result,
+        }
+        return equality, source, expected_result, expected
+
+    def _proof(self, equality, source, result):
+        return {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": result, "rule": "equality_elim",
+             "from": ["eq", "source"]},
+        ]}
+
+    def test_equality_elimination_accepts_nested_capture_avoiding_rewrite(self):
+        equality, source, result, expected = self._fixture()
+        passed, reason = _verify_predicate_proof(
+            expected, self._proof(equality, source, result)
+        )
+        self.assertTrue(passed, reason)
+
+    def test_equality_elimination_rejects_nested_variable_capture(self):
+        equality, source, result, expected = self._fixture()
+        captured = {
+            "forall": {
+                "var": "c",
+                "formula": {
+                    "exists": {
+                        "var": "b",
+                        "formula": {
+                            "atom": {"predicate": "R", "args": ["b", "b"]},
+                        },
+                    },
+                },
+            },
+        }
+        passed, reason = _verify_predicate_proof(
+            expected, self._proof(equality, source, captured)
+        )
+        self.assertFalse(passed)
+        self.assertIn("invalid 'equality_elim' derivation", reason)
