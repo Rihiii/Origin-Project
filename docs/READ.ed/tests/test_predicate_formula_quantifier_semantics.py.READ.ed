@@ -244,3 +244,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **251 tests passed in 15.245s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。有限領域の意味評価であり、証明器の完全性・健全性を単独で証明するものではない。
+
+## 3個体有限領域・二項関係の意味論監査 — CI #375
+- 3個体 `{a,b,c}` 上の二項関係Rについて、9組の各組み合わせを独立に含む/含まない全 **512モデル** を列挙。
+- 二項関係式のDe Morgan 2法則、選言の可換性・結合性を全モデルで照合。
+- `not forall x R(x,a) iff exists x not R(x,a)` と、その双対形を全512モデルで照合。
+- `forall x exists y R(x,y)` と `exists y forall x R(x,y)` の量化子順序について、差が生じる有限反例モデルの存在を確認。
+- Workflow #375: https://github.com/Rihiii/Origin-Project/actions/runs/49154941542
+- Code/test head: `09ff9632ce3b86e584d735c5aed2ad09172a2ac4`。
+- 結果: **254 tests passed in 11.556s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。有限領域の列挙検証であり、一般一階論理の完全性・健全性を証明するものではない。
