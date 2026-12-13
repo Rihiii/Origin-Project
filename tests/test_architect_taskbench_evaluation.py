@@ -5461,5 +5461,102 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'equality_elim' derivation", reason)
 
 
+
+    def test_existential_disjunction_branches_generalize_after_equality_removes_witness(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *terms: {
+            "atom": {"predicate": predicate, "args": list(terms)}
+        }
+        disjunctive_existential = {"exists": {"var": "x", "formula": {
+            "or": [atom("P", "x"), atom("Q", "x")]
+        }}}
+        p_implies_r = {"forall": {"var": "x", "formula": {
+            "implies": [atom("P", "x"), atom("R", "x")]
+        }}}
+        q_implies_r = {"forall": {"var": "x", "formula": {
+            "implies": [atom("Q", "x"), atom("R", "x")]
+        }}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        witness_disjunction = {"or": [atom("P", "w"), atom("Q", "w")]}
+        witness_equality = {"equals": ["w", "c"]}
+        rw, rc = atom("R", "w"), atom("R", "c")
+        universal_r = {"forall": {"var": "y", "formula": atom("R", "y")}}
+        expected = {
+            "domain": ["a", "c"],
+            "predicates": {"P": ["a"], "Q": ["a"], "R": ["a", "c"]},
+            "premises": [disjunctive_existential, p_implies_r, q_implies_r, universal_equality],
+            "conclusion": universal_r,
+        }
+        steps = [
+            {"id": "exists-premise", "formula": disjunctive_existential,
+             "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "p-universal", "formula": p_implies_r,
+             "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "q-universal", "formula": q_implies_r,
+             "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "all-equal", "formula": universal_equality,
+             "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "open-witness", "formula": witness_disjunction,
+             "rule": "exists_assumption", "witness": "w", "scope": "witness-scope",
+             "from": ["exists-premise"]},
+            {"id": "eq-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w", "v"]}}},
+             "rule": "forall_elim", "individual": "w", "from": ["all-equal"]},
+            {"id": "w-equals-c", "formula": witness_equality,
+             "rule": "forall_elim", "individual": "c", "from": ["eq-first"]},
+            {"id": "assume-p", "formula": atom("P", "w"), "rule": "assumption",
+             "scope": "p-branch", "from": []},
+            {"id": "p-imp-at-w", "formula": {"implies": [atom("P", "w"), rw]},
+             "rule": "forall_elim", "individual": "w", "from": ["p-universal"]},
+            {"id": "derive-rw-p", "formula": rw, "rule": "modus_ponens",
+             "from": ["p-imp-at-w", "assume-p"]},
+            {"id": "rewrite-r-c-p", "formula": rc, "rule": "equality_elim",
+             "from": ["w-equals-c", "derive-rw-p"]},
+            {"id": "generalize-p", "formula": universal_r, "rule": "forall_intro",
+             "individual": "c", "variable": "y", "from": ["rewrite-r-c-p"]},
+            {"id": "close-p", "formula": {"implies": [atom("P", "w"), universal_r]},
+             "rule": "implication_intro", "discharge": "p-branch",
+             "from": ["assume-p", "generalize-p"]},
+            {"id": "assume-q", "formula": atom("Q", "w"), "rule": "assumption",
+             "scope": "q-branch", "from": []},
+            {"id": "q-imp-at-w", "formula": {"implies": [atom("Q", "w"), rw]},
+             "rule": "forall_elim", "individual": "w", "from": ["q-universal"]},
+            {"id": "derive-rw-q", "formula": rw, "rule": "modus_ponens",
+             "from": ["q-imp-at-w", "assume-q"]},
+            {"id": "rewrite-r-c-q", "formula": rc, "rule": "equality_elim",
+             "from": ["w-equals-c", "derive-rw-q"]},
+            {"id": "generalize-q", "formula": universal_r, "rule": "forall_intro",
+             "individual": "c", "variable": "y", "from": ["rewrite-r-c-q"]},
+            {"id": "close-q", "formula": {"implies": [atom("Q", "w"), universal_r]},
+             "rule": "implication_intro", "discharge": "q-branch",
+             "from": ["assume-q", "generalize-q"]},
+            {"id": "remerge", "formula": universal_r, "rule": "or_elim",
+             "from": ["open-witness", "close-p", "close-q"]},
+            {"id": "close-witness", "formula": universal_r, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-premise", "remerge"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # A universal generalization over the temporary witness itself is forbidden.
+        witness_generalization = {"steps": [dict(step) for step in steps]}
+        witness_generalization["steps"][11] = {
+            "id": "generalize-p", "formula": universal_r, "rule": "forall_intro",
+            "individual": "w", "variable": "y", "from": ["derive-rw-p"]
+        }
+        passed, reason = _verify_predicate_proof(expected, witness_generalization)
+        self.assertFalse(passed, "forall_intro generalized an active existential witness")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+        # A result established in the P branch cannot be reused in the Q branch.
+        cross_branch_reuse = {"steps": [dict(step) for step in steps]}
+        cross_branch_reuse["steps"][16]["from"] = ["w-equals-c", "derive-rw-p"]
+        passed, reason = _verify_predicate_proof(expected, cross_branch_reuse)
+        self.assertFalse(passed, "P-branch derivation leaked into the Q branch")
+        self.assertIn("outside the active assumption scopes", reason)
+
 if __name__ == "__main__":
     unittest.main()
