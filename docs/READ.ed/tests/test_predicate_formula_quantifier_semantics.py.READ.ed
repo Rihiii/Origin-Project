@@ -434,3 +434,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **290 tests passed in 16.778s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. These checks validate bounded proof-line visibility and lifetime only; they do not establish unrestricted first-order logic completeness or production readiness.
+
+
+## Nested child scope inside a sibling — CI #402
+- Added a positive three-level trace where a grandchild discharge remains usable in its still-active sibling scope, then the sibling discharge is correctly completed.
+- Added a negative trace confirming a raw proof line from the closed grandchild scope cannot be reused while its parent sibling remains active.
+- Workflow #402: https://github.com/Rihiii/Origin-Project/actions/runs/49159596764
+- Code/test head: `3f300156279e7416645b3f389a51e0dadb09a50f`.
+- Result: **292 tests passed in 12.210s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. The result covers nested proof-line visibility within bounded assumption scopes only.
