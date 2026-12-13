@@ -572,3 +572,24 @@ class BiconditionalLogicTests(unittest.TestCase):
             _predicate_formula_value(malformed, {"P": ["a"]}, ["a"], {})
         with self.assertRaises(ValueError):
             _predicate_formula_key(malformed)
+
+
+    def test_quantified_iff_preserves_truth_across_all_two_element_unary_models(self):
+        domain = ["a", "b"]
+        formula = {"forall": {"var": "x", "formula": {
+            "iff": [
+                {"atom": {"predicate": "P", "args": ["x"]}},
+                {"atom": {"predicate": "Q", "args": ["x"]}},
+            ]
+        }}}
+        for p_mask in range(4):
+            for q_mask in range(4):
+                predicates = {
+                    "P": {domain[i] for i in range(2) if p_mask & (1 << i)},
+                    "Q": {domain[i] for i in range(2) if q_mask & (1 << i)},
+                }
+                expected = predicates["P"] == predicates["Q"]
+                self.assertEqual(
+                    _predicate_formula_value(formula, predicates, domain, {}),
+                    expected,
+                )
