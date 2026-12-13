@@ -354,9 +354,9 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                 _require(isinstance(value, list) and value, prefix + f"{op} requires non-empty formulas")
                 for child in value:
                     check_formula(child, bound, depth + 1)
-            elif op == "implies":
+            elif op in ("implies", "iff"):
                 _require(isinstance(value, list) and len(value) == 2,
-                         prefix + "implies requires two formulas")
+                         prefix + f"{op} requires two formulas")
                 for child in value:
                     check_formula(child, bound, depth + 1)
             elif op in ("forall", "exists"):
