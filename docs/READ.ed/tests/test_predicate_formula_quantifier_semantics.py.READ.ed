@@ -265,3 +265,16 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **258 tests passed in 12.036s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。有限領域での意味評価であり、一般一階論理の完全性・健全性を証明するものではない。
+
+
+## 二項関係における量化子順序法則の全512モデル監査 — CI #380
+- 3個体領域上の二項関係Rについて、全512解釈を列挙。
+- `exists y forall x R(x,y)` から `forall x exists y R(x,y)` への含意を全モデルで確認。
+- 逆方向の含意が成立しない有限反例の存在を確認。
+- 全称量化子同士・存在量化子同士の順序交換が意味値を保つことを全512モデルで確認。
+- #377〜#379の失敗は新規テストfixtureのPython構文エラー。量化子の入れ子辞書を明示的な複数行構造に修正し、#380で解消。
+- Workflow #380: https://github.com/Rihiii/Origin-Project/actions/runs/49155312624
+- Code/test head: `4cb5ea8383c3a87e0bd2ffe8eeaf54fcc82db2eb`。
+- 結果: **261 tests passed in 16.505s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。有限モデル監査であり、一般一階論理の完全性・健全性の証明ではない。
