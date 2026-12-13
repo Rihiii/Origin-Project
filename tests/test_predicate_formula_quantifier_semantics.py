@@ -2956,3 +2956,28 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("invalid 'assumption' derivation", reason)
+
+
+    def test_active_predicate_assumption_scope_identifier_cannot_be_reused(self):
+        expected, steps, _, _, _ = self._nested_problem()
+        expected["predicates"]["S"] = ["a"]
+        steps.append({
+            "id": "duplicate-active-scope",
+            "formula": {"atom": {"predicate": "S", "args": ["a"]}},
+            "rule": "assumption", "scope": "outer-scope", "from": [],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'assumption' derivation", reason)
+
+    def test_blank_predicate_assumption_scope_identifier_is_rejected(self):
+        expected, steps, _, _, _ = self._nested_problem()
+        expected["predicates"]["S"] = ["a"]
+        steps.append({
+            "id": "blank-scope",
+            "formula": {"atom": {"predicate": "S", "args": ["a"]}},
+            "rule": "assumption", "scope": "   ", "from": [],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'assumption' derivation", reason)
