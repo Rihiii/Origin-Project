@@ -107,5 +107,118 @@ class NestedTernaryAlphaSemanticsTests(unittest.TestCase):
         ))
 
 
+    def test_four_level_alternating_quantifiers_preserve_all_binary_relation_models(self):
+        domain = ["a", "b"]
+        tuples = [
+            (x, y, z, w)
+            for x in domain for y in domain
+            for z in domain for w in domain
+        ]
+        source = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "z", "formula": {
+                    "exists": {"var": "w", "formula": {
+                        "atom": {"predicate": "S", "args": ["x", "y", "z", "w"]}
+                    }}
+                }}
+            }}
+        }}}
+        renamed = {"forall": {"var": "p", "formula": {
+            "exists": {"var": "q", "formula": {
+                "forall": {"var": "r", "formula": {
+                    "exists": {"var": "s", "formula": {
+                        "atom": {"predicate": "S", "args": ["p", "q", "r", "s"]}
+                    }}
+                }}
+            }}
+        }}}
+        self.assertEqual(_predicate_formula_key(source), _predicate_formula_key(renamed))
+
+        # There are 2^16 interpretations of a four-place relation on a
+        # two-element domain. Exhaust all of them, not a sampled subset.
+        for mask in range(1 << len(tuples)):
+            relation = {
+                item for index, item in enumerate(tuples)
+                if mask & (1 << index)
+            }
+            interpretation = {"S": relation}
+            left = _predicate_formula_value(
+                source, {}, domain, {}, interpretation, {"S": 4}
+            )
+            right = _predicate_formula_value(
+                renamed, {}, domain, {}, interpretation, {"S": 4}
+            )
+            self.assertEqual(left, right, msg=f"relation interpretation mask={mask}")
+
+    def test_four_level_shadowing_keeps_outer_and_inner_binders_distinct(self):
+        source = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "x", "formula": {
+                    "exists": {"var": "y", "formula": {
+                        "atom": {
+                            "predicate": "T",
+                            "args": ["x", "y", "z"],
+                        }
+                    }}
+                }}
+            }}
+        }}}
+        renamed = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": {
+                "forall": {"var": "c", "formula": {
+                    "exists": {"var": "d", "formula": {
+                        "atom": {
+                            "predicate": "T",
+                            "args": ["c", "d", "z"],
+                        }
+                    }}
+                }}
+            }}
+        }}}
+        self.assertEqual(_predicate_formula_key(source), _predicate_formula_key(renamed))
+
+        # The free z must remain free and retain its literal identity.
+        changed_free = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": {
+                "forall": {"var": "c", "formula": {
+                    "exists": {"var": "d", "formula": {
+                        "atom": {
+                            "predicate": "T",
+                            "args": ["c", "d", "z2"],
+                        }
+                    }}
+                }}
+            }}
+        }}}
+        self.assertNotEqual(
+            _predicate_formula_key(renamed),
+            _predicate_formula_key(changed_free),
+        )
+
+    def test_four_level_quantifier_order_change_is_not_alpha_equivalence(self):
+        alternating = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "z", "formula": {
+                    "exists": {"var": "w", "formula": {
+                        "atom": {"predicate": "S", "args": ["x", "y", "z", "w"]}
+                    }}
+                }}
+            }}
+        }}}
+        swapped = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": {
+                "forall": {"var": "z", "formula": {
+                    "exists": {"var": "w", "formula": {
+                        "atom": {"predicate": "S", "args": ["x", "y", "z", "w"]}
+                    }}
+                }}
+            }}
+        }}}
+        self.assertNotEqual(
+            _predicate_formula_key(alternating),
+            _predicate_formula_key(swapped),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
