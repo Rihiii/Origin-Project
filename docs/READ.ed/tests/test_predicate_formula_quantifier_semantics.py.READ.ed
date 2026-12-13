@@ -83,3 +83,15 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - The first integration run #346 failed because the new tests omitted helper imports and the reverse-direction proof fixture used the wrong premise index/formula. Both test-harness defects were corrected; #347 is the successful rerun.
 - The validator-only workflow run #93 also passed (20 tests). The main audit run #347 includes both evaluator and validator compilation plus the full combined test suite.
 - The feature is still a bounded finite predicate language. No ORIGIN inference runtime, model training, production deployment, or Origin-Chat integration was performed.
+
+
+## Biconditional full validation — workflow run #349
+- Added a two-element quantified finite-model sweep for `forall x (P(x) iff Q(x))`, exhausting all 16 pairs of unary predicate extensions.
+- Added schema validation coverage: a well-formed two-operand `iff` is accepted; a one-operand form is rejected.
+- Workflow run #349: https://github.com/Rihiii/Origin-Project/actions/runs/49150799433
+- Code/test head: `1d6022bc3d7c03eb961870477fa7245d10af489c`.
+- Result: success; **209 tests passed in 22.282 seconds**. No test failures or errors.
+- Taskbench reference-answer sanity: **19 scored / 19 passed / 0 failed**, 2 non-machine-verifiable tasks skipped. The 1.0 score is fixed-reference consistency only, not model accuracy or intelligence.
+- The separate validator workflow run #94 also succeeded: **21 tests passed**.
+- The earlier #346 failed on test-only import/fixture mistakes; the fixes were validated by #347 and the expanded #349 run.
+- The final code remains a bounded finite predicate evaluator and proof-trace checker. No inference runtime, training, deployment, or Origin-Chat integration was performed.
