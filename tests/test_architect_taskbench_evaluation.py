@@ -7691,5 +7691,78 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
 
+    def test_alternating_existential_witness_discharge_then_universal_generalization(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {
+            "atom": {"predicate": relation, "args": list(terms)}
+        }
+        forall_exists_r = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": atom("R", "x", "y")}
+        }}}
+        transform = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "implies": [atom("R", "x", "y"), atom("S", "x", "y")]
+            }}
+        }}}
+        exists_s_a = {"exists": {"var": "y", "formula": atom("S", "a", "y")}}
+        conclusion = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": atom("S", "x", "y")}
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": [["a", "a"], ["b", "b"]],
+                          "S": [["a", "a"], ["b", "b"]]},
+            "premises": [forall_exists_r, transform],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "premise-r", "formula": forall_exists_r, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "premise-transform", "formula": transform, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "select-a", "formula": {"exists": {"var": "y",
+                "formula": atom("R", "a", "y")}},
+             "rule": "forall_elim", "individual": "a", "from": ["premise-r"]},
+            {"id": "open-witness", "formula": atom("R", "a", "w"),
+             "rule": "exists_assumption", "witness": "w",
+             "scope": "w-for-a", "from": ["select-a"]},
+            {"id": "transform-at-a", "formula": {"forall": {"var": "y",
+                "formula": {"implies": [atom("R", "a", "y"), atom("S", "a", "y")]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["premise-transform"]},
+            {"id": "transform-at-w", "formula": {
+                "implies": [atom("R", "a", "w"), atom("S", "a", "w")]
+            }, "rule": "forall_elim", "individual": "w", "from": ["transform-at-a"]},
+            {"id": "derive-s", "formula": atom("S", "a", "w"),
+             "rule": "modus_ponens", "from": ["transform-at-w", "open-witness"]},
+            {"id": "package-exists-s", "formula": exists_s_a,
+             "rule": "exists_intro", "individual": "w", "from": ["derive-s"]},
+            {"id": "close-witness", "formula": exists_s_a,
+             "rule": "exists_elim", "discharge": "w-for-a",
+             "from": ["select-a", "package-exists-s"]},
+            {"id": "generalize-a", "formula": conclusion,
+             "rule": "forall_intro", "individual": "a", "variable": "x",
+             "from": ["close-witness"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Generalizing a while the witness branch R(a,w) remains open is
+        # invalid: the arbitrary individual occurs freely in that assumption.
+        invalid = [dict(step) for step in steps[:7]]
+        invalid.append({
+            "id": "premature-generalization",
+            "formula": {"forall": {"var": "x", "formula": atom("S", "x", "w")}},
+            "rule": "forall_intro",
+            "individual": "a",
+            "variable": "x",
+            "from": ["derive-s"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": invalid})
+        self.assertFalse(passed, "forall_intro generalized an individual still present in an open existential branch")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
