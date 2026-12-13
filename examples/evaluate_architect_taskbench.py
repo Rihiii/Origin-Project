@@ -15,15 +15,25 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
+def _reject_duplicate_json_keys(pairs):
+    """Reject ambiguous JSON objects instead of silently keeping the last value."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key!r}")
+        result[key] = value
+    return result
+
+
 def _load_jsonl(path: str | Path) -> list[dict]:
     rows = []
     with Path(path).open("r", encoding="utf-8") as handle:
         for number, line in enumerate(handle, 1):
             if line.strip():
                 try:
-                    rows.append(json.loads(line))
-                except json.JSONDecodeError as error:
-                    raise ValueError(f"{path}:{number}: invalid JSON") from error
+                    rows.append(json.loads(line, object_pairs_hook=_reject_duplicate_json_keys))
+                except (json.JSONDecodeError, ValueError) as error:
+                    raise ValueError(f"{path}:{number}: invalid JSON ({error})") from error
     return rows
 
 
