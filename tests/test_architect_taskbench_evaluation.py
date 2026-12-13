@@ -4360,5 +4360,123 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "equality substitution reused a reserved alpha identifier")
         self.assertIn("equality_elim", reason)
 
+
+    def test_three_nested_existential_witnesses_skip_three_reserved_alpha_names_and_prevent_reuse(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "x", "formula": atom("Q", "x")}}
+        exists_u = {"exists": {"var": "x", "formula": atom("U", "x")}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        source = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "forall": {"var": "_origin_alpha_1", "formula": {
+                "forall": {"var": "_origin_alpha_2", "formula": {
+                    "forall": {"var": "w3", "formula": atom("R", "a", "w3")}
+                }}
+            }}
+        }}}
+        rewritten = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "forall": {"var": "_origin_alpha_1", "formula": {
+                "forall": {"var": "_origin_alpha_2", "formula": {
+                    "forall": {"var": "_origin_alpha_3", "formula": atom("R", "w3", "_origin_alpha_3")}
+                }}
+            }}
+        }}}
+        after0 = {"forall": {"var": "_origin_alpha_1", "formula": {
+            "forall": {"var": "_origin_alpha_2", "formula": {
+                "forall": {"var": "_origin_alpha_3", "formula": atom("R", "w3", "_origin_alpha_3")}
+            }}
+        }}}
+        after1 = {"forall": {"var": "_origin_alpha_2", "formula": {
+            "forall": {"var": "_origin_alpha_3", "formula": atom("R", "w3", "_origin_alpha_3")}
+        }}}
+        after2 = {"forall": {"var": "_origin_alpha_3",
+            "formula": atom("R", "w3", "_origin_alpha_3")}}
+        instance = atom("R", "w3", "c")
+        generalized = {"forall": {"var": "y", "formula": atom("R", "w3", "y")}}
+        conclusion = {"exists": {"var": "z", "formula": {
+            "forall": {"var": "y", "formula": atom("R", "z", "y")}
+        }}}
+        expected = {
+            "domain": ["a", "c"],
+            "predicates": {"P": ["a"], "Q": ["a"], "U": ["a"]},
+            "relations": {"R": [["a", "c"]]},
+            "premises": [exists_p, exists_q, exists_u, universal_equality, source],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "exists-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "exists-u", "formula": exists_u, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "equality", "formula": universal_equality, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "relation", "formula": source, "rule": "premise",
+             "premise_index": 4, "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"), "rule": "exists_assumption",
+             "witness": "w1", "scope": "scope-w1", "from": ["exists-p"]},
+            {"id": "open-w2", "formula": atom("Q", "w2"), "rule": "exists_assumption",
+             "witness": "w2", "scope": "scope-w2", "from": ["exists-q"]},
+            {"id": "open-w3", "formula": atom("U", "w3"), "rule": "exists_assumption",
+             "witness": "w3", "scope": "scope-w3", "from": ["exists-u"]},
+            {"id": "eq-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["a", "v"]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["equality"]},
+            {"id": "a-equals-w3", "formula": {"equals": ["a", "w3"]},
+             "rule": "forall_elim", "individual": "w3", "from": ["eq-first"]},
+            {"id": "rewrite", "formula": rewritten, "rule": "equality_elim",
+             "from": ["a-equals-w3", "relation"]},
+            {"id": "instantiate-alpha0", "formula": after0, "rule": "forall_elim",
+             "individual": "c", "from": ["rewrite"]},
+            {"id": "instantiate-alpha1", "formula": after1, "rule": "forall_elim",
+             "individual": "c", "from": ["instantiate-alpha0"]},
+            {"id": "instantiate-alpha2", "formula": after2, "rule": "forall_elim",
+             "individual": "c", "from": ["instantiate-alpha1"]},
+            {"id": "instantiate-alpha3", "formula": instance, "rule": "forall_elim",
+             "individual": "c", "from": ["instantiate-alpha2"]},
+            {"id": "generalize", "formula": generalized, "rule": "forall_intro",
+             "individual": "c", "variable": "y", "from": ["instantiate-alpha3"]},
+            {"id": "repack", "formula": conclusion, "rule": "exists_intro",
+             "individual": "w3", "from": ["generalize"]},
+            {"id": "close-w3", "formula": conclusion, "rule": "exists_elim",
+             "discharge": "scope-w3", "from": ["exists-u", "repack"]},
+            {"id": "close-w2", "formula": conclusion, "rule": "exists_elim",
+             "discharge": "scope-w2", "from": ["exists-q", "close-w3"]},
+            {"id": "close-w1", "formula": conclusion, "rule": "exists_elim",
+             "discharge": "scope-w1", "from": ["exists-p", "close-w2"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The alpha allocator must skip all three reserved names.
+        wrong_alpha = {"steps": [dict(step) for step in steps]}
+        wrong_alpha["steps"][10]["formula"] = {"forall": {"var": "_origin_alpha_0",
+            "formula": {"forall": {"var": "_origin_alpha_1",
+                "formula": {"forall": {"var": "_origin_alpha_2",
+                    "formula": {"forall": {"var": "_origin_alpha_2",
+                        "formula": atom("R", "w3", "_origin_alpha_2")}}
+                }}
+            }}
+        }}
+        passed, reason = _verify_predicate_proof(expected, wrong_alpha)
+        self.assertFalse(passed, "alpha-renaming reused an already reserved binder name")
+        self.assertIn("equality_elim", reason)
+
+        # Once w3 has been discharged, it remains unavailable as a fresh witness.
+        reused = {"steps": [dict(step) for step in steps]}
+        reused["steps"].insert(18, {
+            "id": "reuse-closed-w3", "formula": atom("U", "w3"),
+            "rule": "exists_assumption", "witness": "w3",
+            "scope": "scope-w3-again", "from": ["exists-u"],
+        })
+        passed, reason = _verify_predicate_proof(expected, reused)
+        self.assertFalse(passed, "a discharged existential witness was reused")
+        self.assertIn("exists_assumption", reason)
+
 if __name__ == "__main__":
     unittest.main()
