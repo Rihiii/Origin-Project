@@ -549,7 +549,7 @@ def _predicate_generalize(formula, individual, variable, bound=None):
         return {operator: {
             **value,
             "var": binder,
-            "formula": _predicate_generalize(body, individual, variable),
+            "formula": _predicate_generalize(body, individual, variable, bound | {binder}),
         }}
     raise ValueError("unsupported predicate proof operator")
 
