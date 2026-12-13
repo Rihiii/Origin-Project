@@ -3016,3 +3016,41 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("duplicate or unavailable earlier steps", reason)
+
+
+    def test_predicate_proof_rejects_blank_step_identifier(self):
+        expected, steps, _, _, _ = self._nested_problem()
+        steps.append({
+            "id": "   ", "formula": expected["conclusion"],
+            "rule": "premise", "premise_index": 0, "from": [],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("requires a non-empty id", reason)
+
+    def test_predicate_proof_accepts_exactly_128_steps(self):
+        equality = {"equals": ["a", "a"]}
+        expected = {
+            "domain": ["a", "b"], "predicates": {},
+            "premises": [{"equals": ["a", "b"]}],
+            "conclusion": equality,
+        }
+        steps = [
+            {"id": f"identity-{index}", "formula": equality,
+             "rule": "equality_intro", "term": "a", "from": []}
+            for index in range(128)
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_predicate_proof_rejects_129_steps(self):
+        expected = {
+            "domain": ["a"], "predicates": {},
+            "premises": [{"equals": ["a", "a"]}],
+            "conclusion": {"equals": ["a", "a"]},
+        }
+        passed, reason = _verify_predicate_proof(
+            expected, {"steps": [{} for _ in range(129)]}
+        )
+        self.assertFalse(passed)
+        self.assertIn("128-step limit", reason)
