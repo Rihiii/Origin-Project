@@ -34,3 +34,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: success; 193 tests passed in 16.088 seconds.
 - Taskbench reference sanity: 19 scored / 19 passed / 0 failed; 2 non-machine-verifiable.
 - This exhaustive result is restricted to the two-individual, four-place-relation formula family; it is not a completeness proof for first-order logic.
+
+
+## Four-level quantifier-order countermodel — workflow run #341
+- Added a concrete two-element finite interpretation for forall x exists y forall z exists w S(x,y,z,w).
+- Defined S(x,y,z,w) to hold when x=y and w=a; the original alternating formula is true, while the reordered exists y forall x forall z exists w formula is false.
+- This supplements the 65,536-model alpha-renaming sweep from run #340 with a concrete semantic counterexample to quantifier reordering.
+- Workflow run #341: https://github.com/Rihiii/Origin-Project/actions/runs/49149467137
+- Result: success; 194 tests passed.
+- Taskbench reference sanity: 19 scored / 19 passed / 0 failed; 2 non-machine-verifiable.
+- This countermodel illustrates one formula family and does not establish general proof-system completeness.
