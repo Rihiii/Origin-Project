@@ -224,3 +224,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **245 tests passed in 22.648s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。限定された証明トレース検証器の監査であり、一般一階論理の完全性を主張しない。
+
+## 重複選言の有限意味論・結合則監査 — CI #372
+- 有限領域2個体の全ての単項述語解釈を列挙し、`P or P` と `P` の冪等性を検証。
+- P/Qの全解釈を列挙し、選言の可換性を検証。
+- P/Q/Rの全解釈を列挙し、選言の結合則を検証。
+- Workflow #372: https://github.com/Rihiii/Origin-Project/actions/runs/49154613390
+- Code/test head: `af8b4a309e26af216e37182214f8324d76ac055e`。
+- 結果: **248 tests passed in 16.994s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。有限領域での意味評価テストであり、完全性・健全性の数学的証明ではない。
