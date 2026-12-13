@@ -548,7 +548,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # replaced free occurrence, without changing the inner binder's scope.
         nested_capture = {"forall": {"var": "z", "formula": {
             "exists": {"var": "y", "formula": {
-                "atom": {"predicate": "R", "args": ["A", "z", "y"]}
+                "atom": {"predicate": "R", "args": ["A", "y"]}
             }}
         }}}
         self.assertEqual(
