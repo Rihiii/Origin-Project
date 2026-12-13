@@ -4171,7 +4171,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # The witness may be used inside the branch, but cannot escape in
         # the discharged conclusion or be generalized as an eigenvariable.
         leaked = {"steps": [dict(step) for step in steps]}
-        leaked[-1]["formula"] = generalized
+        leaked["steps"][-1]["formula"] = generalized
         passed, reason = _verify_predicate_proof(expected, leaked)
         self.assertFalse(passed, "exists_elim allowed its temporary witness to leak")
         self.assertIn("exists_elim", reason)
