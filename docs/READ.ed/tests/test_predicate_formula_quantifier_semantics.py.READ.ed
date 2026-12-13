@@ -384,3 +384,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **283 tests passed in 15.415s**, failures 0, errors 0.
 - Taskbench reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**. This is fixed-reference consistency only, not model accuracy or intelligence.
 - `production_deployment_allowed=false`. These tests cover bounded proof-trace scope visibility; they do not establish unrestricted first-order logic completeness or soundness, inference-runtime readiness, or production readiness.
+
+
+## Nested discharge result lifetime — CI #397
+- Added a third nested-scope regression: the implication produced when the child scope closes remains scoped to its parent, rather than becoming globally available.
+- Closed the parent scope, then attempted to reuse the child-discharge result through equality elimination; the verifier correctly rejected the out-of-scope reference.
+- Workflow #397: https://github.com/Rihiii/Origin-Project/actions/runs/49158721337
+- Code/test head: `f88435bb4a47d69f7beefac0c259b3ee96379ade`.
+- Result: **284 tests passed in 12.363s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This validates bounded proof-trace scope lifetime only; it does not establish unrestricted first-order logic completeness or production readiness.
