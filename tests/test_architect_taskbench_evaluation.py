@@ -6110,5 +6110,99 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'equality_elim' derivation", reason)
 
 
+    def test_chained_equality_rewrites_preserve_fresh_names_under_shadowed_binders(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_replace_term,
+            _verify_predicate_proof,
+        )
+
+        atom = lambda predicate, *terms: {
+            "atom": {"predicate": predicate, "args": list(terms)}
+        }
+        # The alpha-like identifiers are genuine free terms inside the inner
+        # binder's scope. Both must remain free after the second rewrite.
+        source = {
+            "forall": {"var": "x", "formula": {
+                "and": [
+                    atom("P", "a", "_origin_alpha_0"),
+                    {"exists": {"var": "x", "formula":
+                        atom("R", "a", "x", "_origin_alpha_1")}},
+                ],
+            }},
+        }
+        after_first = _predicate_replace_term(source, "a", "b")
+        expected_after_first = {
+            "forall": {"var": "x", "formula": {
+                "and": [
+                    atom("P", "b", "_origin_alpha_0"),
+                    {"exists": {"var": "x", "formula":
+                        atom("R", "b", "x", "_origin_alpha_1")}},
+                ],
+            }},
+        }
+        self.assertEqual(after_first, expected_after_first)
+
+        # The second substitution b -> x collides with both shadowing binders.
+        # Fresh-name allocation must skip the two existing free identifiers
+        # and must not reuse the outer binder's generated name.
+        expected_after_second = {
+            "forall": {"var": "_origin_alpha_2", "formula": {
+                "and": [
+                    atom("P", "x", "_origin_alpha_0"),
+                    {"exists": {"var": "_origin_alpha_3", "formula":
+                        atom("R", "x", "_origin_alpha_3", "_origin_alpha_1")}},
+                ],
+            }},
+        }
+        after_second = _predicate_replace_term(after_first, "b", "x")
+        self.assertEqual(after_second, expected_after_second)
+
+        equality_ab = {"equals": ["a", "b"]}
+        equality_bx = {"equals": ["b", "x"]}
+        expected = {
+            "domain": ["a", "b", "x", "_origin_alpha_0", "_origin_alpha_1"],
+            "predicates": {},
+            "relations": {
+                "P": [["b", "_origin_alpha_0"], ["x", "_origin_alpha_0"]],
+                "R": [["b", "x", "_origin_alpha_1"],
+                      ["x", "_origin_alpha_3", "_origin_alpha_1"]],
+            },
+            "premises": [equality_ab, equality_bx, source],
+            "conclusion": expected_after_second,
+        }
+        proof = {"steps": [
+            {"id": "eq-ab", "formula": equality_ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "eq-bx", "formula": equality_bx, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "rewrite-ab", "formula": expected_after_first,
+             "rule": "equality_elim", "from": ["eq-ab", "source"]},
+            {"id": "rewrite-bx", "formula": expected_after_second,
+             "rule": "equality_elim", "from": ["eq-bx", "rewrite-ab"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        captured = {
+            "forall": {"var": "x", "formula": {
+                "and": [
+                    atom("P", "x", "_origin_alpha_0"),
+                    {"exists": {"var": "x", "formula":
+                        atom("R", "x", "x", "_origin_alpha_1")}},
+                ],
+            }},
+        }
+        invalid = {"steps": [dict(step) for step in proof["steps"]]}
+        invalid["steps"][-1] = {
+            "id": "rewrite-bx", "formula": captured,
+            "rule": "equality_elim", "from": ["eq-bx", "rewrite-ab"],
+        }
+        passed, reason = _verify_predicate_proof(expected, invalid)
+        self.assertFalse(passed, "chained equality rewrite accepted captured binders")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
