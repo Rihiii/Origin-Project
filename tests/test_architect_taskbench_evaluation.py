@@ -544,6 +544,22 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertEqual(_predicate_generalize({"not_equals": ["A", "B"]}, "A", "x"),
                          {"not_equals": ["x", "B"]})
 
+        # Generalization must not capture an existing nested binder.
+        nested_binder_collision = {"forall": {"var": "z", "formula": {
+            "exists": {"var": "x", "formula": {
+                "atom": {"predicate": "R", "args": ["A", "z", "x"]}
+            }}
+        }}}
+        with self.assertRaises(ValueError):
+            _predicate_generalize(nested_binder_collision, "A", "x")
+
+        # An eigen-individual shadowed by a quantifier is not generalized.
+        shadowed_eigen = {"forall": {"var": "A", "formula": {
+            "atom": {"predicate": "R", "args": ["A"]}
+        }}}
+        with self.assertRaises(ValueError):
+            _predicate_generalize(shadowed_eigen, "A", "x")
+
         parent = {"atom": {"predicate": "Parent", "args": ["A", "B"]}}
         ancestor = {"atom": {"predicate": "Ancestor", "args": ["A", "B"]}}
         parent_to_ancestor = {"implies": [parent, ancestor]}
