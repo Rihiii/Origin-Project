@@ -3995,5 +3995,68 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             )
             self.assertEqual(before, after, f"three-stage alpha reservation, mask {mask}")
 
+
+
+    def test_nested_shadowing_binders_are_renamed_without_rewriting_shadowed_source(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value, _predicate_replace_term,
+        )
+
+        # Both B binders would capture A→B, so each gets its own fresh name.
+        # The innermost A binder shadows the source term and must remain intact.
+        source = {"forall": {"var": "B", "formula": {
+            "exists": {"var": "B", "formula": {
+                "and": [
+                    {"atom": {"predicate": "R", "args": ["A", "B"]}},
+                    {"exists": {"var": "A", "formula": {
+                        "atom": {"predicate": "R", "args": ["A", "B"]}
+                    }}},
+                ]
+            }}
+        }}}
+        expected = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "exists": {"var": "_origin_alpha_1", "formula": {
+                "and": [
+                    {"atom": {"predicate": "R", "args": ["B", "_origin_alpha_1"]}},
+                    {"exists": {"var": "A", "formula": {
+                        "atom": {"predicate": "R", "args": ["A", "_origin_alpha_1"]}
+                    }}},
+                ]
+            }}
+        }}}
+
+        actual = _predicate_replace_term(source, "A", "B")
+        self.assertEqual(actual, expected)
+
+        # With A and free B denoting the same individual, substitution preserves
+        # truth for every binary relation extension on a two-element domain.
+        domain = ["a", "b"]
+        environment = {"A": "a", "B": "a"}
+        pairs = [[left, right] for left in domain for right in domain]
+        for mask in range(1 << len(pairs)):
+            extension = [pair for bit, pair in enumerate(pairs) if mask & (1 << bit)]
+            relations = {"R": extension}
+            before = _predicate_formula_value(
+                source, {}, domain, environment, relations, {"R": 2}
+            )
+            after = _predicate_formula_value(
+                expected, {}, domain, environment, relations, {"R": 2}
+            )
+            self.assertEqual(before, after, f"nested shadowing preservation, mask {mask}")
+
+        # A wrong result that rewrites the A occurrences beneath exists A
+        # changes the meaning and must not be accepted as the substitution.
+        captured_source = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "exists": {"var": "_origin_alpha_1", "formula": {
+                "and": [
+                    {"atom": {"predicate": "R", "args": ["B", "_origin_alpha_1"]}},
+                    {"exists": {"var": "A", "formula": {
+                        "atom": {"predicate": "R", "args": ["B", "_origin_alpha_1"]}
+                    }}},
+                ]
+            }}
+        }}}
+        self.assertNotEqual(captured_source, expected)
+
 if __name__ == "__main__":
     unittest.main()
