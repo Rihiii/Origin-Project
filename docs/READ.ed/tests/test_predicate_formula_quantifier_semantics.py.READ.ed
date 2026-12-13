@@ -21,3 +21,16 @@ This test module adds exhaustive finite-model checks for alpha-renaming across t
 
 ## Scope and limitations
 This is exhaustive only for the stated two-individual finite domain and formula family. It does not prove general first-order logic completeness, model capability, or natural-language reasoning quality. The Taskbench corpus remains synthetic draft material requiring human review. Automatic quality approval and production deployment remain disabled.
+
+
+## Four-level extension — workflow run #340
+- Added an alternating forall/exists/forall/exists formula over a four-place relation.
+- Exhausted all 65,536 interpretations of the four-place relation on a two-individual domain.
+- Compared semantic truth values after renaming all four bound variables.
+- Added a four-level shadowing case where binder names repeat at outer and inner levels.
+- Verified that the free variable z remains free and that changing it to z2 changes the alpha-normalized key.
+- Added a negative alpha-equivalence check for a quantifier-order change.
+- Workflow run #340: https://github.com/Rihiii/Origin-Project/actions/runs/49149381256
+- Result: success; 193 tests passed in 16.088 seconds.
+- Taskbench reference sanity: 19 scored / 19 passed / 0 failed; 2 non-machine-verifiable.
+- This exhaustive result is restricted to the two-individual, four-place-relation formula family; it is not a completeness proof for first-order logic.
