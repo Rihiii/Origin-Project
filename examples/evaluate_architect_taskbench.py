@@ -352,8 +352,73 @@ def _predicate_entails(spec):
     return True
 
 
+def _predicate_all_names(formula):
+    """Collect every string token so generated alpha names cannot collide."""
+    names = set()
+    def visit(value):
+        if isinstance(value, str):
+            names.add(value)
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                visit(key)
+                visit(item)
+        elif isinstance(value, list):
+            for item in value:
+                visit(item)
+    visit(formula)
+    return names
+
+
+def _predicate_fresh_variable(formula):
+    """Choose a deterministic identifier absent from the complete formula."""
+    used = _predicate_all_names(formula)
+    index = 0
+    while f"_origin_alpha_{index}" in used:
+        index += 1
+    return f"_origin_alpha_{index}"
+
+
+def _predicate_rename_bound_variable(formula, old_name, new_name):
+    """Rename occurrences bound by one quantifier, stopping at shadowing binders."""
+    if not isinstance(formula, dict) or len(formula) != 1:
+        raise ValueError("invalid formula during alpha-renaming")
+    operator, value = next(iter(formula.items()))
+    if operator == "atom":
+        if not isinstance(value, dict) or not isinstance(value.get("args"), list):
+            raise ValueError("invalid atom during alpha-renaming")
+        return {"atom": {**value, "args": [
+            new_name if term == old_name else term for term in value["args"]
+        ]}}
+    if operator in ("equals", "not_equals"):
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError("invalid equality during alpha-renaming")
+        return {operator: [new_name if term == old_name else term for term in value]}
+    if operator == "false":
+        return {"false": value}
+    if operator == "not":
+        return {"not": _predicate_rename_bound_variable(value, old_name, new_name)}
+    if operator in ("and", "or", "implies"):
+        if not isinstance(value, list):
+            raise ValueError("invalid connective during alpha-renaming")
+        return {operator: [
+            _predicate_rename_bound_variable(item, old_name, new_name) for item in value
+        ]}
+    if operator in ("forall", "exists"):
+        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
+            raise ValueError("invalid quantifier during alpha-renaming")
+        if value["var"] == old_name:
+            return formula
+        return {operator: {
+            **value,
+            "formula": _predicate_rename_bound_variable(
+                value.get("formula"), old_name, new_name
+            ),
+        }}
+    raise ValueError("unsupported formula during alpha-renaming")
+
+
 def _predicate_replace_term(formula, old_term, new_term, bound=None):
-    """Capture-avoiding replacement of a free individual/term in a formula."""
+    """Capture-avoiding replacement; alpha-renames conflicting binders."""
     if bound is None:
         bound = set()
     if not isinstance(formula, dict) or len(formula) != 1:
@@ -380,6 +445,8 @@ def _predicate_replace_term(formula, old_term, new_term, bound=None):
     if operator == "not":
         return {"not": _predicate_replace_term(value, old_term, new_term, bound)}
     if operator in ("and", "or", "implies"):
+        if not isinstance(value, list):
+            raise ValueError("invalid connective during equality substitution")
         return {operator: [
             _predicate_replace_term(item, old_term, new_term, bound)
             for item in value
@@ -390,11 +457,15 @@ def _predicate_replace_term(formula, old_term, new_term, bound=None):
         variable = value["var"]
         if variable == old_term:
             return formula
+        body = value.get("formula")
         if variable == new_term:
-            raise ValueError("equality substitution would capture a bound variable")
+            fresh = _predicate_fresh_variable(formula)
+            body = _predicate_rename_bound_variable(body, variable, fresh)
+            variable = fresh
         return {operator: {
             **value,
-            "formula": _predicate_replace_term(value.get("formula"), old_term, new_term, bound | {variable}),
+            "var": variable,
+            "formula": _predicate_replace_term(body, old_term, new_term, bound | {variable}),
         }}
     raise ValueError("unsupported formula during equality substitution")
 
@@ -467,13 +538,16 @@ def _predicate_generalize(formula, individual, variable):
     if operator in ("forall", "exists"):
         if not isinstance(value, dict) or not isinstance(value.get("var"), str):
             raise ValueError(f"{operator} requires a variable")
-        if value["var"] == variable:
-            raise ValueError("generalization would capture a bound variable")
-        if value["var"] == individual:
-            raise ValueError("eigen-individual is shadowed by a bound variable")
+        binder = value["var"]
+        body = value.get("formula")
+        if binder in (variable, individual):
+            fresh = _predicate_fresh_variable(formula)
+            body = _predicate_rename_bound_variable(body, binder, fresh)
+            binder = fresh
         return {operator: {
             **value,
-            "formula": _predicate_generalize(value.get("formula"), individual, variable),
+            "var": binder,
+            "formula": _predicate_generalize(body, individual, variable),
         }}
     raise ValueError("unsupported predicate proof operator")
 
