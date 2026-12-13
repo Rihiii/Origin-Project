@@ -599,6 +599,20 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             }}},
         )
 
+        nested_generalization_shadowing = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "x", "formula": {
+                "atom": {"predicate": "R", "args": ["A", "x"]}
+            }}
+        }}}
+        self.assertEqual(
+            _predicate_generalize(nested_generalization_shadowing, "A", "x"),
+            {"forall": {"var": "_origin_alpha_0", "formula": {
+                "exists": {"var": "_origin_alpha_1", "formula": {
+                    "atom": {"predicate": "R", "args": ["x", "_origin_alpha_1"]}
+                }}
+            }}},
+        )
+
         # A binder named like the eigen-individual is alpha-renamed; its
         # bound occurrences stay bound and are not generalized.
         shadowed_eigen = {"forall": {"var": "A", "formula": {
