@@ -38,3 +38,5 @@
 ## 制約
 人間レビュー必須、自動品質承認なし、本番デプロイ不可。
 - Quantifier transformations preserve the predicate-logic false constant (`{\"false\":true}`) unchanged in forall_elim / exists_intro / forall_intro; the constant contains no terms to substitute or generalize.
+
+- forall_intro の一般化先変数名は、導出元の式だけでなく全前提と未解除仮定にも自由項として出現してはならない。等号置換→exists_intro の後、存在式内で束縛された変数名が元の等号前提に自由項として残っている場合の不正な一般化を拒否し、無関係な変数への一般化は許可する。
