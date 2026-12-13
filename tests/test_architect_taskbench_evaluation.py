@@ -3064,5 +3064,62 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'exists_elim' derivation", reason)
 
 
+    def test_equality_substitution_avoids_capturing_active_existential_witness(self):
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        outer_exists = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        quantified_relation = {"forall": {"var": "w", "formula": atom("R", "a", "w")}}
+        conclusion = {"exists": {"var": "x", "formula": atom("R", "x", "a")}}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"T": ["a"]},
+            "relations": {"R": [["a", "a"]]},
+            "premises": [outer_exists, universal_equality, quantified_relation],
+            "conclusion": conclusion,
+        }
+        proof = {"steps": [
+            {"id": "exists-premise", "formula": outer_exists, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "equality-premise", "formula": universal_equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "relation-premise", "formula": quantified_relation, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": atom("T", "w"), "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["exists-premise"]},
+            {"id": "eq-first", "formula": {"forall": {"var": "v", "formula": {
+                "equals": ["a", "v"]
+            }}}, "rule": "forall_elim", "individual": "a", "from": ["equality-premise"]},
+            {"id": "a-equals-w", "formula": {"equals": ["a", "w"]},
+             "rule": "forall_elim", "individual": "w", "from": ["eq-first"]},
+            {"id": "safe-substitution", "formula": {"forall": {
+                "var": "_origin_alpha_0", "formula": atom("R", "w", "_origin_alpha_0")
+            }}, "rule": "equality_elim", "from": ["a-equals-w", "relation-premise"]},
+            {"id": "instantiate", "formula": atom("R", "w", "a"), "rule": "forall_elim",
+             "individual": "a", "from": ["safe-substitution"]},
+            {"id": "repack", "formula": conclusion, "rule": "exists_intro",
+             "individual": "w", "from": ["instantiate"]},
+            {"id": "close-witness", "formula": conclusion, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-premise", "repack"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        captured = {"steps": [dict(step) for step in proof["steps"]]}
+        captured["steps"][6]["formula"] = {"forall": {
+            "var": "w", "formula": atom("R", "w", "w")
+        }}
+        passed, reason = _verify_predicate_proof(expected, captured)
+        self.assertFalse(passed, "equality substitution captured the active existential witness")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+        witness_leak = {"steps": [dict(step) for step in proof["steps"]]}
+        witness_leak["steps"][-1]["formula"] = atom("R", "w", "a")
+        passed, reason = _verify_predicate_proof(expected, witness_leak)
+        self.assertFalse(passed, "the active existential witness escaped in the final conclusion")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
