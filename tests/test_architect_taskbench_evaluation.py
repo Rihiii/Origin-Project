@@ -2664,6 +2664,33 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 
 
+    def test_nested_existential_witness_cannot_reuse_active_outer_witness(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        outer_exists = {"exists": {"var": "x", "formula": atom("P", "a")}}
+        inner_exists = {"exists": {"var": "y", "formula": atom("Q", "a")}}
+        expected = {
+            "domain": ["a"], "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [outer_exists, inner_exists], "conclusion": atom("P", "a"),
+        }
+        proof = {"steps": [
+            {"id": "outer-premise", "formula": outer_exists, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "outer-witness", "formula": atom("P", "a"),
+             "rule": "exists_assumption", "scope": "outer", "witness": "w",
+             "from": ["outer-premise"]},
+            {"id": "inner-premise", "formula": inner_exists, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "inner-witness", "formula": atom("Q", "a"),
+             "rule": "exists_assumption", "scope": "inner", "witness": "w",
+             "from": ["inner-premise"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed, "nested existential scopes reused an active witness constant")
+        self.assertIn("invalid predicate proof step", reason)
+
+
 
 if __name__ == "__main__":
     unittest.main()
