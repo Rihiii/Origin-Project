@@ -630,8 +630,10 @@ def _predicate_formula_key(formula):
                     or not value["predicate"].isidentifier()):
                 raise ValueError("atom requires exactly a valid predicate and args")
             args = value["args"]
-            if not isinstance(args, list) or not 1 <= len(args) <= 4:
-                raise ValueError("predicate atoms require 1 to 4 string terms")
+            if not isinstance(args, list) or not args:
+                raise ValueError("predicate atoms require a non-empty term list")
+            if any(not isinstance(term, str) for term in args):
+                raise ValueError("predicate atom terms must be strings")
             return {"atom": {
                 "predicate": value["predicate"],
                 "args": [term_key(term) for term in args],
