@@ -319,6 +319,9 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "declared or inferred arity"):
             validate_record(row, 1)
         row["verification"]["expected"]["relation_arities"]["R"] = 2
+        row["verification"]["expected"]["conclusion"] = {
+            "atom": {"predicate": "R", "args": ["a", "b"]}
+        }
         self.assertTrue(validate_record(row, 1)[2])
         row["verification"]["expected"]["premises"] = [
             {"atom": {"predicate": "Missing", "args": ["a", "b"]}}
