@@ -322,3 +322,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **271 tests passed in 17.982s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - production_deployment_allowed=false。有限モデルでの等号置換監査であり、一般一階論理の完全性・健全性を示すものではない。
+
+## 入れ子の等号置換を証明トレースで検証 — CI #387/#388
+- 全称量化子の内側に存在量化子がある式で、等号置換による自由変数捕獲を回避した結果を証明トレースで検証するテストを追加。
+- #387は2件失敗。テストfixtureが二項関係Rを旧形式の単項述語 `predicates` に登録していたため、検証器が「unary predicate requires exactly one argument」と正しく拒否した。証明器本体の欠陥ではなく、テスト側の関係宣言形式の誤り。
+- #388でfixtureを `relations` と `relation_arities` の宣言形式に修正し、捕獲回避を受理するケースと、捕獲された式を拒否するケースを再検証。
+- Workflow #387: https://github.com/Rihiii/Origin-Project/actions/runs/49156120558 — **273 tests, failures 2**。
+- Workflow #388: https://github.com/Rihiii/Origin-Project/actions/runs/49156349580
+- #388結果: **273 tests passed in 16.493s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。この限定的な証明トレース検査は一般一階論理の完全性・健全性を示すものではない。
