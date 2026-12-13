@@ -7998,5 +7998,65 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("outside the active assumption scopes", reason)
 
 
+    def test_exists_elim_accepts_alpha_renamed_branch_result_but_not_quantifier_swap(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {
+            "atom": {"predicate": relation, "args": list(terms)}
+        }
+        existential = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        target = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": atom("R", "x", "y")}
+        }}}
+        alpha_branch = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": atom("R", "a", "b")}
+        }}}
+        swapped = {"exists": {"var": "b", "formula": {
+            "forall": {"var": "a", "formula": atom("R", "a", "b")}
+        }}}
+
+        expected = {
+            "domain": ["A", "B"],
+            "predicates": {"P": ["A"]},
+            "relations": {"R": [
+                ["A", "A"], ["A", "B"], ["B", "A"], ["B", "B"],
+            ]},
+            "premises": [existential, target],
+            "conclusion": target,
+        }
+        valid = {"steps": [
+            {"id": "exists", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "open", "formula": atom("P", "w"), "rule": "exists_assumption",
+             "witness": "w", "scope": "witness", "from": ["exists"]},
+            {"id": "branch", "formula": alpha_branch, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "close", "formula": target, "rule": "exists_elim",
+             "discharge": "witness", "from": ["exists", "branch"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, valid)
+        self.assertTrue(passed, reason)
+
+        # Even if the swapped formula is itself a valid premise, it cannot
+        # replace forall-exists as the branch result of existential elimination.
+        swapped_expected = {
+            **expected,
+            "premises": [existential, swapped],
+        }
+        invalid = {"steps": [
+            {"id": "exists", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "open", "formula": atom("P", "w"), "rule": "exists_assumption",
+             "witness": "w", "scope": "witness", "from": ["exists"]},
+            {"id": "branch", "formula": swapped, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "close", "formula": target, "rule": "exists_elim",
+             "discharge": "witness", "from": ["exists", "branch"]},
+        ]}
+        passed, reason = _verify_predicate_proof(swapped_expected, invalid)
+        self.assertFalse(passed, "exists_elim accepted a branch with reversed quantifier order")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
