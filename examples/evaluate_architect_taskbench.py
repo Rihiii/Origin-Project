@@ -478,23 +478,26 @@ def _predicate_generalize(formula, individual, variable):
     raise ValueError("unsupported predicate proof operator")
 
 
-def _predicate_term_occurs(formula, term):
-    """Conservatively detect an eigen-individual anywhere in a premise."""
+def _predicate_term_occurs(formula, term, bound_variables=frozenset()):
+    """Detect free occurrences of an individual, ignoring shadowed bound variables."""
     if not isinstance(formula, dict) or len(formula) != 1:
         return False
     operator, value = next(iter(formula.items()))
     if operator == "atom":
-        return isinstance(value, dict) and term in value.get("args", [])
+        return (isinstance(value, dict) and term not in bound_variables
+                and term in value.get("args", []))
     if operator in ("equals", "not_equals"):
-        return isinstance(value, list) and term in value
+        return isinstance(value, list) and term not in bound_variables and term in value
     if operator == "not":
-        return _predicate_term_occurs(value, term)
-    if operator in ("and", "or"):
-        return isinstance(value, list) and any(_predicate_term_occurs(item, term) for item in value)
-    if operator == "implies":
-        return isinstance(value, list) and any(_predicate_term_occurs(item, term) for item in value)
+        return _predicate_term_occurs(value, term, bound_variables)
+    if operator in ("and", "or", "implies"):
+        return (isinstance(value, list)
+                and any(_predicate_term_occurs(item, term, bound_variables) for item in value))
     if operator in ("forall", "exists"):
-        return isinstance(value, dict) and _predicate_term_occurs(value.get("formula"), term)
+        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
+            return False
+        nested_bound = bound_variables | {value["var"]}
+        return _predicate_term_occurs(value.get("formula"), term, nested_bound)
     return False
 
 
