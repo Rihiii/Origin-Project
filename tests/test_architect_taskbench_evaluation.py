@@ -5584,7 +5584,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         }}}
         expected = {
             "domain": ["a", "c"],
-            "predicates": {"P": ["a"], "R": [["a", "c"]]},
+            "predicates": {"P": ["a"]},
+            "relations": {"R": [["a", "c"]]},
             "premises": [existential_p, universal_rule],
             "conclusion": nested_conclusion,
         }
