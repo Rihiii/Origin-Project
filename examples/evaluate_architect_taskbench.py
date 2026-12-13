@@ -602,7 +602,41 @@ def _predicate_term_occurs(formula, term, bound_variables=frozenset()):
 
 
 def _predicate_formula_key(formula):
-    return json.dumps(formula, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    """Return a structural key modulo alpha-renaming of bound variables.
+
+    Free individual names remain literal. Bound variables are represented by
+    their distance to the nearest matching quantifier, so shadowing is handled
+    without conflating distinct binding levels.
+    """
+    def normalize(node, binders):
+        if not isinstance(node, dict) or len(node) != 1:
+            return node
+        operator, value = next(iter(node.items()))
+
+        def term_key(term):
+            for distance, binder in enumerate(reversed(binders)):
+                if term == binder:
+                    return {"bound": distance}
+            return {"free": term}
+
+        if operator == "atom" and isinstance(value, dict):
+            return {"atom": {
+                **{key: item for key, item in value.items() if key != "args"},
+                "args": [term_key(term) for term in value.get("args", [])],
+            }}
+        if operator in ("equals", "not_equals") and isinstance(value, list):
+            return {operator: [term_key(term) for term in value]}
+        if operator in ("not",):
+            return {operator: normalize(value, binders)}
+        if operator in ("and", "or", "implies") and isinstance(value, list):
+            return {operator: [normalize(item, binders) for item in value]}
+        if operator in ("forall", "exists") and isinstance(value, dict):
+            binder = value.get("var")
+            return {operator: normalize(value.get("formula"), binders + [binder])}
+        return node
+
+    return json.dumps(normalize(formula, []), ensure_ascii=False,
+                      sort_keys=True, separators=(",", ":"))
 
 
 def _verify_predicate_proof(expected, observed):
