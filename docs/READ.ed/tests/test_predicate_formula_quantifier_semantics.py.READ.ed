@@ -127,3 +127,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **216 tests passed in 21.397s**, failures 0, errors 0.
 - Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
 - production_deployment_allowed=false。推論ランタイム接続・本番デプロイ・再学習・Origin-Chat統合は未実施。
+
+
+## 双条件規則とα同値な量化式の証明統合 — CI #359
+- `iff_elim` の入力側・出力側にある量化式について、束縛変数名だけが異なるα同値の式を受理する統合テストを追加。
+- `forall x exists y R(x,y)` と `exists y forall x R(x,y)` のように量化子順序が異なる式は、α同値ではないため `iff_elim` が拒否することを検証。
+- 初回 #357 は有限関係のテストfixtureが不完全で失敗。#358 でも関係名を単項述語と重複させたfixture不備が残ったため、関係拡張を正しいタプル形式に修正。証明器本体の不具合ではなく、テストデータ定義の問題として修正した。
+- Workflow #359: https://github.com/Rihiii/Origin-Project/actions/runs/49152103385
+- 結果: **221 tests passed in 21.868s**, failures 0, errors 0。
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
