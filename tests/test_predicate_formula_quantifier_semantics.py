@@ -1822,3 +1822,45 @@ class BinaryRelationQuantifierLawAuditTests(unittest.TestCase):
                 self._value(existential_yx, relations),
                 msg=f"existential quantifier order mask={mask}",
             )
+
+
+class BinaryRelationQuantifierAlphaRenameAuditTests(unittest.TestCase):
+    DOMAIN = ["a", "b", "c"]
+
+    def _relation(self, left, right):
+        return {"atom": {"predicate": "R", "args": [left, right]}}
+
+    def _models(self, mask):
+        return {
+            "R": {
+                (self.DOMAIN[i], self.DOMAIN[j])
+                for i in range(3)
+                for j in range(3)
+                if mask & (1 << (i * 3 + j))
+            }
+        }
+
+    def _value(self, formula, relations):
+        return _predicate_formula_value(
+            formula, {}, self.DOMAIN, {}, relations, {"R": 2}
+        )
+
+    def test_universal_bound_variable_alpha_rename_preserves_all_512_models(self):
+        original = {"forall": {"var": "x", "formula": self._relation("x", "a")}}
+        renamed = {"forall": {"var": "z", "formula": self._relation("z", "a")}}
+        for mask in range(1 << 9):
+            self.assertEqual(
+                self._value(original, self._models(mask)),
+                self._value(renamed, self._models(mask)),
+                msg=f"universal alpha-renaming mask={mask}",
+            )
+
+    def test_existential_bound_variable_alpha_rename_preserves_all_512_models(self):
+        original = {"exists": {"var": "x", "formula": self._relation("a", "x")}}
+        renamed = {"exists": {"var": "z", "formula": self._relation("a", "z")}}
+        for mask in range(1 << 9):
+            self.assertEqual(
+                self._value(original, self._models(mask)),
+                self._value(renamed, self._models(mask)),
+                msg=f"existential alpha-renaming mask={mask}",
+            )
