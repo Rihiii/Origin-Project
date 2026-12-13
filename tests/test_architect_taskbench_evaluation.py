@@ -5640,5 +5640,41 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "nested existential elimination allowed the outer witness to escape")
         self.assertIn("invalid 'exists_elim' derivation", reason)
 
+    def test_formula_key_recognizes_alpha_equivalence_and_preserves_free_variables(self):
+        from examples.evaluate_architect_taskbench import _predicate_formula_key
+
+        def atom(*terms):
+            return {"atom": {"predicate": "R", "args": list(terms)}}
+
+        left = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": atom("x", "y")}
+        }}}
+        renamed = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": atom("a", "b")}
+        }}}
+        self.assertEqual(_predicate_formula_key(left), _predicate_formula_key(renamed))
+
+        # A same-named inner binder shadows the outer binder at both occurrences.
+        shadowed_left = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "x", "formula": atom("x", "x")}
+        }}}
+        shadowed_right = {"forall": {"var": "z", "formula": {
+            "exists": {"var": "y", "formula": atom("y", "y")}
+        }}}
+        self.assertEqual(_predicate_formula_key(shadowed_left),
+                         _predicate_formula_key(shadowed_right))
+
+        # Swapping the binding levels changes meaning and must remain distinct.
+        swapped = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": atom("b", "a")}
+        }}}
+        self.assertNotEqual(_predicate_formula_key(left), _predicate_formula_key(swapped))
+
+        # Free individual names are not alpha-renamed.
+        free_z = {"forall": {"var": "x", "formula": atom("x", "z")}}
+        free_q = {"forall": {"var": "y", "formula": atom("y", "q")}}
+        self.assertNotEqual(_predicate_formula_key(free_z), _predicate_formula_key(free_q))
+
+
 if __name__ == "__main__":
     unittest.main()
