@@ -6524,14 +6524,14 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         inner_exists = disjunction[1]["exists"]
         self.assertEqual(
             inner_exists["formula"]["atom"]["args"],
-            [existential["var"], "A", "y"],
+            [existential["var"], "z", "y"],
         )
 
         expected = {"forall": {"var": "u", "formula": {
             "exists": {"var": "v", "formula": {
                 "or": [
                     {"not": {"and": [atom("P", "z"), atom("Q", "u")]}},
-                    {"exists": {"var": "w", "formula": atom("R", "v", "A", "w")}},
+                    {"exists": {"var": "w", "formula": atom("R", "v", "z", "w")}},
                 ]
             }}
         }}}
