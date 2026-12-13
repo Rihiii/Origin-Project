@@ -1,1 +1,3 @@
-Regression tests cover quantified inverse-relation proofs, relation inclusion combined with scoped equality substitution, nested assumption discharge, existential witness elimination across relation composition, rejection of witness leakage, and rejection of witness reuse after scope closure.
+# READ.ed — test_architect_taskbench_evaluation.py
+
+Regression tests verify that equality substitution alpha-renames conflicting nested forall/exists binders, preserves shadowing and unrelated bound variables, and still substitutes the intended free term. Generalization tests verify that colliding target-variable and eigen-individual binders are alpha-renamed without turning their bound occurrences into free occurrences. Existing finite predicate, relation, witness-scope, and proof-trace regressions remain covered.
