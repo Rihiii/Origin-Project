@@ -4133,9 +4133,9 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             "forall": {"var": "y", "formula": atom("R", "z", "y")}
         }}}
         expected = {
-            "domain": ["a", "c", "w"],
-            "predicates": {"P": ["w"]},
-            "relations": {"R": [["w", "a"], ["w", "c"]]},
+            "domain": ["a", "c"],
+            "predicates": {"P": ["a"]},
+            "relations": {"R": [["a", "a"], ["a", "c"]]},
             "premises": [existential, universal_equality, quantified_relation],
             "conclusion": conclusion,
         }
