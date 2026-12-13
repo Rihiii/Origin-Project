@@ -6658,6 +6658,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 
 
+
     def test_nested_existential_equality_rewrite_discharges_inner_then_outer_without_leaks(self):
         from examples.evaluate_architect_taskbench import _verify_predicate_proof
 
@@ -6696,10 +6697,12 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
              "rule": "forall_elim", "individual": "w2", "from": ["eq-first"]},
             {"id": "rewrite-inner-q", "formula": q("w1"),
              "rule": "equality_elim", "from": ["w1-equals-w2", "inner-witness"]},
-            {"id": "close-inner", "formula": exists_q, "rule": "exists_elim",
+            {"id": "close-inner", "formula": q("w1"), "rule": "exists_elim",
              "discharge": "inner-w", "from": ["exists-q", "rewrite-inner-q"]},
+            {"id": "repack-after-inner", "formula": exists_q,
+             "rule": "exists_intro", "individual": "w1", "from": ["close-inner"]},
             {"id": "close-outer", "formula": exists_q, "rule": "exists_elim",
-             "discharge": "outer-w", "from": ["exists-p", "close-inner"]},
+             "discharge": "outer-w", "from": ["exists-p", "repack-after-inner"]},
         ]
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
@@ -6731,11 +6734,14 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "outer exists_elim leaked its witness")
         self.assertIn("invalid 'exists_elim'", reason)
 
-        # Closing the outer scope before the inner scope must remain forbidden.
-        wrong_order = {"steps": [*steps[:8], {
-            "id": "close-outer-first", "formula": exists_q, "rule": "exists_elim",
-            "discharge": "outer-w", "from": ["exists-p", "rewrite-inner-q"],
-        }]}
+        # The outer scope cannot close while the inner witness scope is active.
+        wrong_order = {"steps": [
+            *steps[:8],
+            {"id": "repack-before-inner", "formula": exists_q,
+             "rule": "exists_intro", "individual": "w1", "from": ["rewrite-inner-q"]},
+            {"id": "close-outer-first", "formula": exists_q, "rule": "exists_elim",
+             "discharge": "outer-w", "from": ["exists-p", "repack-before-inner"]},
+        ]}
         passed, reason = _verify_predicate_proof(expected, wrong_order)
         self.assertFalse(passed, "outer existential scope closed before nested inner scope")
         self.assertIn("invalid 'exists_elim'", reason)
