@@ -7400,10 +7400,10 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
         # The outer reductio cannot close while the witness opened between
         # the two reductio scopes remains active.
-        premature_outer = [dict(step) for step in steps[:19]]
+        premature_outer = [dict(step) for step in steps[:18]]
         premature_outer.extend([
             {"id": "premature-outer-contradiction", "formula": {"false": True},
-             "rule": "contradiction", "from": ["close-w2", "assume-not-result"]},
+             "rule": "contradiction", "from": ["package-result", "assume-not-result"]},
             {"id": "premature-outer-close", "formula": result,
              "rule": "proof_by_contradiction", "discharge": "outer-reductio",
              "from": ["premature-outer-contradiction"]},
