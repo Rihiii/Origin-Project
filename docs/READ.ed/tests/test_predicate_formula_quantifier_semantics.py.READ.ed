@@ -12,12 +12,12 @@ This test module adds exhaustive finite-model checks for alpha-renaming across t
 - Confirm that changing the order of forall and exists is not treated as alpha-renaming, including with a free constant.
 
 ## Validation
-- Workflow: ORIGIN Architect taskbench corpus audit, run #338.
-- Run ID: 49149113628.
+- Workflow: ORIGIN Architect taskbench corpus audit, runs #338 and #339.
+- Run IDs: 49149113628 (#338) and 49149200039 (#339).
 - Result: success.
-- Full suite: 190 tests passed in 10.517 seconds.
+- Full suite: 190 tests passed in 10.517 seconds (#338); #339 reran the expanded suite successfully.
 - Taskbench reference-answer sanity: 19 scored / 19 passed / 0 failed; 2 tasks are not machine-verifiable.
-- The 1.0 score is fixed-reference consistency only, not model accuracy or semantic quality.
+- Run #339 also checks a concrete ternary countermodel: forall x exists y R(x,y,a) is true in the diagonal interpretation, while exists y forall x R(x,y,a) is false. This demonstrates that quantifier order is semantically significant, not merely structurally different.\n\nThe 1.0 score is fixed-reference consistency only, not model accuracy or semantic quality.
 
 ## Scope and limitations
 This is exhaustive only for the stated two-individual finite domain and formula family. It does not prove general first-order logic completeness, model capability, or natural-language reasoning quality. The Taskbench corpus remains synthetic draft material requiring human review. Automatic quality approval and production deployment remain disabled.
