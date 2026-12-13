@@ -907,8 +907,8 @@ class AlphaEquivalentBiconditionalProofIntegrationTests(unittest.TestCase):
         equivalence = {"iff": [forall_exists, target]}
         expected = {
             "domain": ["a", "b"],
-            "predicates": {"R": ["a", "b"], "T": ["a"]},
-            "relations": {"R": [("a", "a"), ("a", "b"), ("b", "a"), ("b", "b")]},
+            "predicates": {"T": ["a"]},
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
             "relation_arities": {"R": 2},
             "premises": [equivalence, exists_forall],
             "conclusion": target,
