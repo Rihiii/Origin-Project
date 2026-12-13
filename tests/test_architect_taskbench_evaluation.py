@@ -6709,11 +6709,11 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
         # The inner witness cannot be used after its own scope has closed.
         inner_leak = {"steps": [*steps, {
-            "id": "use-inner-after-close", "formula": q("w2"),
-            "rule": "equality_elim", "from": ["w1-equals-w2", "inner-witness"],
+            "id": "repack-from-closed-inner-line", "formula": exists_q,
+            "rule": "exists_intro", "individual": "w1", "from": ["rewrite-inner-q"],
         }]}
         passed, reason = _verify_predicate_proof(expected, inner_leak)
-        self.assertFalse(passed, "inner witness-dependent source remained available after discharge")
+        self.assertFalse(passed, "a line derived inside the closed inner scope remained reusable")
         self.assertIn("outside the active assumption scopes", reason)
 
         # A branch result containing w2 is not a valid inner exists_elim result.
