@@ -1579,9 +1579,6 @@ class TernaryDomainBinaryRelationSemanticAuditTests(unittest.TestCase):
 
     def _interpretation(self, mask):
         return {
-            ("R", tuple(self.DOMAIN[i] for i in range(2)))
-            for _ in ()
-        } if False else {
             "R": {
                 (self.DOMAIN[i], self.DOMAIN[j])
                 for i in range(3)
