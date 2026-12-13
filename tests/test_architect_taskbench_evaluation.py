@@ -6830,10 +6830,13 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
         # The middle scope cannot close while the innermost scope is active.
         wrong_order = {"steps": [
-            *steps[:12],
+            *steps[:10],
+            {"id": "package-r-before-inner-close", "formula": exists_r,
+             "rule": "exists_intro", "individual": "w1",
+             "from": ["rewrite-r-to-w1"]},
             {"id": "close-w2-too-early", "formula": exists_r,
              "rule": "exists_elim", "discharge": "scope-w2",
-             "from": ["exists-q", "package-r"]},
+             "from": ["exists-q", "package-r-before-inner-close"]},
         ]}
         passed, reason = _verify_predicate_proof(expected, wrong_order)
         self.assertFalse(passed, "middle existential scope closed before inner scope")
