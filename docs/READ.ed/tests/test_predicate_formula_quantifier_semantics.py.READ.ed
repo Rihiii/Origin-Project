@@ -424,3 +424,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **288 tests passed in 16.930s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. These tests cover bounded assumption-scope visibility and sibling isolation only; they do not establish unrestricted first-order logic completeness, inference-runtime readiness, or production readiness.
+
+
+## Sibling discharge result lifetime — CI #401
+- Added a positive trace confirming a sibling-scope implication-discharge result remains available in its still-active parent scope.
+- Added a negative trace confirming that the same result cannot be reused after the parent scope is closed.
+- Workflow #401: https://github.com/Rihiii/Origin-Project/actions/runs/49159401687
+- Code/test head: `6ad6330d6285641680b7983977019cbed32cc542`.
+- Result: **290 tests passed in 16.778s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. These checks validate bounded proof-line visibility and lifetime only; they do not establish unrestricted first-order logic completeness or production readiness.
