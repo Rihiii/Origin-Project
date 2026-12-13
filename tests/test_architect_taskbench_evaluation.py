@@ -2563,5 +2563,54 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                         f"generalization alpha-renaming mismatch R={rmask}, S={smask}, T={tmask}",
                     )
 
+
+    def test_forall_intro_rejects_capture_of_free_variable_from_equality_premise(self):
+        def atom(name, *terms):
+            return {"atom": {"predicate": name, "args": list(terms)}}
+
+        equality = {"equals": ["a", "b"]}
+        premise_atom = atom("P", "a")
+        substituted_atom = atom("P", "b")
+        existential = {"exists": {"var": "b", "formula": atom("P", "b")}}
+        unsafe_universal = {"forall": {"var": "b", "formula": existential}}
+        safe_universal = {"forall": {"var": "z", "formula": existential}}
+
+        # Equality substitution introduces the free term b. exists_intro
+        # binds b in the resulting existential, but b is still free in the
+        # equality premise. forall_intro must not use b as its new binder.
+        unsafe_expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {"P": ["a"]},
+            "premises": [equality, premise_atom],
+            "conclusion": unsafe_universal,
+        }
+        unsafe_proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "pa", "formula": premise_atom, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "pb", "formula": substituted_atom, "rule": "equality_elim",
+             "from": ["eq", "pa"]},
+            {"id": "ex", "formula": existential, "rule": "exists_intro",
+             "individual": "b", "from": ["pb"]},
+            {"id": "bad-all", "formula": unsafe_universal, "rule": "forall_intro",
+             "individual": "c", "variable": "b", "from": ["ex"]},
+        ]}
+        passed, reason = _verify_predicate_proof(unsafe_expected, unsafe_proof)
+        self.assertFalse(passed, "forall_intro captured b even though b is free in a premise")
+        self.assertIn("forall_intro", reason)
+
+        # Generalizing over an unrelated variable remains valid. This guards
+        # against over-rejecting existential formulas whose own binder is b.
+        safe_expected = {**unsafe_expected, "conclusion": safe_universal}
+        safe_proof = {**unsafe_proof, "steps": [
+            *unsafe_proof["steps"][:4],
+            {"id": "safe-all", "formula": safe_universal, "rule": "forall_intro",
+             "individual": "c", "variable": "z", "from": ["ex"]},
+        ]}
+        passed, reason = _verify_predicate_proof(safe_expected, safe_proof)
+        self.assertTrue(passed, reason)
+
+
 if __name__ == "__main__":
     unittest.main()
