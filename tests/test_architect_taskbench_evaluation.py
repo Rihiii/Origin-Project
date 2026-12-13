@@ -2463,8 +2463,6 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                     )
 
 
-if __name__ == "__main__":
-    unittest.main()
     def test_quantifier_transformations_preserve_false_constant(self):
         false_formula = {"false": True}
         universal_false = {"forall": {"var": "x", "formula": false_formula}}
@@ -2509,3 +2507,6 @@ if __name__ == "__main__":
             }
             valid, reason = _verify_predicate_proof(expected, proof)
             self.assertTrue(valid, f"{task_id}: {reason}")
+
+if __name__ == "__main__":
+    unittest.main()
