@@ -1303,3 +1303,35 @@ class NestedExistentialThreeWayDisjunctionCompositionTests(unittest.TestCase):
         derive_q["from"] = ["p-inst", "assume-p"]
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+    def test_three_way_merge_rejects_wrong_first_inner_branch_conclusion(self):
+        expected, proof = self._fixture()
+        close_p = next(step for step in proof["steps"] if step["id"] == "close-p")
+        close_p["formula"] = {
+            "implies": [
+                {"atom": {"predicate": "P", "args": ["inner_w"]}},
+                {"atom": {"predicate": "U", "args": ["inner_w"]}},
+            ]
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_three_way_merge_rejects_wrong_outer_right_branch_conclusion(self):
+        expected, proof = self._fixture()
+        close_u = next(step for step in proof["steps"] if step["id"] == "close-u")
+        close_u["formula"] = {
+            "implies": [
+                {"atom": {"predicate": "U", "args": ["inner_w"]}},
+                {"atom": {"predicate": "Q", "args": ["inner_w"]}},
+            ]
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_three_way_merge_rejects_discharge_of_already_closed_inner_branch(self):
+        expected, proof = self._fixture()
+        close_u = next(step for step in proof["steps"] if step["id"] == "close-u")
+        close_u["discharge"] = "q-branch"
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
