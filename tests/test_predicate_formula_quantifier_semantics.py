@@ -393,6 +393,40 @@ class EqualityEliminationProofIntegrationTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("invalid 'equality_elim' derivation", reason)
 
+    def test_equality_elimination_renames_repeated_shadowing_binders_in_proof_trace(self):
+        equality = {"equals": ["a", "b"]}
+        source = {"forall": {"var": "b", "formula": {
+            "exists": {"var": "b", "formula": {
+                "atom": {"predicate": "R", "args": ["a", "b"]}
+            }}
+        }}}
+        rewritten = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "exists": {"var": "_origin_alpha_1", "formula": {
+                "atom": {
+                    "predicate": "R",
+                    "args": ["b", "_origin_alpha_1"],
+                }
+            }}
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
+            "relation_arities": {"R": 2},
+            "premises": [equality, source],
+            "conclusion": rewritten,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": rewritten, "rule": "equality_elim",
+             "from": ["eq", "source"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
     def test_equality_elimination_does_not_rewrite_shadowed_source_variable(self):
         source = {"forall": {"var": "a", "formula": {
             "and": [
