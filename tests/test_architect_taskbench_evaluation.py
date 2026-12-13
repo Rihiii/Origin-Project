@@ -5383,5 +5383,98 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, leaked)
         self.assertFalse(passed, "temporary witness leaked into the final theorem")
 
+
+    def test_equality_symmetry_and_transitivity_are_branch_local_until_disjunction_remerge(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *terms: {
+            "atom": {"predicate": predicate, "args": list(terms)}
+        }
+        ab = {"equals": ["a", "b"]}
+        bc = {"equals": ["b", "c"]}
+        cases = {"or": [atom("X", "a"), atom("Y", "a")]}
+        x_to_rb = {"implies": [atom("X", "a"), atom("R", "b")]}
+        y_to_rc = {"implies": [atom("Y", "a"), atom("R", "c")]}
+        reflexive_a = {"equals": ["a", "a"]}
+        ba = {"equals": ["b", "a"]}
+        ac = {"equals": ["a", "c"]}
+        rb = atom("R", "b")
+        ra = atom("R", "a")
+        rc = atom("R", "c")
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {"X": ["a"], "Y": ["a"]},
+            "relations": {"R": [["c"]]},
+            "premises": [ab, bc, cases, x_to_rb, y_to_rc],
+            "conclusion": rc,
+        }
+        steps = [
+            {"id": "ab-premise", "formula": ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "bc-premise", "formula": bc, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "cases-premise", "formula": cases, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "x-to-rb-premise", "formula": x_to_rb, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "y-to-rc-premise", "formula": y_to_rc, "rule": "premise",
+             "premise_index": 4, "from": []},
+            {"id": "assume-x", "formula": atom("X", "a"), "rule": "assumption",
+             "scope": "x-branch", "from": []},
+            {"id": "derive-rb", "formula": rb, "rule": "modus_ponens",
+             "from": ["x-to-rb-premise", "assume-x"]},
+            {"id": "reflexive-a", "formula": reflexive_a, "rule": "equality_intro",
+             "term": "a", "from": []},
+            # From a=a and a=b, replace the first a with b to obtain b=a.
+            {"id": "derive-symmetry", "formula": ba, "rule": "equality_elim",
+             "from": ["ab-premise", "reflexive-a"]},
+            # Replace b by c in a=b, using b=c, to obtain a=c.
+            {"id": "derive-transitivity", "formula": ac, "rule": "equality_elim",
+             "from": ["bc-premise", "ab-premise"]},
+            # Apply symmetry, then transitivity, to the relation fact.
+            {"id": "rewrite-rb-to-ra", "formula": ra, "rule": "equality_elim",
+             "from": ["derive-symmetry", "derive-rb"]},
+            {"id": "rewrite-ra-to-rc", "formula": rc, "rule": "equality_elim",
+             "from": ["derive-transitivity", "rewrite-rb-to-ra"]},
+            {"id": "close-x", "formula": {"implies": [atom("X", "a"), rc]},
+             "rule": "implication_intro", "discharge": "x-branch",
+             "from": ["assume-x", "rewrite-ra-to-rc"]},
+            {"id": "assume-y", "formula": atom("Y", "a"), "rule": "assumption",
+             "scope": "y-branch", "from": []},
+            {"id": "derive-rc-y", "formula": rc, "rule": "modus_ponens",
+             "from": ["y-to-rc-premise", "assume-y"]},
+            {"id": "close-y", "formula": {"implies": [atom("Y", "a"), rc]},
+             "rule": "implication_intro", "discharge": "y-branch",
+             "from": ["assume-y", "derive-rc-y"]},
+            {"id": "remerge", "formula": rc, "rule": "or_elim",
+             "from": ["cases-premise", "close-x", "close-y"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Equality-derived facts and rewritten formulas from X cannot cross
+        # into the sibling Y branch before the disjunction is remerged.
+        cross_branch_leak = {"steps": [dict(step) for step in steps]}
+        cross_branch_leak["steps"][14]["from"] = ["y-to-rc-premise", "rewrite-ra-to-rc"]
+        passed, reason = _verify_predicate_proof(expected, cross_branch_leak)
+        self.assertFalse(passed, "an equality rewrite from the closed X branch leaked into Y")
+        self.assertIn("outside the active assumption scopes", reason)
+
+        # A branch cannot be closed using a result that depends on the other
+        # branch's still-open assumption.
+        wrong_branch_close = {"steps": [dict(step) for step in steps]}
+        wrong_branch_close["steps"][12]["from"] = ["assume-x", "derive-rc-y"]
+        passed, reason = _verify_predicate_proof(expected, wrong_branch_close)
+        self.assertFalse(passed, "X branch closed using a Y-branch derivation")
+        self.assertIn("outside the active assumption scopes", reason)
+
+        # Transitivity must use the second equality as the replacement license;
+        # an unrelated equality cannot manufacture a=c.
+        wrong_transitivity = {"steps": [dict(step) for step in steps]}
+        wrong_transitivity["steps"][9]["from"] = ["ab-premise", "ab-premise"]
+        passed, reason = _verify_predicate_proof(expected, wrong_transitivity)
+        self.assertFalse(passed, "equality elimination accepted a non-transitive rewrite")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
 if __name__ == "__main__":
     unittest.main()
