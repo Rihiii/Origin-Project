@@ -168,3 +168,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **229 tests passed in 15.186s**, failures 0, errors 0。
 - Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
+
+
+## α同値な分岐結果における自由項保持 — CI #363
+- 入れ子の存在証人スコープ内で、分岐結果の束縛変数だけを `x` から `y` に変更した場合に、自由項 `a` を維持したα同値式として受理するテストを追加。
+- 自由項を `a` から `b` に変えた式は、束縛変数のα変換ではないため拒否する負例を追加。
+- Workflow #363: https://github.com/Rihiii/Origin-Project/actions/runs/49153056060
+- 結果: **231 tests passed in 11.327s**。Workflow/job は success。Taskbench参照整合性は **19 scored / 19 passed / 0 failed / 2 skipped**。2件は機械検証対象外。
+- `production_deployment_allowed=false`。この結果は固定参照回答との整合性および限定された証明トレース回帰を示すもので、モデル精度や一般一階論理の完全性を示さない。人手レビュー・本番接続・デプロイは引き続き未完了。
