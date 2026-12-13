@@ -2493,8 +2493,8 @@ class DeepChainedEqualityTraceAuditTests(unittest.TestCase):
 class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
     def _problem(self):
         equality = {"equals": ["a", "b"]}
-        assumption = {"atom": {"predicate": "R", "args": ["a"]}}
-        rewritten = {"atom": {"predicate": "R", "args": ["b"]}}
+        assumption = {"atom": {"predicate": "R", "args": ["a", "a"]}}
+        rewritten = {"atom": {"predicate": "R", "args": ["b", "a"]}}
         conclusion = {"implies": [assumption, rewritten]}
         expected = {
             "domain": ["a", "b"],
