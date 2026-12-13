@@ -7764,6 +7764,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
 
+# Audit #309: two independent existential witnesses must close inner-to-outer before generalization.
     def test_two_independent_existential_witnesses_close_before_universal_generalization(self):
         from examples.evaluate_architect_taskbench import _verify_predicate_proof
 
