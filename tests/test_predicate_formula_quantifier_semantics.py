@@ -6,6 +6,7 @@ from examples.evaluate_architect_taskbench import (
     _predicate_formula_key,
     _predicate_formula_value,
     _predicate_replace_term,
+    _verify_predicate_proof,
 )
 
 
@@ -336,6 +337,83 @@ class EqualityReplacementQuantifierSemanticsTests(unittest.TestCase):
             ]}
         }}}
         self.assertEqual(_predicate_replace_term(source, "a", "c"), expected)
+
+
+class EqualityEliminationProofIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.equality = {"equals": ["a", "b"]}
+        self.source = {"forall": {"var": "b", "formula": {
+            "implies": [
+                {"atom": {"predicate": "P", "args": ["a"]}},
+                {"atom": {"predicate": "Q", "args": ["b"]}},
+            ]
+        }}}
+        self.correct = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "implies": [
+                {"atom": {"predicate": "P", "args": ["b"]}},
+                {"atom": {"predicate": "Q", "args": ["_origin_alpha_0"]}},
+            ]
+        }}}
+        self.expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "Q": ["a", "b"]},
+            "premises": [self.equality, self.source],
+            "conclusion": self.correct,
+        }
+
+    def proof_with_result(self, result):
+        return {"steps": [
+            {"id": "eq", "formula": self.equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": self.source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": result, "rule": "equality_elim",
+             "from": ["eq", "source"]},
+        ]}
+
+    def test_equality_elimination_accepts_capture_avoiding_quantified_rewrite(self):
+        passed, reason = _verify_predicate_proof(
+            self.expected, self.proof_with_result(self.correct)
+        )
+        self.assertTrue(passed, reason)
+
+    def test_equality_elimination_rejects_capture_of_inserted_free_term(self):
+        captured = {"forall": {"var": "b", "formula": {
+            "implies": [
+                {"atom": {"predicate": "P", "args": ["b"]}},
+                {"atom": {"predicate": "Q", "args": ["b"]}},
+            ]
+        }}}
+        passed, reason = _verify_predicate_proof(
+            self.expected, self.proof_with_result(captured)
+        )
+        self.assertFalse(passed)
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+    def test_equality_elimination_does_not_rewrite_shadowed_source_variable(self):
+        source = {"forall": {"var": "a", "formula": {
+            "and": [
+                {"atom": {"predicate": "P", "args": ["a"]}},
+                {"atom": {"predicate": "Q", "args": ["b"]}},
+            ]
+        }}}
+        expected_formula = source
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "Q": ["a", "b"]},
+            "premises": [self.equality, source],
+            "conclusion": expected_formula,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": self.equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": expected_formula, "rule": "equality_elim",
+             "from": ["eq", "source"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
 
 
 if __name__ == "__main__":
