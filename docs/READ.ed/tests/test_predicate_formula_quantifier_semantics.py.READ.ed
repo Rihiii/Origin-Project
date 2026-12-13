@@ -278,3 +278,23 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **261 tests passed in 16.505s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。有限モデル監査であり、一般一階論理の完全性・健全性の証明ではない。
+
+## 量化子のα変換 — CI #381
+- 全512個の3個体二項関係モデルで、全称束縛変数 x を z に変更した式の意味値が保存されることを検証。
+- 同じく存在束縛変数 x を z に変更した式について全512モデルで意味保存を検証。
+- Workflow #381: https://github.com/Rihiii/Origin-Project/actions/runs/49155468218
+- Code/test head: 05b1a85186358fb5ddcf9fdb6040e88a0aabb854。
+- 結果: **263 tests passed in 16.509s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- production_deployment_allowed=false。α変換の有限モデル監査であり、一般論理の完全性・健全性の証明ではない。
+
+## 自由変数捕獲の有限モデル監査 — CI #382/#383
+- 全称・存在量化子の束縛変数名が自由変数と衝突した場合を、3個体領域の二項関係モデルで検証。
+- #382は2テストで、捕獲反例を評価する際の自由変数 x の環境割当てが不足し、有限領域外項エラーとなった。証明器本体の不具合ではなくテスト環境の不備。
+- #383で自由変数 x と y の両方を全領域値で列挙するよう修正。安全なα変換の意味保存と、誤った捕獲による有限反例を確認。
+- Workflow #382: https://github.com/Rihiii/Origin-Project/actions/runs/49155576837 — **265 tests, errors 2**。失敗を隠さず記録。
+- Workflow #383: https://github.com/Rihiii/Origin-Project/actions/runs/49155696078
+- Code/test head: ba6a272633caaafaf3025f2143c7f33c2a4e41fd。
+- 結果: **265 tests passed in 22.591s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- production_deployment_allowed=false。有限モデルでの意味論テストであり、完全な一階論理の証明器を意味しない。
