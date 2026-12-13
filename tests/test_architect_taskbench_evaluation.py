@@ -3128,7 +3128,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         universal_equality = {"forall": {"var": "u", "formula": {
             "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
         }}}
-        quantified_relation = {"forall": {"var": "x", "formula": atom("R", "a", "x")}}
+        quantified_relation = {"forall": {"var": "w", "formula": atom("R", "a", "w")}}
         repacked = {"exists": {"var": "w", "formula": atom("R", "w", "a")}}
         expected = {
             "domain": ["a", "b"],
