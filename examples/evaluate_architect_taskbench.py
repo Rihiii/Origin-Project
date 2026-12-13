@@ -314,12 +314,12 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
             raise ValueError(f"{operator} requires a non-empty formula list")
         results = [_predicate_formula_value(item, predicates, domain, environment, relations, relation_arities) for item in value]
         return all(results) if operator == "and" else any(results)
-    if operator == "implies":
+    if operator in ("implies", "iff"):
         if not isinstance(value, list) or len(value) != 2:
-            raise ValueError("implies requires exactly two formulas")
+            raise ValueError(f"{operator} requires exactly two formulas")
         left = _predicate_formula_value(value[0], predicates, domain, environment, relations, relation_arities)
         right = _predicate_formula_value(value[1], predicates, domain, environment, relations, relation_arities)
-        return (not left) or right
+        return ((not left) or right) if operator == "implies" else left == right
     if operator in ("forall", "exists"):
         if (not isinstance(value, dict) or set(value) != {"var", "formula"}
                 or not isinstance(value.get("var"), str) or not value["var"].isidentifier()):
@@ -409,7 +409,7 @@ def _predicate_rename_bound_variable(formula, old_name, new_name):
         return {"false": value}
     if operator == "not":
         return {"not": _predicate_rename_bound_variable(value, old_name, new_name)}
-    if operator in ("and", "or", "implies"):
+    if operator in ("and", "or", "implies", "iff"):
         if not isinstance(value, list):
             raise ValueError("invalid connective during alpha-renaming")
         return {operator: [
@@ -456,7 +456,7 @@ def _predicate_replace_term(formula, old_term, new_term, bound=None):
         return {"false": value}
     if operator == "not":
         return {"not": _predicate_replace_term(value, old_term, new_term, bound)}
-    if operator in ("and", "or", "implies"):
+    if operator in ("and", "or", "implies", "iff"):
         if not isinstance(value, list):
             raise ValueError("invalid connective during equality substitution")
         return {operator: [
@@ -508,10 +508,10 @@ def _predicate_substitute(formula, variable, individual, bound=None):
         if not isinstance(value, list):
             raise ValueError(f"{operator} must contain a formula list")
         return {operator: [_predicate_substitute(item, variable, individual, bound) for item in value]}
-    if operator == "implies":
+    if operator in ("implies", "iff"):
         if not isinstance(value, list) or len(value) != 2:
-            raise ValueError("implies must contain two formulas")
-        return {"implies": [_predicate_substitute(item, variable, individual, bound) for item in value]}
+            raise ValueError(f"{operator} must contain two formulas")
+        return {operator: [_predicate_substitute(item, variable, individual, bound) for item in value]}
     if operator in ("forall", "exists"):
         if not isinstance(value, dict) or not isinstance(value.get("var"), str):
             raise ValueError(f"{operator} requires a variable")
@@ -557,10 +557,10 @@ def _predicate_generalize(formula, individual, variable, bound=None):
         if not isinstance(value, list):
             raise ValueError(f"{operator} must contain a formula list")
         return {operator: [_predicate_generalize(item, individual, variable, bound) for item in value]}
-    if operator == "implies":
+    if operator in ("implies", "iff"):
         if not isinstance(value, list) or len(value) != 2:
-            raise ValueError("implies must contain two formulas")
-        return {"implies": [
+            raise ValueError(f"{operator} must contain two formulas")
+        return {operator: [
             _predicate_generalize(item, individual, variable, bound) for item in value
         ]}
     if operator in ("forall", "exists"):
@@ -592,7 +592,7 @@ def _predicate_term_occurs(formula, term, bound_variables=frozenset()):
         return isinstance(value, list) and term not in bound_variables and term in value
     if operator == "not":
         return _predicate_term_occurs(value, term, bound_variables)
-    if operator in ("and", "or", "implies"):
+    if operator in ("and", "or", "implies", "iff"):
         return (isinstance(value, list)
                 and any(_predicate_term_occurs(item, term, bound_variables) for item in value))
     if operator in ("forall", "exists"):
@@ -653,9 +653,9 @@ def _predicate_formula_key(formula):
             if not isinstance(value, list) or not value:
                 raise ValueError(f"{operator} requires a non-empty formula list")
             return {operator: [normalize(item, binders) for item in value]}
-        if operator == "implies":
+        if operator in ("implies", "iff"):
             if not isinstance(value, list) or len(value) != 2:
-                raise ValueError("implies requires exactly two formulas")
+                raise ValueError(f"{operator} requires exactly two formulas")
             return {operator: [normalize(item, binders) for item in value]}
         if operator in ("forall", "exists"):
             if (not isinstance(value, dict) or set(value) != {"var", "formula"}
@@ -885,6 +885,33 @@ def _verify_predicate_proof(expected, observed):
                 valid = (
                     _predicate_formula_key(negated_consequent["not"]) == _predicate_formula_key(consequent)
                     and _predicate_formula_key(formula["not"]) == _predicate_formula_key(antecedent)
+                )
+        elif rule == "iff_intro" and len(refs) == 2:
+            if isinstance(formula, dict) and len(formula) == 1 and "iff" in formula:
+                parts = formula["iff"]
+                first, second = sources
+                if (isinstance(parts, list) and len(parts) == 2
+                        and all(isinstance(item, dict) and len(item) == 1
+                                and "implies" in item and isinstance(item["implies"], list)
+                                and len(item["implies"]) == 2 for item in (first, second))):
+                    first_parts, second_parts = first["implies"], second["implies"]
+                    valid = (
+                        _predicate_formula_key(first_parts[0]) == _predicate_formula_key(parts[0])
+                        and _predicate_formula_key(first_parts[1]) == _predicate_formula_key(parts[1])
+                        and _predicate_formula_key(second_parts[0]) == _predicate_formula_key(parts[1])
+                        and _predicate_formula_key(second_parts[1]) == _predicate_formula_key(parts[0])
+                    )
+        elif rule == "iff_elim" and len(refs) == 2:
+            equivalence, source = sources
+            if (isinstance(equivalence, dict) and len(equivalence) == 1
+                    and "iff" in equivalence and isinstance(equivalence["iff"], list)
+                    and len(equivalence["iff"]) == 2):
+                left, right = equivalence["iff"]
+                valid = (
+                    (_predicate_formula_key(source) == _predicate_formula_key(left)
+                     and _predicate_formula_key(formula) == _predicate_formula_key(right))
+                    or (_predicate_formula_key(source) == _predicate_formula_key(right)
+                        and _predicate_formula_key(formula) == _predicate_formula_key(left))
                 )
         elif rule == "modus_ponens" and len(refs) == 2:
             implication = sources[0]
