@@ -1,4 +1,4 @@
-# Regression suite includes n-ary inverse relations and explicitly chained binary compositions.
+# Validator workflow remains schema-focused; evaluator alpha-renaming is covered by the audit workflow.
 name: ORIGIN Architect taskbench validation
 
 on:
