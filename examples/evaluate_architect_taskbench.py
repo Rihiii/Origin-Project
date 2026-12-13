@@ -972,11 +972,18 @@ def _verify_predicate_proof(expected, observed):
                 for scope_id in active_scopes
                 if isinstance(individual, str) and scope_id in scope_assumptions
             )
+            undischarged_variable_uses = any(
+                witness_occurs_in(scope_assumptions[scope_id]["formula"], variable)
+                for scope_id in active_scopes
+                if isinstance(variable, str) and scope_id in scope_assumptions
+            )
             if (isinstance(individual, str) and individual in current_domain
                     and isinstance(variable, str) and variable.isidentifier()
                     and not any(witness_occurs_in(premise, individual) for premise in expected["premises"])
+                    and not any(witness_occurs_in(premise, variable) for premise in expected["premises"])
                     and not witness_occurs_in(source, variable)
                     and not undischarged_assumption_uses
+                    and not undischarged_variable_uses
                     and isinstance(formula, dict) and len(formula) == 1 and "forall" in formula):
                 quantifier = formula["forall"]
                 if isinstance(quantifier, dict) and quantifier.get("var") == variable:
