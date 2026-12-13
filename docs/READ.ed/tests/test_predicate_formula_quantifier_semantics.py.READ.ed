@@ -298,3 +298,12 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **265 tests passed in 22.591s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - production_deployment_allowed=false。有限モデルでの意味論テストであり、完全な一階論理の証明器を意味しない。
+## 量化子下の代入と同名束縛変数 — CI #384
+- predicate substitutionで自由変数 x に y を代入する際、衝突する外側・内側の同名 y 束縛子をそれぞれ別の新鮮変数へα変換するテストを追加。
+- 代入対象変数自身を束縛する量化子の内側では代入を停止することを検証。
+- 同名変数を束縛する内側スコープを越えず、外側の自由出現だけを置換することを検証。
+- Workflow #384: https://github.com/Rihiii/Origin-Project/actions/runs/49155802050
+- Code/test head: 08665b92f52aac9a2fada91dada37ce312d97d59。
+- 結果: **268 tests passed in 11.666s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- production_deployment_allowed=false。捕獲回避代入の限定テストであり、一般一階論理の完全性・健全性を示すものではない。
