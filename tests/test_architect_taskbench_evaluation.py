@@ -6015,5 +6015,100 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'premise' derivation", reason)
 
 
+    def test_equality_rewrite_avoids_capture_across_shadowed_same_name_binders(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_key,
+            _predicate_replace_term,
+            _verify_predicate_proof,
+        )
+
+        atom = lambda predicate, *terms: {
+            "atom": {"predicate": predicate, "args": list(terms)}
+        }
+        source = {
+            "forall": {
+                "var": "x",
+                "formula": {
+                    "and": [
+                        atom("P", "a"),
+                        {"exists": {
+                            "var": "x",
+                            "formula": atom("R", "a", "x"),
+                        }},
+                    ],
+                },
+            },
+        }
+        expected_rewrite = {
+            "forall": {
+                "var": "_origin_alpha_0",
+                "formula": {
+                    "and": [
+                        atom("P", "x"),
+                        {"exists": {
+                            "var": "_origin_alpha_1",
+                            "formula": atom("R", "x", "_origin_alpha_1"),
+                        }},
+                    ],
+                },
+            },
+        }
+
+        rewritten = _predicate_replace_term(source, "a", "x")
+        self.assertEqual(rewritten, expected_rewrite)
+        self.assertEqual(
+            _predicate_formula_key(rewritten),
+            _predicate_formula_key(expected_rewrite),
+        )
+
+        # Exercise the same capture-avoiding rewrite through the proof rule.
+        equality = {"equals": ["a", "x"]}
+        expected = {
+            "domain": ["a", "x"],
+            "predicates": {"P": ["a", "x"]},
+            "relations": {"R": [["a", "a"], ["a", "x"], ["x", "a"], ["x", "x"]]},
+            "premises": [equality, source],
+            "conclusion": expected_rewrite,
+        }
+        valid = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "src", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": expected_rewrite, "rule": "equality_elim",
+             "from": ["eq", "src"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, valid)
+        self.assertTrue(passed, reason)
+
+        # Leaving either colliding binder named x captures the replacement
+        # term, so that structurally different result must not be accepted.
+        captured = {
+            "forall": {
+                "var": "x",
+                "formula": {
+                    "and": [
+                        atom("P", "x"),
+                        {"exists": {
+                            "var": "x",
+                            "formula": atom("R", "x", "x"),
+                        }},
+                    ],
+                },
+            },
+        }
+        invalid = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "src", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": captured, "rule": "equality_elim",
+             "from": ["eq", "src"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, invalid)
+        self.assertFalse(passed, "equality elimination accepted a captured replacement")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
