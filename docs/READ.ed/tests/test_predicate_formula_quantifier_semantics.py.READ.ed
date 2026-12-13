@@ -465,3 +465,12 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **297 tests passed in 11.846s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. This validates the explicit eight-level bound and scope-ID lifecycle, not unrestricted proof depth or production readiness.
+
+
+## Active and blank predicate assumption-scope identifiers — CI #405
+- Added negative checks that an already-active scope identifier cannot be opened a second time and that a whitespace-only scope identifier is invalid.
+- Workflow #405: https://github.com/Rihiii/Origin-Project/actions/runs/49159834746
+- Code/test head: `36fa14093a415fc97f3fe07383f6970e3d0346a3`.
+- Result: **299 tests passed in 21.121s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. Scope identifier validation remains a bounded proof-trace property, not a production-readiness claim.
