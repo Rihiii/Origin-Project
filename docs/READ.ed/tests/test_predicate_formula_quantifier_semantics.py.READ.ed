@@ -374,3 +374,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **281 tests passed in 15.749s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみであり、モデル精度・知能の評価ではない。
 - production_deployment_allowed=false。本テストは有限述語論理の限定された証明トレースにおける仮定スコープ可視性を検証するもので、一般一階論理の完全性・健全性を証明しない。
+
+## Nested equality-rewrite assumption scopes — CI #396
+- Added a nested parent/child assumption-scope proof trace.
+- Confirmed that after the child scope closes, a parent-scope line remains visible and can be used to complete the parent implication.
+- Confirmed that a line derived inside the child scope is rejected when reused after that child scope closes, even while the parent remains active.
+- Workflow #396: https://github.com/Rihiii/Origin-Project/actions/runs/49158441449
+- Code/test head: `3ec90fceaf087ea79ce489ad5d558692063a3ded`.
+- Result: **283 tests passed in 15.415s**, failures 0, errors 0.
+- Taskbench reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**. This is fixed-reference consistency only, not model accuracy or intelligence.
+- `production_deployment_allowed=false`. These tests cover bounded proof-trace scope visibility; they do not establish unrestricted first-order logic completeness or soundness, inference-runtime readiness, or production readiness.
