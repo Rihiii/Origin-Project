@@ -2751,3 +2751,57 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("outside the active assumption scopes", reason)
+
+
+    def test_nested_discharge_inside_sibling_remains_available_until_sibling_closes(self):
+        expected, steps, _, rewritten, _ = self._nested_problem()
+        sibling = {"atom": {"predicate": "S", "args": ["a"]}}
+        nested = {"atom": {"predicate": "Q", "args": ["a"]}}
+        nested_rewritten = {"atom": {"predicate": "Q", "args": ["b"]}}
+        nested_result = {"implies": [nested, nested_rewritten]}
+        sibling_result = {"implies": [sibling, nested_result]}
+        expected["predicates"].update({"Q": ["a", "b"], "S": ["a"]})
+        steps.extend([
+            {"id": "sibling-open", "formula": sibling, "rule": "assumption",
+             "scope": "sibling-scope", "from": []},
+            {"id": "nested-open", "formula": nested, "rule": "assumption",
+             "scope": "nested-scope", "from": []},
+            {"id": "nested-rewrite", "formula": nested_rewritten,
+             "rule": "equality_elim", "from": ["eq", "nested-open"]},
+            {"id": "nested-close", "formula": nested_result,
+             "rule": "implication_intro", "discharge": "nested-scope",
+             "from": ["nested-open", "nested-rewrite"]},
+            {"id": "sibling-close", "formula": sibling_result,
+             "rule": "implication_intro", "discharge": "sibling-scope",
+             "from": ["sibling-open", "nested-close"]},
+            {"id": "parent-rewrite", "formula": rewritten,
+             "rule": "equality_elim", "from": ["eq", "outer-open"]},
+            {"id": "outer-close", "formula": expected["conclusion"],
+             "rule": "implication_intro", "discharge": "outer-scope",
+             "from": ["outer-open", "parent-rewrite"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_nested_child_line_is_not_visible_after_child_closes_inside_sibling(self):
+        expected, steps, _, rewritten, _ = self._nested_problem()
+        sibling = {"atom": {"predicate": "S", "args": ["a"]}}
+        nested = {"atom": {"predicate": "Q", "args": ["a"]}}
+        nested_rewritten = {"atom": {"predicate": "Q", "args": ["b"]}}
+        expected["predicates"].update({"Q": ["a", "b"], "S": ["a"]})
+        steps.extend([
+            {"id": "sibling-open", "formula": sibling, "rule": "assumption",
+             "scope": "sibling-scope", "from": []},
+            {"id": "nested-open", "formula": nested, "rule": "assumption",
+             "scope": "nested-scope", "from": []},
+            {"id": "nested-rewrite", "formula": nested_rewritten,
+             "rule": "equality_elim", "from": ["eq", "nested-open"]},
+            {"id": "nested-close", "formula": {"implies": [nested, nested_rewritten]},
+             "rule": "implication_intro", "discharge": "nested-scope",
+             "from": ["nested-open", "nested-rewrite"]},
+            {"id": "reuse-nested-line-after-child-close", "formula": rewritten,
+             "rule": "equality_elim", "from": ["eq", "nested-rewrite"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
