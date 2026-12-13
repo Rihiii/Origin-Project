@@ -1943,5 +1943,53 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("invalid 'exists_elim'", reason)
 
+
+    def test_forall_elim_alpha_renames_binder_colliding_with_existential_witness(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *args: {"atom": {"predicate": predicate, "args": list(args)}}
+        existential_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        universal_r = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "a", "formula": atom("R", "x", "a")}
+        }}}
+        witness_p = atom("P", "a")
+        instantiated = {"exists": {"var": "_origin_alpha_0",
+            "formula": atom("R", "a", "_origin_alpha_0")}}
+        witness_independent = {"exists": {"var": "z", "formula": {
+            "exists": {"var": "_origin_alpha_0", "formula": atom("R", "z", "_origin_alpha_0")}
+        }}}
+        expected = {
+            "domain": ["A", "B"], "predicates": {"P": ["A"]},
+            "relations": {"R": [["A", "A"], ["B", "B"]]},
+            "premises": [existential_p, universal_r],
+            "conclusion": witness_independent,
+        }
+        proof = {"steps": [
+            {"id": "e", "formula": existential_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "u", "formula": universal_r, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "w", "formula": witness_p, "rule": "exists_assumption",
+             "witness": "a", "scope": "witness-scope", "from": ["e"]},
+            {"id": "i", "formula": instantiated, "rule": "forall_elim",
+             "individual": "a", "from": ["u"]},
+            {"id": "repack", "formula": witness_independent, "rule": "exists_intro",
+             "individual": "a", "from": ["i"]},
+            {"id": "out", "formula": witness_independent, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["e", "repack"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        captured = {"exists": {"var": "a", "formula": atom("R", "a", "a")}}
+        invalid = {"steps": [
+            *proof["steps"][:3],
+            {"id": "i", "formula": captured, "rule": "forall_elim",
+             "individual": "a", "from": ["u"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, invalid)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'forall_elim'", reason)
+
 if __name__ == "__main__":
     unittest.main()
