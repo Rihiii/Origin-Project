@@ -2692,5 +2692,98 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 
 
+    def test_predicate_proof_enforces_scope_depth_and_step_limits(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        negated = {"not": atom}
+        false_formula = {"false": True}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": atom,
+        }
+
+        # Eight nested scopes are allowed. Discharge them from the inside
+        # outward, using the premise and each active negated assumption.
+        steps = [{
+            "id": "premise",
+            "formula": atom,
+            "rule": "premise",
+            "premise_index": 0,
+            "from": [],
+        }]
+        for index in range(8):
+            steps.append({
+                "id": f"assumption-{index}",
+                "formula": negated,
+                "rule": "assumption",
+                "scope": f"scope-{index}",
+                "from": [],
+            })
+        for index in reversed(range(8)):
+            steps.append({
+                "id": f"contradiction-{index}",
+                "formula": false_formula,
+                "rule": "contradiction",
+                "from": ["premise", f"assumption-{index}"],
+            })
+            steps.append({
+                "id": f"discharge-{index}",
+                "formula": atom,
+                "rule": "proof_by_contradiction",
+                "discharge": f"scope-{index}",
+                "from": [f"contradiction-{index}"],
+            })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The ninth simultaneously open scope must be rejected.
+        too_deep = [{
+            "id": "premise",
+            "formula": atom,
+            "rule": "premise",
+            "premise_index": 0,
+            "from": [],
+        }]
+        for index in range(9):
+            too_deep.append({
+                "id": f"assumption-{index}",
+                "formula": negated,
+                "rule": "assumption",
+                "scope": f"scope-{index}",
+                "from": [],
+            })
+        passed, reason = _verify_predicate_proof(expected, {"steps": too_deep})
+        self.assertFalse(passed, "predicate proof accepted nine nested scopes")
+        self.assertIn("assumption", reason)
+
+        # The documented 128-step boundary is inclusive; 129 is rejected.
+        at_limit = {"steps": [
+            {
+                "id": f"premise-{index}",
+                "formula": atom,
+                "rule": "premise",
+                "premise_index": 0,
+                "from": [],
+            }
+            for index in range(128)
+        ]}
+        passed, reason = _verify_predicate_proof(expected, at_limit)
+        self.assertTrue(passed, reason)
+
+        over_limit = {"steps": at_limit["steps"] + [{
+            "id": "premise-128",
+            "formula": atom,
+            "rule": "premise",
+            "premise_index": 0,
+            "from": [],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, over_limit)
+        self.assertFalse(passed, "predicate proof accepted 129 steps")
+        self.assertIn("128-step limit", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
