@@ -84,3 +84,6 @@ Combined existential-witness / equality-substitution / universal-introduction re
 
 
 Audit #239 exposed a test-fixture error in the new existential-witness composition: the proposed witness w was included in the base finite domain and in the predicate/relation extensions, violating the verifier's freshness contract for exists_assumption. Corrected the fixture so the base domain contains only a and c, with P(a) witnessing the existential premise in the finite interpretation; w is introduced only as a temporary proof constant and is available to subsequent proof rules through the active witness scope. No evaluator implementation change was made. Audit #239 therefore does not count as a passing validation; rerun pending.
+
+
+Audit #240 passed the corrected exists_assumption freshness setup but then raised a KeyError in the newly added negative mutation: the proof object is a dictionary containing a steps list, and the mutation indexed the dictionary directly. Corrected the mutation to target leaked["steps"][-1]. This is another test-authoring error, not an evaluator failure; Audit #240 is not a passing run. Rerun pending.
