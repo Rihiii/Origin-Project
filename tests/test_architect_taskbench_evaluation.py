@@ -5455,7 +5455,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # Transitivity must use the second equality as the replacement license;
         # an unrelated equality cannot manufacture a=c.
         wrong_transitivity = {"steps": [dict(step) for step in steps]}
-        wrong_transitivity["steps"][8]["from"] = ["ab-premise", "ab-premise"]
+        wrong_transitivity["steps"][8]["from"] = ["ab-premise", "derive-ra-by-symmetry"]
         passed, reason = _verify_predicate_proof(expected, wrong_transitivity)
         self.assertFalse(passed, "equality elimination accepted a non-transitive rewrite")
         self.assertIn("invalid 'equality_elim' derivation", reason)
