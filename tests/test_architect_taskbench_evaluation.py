@@ -6497,3 +6497,77 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_chained_replacement_through_negation_and_connectives_preserves_semantics(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_key,
+            _predicate_formula_value,
+            _predicate_replace_term,
+        )
+
+        atom = lambda name, *terms: {"atom": {"predicate": name, "args": list(terms)}}
+        original = {"forall": {"var": "z", "formula": {
+            "exists": {"var": "x", "formula": {
+                "or": [
+                    {"not": {"and": [atom("P", "A"), atom("Q", "z")]}},
+                    {"exists": {"var": "y", "formula": atom("R", "x", "A", "y")}},
+                ]
+            }}
+        }}}
+
+        first = _predicate_replace_term(original, "A", "x")
+        chained = _predicate_replace_term(first, "x", "z")
+        outer = chained["forall"]
+        existential = outer["formula"]["exists"]
+        self.assertNotEqual(existential["var"], "x")
+        disjunction = existential["formula"]["or"]
+        negated_conjunction = disjunction[0]["not"]["and"]
+        self.assertEqual(negated_conjunction[0]["atom"]["args"], ["z"])
+        self.assertNotEqual(outer["var"], "z")
+        inner_exists = disjunction[1]["exists"]
+        self.assertEqual(
+            inner_exists["formula"]["atom"]["args"],
+            [existential["var"], "A", "y"],
+        )
+
+        expected = {"forall": {"var": "u", "formula": {
+            "exists": {"var": "v", "formula": {
+                "or": [
+                    {"not": {"and": [atom("P", "z"), atom("Q", "u")]}},
+                    {"exists": {"var": "w", "formula": atom("R", "v", "A", "w")}},
+                ]
+            }}
+        }}}
+        self.assertEqual(
+            _predicate_formula_key(chained),
+            _predicate_formula_key(expected),
+        )
+
+        # A→x and then x→z are equality substitutions; all three names
+        # A, x, and z therefore share a denotation during semantic comparison.
+        domain = ["A", "B"]
+        unary_extensions = [
+            {item for bit, item in enumerate(domain) if mask & (1 << bit)}
+            for mask in range(1 << len(domain))
+        ]
+        triples = [(a, b, c) for a in domain for b in domain for c in domain]
+        for p_extension in unary_extensions:
+            for q_extension in unary_extensions:
+                for mask in range(1 << len(triples)):
+                    r_extension = {
+                        item for bit, item in enumerate(triples) if mask & (1 << bit)
+                    }
+                    predicates = {"P": p_extension, "Q": q_extension}
+                    relations = {"R": r_extension}
+                    before = _predicate_formula_value(
+                        original, predicates, domain,
+                        {"x": "A", "z": "A"}, relations, {"R": 3}
+                    )
+                    after = _predicate_formula_value(
+                        chained, predicates, domain,
+                        {"z": "A"}, relations, {"R": 3}
+                    )
+                    self.assertEqual(
+                        before, after,
+                        "chained substitution through negation/connectives changed finite semantics",
+                    )
