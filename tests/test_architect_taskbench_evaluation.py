@@ -8070,8 +8070,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         not_t = {"not": t}
         false = {"false": True}
         expected = {
-            "domain": ["A", "B"],
-            "predicates": {"P": ["A"], "Q": ["A"], "T": ["A"]},
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a"], "T": ["a"]},
             "premises": [exists_p, q, q_to_t],
             "conclusion": t,
         }
