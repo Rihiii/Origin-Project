@@ -338,9 +338,10 @@ def validate_record(row: object, line_number: int) -> tuple[str, str, bool]:
                 else:
                     _require(value["predicate"] not in predicates,
                              prefix + "unary predicate atoms require exactly one argument")
-                    declared_arities = {len(row) for row in relations.get(value["predicate"], [])}
-                    _require(not declared_arities or declared_arities == {len(args)},
-                             prefix + "relation atom arity does not match its extension")
+                    _require(value["predicate"] in relations,
+                             prefix + "multi-argument atoms must reference a declared relation")
+                    _require(normalized_arities.get(value["predicate"]) == len(args),
+                             prefix + "relation atom arity does not match its declared or inferred arity")
             elif op in ("equals", "not_equals"):
                 _require(isinstance(value, list) and len(value) == 2
                          and all(isinstance(term, str) and (term in bound or term in domain) for term in value),
