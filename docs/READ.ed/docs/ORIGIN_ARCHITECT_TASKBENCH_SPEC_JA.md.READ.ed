@@ -1,1 +1,2 @@
 The Japanese Taskbench specification documents relation operations under quantified formulas and requires explicit relation_arities for multi-argument atoms over empty relation extensions.
+The forall_intro specification now also rejects a binder name that already occurs as a free term in the source formula, preventing accidental capture during universal generalization.
