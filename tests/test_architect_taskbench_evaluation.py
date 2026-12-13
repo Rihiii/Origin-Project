@@ -7779,7 +7779,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                     atom("G", "x", "y"),
                 ]
             }}
-        }}
+        }}}
         arbitrary_rule = {"forall": {"var": "x", "formula": {
             "forall": {"var": "y", "formula": {
                 "forall": {"var": "z", "formula": {
