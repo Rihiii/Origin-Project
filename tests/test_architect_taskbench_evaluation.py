@@ -7403,7 +7403,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         premature_outer = [dict(step) for step in steps[:19]]
         premature_outer.extend([
             {"id": "premature-outer-contradiction", "formula": {"false": True},
-             "rule": "contradiction", "from": ["package-result", "assume-not-result"]},
+             "rule": "contradiction", "from": ["close-w2", "assume-not-result"]},
             {"id": "premature-outer-close", "formula": result,
              "rule": "proof_by_contradiction", "discharge": "outer-reductio",
              "from": ["premature-outer-contradiction"]},
