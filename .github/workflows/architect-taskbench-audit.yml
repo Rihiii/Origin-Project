@@ -1,4 +1,4 @@
-# Regression suite includes n-ary inverse relations and explicitly chained binary compositions.
+# Regression suite includes quantified alpha-renaming and nested capture-avoidance checks.
 name: ORIGIN Architect taskbench corpus audit
 
 on:
