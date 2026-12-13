@@ -765,8 +765,8 @@ class BiconditionalExistentialScopeIntegrationTests(unittest.TestCase):
             {"id": "rp-w-after-v", "formula": {"implies": [r_w, p_w]}, "rule": "forall_elim", "individual": "w", "from": ["rp"]},
             {"id": "iff-w-after-v", "formula": left_iff, "rule": "iff_intro", "from": ["pr-w-after-v", "rp-w-after-v"]},
             {"id": "package-left", "formula": exists_left, "rule": "exists_intro", "individual": "w", "from": ["iff-w-after-v"]},
-            {"id": "close-w", "formula": exists_left, "rule": "exists_elim", "discharge": "w-scope", "from": ["ep", "package-left"]},
-            {"id": "combine", "formula": {"and": [exists_left, exists_right]}, "rule": "and_intro", "from": ["close-w", "close-v"]},
+            {"id": "combine-under-w", "formula": {"and": [exists_left, exists_right]}, "rule": "and_intro", "from": ["package-left", "close-v"]},
+            {"id": "close-w", "formula": {"and": [exists_left, exists_right]}, "rule": "exists_elim", "discharge": "w-scope", "from": ["ep", "combine-under-w"]},
         ]
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
