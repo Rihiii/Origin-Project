@@ -3271,3 +3271,60 @@ class PredicateQuantifierEqualityCompositionTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("invalid 'exists_intro' derivation", reason)
 
+class PredicateUniversalIntroductionFreshnessTests(unittest.TestCase):
+    def setUp(self):
+        self.universal_x = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "P", "args": ["x"]}
+        }}}
+        self.universal_y = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "P", "args": ["y"]}
+        }}}
+        self.pb = {"atom": {"predicate": "P", "args": ["b"]}}
+        self.pa = {"atom": {"predicate": "P", "args": ["a"]}}
+        self.base = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"]},
+            "premises": [self.universal_x],
+            "conclusion": self.universal_y,
+        }
+
+    def test_universal_intro_accepts_fresh_individual_from_universal_elimination(self):
+        steps = [
+            {"id": "all-x", "formula": self.universal_x,
+             "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "instance-b", "formula": self.pb,
+             "rule": "forall_elim", "individual": "b", "from": ["all-x"]},
+            {"id": "all-y", "formula": self.universal_y,
+             "rule": "forall_intro", "individual": "b", "variable": "y",
+             "from": ["instance-b"]},
+        ]
+        passed, reason = _verify_predicate_proof(self.base, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_universal_intro_rejects_individual_named_in_a_premise(self):
+        expected = dict(self.base, premises=[self.pa])
+        steps = [
+            {"id": "p-a", "formula": self.pa,
+             "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "all-y", "formula": self.universal_y,
+             "rule": "forall_intro", "individual": "a", "variable": "y",
+             "from": ["p-a"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+    def test_universal_intro_rejects_individual_in_undischarged_assumption(self):
+        assumption = {"atom": {"predicate": "P", "args": ["b"]}}
+        expected = dict(self.base, premises=[], conclusion=self.universal_y)
+        steps = [
+            {"id": "assume", "formula": assumption,
+             "rule": "assumption", "scope": "scope-b", "from": []},
+            {"id": "generalized", "formula": self.universal_y,
+             "rule": "forall_intro", "individual": "b", "variable": "y",
+             "from": ["assume"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
