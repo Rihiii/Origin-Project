@@ -4116,5 +4116,75 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "equality_elim accepted a capture-prone quantified result")
         self.assertIn("equality_elim", reason)
 
+
+    def test_existential_witness_equality_rewrite_then_forall_intro_closes_without_leak(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        existential = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        quantified_relation = {"forall": {"var": "x", "formula": atom("R", "a", "x")}}
+        rewritten = {"forall": {"var": "x", "formula": atom("R", "w", "x")}}
+        instance = atom("R", "w", "c")
+        generalized = {"forall": {"var": "y", "formula": atom("R", "w", "y")}}
+        conclusion = {"exists": {"var": "z", "formula": {
+            "forall": {"var": "y", "formula": atom("R", "z", "y")}
+        }}}
+        expected = {
+            "domain": ["a", "c", "w"],
+            "predicates": {"P": ["w"]},
+            "relations": {"R": [["w", "a"], ["w", "c"]]},
+            "premises": [existential, universal_equality, quantified_relation],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "exists", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "equality", "formula": universal_equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "relation", "formula": quantified_relation, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": atom("P", "w"),
+             "rule": "exists_assumption", "witness": "w", "scope": "witness-w",
+             "from": ["exists"]},
+            {"id": "eq-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["a", "v"]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["equality"]},
+            {"id": "a-equals-w", "formula": {"equals": ["a", "w"]},
+             "rule": "forall_elim", "individual": "w", "from": ["eq-first"]},
+            {"id": "rewrite", "formula": rewritten, "rule": "equality_elim",
+             "from": ["a-equals-w", "relation"]},
+            {"id": "instantiate", "formula": instance, "rule": "forall_elim",
+             "individual": "c", "from": ["rewrite"]},
+            {"id": "generalize", "formula": generalized, "rule": "forall_intro",
+             "individual": "c", "variable": "y", "from": ["instantiate"]},
+            {"id": "repack", "formula": conclusion, "rule": "exists_intro",
+             "individual": "w", "from": ["generalize"]},
+            {"id": "close-witness", "formula": conclusion, "rule": "exists_elim",
+             "discharge": "witness-w", "from": ["exists", "repack"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The witness may be used inside the branch, but cannot escape in
+        # the discharged conclusion or be generalized as an eigenvariable.
+        leaked = {"steps": [dict(step) for step in steps]}
+        leaked[-1]["formula"] = generalized
+        passed, reason = _verify_predicate_proof(expected, leaked)
+        self.assertFalse(passed, "exists_elim allowed its temporary witness to leak")
+        self.assertIn("exists_elim", reason)
+
+        witness_generalization = {"steps": [*steps[:8], {
+            "id": "bad-generalize",
+            "formula": {"forall": {"var": "y", "formula": atom("R", "w", "y")}},
+            "rule": "forall_intro", "individual": "w", "variable": "y",
+            "from": ["instantiate"],
+        }, *steps[9:]]}
+        passed, reason = _verify_predicate_proof(expected, witness_generalization)
+        self.assertFalse(passed, "forall_intro accepted the active existential witness")
+        self.assertIn("forall_intro", reason)
+
 if __name__ == "__main__":
     unittest.main()
