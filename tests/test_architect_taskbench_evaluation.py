@@ -4271,5 +4271,94 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "the inner existential witness escaped its own discharge")
         self.assertIn("exists_elim", reason)
 
+
+    def test_nested_existential_witnesses_force_collision_safe_equality_alpha_rename(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "x", "formula": atom("Q", "x")}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        quantified_relation = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "forall": {"var": "w2", "formula": atom("R", "a", "w2")}
+        }}}
+        rewritten = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "forall": {"var": "_origin_alpha_1", "formula": atom("R", "w2", "_origin_alpha_1")}
+        }}}
+        after_outer_instantiation = {"forall": {"var": "_origin_alpha_1",
+            "formula": atom("R", "w2", "_origin_alpha_1")}}
+        instance = atom("R", "w2", "c")
+        generalized = {"forall": {"var": "y", "formula": atom("R", "w2", "y")}}
+        conclusion = {"exists": {"var": "z", "formula": {
+            "forall": {"var": "y", "formula": atom("R", "z", "y")}
+        }}}
+        expected = {
+            "domain": ["a", "c"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "relations": {"R": [["a", "c"]]},
+            "premises": [exists_p, exists_q, universal_equality, quantified_relation],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "exists-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "equality", "formula": universal_equality, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "relation", "formula": quantified_relation, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"),
+             "rule": "exists_assumption", "witness": "w1", "scope": "scope-w1",
+             "from": ["exists-p"]},
+            {"id": "open-w2", "formula": atom("Q", "w2"),
+             "rule": "exists_assumption", "witness": "w2", "scope": "scope-w2",
+             "from": ["exists-q"]},
+            {"id": "eq-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["a", "v"]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["equality"]},
+            {"id": "a-equals-w2", "formula": {"equals": ["a", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq-first"]},
+            {"id": "collision-safe-rewrite", "formula": rewritten,
+             "rule": "equality_elim", "from": ["a-equals-w2", "relation"]},
+            {"id": "instantiate-alpha0", "formula": after_outer_instantiation,
+             "rule": "forall_elim", "individual": "c", "from": ["collision-safe-rewrite"]},
+            {"id": "instantiate-alpha1", "formula": instance,
+             "rule": "forall_elim", "individual": "c", "from": ["instantiate-alpha0"]},
+            {"id": "generalize", "formula": generalized, "rule": "forall_intro",
+             "individual": "c", "variable": "y", "from": ["instantiate-alpha1"]},
+            {"id": "repack", "formula": conclusion, "rule": "exists_intro",
+             "individual": "w2", "from": ["generalize"]},
+            {"id": "close-w2", "formula": conclusion, "rule": "exists_elim",
+             "discharge": "scope-w2", "from": ["exists-q", "repack"]},
+            {"id": "close-w1", "formula": conclusion, "rule": "exists_elim",
+             "discharge": "scope-w1", "from": ["exists-p", "close-w2"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The inner binder collides with the active witness; omitting its
+        # alpha-renaming would capture the replacement term w2.
+        captured = {"steps": [dict(step) for step in steps]}
+        captured["steps"][8]["formula"] = {"forall": {"var": "_origin_alpha_0",
+            "formula": {"forall": {"var": "w2", "formula": atom("R", "w2", "w2")}}
+        }}
+        passed, reason = _verify_predicate_proof(expected, captured)
+        self.assertFalse(passed, "equality substitution captured the inner existential witness")
+        self.assertIn("equality_elim", reason)
+
+        # A generated alpha name must not reuse an identifier already present
+        # in the surrounding quantified formula.
+        reused_alpha_name = {"steps": [dict(step) for step in steps]}
+        reused_alpha_name["steps"][8]["formula"] = {"forall": {"var": "_origin_alpha_0",
+            "formula": {"forall": {"var": "_origin_alpha_0",
+                "formula": atom("R", "w2", "_origin_alpha_0")}}
+        }}
+        passed, reason = _verify_predicate_proof(expected, reused_alpha_name)
+        self.assertFalse(passed, "equality substitution reused a reserved alpha identifier")
+        self.assertIn("equality_elim", reason)
+
 if __name__ == "__main__":
     unittest.main()
