@@ -210,3 +210,88 @@ class ExistentialScopeCompositionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class EqualityBiconditionalNestedWitnessReductioTests(unittest.TestCase):
+    def _fixture(self):
+        atom = lambda name, *terms: {
+            "atom": {"predicate": name, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_r = {"exists": {"var": "y", "formula": atom("R", "y")}}
+        equality = {"equals": ["a", "b"]}
+        source = {"forall": {"var": "x", "formula": {
+            "iff": [atom("P", "x"), atom("T", "a")]
+        }}}
+        rewritten = {"forall": {"var": "x", "formula": {
+            "iff": [atom("P", "x"), atom("T", "b")]
+        }}}
+        p_w, r_v, t_b = atom("P", "w"), atom("R", "v"), atom("T", "b")
+        iff_w = {"iff": [p_w, t_b]}
+        not_t_b = {"not": t_b}
+        false = {"false": True}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "R": ["b"], "T": ["b"]},
+            "premises": [exists_p, exists_r, equality, source],
+            "conclusion": t_b,
+        }
+        return (atom, exists_p, exists_r, equality, source, rewritten,
+                p_w, r_v, t_b, iff_w, not_t_b, false, expected)
+
+    def _steps(self, f):
+        (atom, exists_p, exists_r, equality, source, rewritten,
+         p_w, r_v, t_b, iff_w, not_t_b, false, expected) = f
+        return [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "prem-r", "formula": exists_r, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "prem-eq", "formula": equality, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "prem-source", "formula": source, "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "rewrite", "formula": rewritten, "rule": "equality_elim", "from": ["prem-eq", "prem-source"]},
+            {"id": "open-w", "formula": p_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "outer-w", "from": ["prem-p"]},
+            {"id": "open-v", "formula": r_v, "rule": "exists_assumption",
+             "witness": "v", "scope": "inner-v", "from": ["prem-r"]},
+            {"id": "instantiate-inner", "formula": iff_w, "rule": "forall_elim",
+             "individual": "w", "from": ["rewrite"]},
+            {"id": "derive-t-inner", "formula": t_b, "rule": "iff_elim",
+             "from": ["instantiate-inner", "open-w"]},
+            {"id": "assume-not-t", "formula": not_t_b, "rule": "assumption",
+             "scope": "not-t-scope", "from": []},
+            {"id": "contradiction", "formula": false, "rule": "contradiction",
+             "from": ["derive-t-inner", "assume-not-t"]},
+            {"id": "reductio", "formula": t_b, "rule": "proof_by_contradiction",
+             "discharge": "not-t-scope", "from": ["contradiction"]},
+            {"id": "close-v", "formula": t_b, "rule": "exists_elim",
+             "discharge": "inner-v", "from": ["prem-r", "reductio"]},
+            {"id": "instantiate-after-v", "formula": iff_w, "rule": "forall_elim",
+             "individual": "w", "from": ["rewrite"]},
+            {"id": "derive-t-after-v", "formula": t_b, "rule": "iff_elim",
+             "from": ["instantiate-after-v", "open-w"]},
+            {"id": "close-w", "formula": t_b, "rule": "exists_elim",
+             "discharge": "outer-w", "from": ["prem-p", "derive-t-after-v"]},
+        ]
+
+    def test_equality_rewrite_iff_and_reductio_close_nested_witnesses_inner_first(self):
+        f = self._fixture()
+        passed, reason = _verify_predicate_proof(f[-1], {"steps": self._steps(f)})
+        self.assertTrue(passed, reason)
+
+    def test_nested_witness_reductio_rejects_reusing_inner_iff_result_after_close(self):
+        f = self._fixture()
+        steps = self._steps(f)
+        steps[14] = dict(steps[14], **{"from": ["instantiate-inner", "open-w"]})
+        steps[15] = dict(steps[15], **{"from": ["prem-p", "derive-t-inner"]})
+        passed, reason = _verify_predicate_proof(f[-1], {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
+
+    def test_nested_witness_rejects_outer_discharge_before_inner_reductio_scope(self):
+        f = self._fixture()
+        steps = self._steps(f)
+        steps[12] = dict(
+            steps[12], discharge="outer-w",
+            **{"from": ["prem-p", "reductio"]}
+        )
+        passed, reason = _verify_predicate_proof(f[-1], {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_elim' derivation", reason)
