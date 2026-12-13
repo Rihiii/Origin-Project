@@ -4767,5 +4767,81 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "a closed implication assumption remained referenceable")
         self.assertIn("outside the active assumption scopes", reason)
 
+
+    def test_sequential_independent_existential_branches_do_not_share_closed_witnesses(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *terms: {"atom": {"predicate": predicate, "args": list(terms)}}
+        exists_q = {"exists": {"var": "x", "formula": atom("Q", "x")}}
+        exists_u = {"exists": {"var": "x", "formula": atom("U", "x")}}
+        all_q_to_s = {"forall": {"var": "x", "formula": {
+            "implies": [atom("Q", "x"), atom("S", "x")]
+        }}}
+        all_u_to_t = {"forall": {"var": "x", "formula": {
+            "implies": [atom("U", "x"), atom("T", "x")]
+        }}}
+        exists_s = {"exists": {"var": "x", "formula": atom("S", "x")}}
+        exists_t = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        conclusion = {"and": [exists_s, exists_t]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"Q": ["a"], "U": ["b"], "S": ["a"], "T": ["b"]},
+            "premises": [exists_q, exists_u, all_q_to_s, all_u_to_t],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "exists-q", "formula": exists_q, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "exists-u", "formula": exists_u, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "all-q-s", "formula": all_q_to_s, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "all-u-t", "formula": all_u_to_t, "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "open-w", "formula": atom("Q", "w"), "rule": "exists_assumption",
+             "witness": "w", "scope": "scope-w", "from": ["exists-q"]},
+            {"id": "q-s-instance", "formula": {"implies": [atom("Q", "w"), atom("S", "w")]},
+             "rule": "forall_elim", "individual": "w", "from": ["all-q-s"]},
+            {"id": "derive-s", "formula": atom("S", "w"), "rule": "modus_ponens",
+             "from": ["q-s-instance", "open-w"]},
+            {"id": "pack-s", "formula": exists_s, "rule": "exists_intro",
+             "individual": "w", "from": ["derive-s"]},
+            {"id": "close-w", "formula": exists_s, "rule": "exists_elim",
+             "discharge": "scope-w", "from": ["exists-q", "pack-s"]},
+            {"id": "open-v", "formula": atom("U", "v"), "rule": "exists_assumption",
+             "witness": "v", "scope": "scope-v", "from": ["exists-u"]},
+            {"id": "u-t-instance", "formula": {"implies": [atom("U", "v"), atom("T", "v")]},
+             "rule": "forall_elim", "individual": "v", "from": ["all-u-t"]},
+            {"id": "derive-t", "formula": atom("T", "v"), "rule": "modus_ponens",
+             "from": ["u-t-instance", "open-v"]},
+            {"id": "pack-t", "formula": exists_t, "rule": "exists_intro",
+             "individual": "v", "from": ["derive-t"]},
+            {"id": "close-v", "formula": exists_t, "rule": "exists_elim",
+             "discharge": "scope-v", "from": ["exists-u", "pack-t"]},
+            {"id": "combine", "formula": conclusion, "rule": "and_intro",
+             "from": ["close-w", "close-v"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The first branch's witness and local lines must not be visible in branch two.
+        stale_witness = {"steps": [dict(step) for step in steps]}
+        stale_witness["steps"][9]["from"] = ["exists-u", "open-w"]
+        passed, reason = _verify_predicate_proof(expected, stale_witness)
+        self.assertFalse(passed, "a discharged witness assumption was reused in a sibling branch")
+
+        stale_branch_line = {"steps": [dict(step) for step in steps]}
+        stale_branch_line["steps"][9]["from"] = ["exists-u", "derive-s"]
+        passed, reason = _verify_predicate_proof(expected, stale_branch_line)
+        self.assertFalse(passed, "a proof line from a closed sibling branch remained accessible")
+
+        # Witness names remain globally unavailable after discharge.
+        reused_name = {"steps": [dict(step) for step in steps]}
+        reused_name["steps"][9]["witness"] = "w"
+        reused_name["steps"][9]["formula"] = atom("U", "w")
+        reused_name["steps"][10]["formula"] = {"implies": [atom("U", "w"), atom("T", "w")]}
+        reused_name["steps"][10]["individual"] = "w"
+        reused_name["steps"][11]["formula"] = atom("T", "w")
+        reused_name["steps"][12]["individual"] = "w"
+        reused_name["steps"][13]["formula"] = exists_t
+        passed, reason = _verify_predicate_proof(expected, reused_name)
+        self.assertFalse(passed, "a witness name was reused after its earlier scope had closed")
+
 if __name__ == "__main__":
     unittest.main()
