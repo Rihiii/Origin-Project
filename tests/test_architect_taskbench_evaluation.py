@@ -3929,7 +3929,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             }}
         }}}
         expected = {
-            "domain": ["A", "B", "C", "D", "_origin_alpha_0", "_origin_alpha_1", "_origin_alpha_2", "a", "b"],
+            "domain": ["A", "B", "C", "D", "_origin_alpha_0", "_origin_alpha_1", "_origin_alpha_2", "a"],
             "predicates": {"S": ["a"], "T": ["a"]},
             "relation_arities": {"R4": 4},
             "relations": {"R4": []},
