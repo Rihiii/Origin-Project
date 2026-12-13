@@ -255,3 +255,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **254 tests passed in 11.556s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。有限領域の列挙検証であり、一般一階論理の完全性・健全性を証明するものではない。
+
+## 量化子と論理結合子の分配関係監査 — CI #376
+- 3個体領域の全P/Q単項述語解釈（各8通り、計64組）で、`exists x (P(x) or Q(x)) iff (exists x P(x)) or (exists x Q(x))` を検証。
+- 同じ全解釈で、`forall x (P(x) and Q(x)) iff (forall x P(x)) and (forall x Q(x))` を検証。
+- 存在量化が連言に分配しないこと、全称量化が選言に分配しないことについて、それぞれ有限反例の存在を確認。
+- Workflow #376: https://github.com/Rihiii/Origin-Project/actions/runs/49155037013
+- Code/test head: `016615cbcbafb3d543765ed515bb5b4a28ab46ce`。
+- 結果: **258 tests passed in 12.036s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。有限領域での意味評価であり、一般一階論理の完全性・健全性を証明するものではない。
