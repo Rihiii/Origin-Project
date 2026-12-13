@@ -1864,3 +1864,109 @@ class BinaryRelationQuantifierAlphaRenameAuditTests(unittest.TestCase):
                 self._value(renamed, self._models(mask)),
                 msg=f"existential alpha-renaming mask={mask}",
             )
+
+
+class BinaryRelationVariableCaptureAuditTests(unittest.TestCase):
+    DOMAIN = ["a", "b", "c"]
+
+    def _relation(self, left, right):
+        return {"atom": {"predicate": "R", "args": [left, right]}}
+
+    def _models(self, mask):
+        return {
+            "R": {
+                (self.DOMAIN[i], self.DOMAIN[j])
+                for i in range(3)
+                for j in range(3)
+                if mask & (1 << (i * 3 + j))
+            }
+        }
+
+    def _value(self, formula, relations):
+        return _predicate_formula_value(
+            formula, {}, self.DOMAIN, {}, relations, {"R": 2}
+        )
+
+    def test_free_variable_is_not_captured_by_nested_universal_binder(self):
+        original = {
+            "forall": {
+                "var": "x",
+                "formula": self._relation("x", "y"),
+            },
+        }
+        safely_renamed = {
+            "forall": {
+                "var": "z",
+                "formula": self._relation("z", "y"),
+            },
+        }
+        captured = {
+            "forall": {
+                "var": "y",
+                "formula": self._relation("x", "y"),
+            },
+        }
+        for mask in range(1 << 9):
+            relations = self._models(mask)
+            for free_y in self.DOMAIN:
+                env = {"y": free_y}
+                self.assertEqual(
+                    _predicate_formula_value(original, {}, self.DOMAIN, env, relations, {"R": 2}),
+                    _predicate_formula_value(safely_renamed, {}, self.DOMAIN, env, relations, {"R": 2}),
+                    msg=f"safe alpha rename mask={mask}, y={free_y}",
+                )
+        witness = None
+        for mask in range(1 << 9):
+            relations = self._models(mask)
+            for free_y in self.DOMAIN:
+                env = {"y": free_y}
+                left = _predicate_formula_value(original, {}, self.DOMAIN, env, relations, {"R": 2})
+                wrong = _predicate_formula_value(captured, {}, self.DOMAIN, env, relations, {"R": 2})
+                if left != wrong:
+                    witness = (mask, free_y)
+                    break
+            if witness:
+                break
+        self.assertIsNotNone(witness, "capture must change truth in at least one finite model")
+
+    def test_free_variable_is_not_captured_by_nested_existential_binder(self):
+        original = {
+            "exists": {
+                "var": "x",
+                "formula": self._relation("x", "y"),
+            },
+        }
+        safely_renamed = {
+            "exists": {
+                "var": "z",
+                "formula": self._relation("z", "y"),
+            },
+        }
+        captured = {
+            "exists": {
+                "var": "y",
+                "formula": self._relation("x", "y"),
+            },
+        }
+        for mask in range(1 << 9):
+            relations = self._models(mask)
+            for free_y in self.DOMAIN:
+                env = {"y": free_y}
+                self.assertEqual(
+                    _predicate_formula_value(original, {}, self.DOMAIN, env, relations, {"R": 2}),
+                    _predicate_formula_value(safely_renamed, {}, self.DOMAIN, env, relations, {"R": 2}),
+                    msg=f"safe alpha rename mask={mask}, y={free_y}",
+                )
+        witness = None
+        for mask in range(1 << 9):
+            relations = self._models(mask)
+            for free_y in self.DOMAIN:
+                env = {"y": free_y}
+                left = _predicate_formula_value(original, {}, self.DOMAIN, env, relations, {"R": 2})
+                wrong = _predicate_formula_value(captured, {}, self.DOMAIN, env, relations, {"R": 2})
+                if left != wrong:
+                    witness = (mask, free_y)
+                    break
+            if witness:
+                break
+        self.assertIsNotNone(witness, "capture must change truth in at least one finite model")
