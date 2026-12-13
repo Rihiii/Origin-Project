@@ -1409,3 +1409,52 @@ class NestedExistentialFourWayDisjunctionCompositionTests(unittest.TestCase):
         ]}
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class DuplicateDisjunctOrEliminationAuditTests(unittest.TestCase):
+    def _duplicate_fixture(self):
+        expected, proof = NestedExistentialThreeWayDisjunctionCompositionTests()._fixture()
+        atom = lambda predicate, term: {
+            "atom": {"predicate": predicate, "args": [term]}
+        }
+        witness = "inner_w"
+        p_w = atom("P", witness)
+        result = expected["conclusion"]
+        duplicate = {"or": [p_w, p_w]}
+        inner_exists = {"exists": {"var": "x", "formula": {
+            "or": [
+                {"or": [atom("P", "x"), atom("P", "x")]},
+                atom("U", "x"),
+            ]
+        }}}
+        expected["premises"][1] = inner_exists
+        next(step for step in proof["steps"] if step["id"] == "inner-premise")["formula"] = inner_exists
+        next(step for step in proof["steps"] if step["id"] == "open-inner")["formula"] = {
+            "or": [duplicate, atom("U", witness)]
+        }
+        assume_left = next(step for step in proof["steps"] if step["id"] == "assume-left")
+        assume_left["formula"] = duplicate
+        assume_q = next(step for step in proof["steps"] if step["id"] == "assume-q")
+        assume_q["formula"] = p_w
+        close_q = next(step for step in proof["steps"] if step["id"] == "close-q")
+        close_q["formula"] = {"implies": [p_w, result]}
+        return expected, proof
+
+    def test_or_elim_accepts_duplicate_disjuncts_with_independent_branch_scopes(self):
+        expected, proof = self._duplicate_fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_or_elim_rejects_reusing_one_branch_discharge_for_both_duplicate_sides(self):
+        expected, proof = self._duplicate_fixture()
+        merge = next(step for step in proof["steps"] if step["id"] == "merge-pq")
+        merge["from"] = ["assume-left", "close-p", "close-p"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_or_elim_rejects_duplicate_branch_reference_even_if_disjuncts_match(self):
+        expected, proof = self._duplicate_fixture()
+        merge = next(step for step in proof["steps"] if step["id"] == "merge-pq")
+        merge["from"] = ["assume-left", "close-q", "close-q"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
