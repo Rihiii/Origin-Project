@@ -414,3 +414,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **286 tests passed in 20.065s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. This is a bounded proof-trace scope-isolation regression, not evidence of unrestricted first-order logic completeness or production readiness.
+
+
+## Independent sibling-scope use and cross-sibling isolation — CI #400
+- Added a positive trace in which two sibling assumption scopes independently use the still-active parent assumption and equality premise, each derive and discharge its own implication, and the parent scope then closes successfully.
+- Added a negative trace in which the second sibling attempts to reuse a proof line derived inside the already-closed first sibling; the verifier rejects the reference as outside the active assumption scopes.
+- Workflow #400: https://github.com/Rihiii/Origin-Project/actions/runs/49159286094
+- Code/test head: `749aaf2b84df33defffae6bd9b9152cf745f3085`.
+- Result: **288 tests passed in 16.930s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. These tests cover bounded assumption-scope visibility and sibling isolation only; they do not establish unrestricted first-order logic completeness, inference-runtime readiness, or production readiness.
