@@ -404,3 +404,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **285 tests passed in 15.252s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. This is a bounded scope-order regression check, not proof of unrestricted first-order logic completeness or production readiness.
+
+
+## Closed sibling assumption-scope isolation — CI #399
+- Added a negative proof trace that closes a nested child assumption, opens a sibling assumption, and attempts to reuse an equality-rewrite line created in the now-closed child scope.
+- The verifier rejects the cross-sibling reference as outside the active assumption scopes.
+- Workflow #399: https://github.com/Rihiii/Origin-Project/actions/runs/49159074456
+- Code/test head: `19de97331370e19d3c58874c12b8f99075d43783`.
+- Result: **286 tests passed in 20.065s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This is a bounded proof-trace scope-isolation regression, not evidence of unrestricted first-order logic completeness or production readiness.
