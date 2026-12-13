@@ -6012,7 +6012,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         }
         passed, reason = _verify_predicate_proof(expected, changed_free_term)
         self.assertFalse(passed, "alpha-equivalence conflated a changed free individual")
-        self.assertIn("does not match premise", reason)
+        self.assertIn("invalid 'premise' derivation", reason)
 
 
 if __name__ == "__main__":
