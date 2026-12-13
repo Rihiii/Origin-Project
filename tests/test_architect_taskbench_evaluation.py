@@ -2093,5 +2093,54 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(before, after_forward, f"forward order, relation mask {mask}")
             self.assertEqual(before, after_reverse, f"reverse order, relation mask {mask}")
 
+
+    def test_overlapping_equality_substitution_chain_respects_shadowing(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value, _predicate_replace_term,
+        )
+
+        # A→B followed by B→C overlaps: the inserted B is also the next
+        # source term. Quantified B/C binders force capture avoidance midway.
+        formula = {"forall": {"var": "B", "formula": {
+            "exists": {"var": "C", "formula": {
+                "atom": {"predicate": "R3", "args": ["A", "B", "C"]}
+            }}
+        }}}
+        forward = _predicate_replace_term(
+            _predicate_replace_term(formula, "A", "B"), "B", "C"
+        )
+        reverse = _predicate_replace_term(
+            _predicate_replace_term(formula, "B", "C"), "A", "B"
+        )
+
+        self.assertNotEqual(forward["forall"]["var"], "B")
+        self.assertNotEqual(
+            forward["forall"]["formula"]["exists"]["var"], "C"
+        )
+        self.assertNotEqual(reverse["forall"]["var"], "B")
+
+        domain = ["a", "b"]
+        environment = {"A": "a", "B": "a", "C": "a"}
+        tuples = [
+            [first, second, third]
+            for first in domain for second in domain for third in domain
+        ]
+        for mask in range(1 << len(tuples)):
+            extension = [
+                item for bit, item in enumerate(tuples) if mask & (1 << bit)
+            ]
+            relations = {"R3": extension}
+            before = _predicate_formula_value(
+                formula, {}, domain, environment, relations, {"R3": 3}
+            )
+            after_forward = _predicate_formula_value(
+                forward, {}, domain, environment, relations, {"R3": 3}
+            )
+            after_reverse = _predicate_formula_value(
+                reverse, {}, domain, environment, relations, {"R3": 3}
+            )
+            self.assertEqual(before, after_forward, f"forward chain, mask {mask}")
+            self.assertEqual(before, after_reverse, f"reverse chain, mask {mask}")
+
 if __name__ == "__main__":
     unittest.main()
