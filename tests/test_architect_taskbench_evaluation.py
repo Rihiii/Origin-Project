@@ -5661,5 +5661,96 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertNotEqual(_predicate_formula_key(free_z), _predicate_formula_key(free_q))
 
 
+    def test_alpha_equivalence_covers_boolean_and_equality_operators(self):
+        from examples.evaluate_architect_taskbench import _predicate_formula_key
+
+        def atom(*terms):
+            return {"atom": {"predicate": "R", "args": list(terms)}}
+
+        left = {"forall": {"var": "x", "formula": {"exists": {"var": "y", "formula": {
+            "and": [
+                {"not": atom("x", "y")},
+                {"or": [
+                    {"equals": ["x", "y"]},
+                    {"implies": [atom("y", "x"), {"not_equals": ["x", "outside"]}]}
+                ]},
+                {"false": True}
+            ]
+        }}}}}
+        renamed = {"forall": {"var": "outer", "formula": {"exists": {"var": "inner", "formula": {
+            "and": [
+                {"not": atom("outer", "inner")},
+                {"or": [
+                    {"equals": ["outer", "inner"]},
+                    {"implies": [atom("inner", "outer"), {"not_equals": ["outer", "outside"]}]}
+                ]},
+                {"false": True}
+            ]
+        }}}}}
+        self.assertEqual(_predicate_formula_key(left), _predicate_formula_key(renamed))
+
+        # Moving one occurrence from the inner binder to the outer binder is
+        # not alpha-renaming: it changes the binding structure.
+        changed = {"forall": {"var": "outer", "formula": {"exists": {"var": "inner", "formula": {
+            "and": [
+                {"not": atom("outer", "outer")},
+                {"or": [
+                    {"equals": ["outer", "inner"]},
+                    {"implies": [atom("inner", "outer"), {"not_equals": ["outer", "outside"]}]}
+                ]},
+                {"false": True}
+            ]
+        }}}}}
+        self.assertNotEqual(_predicate_formula_key(left), _predicate_formula_key(changed))
+
+    def test_alpha_equivalence_is_stable_across_quantifier_patterns_and_relation_arities(self):
+        from examples.evaluate_architect_taskbench import _predicate_formula_key
+
+        # Exercise every forall/exists pattern up to four nested binders.
+        for depth in range(1, 5):
+            for mask in range(1 << depth):
+                original_names = [f"x{index}" for index in range(depth)]
+                renamed_names = [f"renamed{index}" for index in range(depth)]
+                body = {"atom": {"predicate": "Rel", "args": original_names + ["free"]}}
+                renamed_body = {"atom": {"predicate": "Rel", "args": renamed_names + ["free"]}}
+                for index in reversed(range(depth)):
+                    operator = "exists" if mask & (1 << index) else "forall"
+                    body = {operator: {"var": original_names[index], "formula": body}}
+                    renamed_body = {operator: {"var": renamed_names[index], "formula": renamed_body}}
+                self.assertEqual(
+                    _predicate_formula_key(body),
+                    _predicate_formula_key(renamed_body),
+                    f"alpha-renaming mismatch at depth={depth}, mask={mask}",
+                )
+
+    def test_alpha_equivalence_does_not_conflate_free_names_or_binding_depths(self):
+        from examples.evaluate_architect_taskbench import _predicate_formula_key
+
+        outer_inner = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "atom": {"predicate": "Ternary", "args": ["x", "y", "free_a"]}
+            }}
+        }}}
+        same_binding_structure = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": {
+                "atom": {"predicate": "Ternary", "args": ["a", "b", "free_a"]}
+            }}
+        }}}
+        different_free_name = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": {
+                "atom": {"predicate": "Ternary", "args": ["a", "b", "free_b"]}
+            }}
+        }}}
+        swapped_binding = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": {
+                "atom": {"predicate": "Ternary", "args": ["b", "a", "free_a"]}
+            }}
+        }}}
+        key = _predicate_formula_key(outer_inner)
+        self.assertEqual(key, _predicate_formula_key(same_binding_structure))
+        self.assertNotEqual(key, _predicate_formula_key(different_free_name))
+        self.assertNotEqual(key, _predicate_formula_key(swapped_binding))
+
+
 if __name__ == "__main__":
     unittest.main()
