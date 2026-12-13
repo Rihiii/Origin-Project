@@ -4186,5 +4186,88 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "forall_intro accepted the active existential witness")
         self.assertIn("forall_intro", reason)
 
+
+    def test_two_existential_witnesses_equality_rewrite_forall_intro_and_ordered_discharge(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "x", "formula": atom("Q", "x")}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        quantified_relation = {"forall": {"var": "x", "formula": atom("R", "a", "x")}}
+        rewritten_w1 = {"forall": {"var": "x", "formula": atom("R", "w1", "x")}}
+        instance_w1 = atom("R", "w1", "c")
+        instance_w2 = atom("R", "w2", "c")
+        generalized_w2 = {"forall": {"var": "y", "formula": atom("R", "w2", "y")}}
+        conclusion = {"exists": {"var": "z", "formula": {
+            "forall": {"var": "y", "formula": atom("R", "z", "y")}
+        }}}
+        expected = {
+            "domain": ["a", "c"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "relations": {"R": [["a", "a"], ["a", "c"]]},
+            "premises": [exists_p, exists_q, universal_equality, quantified_relation],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "exists-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "equality", "formula": universal_equality, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "relation", "formula": quantified_relation, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"),
+             "rule": "exists_assumption", "witness": "w1", "scope": "scope-w1",
+             "from": ["exists-p"]},
+            {"id": "open-w2", "formula": atom("Q", "w2"),
+             "rule": "exists_assumption", "witness": "w2", "scope": "scope-w2",
+             "from": ["exists-q"]},
+            {"id": "eq-a-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["a", "v"]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["equality"]},
+            {"id": "a-equals-w1", "formula": {"equals": ["a", "w1"]},
+             "rule": "forall_elim", "individual": "w1", "from": ["eq-a-first"]},
+            {"id": "rewrite-a-to-w1", "formula": rewritten_w1,
+             "rule": "equality_elim", "from": ["a-equals-w1", "relation"]},
+            {"id": "instantiate-w1", "formula": instance_w1,
+             "rule": "forall_elim", "individual": "c", "from": ["rewrite-a-to-w1"]},
+            {"id": "eq-w1-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w1", "v"]}}},
+             "rule": "forall_elim", "individual": "w1", "from": ["equality"]},
+            {"id": "w1-equals-w2", "formula": {"equals": ["w1", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq-w1-first"]},
+            {"id": "rewrite-w1-to-w2", "formula": instance_w2,
+             "rule": "equality_elim", "from": ["w1-equals-w2", "instantiate-w1"]},
+            {"id": "generalize-w2", "formula": generalized_w2,
+             "rule": "forall_intro", "individual": "c", "variable": "y",
+             "from": ["rewrite-w1-to-w2"]},
+            {"id": "repack-w2", "formula": conclusion, "rule": "exists_intro",
+             "individual": "w2", "from": ["generalize-w2"]},
+            {"id": "close-w2", "formula": conclusion, "rule": "exists_elim",
+             "discharge": "scope-w2", "from": ["exists-q", "repack-w2"]},
+            {"id": "close-w1", "formula": conclusion, "rule": "exists_elim",
+             "discharge": "scope-w1", "from": ["exists-p", "close-w2"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Reversing the discharge order must not close the outer witness first.
+        wrong_order = {"steps": [dict(step) for step in steps]}
+        wrong_order["steps"][15]["discharge"] = "scope-w1"
+        passed, reason = _verify_predicate_proof(expected, wrong_order)
+        self.assertFalse(passed, "outer existential witness was discharged before the inner witness")
+        self.assertIn("exists_elim", reason)
+
+        # Neither temporary witness may appear in the final theorem.
+        leaked_witness = {"steps": [dict(step) for step in steps]}
+        leaked_witness["steps"][-1]["formula"] = generalized_w2
+        passed, reason = _verify_predicate_proof(expected, leaked_witness)
+        self.assertFalse(passed, "an active existential witness leaked into the final conclusion")
+        self.assertIn("exists_elim", reason)
+
 if __name__ == "__main__":
     unittest.main()
