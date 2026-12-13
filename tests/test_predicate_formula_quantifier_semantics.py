@@ -1077,3 +1077,51 @@ class NestedExistentialBiconditionalCaseCompositionTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, premature)
         self.assertFalse(passed)
         self.assertIn("invalid 'exists_elim' derivation", reason)
+
+
+class AlphaEquivalentNestedExistentialCaseMergeTests(unittest.TestCase):
+    def _alpha_fixture(self):
+        expected, proof = NestedExistentialBiconditionalCaseCompositionTests()._proof_fixture()
+        old_result = {"atom": {"predicate": "R", "args": ["a"]}}
+        new_result = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "S", "args": ["x"]}
+        }}}
+
+        def replace(node):
+            if node == old_result:
+                return new_result
+            if isinstance(node, dict):
+                return {key: replace(value) for key, value in node.items()}
+            if isinstance(node, list):
+                return [replace(value) for value in node]
+            return node
+
+        expected = replace(expected)
+        expected["predicates"]["S"] = ["a"]
+        proof = replace(proof)
+        return expected, proof, new_result
+
+    def test_nested_existential_or_merge_accepts_alpha_equivalent_branch_result(self):
+        expected, proof, result = self._alpha_fixture()
+        alpha_result = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "S", "args": ["y"]}
+        }}}
+        proof["steps"][12]["formula"] = alpha_result
+        proof["steps"][13]["formula"] = {
+            "implies": [proof["steps"][11]["formula"], alpha_result]
+        }
+        proof["steps"][14]["formula"] = result
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_nested_existential_or_merge_rejects_non_alpha_equivalent_branch_result(self):
+        expected, proof, _ = self._alpha_fixture()
+        wrong_result = {"exists": {"var": "y", "formula": {
+            "atom": {"predicate": "S", "args": ["y"]}
+        }}}
+        proof["steps"][12]["formula"] = wrong_result
+        proof["steps"][13]["formula"] = {
+            "implies": [proof["steps"][11]["formula"], wrong_result]
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
