@@ -95,3 +95,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - The separate validator workflow run #94 also succeeded: **21 tests passed**.
 - The earlier #346 failed on test-only import/fixture mistakes; the fixes were validated by #347 and the expanded #349 run.
 - The final code remains a bounded finite predicate evaluator and proof-trace checker. No inference runtime, training, deployment, or Origin-Chat integration was performed.
+
+
+## 双条件と存在証人スコープの統合監査
+- 単一の存在証人スコープ内で `forall_elim` → `iff_intro` → `iff_elim` → `exists_intro` → `exists_elim` を接続する肯定テストを追加。
+- 証人を含む双条件式をそのまま `exists_elim` の結論へ漏らす攻撃を拒否するテストを追加。
+- 証人スコープ終了後に、スコープ内で導出した双条件行を再利用する攻撃を拒否するテストを追加。
+- 独立した2つの証人スコープでそれぞれ別の双条件を構成し、個別に存在量化してから結合するケースを追加。外側証人を内側証人より先に閉じる誤った順序も拒否する。
+- これらは証明トレースのスコープ健全性を対象にした有限テストであり、完全な一階論理の健全性証明ではない。
