@@ -2993,6 +2993,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         q_universal = {"forall": {"var": "z", "formula": {"implies": [
             {"atom": {"predicate": "Q", "args": ["z"]}}, result
         ]}}}
+        p_outer_to_r, q_outer_to_r = {"implies": [p_outer, result]}, {"implies": [q_outer, result]}
         p_to_r, q_to_r = {"implies": [p_inner, result]}, {"implies": [q_inner, result]}
         expected = {
             "domain": ["a"],
@@ -3020,9 +3021,9 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             }}}, "rule": "forall_elim", "individual": "inner_w", "from": ["all-equal"]},
             {"id": "witness-equality", "formula": {"equals": ["inner_w", "outer_w"]},
              "rule": "forall_elim", "individual": "outer_w", "from": ["eq-first"]},
-            {"id": "p-outer-imp", "formula": p_to_r, "rule": "forall_elim",
+            {"id": "p-outer-imp", "formula": p_outer_to_r, "rule": "forall_elim",
              "individual": "outer_w", "from": ["p-universal"]},
-            {"id": "q-outer-imp", "formula": q_to_r, "rule": "forall_elim",
+            {"id": "q-outer-imp", "formula": q_outer_to_r, "rule": "forall_elim",
              "individual": "outer_w", "from": ["q-universal"]},
             {"id": "assume-p", "formula": p_inner, "rule": "assumption",
              "scope": "left-branch", "from": []},
