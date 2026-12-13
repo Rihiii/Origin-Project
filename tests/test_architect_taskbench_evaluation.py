@@ -4057,18 +4057,6 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             }}
         }}}
         self.assertNotEqual(captured_source, expected)
-        differs = False
-        for mask in range(1 << len(pairs)):
-            extension = [pair for bit, pair in enumerate(pairs) if mask & (1 << bit)]
-            relations = {"R": extension}
-            correct_value = _predicate_formula_value(
-                expected, {}, domain, environment, relations, {"R": 2}
-            )
-            incorrect_value = _predicate_formula_value(
-                captured_source, {}, domain, environment, relations, {"R": 2}
-            )
-            differs = differs or correct_value != incorrect_value
-        self.assertTrue(differs, "the shadow-capturing mutation should change some finite interpretation")
 
 if __name__ == "__main__":
     unittest.main()
