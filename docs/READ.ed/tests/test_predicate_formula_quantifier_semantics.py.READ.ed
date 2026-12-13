@@ -115,3 +115,15 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Run #353: https://github.com/Rihiii/Origin-Project/actions/runs/49151435483
 - Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみを表し、モデル能力の指標ではない。
 - 本機能は有限述語論理の証明トレース検証範囲。完全な一階論理の定理証明器やORIGIN推論ランタイムを意味しない。
+
+
+## 双条件と等号置換の統合 — 最終検証 #355
+- 量化された双条件式に対し、等号置換後も束縛変数を捕獲しないことを検証。
+- 等号置換した双条件を `forall_elim` で具体化し、`iff_elim` で結論を導く証明トレースを追加。
+- 逆向きの等号 `b=a` による `b -> a` 置換で、置換先 a と衝突する束縛変数をα改名するケースを追加。
+- 捕獲を起こす不正な結果式は拒否する。
+- 初回 #354 は逆向き置換テストの期待式が誤っていたため失敗。束縛変数の捕獲回避を正しく反映し、#355で再検証した。
+- Workflow #355: https://github.com/Rihiii/Origin-Project/actions/runs/49151692039
+- 結果: **216 tests passed in 21.397s**, failures 0, errors 0.
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- production_deployment_allowed=false。推論ランタイム接続・本番デプロイ・再学習・Origin-Chat統合は未実施。
