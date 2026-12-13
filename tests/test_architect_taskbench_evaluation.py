@@ -490,6 +490,43 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         }}}
         with self.assertRaises(ValueError):
             _predicate_replace_term(quantified, "A", "y")
+
+        # Capture must also be rejected when the conflicting binder is nested
+        # several quantifier levels below the replaced free occurrence.
+        nested_capture = {"forall": {"var": "z", "formula": {
+            "exists": {"var": "y", "formula": {
+                "atom": {"predicate": "R", "args": ["A", "z", "y"]}
+            }}
+        }}}
+        with self.assertRaises(ValueError):
+            _predicate_replace_term(nested_capture, "A", "y")
+
+        # A binder for the source term shadows that term: do not replace it,
+        # and do not descend into its scope.
+        shadowed_source = {"forall": {"var": "A", "formula": {
+            "exists": {"var": "z", "formula": {
+                "atom": {"predicate": "R", "args": ["A", "z"]}
+            }}
+        }}}
+        self.assertEqual(
+            _predicate_replace_term(shadowed_source, "A", "B"),
+            shadowed_source,
+        )
+
+        # Replacing a free term remains valid through unrelated nested binders.
+        nested_safe = {"forall": {"var": "z", "formula": {
+            "exists": {"var": "w", "formula": {
+                "atom": {"predicate": "R", "args": ["A", "z", "w"]}
+            }}
+        }}}
+        self.assertEqual(
+            _predicate_replace_term(nested_safe, "A", "B"),
+            {"forall": {"var": "z", "formula": {
+                "exists": {"var": "w", "formula": {
+                    "atom": {"predicate": "R", "args": ["B", "z", "w"]}
+                }}
+            }}},
+        )
         malformed = {
             "domain": ["A", "B"], "predicates": {}, "relations": {},
             "premises": [{"equals": ["A", "UNKNOWN"]}],
