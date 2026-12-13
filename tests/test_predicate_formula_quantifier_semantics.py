@@ -2981,3 +2981,38 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("invalid 'assumption' derivation", reason)
+
+
+    def test_duplicate_predicate_proof_step_identifier_is_rejected(self):
+        expected, steps, _, _, _ = self._nested_problem()
+        steps.append({
+            "id": "eq", "formula": expected["premises"][0],
+            "rule": "premise", "premise_index": 0, "from": [],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("duplicate predicate proof step id", reason)
+
+    def test_predicate_proof_cannot_reference_a_future_step(self):
+        expected, steps, _, _, _ = self._nested_problem()
+        steps.append({
+            "id": "future-reference", "formula": expected["premises"][0],
+            "rule": "equality_elim", "from": ["eq", "declared-later"],
+        })
+        steps.append({
+            "id": "declared-later", "formula": expected["premises"][0],
+            "rule": "premise", "premise_index": 0, "from": [],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("duplicate or unavailable earlier steps", reason)
+
+    def test_predicate_proof_rejects_duplicate_references_in_one_step(self):
+        expected, steps, _, _, _ = self._nested_problem()
+        steps.append({
+            "id": "duplicate-reference", "formula": expected["premises"][0],
+            "rule": "equality_elim", "from": ["eq", "eq"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("duplicate or unavailable earlier steps", reason)
