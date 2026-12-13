@@ -866,3 +866,60 @@ class BiconditionalEqualityProofIntegrationTests(unittest.TestCase):
         ]}
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
+
+
+class AlphaEquivalentBiconditionalProofIntegrationTests(unittest.TestCase):
+    def test_iff_elimination_accepts_alpha_equivalent_quantified_sides(self):
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        left = {"forall": {"var": "x", "formula": atom("P", "x")}}
+        left_renamed = {"forall": {"var": "z", "formula": atom("P", "z")}}
+        right = {"exists": {"var": "y", "formula": atom("Q", "y")}}
+        right_renamed = {"exists": {"var": "w", "formula": atom("Q", "w")}}
+        equivalence = {"iff": [left, right]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [equivalence, left_renamed],
+            "conclusion": right_renamed,
+        }
+        proof = {"steps": [
+            {"id": "equivalence", "formula": equivalence, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": left_renamed, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "result", "formula": right_renamed, "rule": "iff_elim",
+             "from": ["equivalence", "source"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_iff_elimination_rejects_quantifier_reordered_source(self):
+        relation = lambda x, y: {
+            "atom": {"predicate": "R", "args": [x, y]}
+        }
+        forall_exists = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": relation("x", "y")}
+        }}}
+        exists_forall = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": relation("x", "y")}
+        }}}
+        target = {"atom": {"predicate": "T", "args": ["a"]}}
+        equivalence = {"iff": [forall_exists, target]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"R": ["a", "b"], "T": ["a"]},
+            "relations": {"R": 2},
+            "premises": [equivalence, exists_forall],
+            "conclusion": target,
+        }
+        proof = {"steps": [
+            {"id": "equivalence", "formula": equivalence, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "wrong-source", "formula": exists_forall, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "invalid-result", "formula": target, "rule": "iff_elim",
+             "from": ["equivalence", "wrong-source"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'iff_elim' derivation", reason)
