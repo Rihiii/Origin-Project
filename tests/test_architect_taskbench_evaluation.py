@@ -6126,7 +6126,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 "and": [
                     atom("P", "a", "_origin_alpha_0"),
                     {"exists": {"var": "x", "formula":
-                        atom("R", "a", "x", "_origin_alpha_1")}},
+                        atom("R", "a", "x", "_origin_alpha_0", "_origin_alpha_1")}},
                 ],
             }},
         }
@@ -6136,7 +6136,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 "and": [
                     atom("P", "b", "_origin_alpha_0"),
                     {"exists": {"var": "x", "formula":
-                        atom("R", "b", "x", "_origin_alpha_1")}},
+                        atom("R", "b", "x", "_origin_alpha_0", "_origin_alpha_1")}},
                 ],
             }},
         }
@@ -6150,7 +6150,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 "and": [
                     atom("P", "x", "_origin_alpha_0"),
                     {"exists": {"var": "_origin_alpha_3", "formula":
-                        atom("R", "x", "_origin_alpha_3", "_origin_alpha_1")}},
+                        atom("R", "x", "_origin_alpha_3", "_origin_alpha_0", "_origin_alpha_1")}},
                 ],
             }},
         }
@@ -6164,8 +6164,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             "predicates": {},
             "relations": {
                 "P": [["b", "_origin_alpha_0"], ["x", "_origin_alpha_0"]],
-                "R": [["b", "x", "_origin_alpha_1"],
-                      ["x", "_origin_alpha_3", "_origin_alpha_1"]],
+                "R": [["b", "x", "_origin_alpha_0", "_origin_alpha_1"],
+                      ["x", "_origin_alpha_3", "_origin_alpha_0", "_origin_alpha_1"]],
             },
             "premises": [equality_ab, equality_bx, source],
             "conclusion": expected_after_second,
@@ -6190,7 +6190,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 "and": [
                     atom("P", "x", "_origin_alpha_0"),
                     {"exists": {"var": "x", "formula":
-                        atom("R", "x", "x", "_origin_alpha_1")}},
+                        atom("R", "x", "x", "_origin_alpha_0", "_origin_alpha_1")}},
                 ],
             }},
         }
