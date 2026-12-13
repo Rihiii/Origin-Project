@@ -3121,5 +3121,64 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'exists_elim' derivation", reason)
 
 
+
+    def test_equality_substitution_and_existential_repacking_do_not_bypass_forall_eigenvariable_check(self):
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        existential = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        quantified_relation = {"forall": {"var": "x", "formula": atom("R", "a", "x")}}
+        repacked = {"exists": {"var": "w", "formula": atom("R", "w", "a")}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"T": ["a"]},
+            "relations": {"R": [["a", "a"]]},
+            "premises": [existential, universal_equality, quantified_relation],
+            "conclusion": repacked,
+        }
+        proof = {"steps": [
+            {"id": "exists-premise", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "equality-premise", "formula": universal_equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "relation-premise", "formula": quantified_relation, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": atom("T", "w"), "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["exists-premise"]},
+            {"id": "eq-first", "formula": {"forall": {"var": "v", "formula": {
+                "equals": ["a", "v"]
+            }}}, "rule": "forall_elim", "individual": "a", "from": ["equality-premise"]},
+            {"id": "a-equals-w", "formula": {"equals": ["a", "w"]},
+             "rule": "forall_elim", "individual": "w", "from": ["eq-first"]},
+            {"id": "safe-substitution", "formula": {"forall": {
+                "var": "_origin_alpha_0", "formula": atom("R", "w", "_origin_alpha_0")
+            }}, "rule": "equality_elim", "from": ["a-equals-w", "relation-premise"]},
+            {"id": "instantiate", "formula": atom("R", "w", "a"), "rule": "forall_elim",
+             "individual": "a", "from": ["safe-substitution"]},
+            {"id": "repack", "formula": repacked, "rule": "exists_intro",
+             "individual": "w", "from": ["instantiate"]},
+            {"id": "close-witness", "formula": repacked, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-premise", "repack"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        # The existential binder named w is safely alpha-renamed when forall_intro
+        # attempts to generalize a to w. That capture avoidance must not weaken
+        # the independent eigen-individual condition: a still occurs freely in
+        # an original premise, so the universal introduction remains invalid.
+        invalid_generalization = {"steps": [*proof["steps"], {
+            "id": "invalid-generalization",
+            "formula": {"forall": {"var": "w", "formula": {
+                "exists": {"var": "_origin_alpha_0", "formula": atom("R", "_origin_alpha_0", "w")}
+            }}},
+            "rule": "forall_intro", "individual": "a", "variable": "w",
+            "from": ["close-witness"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, invalid_generalization)
+        self.assertFalse(passed, "alpha-renaming after equality substitution bypassed forall eigen-individual freshness")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
 if __name__ == "__main__":
     unittest.main()
