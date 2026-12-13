@@ -597,8 +597,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertEqual(
             _predicate_replace_term(nested_safe, "A", "B"),
             {"forall": {"var": "z", "formula": {
-                "exists": {"var": "w", "formula": {
-                    "atom": {"predicate": "R", "args": ["B", "z", "w"]}
+                "exists": {"var": "w", "formula": {                    "atom": {"predicate": "R", "args": ["B", "z", "w"]}
                 }}
             }}},
         )
@@ -1197,8 +1196,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             pred = self.root / f"{task_id}-pred.jsonl"
             pred.write_text(json.dumps({"id": task_id, "output": json.dumps(proof)}) + "\n", encoding="utf-8")
             result = evaluate(path, predictions_path=pred)
-            self.assertEqual(result["passed"], should_pass)
-            self.assertEqual(result["failed"], 1 - should_pass)
+            self.assertEqual(result["passed"], should_pass)            self.assertEqual(result["failed"], 1 - should_pass)
 
 
     def test_predicate_proof_rejects_unsound_negation_and_scope_shortcuts(self):
@@ -1797,8 +1795,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         witness_conjunction = {"and": [atom("R", "a", "w"), atom("S", "w", "c")]}
         combined = {"and": [q, atom("T", "a", "c")]}
         proof = {"steps": [
-            {"id": "exists-premise", "formula": existential, "rule": "premise",
-             "premise_index": 0, "from": []},
+            {"id": "exists-premise", "formula": existential, "rule": "premise",             "premise_index": 0, "from": []},
             {"id": "witness-branch", "formula": witness_conjunction,
              "rule": "exists_assumption", "scope": "witness-scope",
              "witness": "w", "from": ["exists-premise"]},
@@ -2191,6 +2188,169 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             )
             self.assertEqual(before, after_forward, f"forward three-stage chain, mask {mask}")
             self.assertEqual(before, after_reverse, f"reverse three-stage chain, mask {mask}")
+
+
+
+    def test_four_stage_equality_substitution_chain_preserves_semantics(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value, _predicate_replace_term,
+        )
+
+        # A→B→C→D→E. Four nested binders collide successively with
+        # replacement targets; each must be renamed without capturing the
+        # newly introduced free term.
+        formula = {"forall": {"var": "B", "formula": {
+            "exists": {"var": "C", "formula": {
+                "forall": {"var": "D", "formula": {
+                    "exists": {"var": "E", "formula": {
+                        "atom": {"predicate": "R4", "args": ["A", "B", "D", "E"]}
+                    }}
+                }}
+            }}
+        }}}
+
+        def apply_chain(pairs):
+            result = formula
+            for source, target in pairs:
+                result = _predicate_replace_term(result, source, target)
+            return result
+
+        forward = apply_chain((("A", "B"), ("B", "C"), ("C", "D"), ("D", "E")))
+        reverse = apply_chain((("D", "E"), ("C", "D"), ("B", "C"), ("A", "B")))
+
+        for transformed in (forward, reverse):
+            node = transformed
+            names = []
+            for operator in ("forall", "exists", "forall", "exists"):
+                self.assertIn(operator, node)
+                names.append(node[operator]["var"])
+                node = node[operator]["formula"]
+            self.assertEqual(len(set(names)), 4)
+            self.assertTrue(all(name.startswith("_origin_alpha_") for name in names))
+            self.assertEqual(node["atom"]["args"][0], "E")
+
+        domain = ["a", "b"]
+        environment = {"A": "a", "E": "a"}
+        tuples = [
+            [first, second, third, fourth]
+            for first in domain for second in domain
+            for third in domain for fourth in domain
+        ]
+        # Sample 256 evenly spaced interpretations from the 65,536 possible
+        # four-place relation extensions to keep CI bounded.
+        for mask in range(0, 1 << len(tuples), 257):
+            extension = [
+                item for bit, item in enumerate(tuples) if mask & (1 << bit)
+            ]
+            relations = {"R4": extension}
+            before = _predicate_formula_value(
+                formula, {}, domain, environment, relations, {"R4": 4}
+            )
+            after_forward = _predicate_formula_value(
+                forward, {}, domain, environment, relations, {"R4": 4}
+            )
+            after_reverse = _predicate_formula_value(
+                reverse, {}, domain, environment, relations, {"R4": 4}
+            )
+            self.assertEqual(before, after_forward, f"forward four-stage chain, mask {mask}")
+            self.assertEqual(before, after_reverse, f"reverse four-stage chain, mask {mask}")
+
+    def test_four_nested_same_name_binders_preserve_shadowing_on_finite_models(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value, _predicate_rename_bound_variable,
+        )
+
+        formula = {"forall": {"var": "x", "formula": {"and": [
+            {"atom": {"predicate": "P", "args": ["x"]}},
+            {"exists": {"var": "x", "formula": {"and": [
+                {"atom": {"predicate": "Q", "args": ["x"]}},
+                {"forall": {"var": "x", "formula": {"and": [
+                    {"atom": {"predicate": "R", "args": ["x"]}},
+                    {"exists": {"var": "x", "formula": {
+                        "atom": {"predicate": "S", "args": ["x"]}
+                    }}},
+                ]}}},
+            ]}}},
+        ]}}}
+        renamed = {"forall": {"var": "_outer_x", "formula":
+            _predicate_rename_bound_variable(
+                formula["forall"]["formula"], "x", "_outer_x"
+            )
+        }}
+
+        body = renamed["forall"]["formula"]
+        self.assertEqual(body["and"][0]["atom"]["args"], ["_outer_x"])
+        self.assertEqual(body["and"][1]["exists"]["var"], "x")
+        self.assertEqual(
+            body["and"][1]["exists"]["formula"]["and"][1]["forall"]["var"], "x"
+        )
+        self.assertEqual(
+            body["and"][1]["exists"]["formula"]["and"][1]["forall"]
+            ["formula"]["and"][1]["exists"]["var"], "x"
+        )
+
+        domain = ["a", "b"]
+        individuals = [("a",), ("b",)]
+        for mask in range(1 << 6):
+            predicates = {
+                name: {
+                    item[0] for bit, item in enumerate(individuals)
+                    if mask & (1 << (bit + offset))
+                }
+                for name, offset in (("P", 0), ("Q", 2), ("R", 4))
+            }
+            # S is varied independently in the remaining two bits.
+            predicates["S"] = {
+                item[0] for bit, item in enumerate(individuals)
+                if mask & (1 << bit)
+            }
+            self.assertEqual(
+                _predicate_formula_value(formula, predicates, domain, {}, {}, {}),
+                _predicate_formula_value(renamed, predicates, domain, {}, {}, {}),
+                f"four-level shadowing changed truth for mask {mask}",
+            )
+
+    def test_generated_alpha_name_collision_with_later_substitution_target(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value, _predicate_replace_term,
+        )
+
+        formula = {"forall": {"var": "y", "formula": {
+            "exists": {"var": "z", "formula": {
+                "atom": {"predicate": "R", "args": ["A", "B"]}
+            }}
+        }}}
+        # A→y generates _origin_alpha_0 for the conflicting forall binder.
+        first = _predicate_replace_term(formula, "A", "y")
+        self.assertEqual(first["forall"]["var"], "_origin_alpha_0")
+
+        # The next replacement targets that generated name. The generated
+        # binder must be renamed again so B→_origin_alpha_0 stays free.
+        transformed = _predicate_replace_term(first, "B", "_origin_alpha_0")
+        self.assertEqual(transformed["forall"]["var"], "_origin_alpha_1")
+        self.assertEqual(
+            transformed["forall"]["formula"]["exists"]["formula"]["atom"]["args"],
+            ["y", "_origin_alpha_0"],
+        )
+
+        domain = ["a", "b"]
+        environment = {"A": "a", "B": "b", "y": "a", "_origin_alpha_0": "b"}
+        pairs = [("a", "a"), ("a", "b"), ("b", "a"), ("b", "b")]
+        for mask in range(1 << len(pairs)):
+            relations = {"R": {
+                pair for bit, pair in enumerate(pairs) if mask & (1 << bit)
+            }}
+            before = _predicate_formula_value(
+                formula, {}, domain, environment, relations, {"R": 2}
+            )
+            after = _predicate_formula_value(
+                transformed, {}, domain, environment, relations, {"R": 2}
+            )
+            self.assertEqual(
+                before, after,
+                f"later target collided with generated alpha name, relation mask {mask}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
