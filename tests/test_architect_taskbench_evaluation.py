@@ -567,6 +567,20 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         )
         equality = {"equals": ["x", "x"]}
         self.assertEqual(_predicate_substitute(equality, "x", "A"), {"equals": ["A", "A"]})
+
+        quantified_substitution = {"forall": {"var": "z", "formula": {
+            "exists": {"var": "A", "formula": {
+                "atom": {"predicate": "R", "args": ["x", "z", "A"]}
+            }}
+        }}}
+        self.assertEqual(
+            _predicate_substitute(quantified_substitution, "x", "A"),
+            {"forall": {"var": "z", "formula": {
+                "exists": {"var": "_origin_alpha_0", "formula": {
+                    "atom": {"predicate": "R", "args": ["A", "z", "_origin_alpha_0"]}
+                }}
+            }}},
+        )
         self.assertEqual(_predicate_generalize({"not_equals": ["A", "B"]}, "A", "x"),
                          {"not_equals": ["x", "B"]})
 
