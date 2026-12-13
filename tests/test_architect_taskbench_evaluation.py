@@ -1459,5 +1459,120 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, _ = _verify_predicate_proof(bad_chain, chain_proof)
         self.assertFalse(passed)
 
+
+    def test_quantified_inverse_relation_proof(self):
+        def atom(name, *terms):
+            return {"atom": {"predicate": name, "args": list(terms)}}
+
+        universal = {"forall": {"var": "x", "formula": atom("R", "x", "a")}}
+        existential = {"exists": {"var": "y", "formula": atom("R_inv", "a", "y")}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {
+                "R": [["a", "a"], ["b", "a"]],
+                "R_inv": [["a", "a"], ["a", "b"]],
+            },
+            "relation_arities": {"R": 2, "R_inv": 2},
+            "relation_inverses": {"R_inv": "R"},
+            "premises": [universal],
+            "conclusion": existential,
+        }
+        proof = {"steps": [
+            {"id": "all-r", "formula": universal, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "r-ba", "formula": atom("R", "b", "a"), "rule": "forall_elim",
+             "individual": "b", "from": ["all-r"]},
+            {"id": "inv-ab", "formula": atom("R_inv", "a", "b"), "rule": "relation_inverse",
+             "relation": "R", "inverse": "R_inv", "from": ["r-ba"]},
+            {"id": "exists-inv", "formula": existential, "rule": "exists_intro",
+             "individual": "b", "from": ["inv-ab"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        unsound = {**proof, "steps": [*proof["steps"]]}
+        unsound["steps"][2] = {
+            **unsound["steps"][2], "formula": atom("R_inv", "b", "a")
+        }
+        passed, _ = _verify_predicate_proof(expected, unsound)
+        self.assertFalse(passed)
+
+    def test_relation_inclusion_then_scoped_equality_substitution(self):
+        def atom(name, *terms):
+            return {"atom": {"predicate": name, "args": list(terms)}}
+
+        equality = {"equals": ["b", "c"]}
+        target = atom("S", "a", "c")
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "relations": {"R": [["a", "b"]], "S": [["a", "b"], ["a", "c"]]},
+            "relation_arities": {"R": 2, "S": 2},
+            "relation_inclusions": [{"subrelation": "R", "superrelation": "S"}],
+            "premises": [atom("R", "a", "b")],
+            "conclusion": {"implies": [equality, target]},
+        }
+        proof = {"steps": [
+            {"id": "r", "formula": atom("R", "a", "b"), "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "eq-assumption", "formula": equality, "rule": "assumption",
+             "scope": "eq-scope", "from": []},
+            {"id": "included", "formula": atom("S", "a", "b"), "rule": "relation_inclusion",
+             "subrelation": "R", "superrelation": "S", "from": ["r"]},
+            {"id": "substituted", "formula": target, "rule": "equality_elim",
+             "from": ["eq-assumption", "included"]},
+            {"id": "conditional", "formula": {"implies": [equality, target]},
+             "rule": "implication_intro", "discharge": "eq-scope",
+             "from": ["eq-assumption", "substituted"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        undeclared = {**expected, "relation_inclusions": []}
+        passed, _ = _verify_predicate_proof(undeclared, proof)
+        self.assertFalse(passed)
+
+    def test_nested_assumption_scopes_discharge_without_leaking_inner_lines(self):
+        def atom(name):
+            return {"atom": {"predicate": name, "args": ["a"]}}
+
+        p, q = atom("P"), atom("Q")
+        conjunction = {"and": [p, q]}
+        inner_implication = {"implies": [q, conjunction]}
+        conclusion = {"implies": [p, inner_implication]}
+        expected = {
+            "domain": ["a"], "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [p], "conclusion": conclusion,
+        }
+        proof = {"steps": [
+            {"id": "premise-p", "formula": p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "assume-p", "formula": p, "rule": "assumption",
+             "scope": "outer", "from": []},
+            {"id": "assume-q", "formula": q, "rule": "assumption",
+             "scope": "inner", "from": []},
+            {"id": "both", "formula": conjunction, "rule": "and_intro",
+             "from": ["assume-p", "assume-q"]},
+            {"id": "close-inner", "formula": inner_implication,
+             "rule": "implication_intro", "discharge": "inner",
+             "from": ["assume-q", "both"]},
+            {"id": "close-outer", "formula": conclusion,
+             "rule": "implication_intro", "discharge": "outer",
+             "from": ["assume-p", "close-inner"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        leaked = {**proof, "steps": [*proof["steps"], {
+            "id": "leaked-inner-line",
+            "formula": {"not": {"not": q}},
+            "rule": "double_negation_intro",
+            "from": ["assume-q"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, leaked)
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
+
 if __name__ == "__main__":
     unittest.main()
