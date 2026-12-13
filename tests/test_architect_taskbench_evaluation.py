@@ -7461,7 +7461,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # The same spelling is no longer protected when it occurs freely in
         # an active assumption: generalization must then be rejected.
         free_assumption = atom("Q", "a")
-        negative = [dict(step) for step in steps[:2]]
+        negative = [dict(step) for step in steps[:3]]
         negative[1]["formula"] = free_assumption
         negative[1]["scope"] = "free-assumption"
         negative.append({
@@ -7469,7 +7469,6 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             "rule": "forall_intro", "individual": "a", "variable": "y",
             "from": ["instantiate-at-a"],
         })
-        negative[2] = dict(steps[2])
         passed, reason = _verify_predicate_proof(expected, {"steps": negative})
         self.assertFalse(passed, "forall_intro generalized an individual used freely by an active assumption")
         self.assertIn("invalid 'forall_intro' derivation", reason)
