@@ -2041,5 +2041,57 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                         f"substitution changed truth for formula {formula_index}, relation mask {mask}",
                     )
 
+
+    def test_chained_equality_substitutions_preserve_semantics_in_both_orders(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value, _predicate_replace_term,
+        )
+
+        # Both target names collide with nested binders. Each substitution
+        # must alpha-rename its binder while leaving the other free term intact.
+        formula = {"forall": {"var": "y", "formula": {
+            "exists": {"var": "z", "formula": {
+                "atom": {"predicate": "R", "args": ["A", "B"]}
+            }}
+        }}}
+        forward = _predicate_replace_term(
+            _predicate_replace_term(formula, "A", "y"), "B", "z"
+        )
+        reverse = _predicate_replace_term(
+            _predicate_replace_term(formula, "B", "z"), "A", "y"
+        )
+
+        forward_outer = forward["forall"]["var"]
+        forward_inner = forward["forall"]["formula"]["exists"]["var"]
+        reverse_outer = reverse["forall"]["var"]
+        reverse_inner = reverse["forall"]["formula"]["exists"]["var"]
+        self.assertNotEqual(forward_outer, "y")
+        self.assertNotEqual(forward_inner, "z")
+        self.assertNotEqual(reverse_outer, "y")
+        self.assertNotEqual(reverse_inner, "z")
+
+        domain = ["A", "B"]
+        environment = {"y": "A", "z": "B"}
+        for mask in range(16):
+            extension = [
+                [left, right]
+                for bit, (left, right) in enumerate(
+                    (("A", "A"), ("A", "B"), ("B", "A"), ("B", "B"))
+                )
+                if mask & (1 << bit)
+            ]
+            relations = {"R": extension}
+            before = _predicate_formula_value(
+                formula, {}, domain, environment, relations, {"R": 2}
+            )
+            after_forward = _predicate_formula_value(
+                forward, {}, domain, environment, relations, {"R": 2}
+            )
+            after_reverse = _predicate_formula_value(
+                reverse, {}, domain, environment, relations, {"R": 2}
+            )
+            self.assertEqual(before, after_forward, f"forward order, relation mask {mask}")
+            self.assertEqual(before, after_reverse, f"reverse order, relation mask {mask}")
+
 if __name__ == "__main__":
     unittest.main()
