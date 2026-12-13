@@ -137,3 +137,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **221 tests passed in 21.868s**, failures 0, errors 0。
 - Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
+
+
+## 双条件と選言除去の分岐統合 — CI #360
+- 選言 `P(a) or Q(a)` の各分岐で、異なる双条件 `P(a) iff R(a)` / `Q(a) iff R(a)` を使用し、共通結論 `R(a)` を導く証明を追加。
+- 各分岐で仮定を開き、`iff_elim` で結論を導き、`implication_intro` で分岐仮定を閉じ、最後に `or_elim` で再結合する。
+- 負例として、Q分岐でP用の双条件を誤用する証明、および分岐内の証明行を直接共通結論として流用する証明を拒否することを検証。
+- Workflow #360: https://github.com/Rihiii/Origin-Project/actions/runs/49152332368
+- 結果: **224 tests passed in 22.127s**, failures 0, errors 0。
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
