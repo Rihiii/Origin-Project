@@ -7634,5 +7634,62 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
 
+    def test_forall_exists_does_not_entail_exists_forall_in_countermodel(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value,
+            _predicate_interpretation,
+            _verify_predicate_proof,
+        )
+
+        atom = lambda *terms: {"atom": {"predicate": "R", "args": list(terms)}}
+        premise = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": atom("x", "y")}
+        }}}
+        invalid_conclusion = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": atom("x", "y")}
+        }}}
+
+        # A two-element diagonal relation satisfies forall x exists y R(x,y),
+        # but has no single y related to every x.
+        domain = ["a", "b"]
+        predicates, relations, arities = _predicate_interpretation(
+            {}, {"R": [["a", "a"], ["b", "b"]]}, domain
+        )
+        self.assertTrue(_predicate_formula_value(
+            premise, predicates, domain, {}, relations, arities
+        ))
+        self.assertFalse(_predicate_formula_value(
+            invalid_conclusion, predicates, domain, {}, relations, arities
+        ))
+
+        expected = {
+            "domain": domain,
+            "predicates": {},
+            "relations": {"R": [["a", "a"], ["b", "b"]]},
+            "premises": [premise],
+            "conclusion": invalid_conclusion,
+        }
+        # Attempt to turn the witness selected for x=a into a universal
+        # witness. The free individual a remains in the open branch
+        # assumption, so forall_intro must reject this quantifier-order swap.
+        steps = [
+            {"id": "premise", "formula": premise, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "instantiate-a", "formula": {
+                "exists": {"var": "y", "formula": atom("a", "y")}
+            }, "rule": "forall_elim", "individual": "a", "from": ["premise"]},
+            {"id": "open-y", "formula": atom("a", "w"),
+             "rule": "exists_assumption", "witness": "w",
+             "scope": "w-for-a", "from": ["instantiate-a"]},
+            {"id": "invalid-generalization", "formula": {
+                "forall": {"var": "x", "formula": atom("x", "w")}
+            }, "rule": "forall_intro", "individual": "a", "variable": "x",
+             "from": ["open-y"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed, "forall-exists premise incorrectly yielded exists-forall conclusion")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
