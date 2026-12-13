@@ -2584,3 +2584,24 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         self.assertIn("outside the active assumption scopes", reason)
 
 
+
+    def test_inner_discharge_result_remains_parent_scoped_after_parent_closes(self):
+        expected, steps, _, _, inner_result = self._nested_problem()
+        expected["predicates"]["Q"] = ["a", "b"]
+        steps.extend([
+            {"id": "outer-rewrite-after-child-close",
+             "formula": {"atom": {"predicate": "P", "args": ["b"]}},
+             "rule": "equality_elim", "from": ["eq", "outer-open"]},
+            {"id": "outer-close", "formula": expected["conclusion"],
+             "rule": "implication_intro", "discharge": "outer-scope",
+             "from": ["outer-open", "outer-rewrite-after-child-close"]},
+            {"id": "reuse-parent-scoped-child-discharge",
+             "formula": {"implies": [
+                 {"atom": {"predicate": "Q", "args": ["b"]}},
+                 {"atom": {"predicate": "P", "args": ["b"]}},
+             ]},
+             "rule": "equality_elim", "from": ["eq", "inner-close"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
