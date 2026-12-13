@@ -696,6 +696,11 @@ def _verify_predicate_proof(expected, observed):
                     and scope_id not in scope_assumptions and scope_id not in closed_scopes
                     and isinstance(witness, str) and witness.isidentifier()
                     and witness not in domain and witness not in used_witnesses
+                    and not any(
+                        scope_assumptions[active_scope]["witness"] == witness
+                        for active_scope in active_scopes
+                        if active_scope in scope_assumptions
+                    )
                     and not any(witness_occurs_in(premise, witness) for premise in expected["premises"])
                     and not any(
                         witness_occurs_in(scope_assumptions[scope_id]["formula"], witness)
