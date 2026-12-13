@@ -6202,6 +6202,41 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "chained equality rewrite accepted captured binders")
         self.assertIn("invalid 'equality_elim' derivation", reason)
 
+    def test_predicate_proof_rejects_extra_fields_in_formula_nodes(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        valid_atom = {"atom": {"predicate": "P", "args": ["A"]}}
+        malformed_formulas = [
+            {"atom": {"predicate": "P", "args": ["A"], "metadata": "ignored"}},
+            {"atom": {"predicate": "P", "args": ["A"], "args_alias": ["A"]}},
+            {"forall": {"var": "x", "formula": valid_atom, "metadata": "ignored"}},
+            {"exists": {"var": "x", "formula": valid_atom, "witness": "A"}},
+        ]
+        base = {
+            "domain": ["A"], "predicates": {"P": ["A"]},
+            "premises": [valid_atom], "conclusion": valid_atom,
+        }
+        for malformed in malformed_formulas:
+            with self.subTest(formula=malformed):
+                expected = dict(base, conclusion=malformed)
+                passed, reason = _verify_predicate_proof(expected, {"steps": [
+                    {"id": "p", "formula": valid_atom, "rule": "premise",
+                     "premise_index": 0, "from": []},
+                ]})
+                self.assertFalse(passed)
+                self.assertIn("invalid predicate proof formula", reason)
+
+        expected = dict(base, conclusion={"forall": {"var": "x", "formula": valid_atom}})
+        proof = {"steps": [
+            {"id": "p", "formula": valid_atom, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "bad", "formula": malformed_formulas[2], "rule": "reiteration",
+             "from": ["p"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid formula in step bad", reason)
+
 
 if __name__ == "__main__":
     unittest.main()
