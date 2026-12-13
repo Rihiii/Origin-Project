@@ -267,8 +267,9 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
         raise ValueError("predicate formula nodes must contain exactly one operator")
     operator, value = next(iter(formula.items()))
     if operator == "atom":
-        if not isinstance(value, dict) or not isinstance(value.get("predicate"), str):
-            raise ValueError("atom requires a predicate name")
+        if (not isinstance(value, dict) or set(value) != {"predicate", "args"}
+                or not isinstance(value.get("predicate"), str)):
+            raise ValueError("atom requires exactly predicate and args fields")
         predicate = value["predicate"]
         if not predicate.isidentifier():
             raise ValueError("invalid predicate name")
@@ -320,8 +321,9 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
         right = _predicate_formula_value(value[1], predicates, domain, environment, relations, relation_arities)
         return (not left) or right
     if operator in ("forall", "exists"):
-        if not isinstance(value, dict) or not isinstance(value.get("var"), str) or not value["var"].isidentifier():
-            raise ValueError(f"{operator} requires an identifier variable")
+        if (not isinstance(value, dict) or set(value) != {"var", "formula"}
+                or not isinstance(value.get("var"), str) or not value["var"].isidentifier()):
+            raise ValueError(f"{operator} requires exactly var and formula fields with an identifier variable")
         variable = value["var"]
         body = value.get("formula")
         results = []
