@@ -2228,10 +2228,10 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 node = node[operator]["formula"]
             self.assertEqual(len(set(names)), 4)
             self.assertTrue(all(name.startswith("_origin_alpha_") for name in names))
-            self.assertEqual(node["atom"]["args"][0], "E")
+            self.assertEqual(node["atom"]["args"][0], "E" if transformed is forward else "B")
 
         domain = ["a", "b"]
-        environment = {"A": "a", "E": "a"}
+        environment = {"A": "a", "B": "a", "E": "a"}
         tuples = [
             [first, second, third, fourth]
             for first in domain for second in domain
@@ -2292,7 +2292,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
         domain = ["a", "b"]
         individuals = [("a",), ("b",)]
-        for mask in range(1 << 6):
+        for mask in range(1 << 8):
             predicates = {
                 name: {
                     item[0] for bit, item in enumerate(individuals)
@@ -2303,7 +2303,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             # S is varied independently in the remaining two bits.
             predicates["S"] = {
                 item[0] for bit, item in enumerate(individuals)
-                if mask & (1 << bit)
+                if mask & (1 << (bit + 6))
             }
             self.assertEqual(
                 _predicate_formula_value(formula, predicates, domain, {}, {}, {}),
