@@ -2385,7 +2385,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
         domain = ["a", "b"]
         pairs = [(a, b) for a in domain for b in domain]
-        environment = {"A": "a", "y": "b"}
+        environment = {"A": "a", "y": "a"}
         for rmask in range(1 << len(pairs)):
             for smask in range(1 << len(pairs)):
                 relations = {
