@@ -780,3 +780,86 @@ class BiconditionalExistentialScopeIntegrationTests(unittest.TestCase):
         self.assertFalse(passed, "outer witness was discharged before inner witness")
         self.assertIn("invalid 'exists_elim' derivation", reason)
 
+
+
+class BiconditionalEqualityProofIntegrationTests(unittest.TestCase):
+    def _atom(self, predicate, term):
+        return {"atom": {"predicate": predicate, "args": [term]}}
+
+    def _fixture(self):
+        equality = {"equals": ["a", "b"]}
+        source = {"forall": {"var": "b", "formula": {
+            "iff": [self._atom("P", "a"), self._atom("Q", "b")]
+        }}}
+        rewritten = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "iff": [
+                self._atom("P", "b"),
+                self._atom("Q", "_origin_alpha_0"),
+            ]
+        }}}
+        p_b = self._atom("P", "b")
+        q_a = self._atom("Q", "a")
+        return equality, source, rewritten, p_b, q_a
+
+    def test_equality_rewrite_inside_quantified_iff_then_eliminate(self):
+        equality, source, rewritten, p_b, q_a = self._fixture()
+        instantiated = {"iff": [p_b, self._atom("Q", "a")]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["b"], "Q": ["a"]},
+            "premises": [equality, source, p_b],
+            "conclusion": q_a,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "pb", "formula": p_b, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "rewrite", "formula": rewritten, "rule": "equality_elim", "from": ["eq", "source"]},
+            {"id": "instantiate", "formula": instantiated, "rule": "forall_elim",
+             "individual": "a", "from": ["rewrite"]},
+            {"id": "derive", "formula": q_a, "rule": "iff_elim", "from": ["instantiate", "pb"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_equality_rewrite_inside_quantified_iff_rejects_variable_capture(self):
+        equality, source, rewritten, p_b, q_a = self._fixture()
+        captured = {"forall": {"var": "b", "formula": {
+            "iff": [self._atom("P", "b"), self._atom("Q", "b")]
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "Q": ["a", "b"]},
+            "premises": [equality, source],
+            "conclusion": captured,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "captured", "formula": captured, "rule": "equality_elim", "from": ["eq", "source"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+    def test_reversed_equality_direction_rewrites_iff_without_changing_bound_term(self):
+        equality = {"equals": ["b", "a"]}
+        source = {"forall": {"var": "a", "formula": {
+            "iff": [self._atom("P", "b"), self._atom("Q", "a")]
+        }}}
+        expected_result = {"forall": {"var": "a", "formula": {
+            "iff": [self._atom("P", "a"), self._atom("Q", "a")]
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [equality, source],
+            "conclusion": expected_result,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": expected_result, "rule": "equality_elim", "from": ["eq", "source"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
