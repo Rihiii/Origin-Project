@@ -1273,3 +1273,33 @@ class NestedExistentialThreeWayDisjunctionCompositionTests(unittest.TestCase):
         }
         passed, reason = _verify_predicate_proof(expected, premature)
         self.assertFalse(passed)
+
+
+    def test_three_way_merge_rejects_wrong_outer_disjunction_source(self):
+        expected, proof = self._fixture()
+        merge = next(step for step in proof["steps"] if step["id"] == "merge-three")
+        merge["from"] = ["inner-premise", "close-left", "close-u"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_three_way_merge_rejects_wrong_outer_branch_conclusion(self):
+        expected, proof = self._fixture()
+        close_left = next(step for step in proof["steps"] if step["id"] == "close-left")
+        close_left["formula"] = {
+            "implies": [
+                {"or": [
+                    {"atom": {"predicate": "P", "args": ["inner_w"]}},
+                    {"atom": {"predicate": "Q", "args": ["inner_w"]}},
+                ]},
+                {"atom": {"predicate": "U", "args": ["inner_w"]}},
+            ]
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_three_way_merge_rejects_reuse_of_closed_sibling_branch_line(self):
+        expected, proof = self._fixture()
+        derive_q = next(step for step in proof["steps"] if step["id"] == "derive-r-q")
+        derive_q["from"] = ["p-inst", "assume-p"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
