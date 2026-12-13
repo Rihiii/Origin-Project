@@ -1654,3 +1654,84 @@ class TernaryDomainBinaryRelationSemanticAuditTests(unittest.TestCase):
             if left != right:
                 countermodels.append(mask)
         self.assertTrue(countermodels, "quantifier order must have a finite countermodel")
+
+
+class QuantifierConnectiveDistributionAuditTests(unittest.TestCase):
+    DOMAIN = ["a", "b", "c"]
+
+    def _atom(self, name, term):
+        return {"atom": {"predicate": name, "args": [term]}}
+
+    def _predicates(self, p_mask, q_mask):
+        return {
+            "P": {self.DOMAIN[i] for i in range(3) if p_mask & (1 << i)},
+            "Q": {self.DOMAIN[i] for i in range(3) if q_mask & (1 << i)},
+        }
+
+    def test_exists_distributes_over_disjunction_for_all_unary_models(self):
+        x_p = self._atom("P", "x")
+        x_q = self._atom("Q", "x")
+        left = {"exists": {"var": "x", "formula": {"or": [x_p, x_q]}}}
+        right = {"or": [
+            {"exists": {"var": "x", "formula": x_p}},
+            {"exists": {"var": "x", "formula": x_q}},
+        ]}
+        for p_mask in range(8):
+            for q_mask in range(8):
+                predicates = self._predicates(p_mask, q_mask)
+                self.assertEqual(
+                    _predicate_formula_value(left, predicates, self.DOMAIN, {}),
+                    _predicate_formula_value(right, predicates, self.DOMAIN, {}),
+                    msg=f"P mask={p_mask}, Q mask={q_mask}",
+                )
+
+    def test_forall_distributes_over_conjunction_for_all_unary_models(self):
+        x_p = self._atom("P", "x")
+        x_q = self._atom("Q", "x")
+        left = {"forall": {"var": "x", "formula": {"and": [x_p, x_q]}}}
+        right = {"and": [
+            {"forall": {"var": "x", "formula": x_p}},
+            {"forall": {"var": "x", "formula": x_q}},
+        ]}
+        for p_mask in range(8):
+            for q_mask in range(8):
+                predicates = self._predicates(p_mask, q_mask)
+                self.assertEqual(
+                    _predicate_formula_value(left, predicates, self.DOMAIN, {}),
+                    _predicate_formula_value(right, predicates, self.DOMAIN, {}),
+                    msg=f"P mask={p_mask}, Q mask={q_mask}",
+                )
+
+    def test_exists_does_not_distribute_over_conjunction_and_has_countermodel(self):
+        x_p = self._atom("P", "x")
+        x_q = self._atom("Q", "x")
+        left = {"exists": {"var": "x", "formula": {"and": [x_p, x_q]}}}
+        right = {"and": [
+            {"exists": {"var": "x", "formula": x_p}},
+            {"exists": {"var": "x", "formula": x_q}},
+        ]}
+        witnesses = []
+        for p_mask in range(8):
+            for q_mask in range(8):
+                predicates = self._predicates(p_mask, q_mask)
+                if (_predicate_formula_value(left, predicates, self.DOMAIN, {})
+                        != _predicate_formula_value(right, predicates, self.DOMAIN, {})):
+                    witnesses.append((p_mask, q_mask))
+        self.assertTrue(witnesses)
+
+    def test_forall_does_not_distribute_over_disjunction_and_has_countermodel(self):
+        x_p = self._atom("P", "x")
+        x_q = self._atom("Q", "x")
+        left = {"forall": {"var": "x", "formula": {"or": [x_p, x_q]}}}
+        right = {"or": [
+            {"forall": {"var": "x", "formula": x_p}},
+            {"forall": {"var": "x", "formula": x_q}},
+        ]}
+        witnesses = []
+        for p_mask in range(8):
+            for q_mask in range(8):
+                predicates = self._predicates(p_mask, q_mask)
+                if (_predicate_formula_value(left, predicates, self.DOMAIN, {})
+                        != _predicate_formula_value(right, predicates, self.DOMAIN, {})):
+                    witnesses.append((p_mask, q_mask))
+        self.assertTrue(witnesses)
