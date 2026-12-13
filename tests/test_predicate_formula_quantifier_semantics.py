@@ -1569,3 +1569,91 @@ class DisjunctionSemanticAlgebraAuditTests(unittest.TestCase):
                         _predicate_formula_value(left, predicates, domain, {}),
                         _predicate_formula_value(right, predicates, domain, {}),
                     )
+
+
+class TernaryDomainBinaryRelationSemanticAuditTests(unittest.TestCase):
+    DOMAIN = ["a", "b", "c"]
+
+    def _relation_formula(self, left, right):
+        return {"atom": {"predicate": "R", "args": [left, right]}}
+
+    def _interpretation(self, mask):
+        return {
+            ("R", tuple(self.DOMAIN[i] for i in range(2)))
+            for _ in ()
+        } if False else {
+            "R": {
+                (self.DOMAIN[i], self.DOMAIN[j])
+                for i in range(3)
+                for j in range(3)
+                if mask & (1 << (i * 3 + j))
+            }
+        }
+
+    def test_binary_relation_de_morgan_and_connective_laws_for_all_512_models(self):
+        r_ab = self._relation_formula("a", "b")
+        r_bc = self._relation_formula("b", "c")
+        r_ca = self._relation_formula("c", "a")
+        formulas = [
+            ({"not": {"or": [r_ab, r_bc]}},
+             {"and": [{"not": r_ab}, {"not": r_bc}]}),
+            ({"not": {"and": [r_ab, r_ca]}},
+             {"or": [{"not": r_ab}, {"not": r_ca}]}),
+            ({"or": [r_ab, r_bc]}, {"or": [r_bc, r_ab]}),
+            ({"or": [{"or": [r_ab, r_bc]}, r_ca]},
+             {"or": [r_ab, {"or": [r_bc, r_ca]}]}),
+        ]
+        for mask in range(1 << 9):
+            relations = self._interpretation(mask)
+            for left, right in formulas:
+                self.assertEqual(
+                    _predicate_formula_value(
+                        left, {}, self.DOMAIN, {}, relations, {"R": 2}
+                    ),
+                    _predicate_formula_value(
+                        right, {}, self.DOMAIN, {}, relations, {"R": 2}
+                    ),
+                    msg=f"binary relation interpretation mask={mask}",
+                )
+
+    def test_quantifier_negation_duality_for_all_512_binary_relation_models(self):
+        body = self._relation_formula("x", "a")
+        not_forall = {"not": {"forall": {"var": "x", "formula": body}}}
+        exists_not = {"exists": {"var": "x", "formula": {"not": body}}}
+        forall_not = {"not": {"exists": {"var": "x", "formula": body}}}
+        exists_forall_not = {"forall": {"var": "x", "formula": {"not": body}}}
+        for mask in range(1 << 9):
+            relations = self._interpretation(mask)
+            for left, right in (
+                (not_forall, exists_not),
+                (forall_not, exists_forall_not),
+            ):
+                self.assertEqual(
+                    _predicate_formula_value(
+                        left, {}, self.DOMAIN, {}, relations, {"R": 2}
+                    ),
+                    _predicate_formula_value(
+                        right, {}, self.DOMAIN, {}, relations, {"R": 2}
+                    ),
+                    msg=f"quantifier duality relation mask={mask}",
+                )
+
+    def test_binary_relation_quantifier_order_has_distinguishing_finite_models(self):
+        first = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": self._relation_formula("x", "y")}
+        }}}
+        second = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": self._relation_formula("x", "y")}
+        }}}
+        countermodels = []
+        for mask in range(1 << 9):
+            relations = self._interpretation(mask)
+            left = _predicate_formula_value(
+                first, {}, self.DOMAIN, {}, relations, {"R": 2}
+            )
+            right = _predicate_formula_value(
+                second, {}, self.DOMAIN, {}, relations, {"R": 2}
+            )
+            if left != right:
+                countermodels.append(mask)
+        self.assertTrue(countermodels, "quantifier order must have a finite countermodel")
