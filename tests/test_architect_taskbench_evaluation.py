@@ -2008,11 +2008,11 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                     "atom": {"predicate": "R", "args": ["A", "y"]}
                 }}
             }}},
-            {"forall": {"var": "y", "formula": {
-                "exists": {"var": "y", "formula": {
-                    "atom": {"predicate": "R", "args": ["A", "y", "_origin_alpha_0"]}
-                }}
-            }}},
+        )
+        from examples.evaluate_architect_taskbench import _predicate_fresh_variable
+        self.assertEqual(
+            _predicate_fresh_variable({"atom": {"predicate": "R", "args": ["_origin_alpha_0"]}}),
+            "_origin_alpha_1",
         )
         domain = ["A", "B"]
         for formula_index, formula in enumerate(cases):
