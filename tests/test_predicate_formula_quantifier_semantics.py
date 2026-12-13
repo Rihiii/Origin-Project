@@ -418,3 +418,153 @@ class EqualityEliminationProofIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BiconditionalLogicTests(unittest.TestCase):
+    def setUp(self):
+        self.p = {"atom": {"predicate": "P", "args": ["a"]}}
+        self.q = {"atom": {"predicate": "Q", "args": ["a"]}}
+        self.iff = {"iff": [self.p, self.q]}
+
+    def test_iff_semantics_matches_boolean_equivalence_for_all_unary_interpretations(self):
+        domain = ["a", "b"]
+        for p_mask in range(4):
+            for q_mask in range(4):
+                predicates = {
+                    "P": {domain[i] for i in range(2) if p_mask & (1 << i)},
+                    "Q": {domain[i] for i in range(2) if q_mask & (1 << i)},
+                }
+                expected = ("a" in predicates["P"]) == ("a" in predicates["Q"])
+                self.assertEqual(
+                    _predicate_formula_value(self.iff, predicates, domain, {}),
+                    expected,
+                )
+
+    def test_iff_is_alpha_normalized_and_keeps_quantifier_order(self):
+        left = {"forall": {"var": "x", "formula": {
+            "iff": [
+                {"atom": {"predicate": "P", "args": ["x"]}},
+                {"exists": {"var": "y", "formula": {
+                    "atom": {"predicate": "R", "args": ["x", "y"]}
+                }}},
+            ]
+        }}}
+        renamed = {"forall": {"var": "u", "formula": {
+            "iff": [
+                {"atom": {"predicate": "P", "args": ["u"]}},
+                {"exists": {"var": "v", "formula": {
+                    "atom": {"predicate": "R", "args": ["u", "v"]}
+                }}},
+            ]
+        }}}
+        self.assertEqual(_predicate_formula_key(left), _predicate_formula_key(renamed))
+        swapped = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": {
+                "iff": [
+                    {"atom": {"predicate": "P", "args": ["x"]}},
+                    {"atom": {"predicate": "Q", "args": ["y"]}},
+                ]
+            }}
+        }}}
+        self.assertNotEqual(_predicate_formula_key(left), _predicate_formula_key(swapped))
+
+    def test_quantifier_substitution_and_generalization_traverse_iff(self):
+        quantified = {"forall": {"var": "x", "formula": {
+            "iff": [
+                {"atom": {"predicate": "P", "args": ["x"]}},
+                {"equals": ["x", "a"]},
+            ]
+        }}}
+        expected = {"iff": [
+            {"atom": {"predicate": "P", "args": ["a"]}},
+            {"equals": ["a", "a"]},
+        ]}
+        self.assertEqual(_predicate_substitute(quantified["forall"]["formula"], "x", "a"), expected)
+        self.assertEqual(
+            _predicate_generalize(expected, "a", "z"),
+            {"iff": [
+                {"atom": {"predicate": "P", "args": ["z"]}},
+                {"equals": ["z", "z"]},
+            ]},
+        )
+
+    def test_equality_replacement_and_free_occurrence_traverse_iff(self):
+        source = {"iff": [
+            {"atom": {"predicate": "P", "args": ["a"]}},
+            {"not_equals": ["a", "b"]},
+        ]}
+        replaced = {"iff": [
+            {"atom": {"predicate": "P", "args": ["b"]}},
+            {"not_equals": ["b", "b"]},
+        ]}
+        self.assertEqual(_predicate_replace_term(source, "a", "b"), replaced)
+        self.assertTrue(_predicate_term_occurs(source, "a"))
+        self.assertFalse(_predicate_term_occurs(
+            {"forall": {"var": "a", "formula": source}}, "a"
+        ))
+
+    def test_iff_intro_and_elim_verify_both_directions(self):
+        p_to_q = {"implies": [self.p, self.q]}
+        q_to_p = {"implies": [self.q, self.p]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [p_to_q, q_to_p, self.p],
+            "conclusion": self.q,
+        }
+        proof = {"steps": [
+            {"id": "pq", "formula": p_to_q, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "qp", "formula": q_to_p, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "iff", "formula": self.iff, "rule": "iff_intro", "from": ["pq", "qp"]},
+            {"id": "p", "formula": self.p, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "q", "formula": self.q, "rule": "iff_elim", "from": ["iff", "p"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        reverse = {"steps": [
+            {"id": "pq", "formula": p_to_q, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "qp", "formula": q_to_p, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "iff", "formula": self.iff, "rule": "iff_intro", "from": ["pq", "qp"]},
+            {"id": "q", "formula": self.q, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "p", "formula": self.p, "rule": "iff_elim", "from": ["iff", "q"]},
+        ]}
+        expected["conclusion"] = self.p
+        passed, reason = _verify_predicate_proof(expected, reverse)
+        self.assertTrue(passed, reason)
+
+    def test_iff_rules_reject_wrong_reverse_implication_and_unrelated_elimination(self):
+        p_to_q = {"implies": [self.p, self.q]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [p_to_q, p_to_q],
+            "conclusion": self.iff,
+        }
+        bad_intro = {"steps": [
+            {"id": "pq1", "formula": p_to_q, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "pq2", "formula": p_to_q, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "bad", "formula": self.iff, "rule": "iff_intro", "from": ["pq1", "pq2"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, bad_intro)
+        self.assertFalse(passed)
+        self.assertIn("iff_intro", reason)
+
+        unrelated = {"atom": {"predicate": "R", "args": ["a"]}}
+        expected["premises"] = [self.iff, unrelated]
+        expected["conclusion"] = self.q
+        bad_elim = {"steps": [
+            {"id": "iff", "formula": self.iff, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "r", "formula": unrelated, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "bad", "formula": self.q, "rule": "iff_elim", "from": ["iff", "r"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, bad_elim)
+        self.assertFalse(passed)
+        self.assertIn("iff_elim", reason)
+
+    def test_malformed_iff_is_rejected_by_formula_semantics_and_key(self):
+        malformed = {"iff": [self.p]}
+        with self.assertRaises(ValueError):
+            _predicate_formula_value(malformed, {"P": ["a"]}, ["a"], {})
+        with self.assertRaises(ValueError):
+            _predicate_formula_key(malformed)
