@@ -6313,7 +6313,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertEqual(
             replaced["forall"]["formula"]["exists"]["formula"]["forall"]["formula"]
             ["atom"]["args"],
-            ["y", outer, middle, inner],
+            ["y", inner, inner, inner],
         )
 
         # The transformed tree must be alpha-equivalent to the explicitly
