@@ -4264,9 +4264,11 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
         # Neither temporary witness may appear in the final theorem.
         leaked_witness = {"steps": [dict(step) for step in steps]}
-        leaked_witness["steps"][-1]["formula"] = generalized_w2
+        # Attempt the leak at the inner discharge itself, while w2 is still
+        # active; this reaches exists_elim's witness-independence guard.
+        leaked_witness["steps"][15]["formula"] = generalized_w2
         passed, reason = _verify_predicate_proof(expected, leaked_witness)
-        self.assertFalse(passed, "an active existential witness leaked into the final conclusion")
+        self.assertFalse(passed, "the inner existential witness escaped its own discharge")
         self.assertIn("exists_elim", reason)
 
 if __name__ == "__main__":
