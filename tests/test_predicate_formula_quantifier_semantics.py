@@ -2859,3 +2859,100 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         ])
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
+
+
+    def test_eight_nested_assumption_scopes_are_accepted_at_depth_limit(self):
+        depth = 8
+        domain = ["a", "b"]
+        predicates = {f"P{i}": ["a", "b"] for i in range(depth)}
+        equality = {"equals": ["a", "b"]}
+        assumptions = [
+            {"atom": {"predicate": f"P{i}", "args": ["a"]}}
+            for i in range(depth)
+        ]
+        rewritten = {"atom": {"predicate": f"P{depth - 1}", "args": ["b"]}}
+        conclusion = {"implies": [assumptions[-1], rewritten]}
+        for formula in reversed(assumptions[:-1]):
+            conclusion = {"implies": [formula, conclusion]}
+        expected = {
+            "domain": domain, "predicates": predicates,
+            "premises": [equality], "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]
+        for index, formula in enumerate(assumptions):
+            steps.append({
+                "id": f"scope-{index}-open", "formula": formula,
+                "rule": "assumption", "scope": f"scope-{index}", "from": [],
+            })
+        steps.append({
+            "id": "deepest-rewrite", "formula": rewritten,
+            "rule": "equality_elim",
+            "from": ["eq", f"scope-{depth - 1}-open"],
+        })
+        branch_id = "deepest-rewrite"
+        for index in reversed(range(depth)):
+            if index == depth - 1:
+                branch_formula = rewritten
+            else:
+                branch_formula = steps[-1]["formula"]
+            discharged = {"implies": [assumptions[index], branch_formula]}
+            close_id = f"scope-{index}-close"
+            steps.append({
+                "id": close_id, "formula": discharged,
+                "rule": "implication_intro", "discharge": f"scope-{index}",
+                "from": [f"scope-{index}-open", branch_id],
+            })
+            branch_id = close_id
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_ninth_nested_assumption_scope_is_rejected(self):
+        depth = 9
+        domain = ["a"]
+        predicates = {f"P{i}": ["a"] for i in range(depth)}
+        equality = {"equals": ["a", "a"]}
+        assumptions = [
+            {"atom": {"predicate": f"P{i}", "args": ["a"]}}
+            for i in range(depth)
+        ]
+        expected = {
+            "domain": domain, "predicates": predicates,
+            "premises": [equality], "conclusion": assumptions[0],
+        }
+        steps = [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]
+        for index, formula in enumerate(assumptions):
+            steps.append({
+                "id": f"scope-{index}-open", "formula": formula,
+                "rule": "assumption", "scope": f"scope-{index}", "from": [],
+            })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'assumption' derivation", reason)
+
+    def test_closed_predicate_assumption_scope_identifier_cannot_be_reused(self):
+        expected, steps, _, _, _ = self._nested_problem()
+        first = {"atom": {"predicate": "S", "args": ["a"]}}
+        rewritten = {"atom": {"predicate": "S", "args": ["b"]}}
+        second = {"atom": {"predicate": "T", "args": ["a"]}}
+        expected["predicates"].update({"S": ["a", "b"], "T": ["a"]})
+        steps.extend([
+            {"id": "single-use-open", "formula": first, "rule": "assumption",
+             "scope": "single-use", "from": []},
+            {"id": "single-use-rewrite", "formula": rewritten,
+             "rule": "equality_elim", "from": ["eq", "single-use-open"]},
+            {"id": "single-use-close",
+             "formula": {"implies": [first, rewritten]},
+             "rule": "implication_intro", "discharge": "single-use",
+             "from": ["single-use-open", "single-use-rewrite"]},
+            {"id": "single-use-reopen", "formula": second, "rule": "assumption",
+             "scope": "single-use", "from": []},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'assumption' derivation", reason)
