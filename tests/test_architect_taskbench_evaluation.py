@@ -7876,5 +7876,127 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("outside the active assumption scopes", reason)
 
 
+    def test_three_existential_witnesses_partial_discharge_preserves_only_outer_dependencies(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {
+            "atom": {"predicate": relation, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "y", "formula": atom("Q", "y")}}
+        exists_u = {"exists": {"var": "z", "formula": atom("U", "z")}}
+        joint_rule = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "implies": [
+                    {"and": [atom("P", "x"), atom("Q", "y")]},
+                    atom("G", "x", "y"),
+                ]
+            }}
+        }}}
+        h_rule = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "implies": [atom("G", "x", "y"), atom("H", "a")]
+            }}
+        }}}
+        all_s = {"forall": {"var": "z", "formula": atom("S", "z")}}
+        conjunction = {"and": [atom("P", "w1"), atom("Q", "w2")]}
+        g_witnesses = atom("G", "w1", "w2")
+        h_a = atom("H", "a")
+        s_a = atom("S", "a")
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {
+                "P": ["a"], "Q": ["b"], "U": ["a"],
+                "H": ["a"], "S": ["a", "b"],
+            },
+            "relations": {"G": [["a", "b"]]},
+            "premises": [exists_p, exists_q, exists_u, joint_rule, h_rule, all_s],
+            "conclusion": s_a,
+        }
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-u", "formula": exists_u, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "prem-joint", "formula": joint_rule, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "prem-h", "formula": h_rule, "rule": "premise",
+             "premise_index": 4, "from": []},
+            {"id": "prem-all-s", "formula": all_s, "rule": "premise",
+             "premise_index": 5, "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"),
+             "rule": "exists_assumption", "witness": "w1",
+             "scope": "outer-w1", "from": ["prem-p"]},
+            {"id": "open-w2", "formula": atom("Q", "w2"),
+             "rule": "exists_assumption", "witness": "w2",
+             "scope": "middle-w2", "from": ["prem-q"]},
+            {"id": "open-w3", "formula": atom("U", "w3"),
+             "rule": "exists_assumption", "witness": "w3",
+             "scope": "inner-w3", "from": ["prem-u"]},
+            {"id": "combine-w1-w2", "formula": conjunction,
+             "rule": "and_intro", "from": ["open-w1", "open-w2"]},
+            {"id": "joint-at-w1", "formula": {"forall": {"var": "y", "formula": {
+                "implies": [{"and": [atom("P", "w1"), atom("Q", "y")]},
+                            atom("G", "w1", "y")]
+            }}}, "rule": "forall_elim", "individual": "w1",
+             "from": ["prem-joint"]},
+            {"id": "joint-at-both", "formula": {
+                "implies": [conjunction, g_witnesses]
+            }, "rule": "forall_elim", "individual": "w2",
+             "from": ["joint-at-w1"]},
+            {"id": "derive-g", "formula": g_witnesses, "rule": "modus_ponens",
+             "from": ["joint-at-both", "combine-w1-w2"]},
+            {"id": "h-at-w1", "formula": {"forall": {"var": "y", "formula": {
+                "implies": [atom("G", "w1", "y"), h_a]
+            }}}, "rule": "forall_elim", "individual": "w1",
+             "from": ["prem-h"]},
+            {"id": "h-at-both", "formula": {
+                "implies": [g_witnesses, h_a]
+            }, "rule": "forall_elim", "individual": "w2",
+             "from": ["h-at-w1"]},
+            {"id": "derive-h", "formula": h_a, "rule": "modus_ponens",
+             "from": ["h-at-both", "derive-g"]},
+            # w3 is irrelevant to H(a), so this discharge preserves the
+            # derivation's dependencies on w1 and w2 only.
+            {"id": "close-w3", "formula": h_a, "rule": "exists_elim",
+             "discharge": "inner-w3", "from": ["prem-u", "derive-h"]},
+            {"id": "s-at-a", "formula": s_a, "rule": "forall_elim",
+             "individual": "a", "from": ["prem-all-s"]},
+            # w2 can now be discharged with S(a), while w1 remains active.
+            {"id": "close-w2", "formula": s_a, "rule": "exists_elim",
+             "discharge": "middle-w2", "from": ["prem-q", "s-at-a"]},
+            {"id": "close-w1", "formula": s_a, "rule": "exists_elim",
+             "discharge": "outer-w1", "from": ["prem-p", "close-w2"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The middle witness cannot be discharged while the inner witness
+        # scope is still active, even though the chosen result omits both.
+        wrong_order = [dict(step) for step in steps]
+        wrong_order[16] = dict(
+            wrong_order[16], discharge="middle-w2",
+            **{"from": ["prem-q", "derive-h"]}
+        )
+        passed, reason = _verify_predicate_proof(expected, {"steps": wrong_order})
+        self.assertFalse(passed, "middle existential witness was discharged before inner witness")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        # After w2 closes, the old H(a) derivation is still textually
+        # witness-free, but its proof dependency on w2 must make it unusable.
+        stale_middle = [dict(step) for step in steps]
+        stale_middle.insert(19, {
+            "id": "reuse-after-w2-close",
+            "formula": h_a,
+            "rule": "modus_ponens",
+            "from": ["h-at-both", "derive-g"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": stale_middle})
+        self.assertFalse(passed, "a derivation depending on closed w2 was reused")
+        self.assertIn("outside the active assumption scopes", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
