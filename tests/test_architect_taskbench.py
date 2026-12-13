@@ -300,5 +300,31 @@ class ArchitectTaskbenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "inverse relation"):
             validate_record(row, 1)
 
+
+    def test_relation_atom_arity_requires_declared_type_for_empty_extensions(self):
+        row = make_record(method="predicate_entailment")
+        row["metadata"]["task_type"] = "predicate_reasoning"
+        row["verification"]["expected"] = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": []},
+            "relation_arities": {"R": 3},
+            "premises": [{"atom": {"predicate": "R", "args": ["a", "b"]}}],
+            "conclusion": {"atom": {"predicate": "R", "args": ["a", "b", "a"]}},
+        }
+        self.assertFalse(validate_record(row, 1)[2] is False)
+        row["verification"]["expected"]["premises"] = [
+            {"atom": {"predicate": "R", "args": ["a", "b"]}}
+        ]
+        with self.assertRaisesRegex(ValueError, "declared or inferred arity"):
+            validate_record(row, 1)
+        row["verification"]["expected"]["relation_arities"]["R"] = 2
+        self.assertTrue(validate_record(row, 1)[2])
+        row["verification"]["expected"]["premises"] = [
+            {"atom": {"predicate": "Missing", "args": ["a", "b"]}}
+        ]
+        with self.assertRaisesRegex(ValueError, "declared relation"):
+            validate_record(row, 1)
+
 if __name__ == "__main__":
     unittest.main()
