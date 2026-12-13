@@ -470,8 +470,10 @@ def _predicate_replace_term(formula, old_term, new_term, bound=None):
     raise ValueError("unsupported formula during equality substitution")
 
 
-def _predicate_substitute(formula, variable, individual):
-    """Substitute one bound variable with a finite-domain individual."""
+def _predicate_substitute(formula, variable, individual, bound=None):
+    """Substitute a quantified variable, alpha-renaming conflicting binders."""
+    if bound is None:
+        bound = set()
     if not isinstance(formula, dict) or len(formula) != 1:
         raise ValueError("predicate proof formula nodes must contain exactly one operator")
     operator, value = next(iter(formula.items()))
@@ -487,11 +489,11 @@ def _predicate_substitute(formula, variable, individual):
             raise ValueError("equality formula requires two terms")
         return {operator: [individual if item == variable else item for item in value]}
     if operator == "not":
-        return {"not": _predicate_substitute(value, variable, individual)}
+        return {"not": _predicate_substitute(value, variable, individual, bound)}
     if operator in ("and", "or"):
         if not isinstance(value, list):
             raise ValueError(f"{operator} must contain a formula list")
-        return {operator: [_predicate_substitute(item, variable, individual) for item in value]}
+        return {operator: [_predicate_substitute(item, variable, individual, bound) for item in value]}
     if operator == "implies":
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError("implies must contain two formulas")
@@ -499,11 +501,19 @@ def _predicate_substitute(formula, variable, individual):
     if operator in ("forall", "exists"):
         if not isinstance(value, dict) or not isinstance(value.get("var"), str):
             raise ValueError(f"{operator} requires a variable")
-        if value["var"] == variable:
+        binder = value["var"]
+        if binder == variable:
             return formula
-        if value["var"] == individual:
-            raise ValueError("substitution would capture a bound variable")
-        return {operator: {**value, "formula": _predicate_substitute(value.get("formula"), variable, individual)}}
+        body = value.get("formula")
+        if binder == individual:
+            fresh = _predicate_fresh_variable(formula, bound)
+            body = _predicate_rename_bound_variable(body, binder, fresh)
+            binder = fresh
+        return {operator: {
+            **value,
+            "var": binder,
+            "formula": _predicate_substitute(body, variable, individual, bound | {binder}),
+        }}
     raise ValueError("unsupported predicate proof operator")
 
 
