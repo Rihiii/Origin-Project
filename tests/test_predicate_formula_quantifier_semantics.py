@@ -3215,3 +3215,59 @@ class PredicateComposedInferenceChainTests(unittest.TestCase):
         passed, reason = self.verify(steps)
         self.assertFalse(passed)
         self.assertIn("invalid 'or_intro' derivation", reason)
+
+class PredicateQuantifierEqualityCompositionTests(unittest.TestCase):
+    def setUp(self):
+        self.universal = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "P", "args": ["x"]}
+        }}}
+        self.equality = {"equals": ["a", "b"]}
+        self.pa = {"atom": {"predicate": "P", "args": ["a"]}}
+        self.pb = {"atom": {"predicate": "P", "args": ["b"]}}
+        self.target = {"exists": {"var": "y", "formula": {
+            "atom": {"predicate": "P", "args": ["y"]}
+        }}}
+        self.expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "Q": []},
+            "premises": [self.universal, self.equality],
+            "conclusion": self.target,
+        }
+
+    def proof(self, equality_result=None):
+        return {"steps": [
+            {"id": "universal", "formula": self.universal,
+             "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "equality", "formula": self.equality,
+             "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "instantiate", "formula": self.pa,
+             "rule": "forall_elim", "individual": "a", "from": ["universal"]},
+            {"id": "substitute", "formula": equality_result or self.pb,
+             "rule": "equality_elim", "from": ["equality", "instantiate"]},
+            {"id": "existential", "formula": self.target,
+             "rule": "exists_intro", "individual": "b", "from": ["substitute"]},
+        ]}
+
+    def test_universal_elimination_equality_substitution_existential_intro_chain(self):
+        passed, reason = _verify_predicate_proof(self.expected, self.proof())
+        self.assertTrue(passed, reason)
+
+    def test_quantifier_equality_chain_rejects_unrelated_predicate(self):
+        unrelated = {"atom": {"predicate": "Q", "args": ["b"]}}
+        passed, reason = _verify_predicate_proof(
+            self.expected, self.proof(equality_result=unrelated)
+        )
+        self.assertFalse(passed)
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+    def test_quantifier_equality_chain_rejects_wrong_existential_witness(self):
+        wrong_target = {"exists": {"var": "y", "formula": {
+            "atom": {"predicate": "Q", "args": ["y"]}
+        }}}
+        expected = dict(self.expected, conclusion=wrong_target)
+        steps = self.proof()
+        steps[-1]["formula"] = wrong_target
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_intro' derivation", reason)
+
