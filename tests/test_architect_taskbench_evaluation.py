@@ -3348,5 +3348,59 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "forall_intro generalized b while S(b) remained an active assumption")
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
+
+    def test_nested_reductio_and_implication_discharges_remove_closed_assumptions_from_visibility(self):
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        fixed_fact = atom("P", "a")
+        outer_assumption = atom("S", "b")
+        inner_assumption = atom("Q", "b")
+        negated_fact = {"not": fixed_fact}
+        inner_implication = {"implies": [inner_assumption, fixed_fact]}
+        outer_implication = {"implies": [outer_assumption, inner_implication]}
+        conclusion = {"forall": {"var": "y", "formula": {
+            "implies": [atom("S", "y"), {"implies": [atom("Q", "y"), fixed_fact]}]
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "S": ["b"], "Q": ["b"]},
+            "premises": [fixed_fact],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "fact", "formula": fixed_fact, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "open-outer", "formula": outer_assumption, "rule": "assumption",
+             "scope": "outer-condition", "from": []},
+            {"id": "open-middle", "formula": inner_assumption, "rule": "assumption",
+             "scope": "middle-condition", "from": []},
+            {"id": "open-negation", "formula": negated_fact, "rule": "assumption",
+             "scope": "reductio-condition", "from": []},
+            {"id": "contradiction", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["fact", "open-negation"]},
+            {"id": "close-negation", "formula": fixed_fact, "rule": "proof_by_contradiction",
+             "discharge": "reductio-condition", "from": ["contradiction"]},
+            {"id": "close-middle", "formula": inner_implication, "rule": "implication_intro",
+             "discharge": "middle-condition", "from": ["open-middle", "close-negation"]},
+            {"id": "close-outer", "formula": outer_implication, "rule": "implication_intro",
+             "discharge": "outer-condition", "from": ["open-outer", "close-middle"]},
+            {"id": "generalize", "formula": conclusion, "rule": "forall_intro",
+             "individual": "b", "variable": "y", "from": ["close-outer"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Each discharged assumption line becomes inaccessible immediately
+        # after its own scope closes, not merely after all scopes have closed.
+        for step_index, assumption_ref in [
+            (6, "open-negation"),
+            (7, "open-middle"),
+            (8, "open-outer"),
+        ]:
+            mutated = {"steps": [dict(step) for step in steps]}
+            mutated["steps"][step_index]["from"] = [assumption_ref]
+            passed, reason = _verify_predicate_proof(expected, mutated)
+            self.assertFalse(passed, f"closed assumption line {assumption_ref} remained referenceable")
+            self.assertIn("outside the active assumption scopes", reason)
+
 if __name__ == "__main__":
     unittest.main()
