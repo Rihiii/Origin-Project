@@ -2360,5 +2360,106 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             )
 
 
+
+
+    def test_alpha_renaming_reserves_outer_generated_names(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value, _predicate_replace_term,
+        )
+
+        formula = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "forall": {"var": "y", "formula": {"and": [
+                {"atom": {"predicate": "R", "args": ["A", "y"]}},
+                {"atom": {"predicate": "S", "args": ["_origin_alpha_0", "A"]}},
+            ]}}
+        }}}
+        transformed = _predicate_replace_term(formula, "A", "y")
+        inner = transformed["forall"]["formula"]["forall"]
+        self.assertEqual(transformed["forall"]["var"], "_origin_alpha_0")
+        self.assertEqual(inner["var"], "_origin_alpha_1")
+        self.assertEqual(inner["formula"]["and"][0]["atom"]["args"], ["y", "_origin_alpha_1"])
+        self.assertEqual(
+            inner["formula"]["and"][1]["atom"]["args"],
+            ["_origin_alpha_0", "y"],
+        )
+
+        domain = ["a", "b"]
+        pairs = [(a, b) for a in domain for b in domain]
+        environment = {"A": "a", "y": "b"}
+        for rmask in range(1 << len(pairs)):
+            for smask in range(1 << len(pairs)):
+                relations = {
+                    "R": {pair for bit, pair in enumerate(pairs) if rmask & (1 << bit)},
+                    "S": {pair for bit, pair in enumerate(pairs) if smask & (1 << bit)},
+                }
+                before = _predicate_formula_value(
+                    formula, {}, domain, environment, relations, {"R": 2, "S": 2}
+                )
+                after = _predicate_formula_value(
+                    transformed, {}, domain, environment, relations, {"R": 2, "S": 2}
+                )
+                self.assertEqual(
+                    before, after,
+                    f"outer reserved alpha name collision: R={rmask}, S={smask}",
+                )
+
+    def test_substitution_reaches_equality_and_all_connective_branches(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value, _predicate_replace_term,
+        )
+
+        formula = {"forall": {"var": "y", "formula": {"and": [
+            {"atom": {"predicate": "R", "args": ["A", "B"]}},
+            {"equals": ["A", "B"]},
+            {"not_equals": ["A", "y"]},
+            {"not": {"or": [
+                {"atom": {"predicate": "P", "args": ["A"]}},
+                {"implies": [
+                    {"atom": {"predicate": "Q", "args": ["B"]}},
+                    {"equals": ["A", "A"]},
+                ]},
+            ]}},
+        ]}}}
+        transformed = _predicate_replace_term(formula, "A", "y")
+        self.assertEqual(transformed["forall"]["var"], "_origin_alpha_0")
+        body = transformed["forall"]["formula"]["and"]
+        self.assertEqual(body[0]["atom"]["args"], ["y", "B"])
+        self.assertEqual(body[1]["equals"], ["y", "B"])
+        self.assertEqual(body[2]["not_equals"], ["y", "_origin_alpha_0"])
+        self.assertEqual(body[3]["not"]["or"][0]["atom"]["args"], ["y"])
+        self.assertEqual(
+            body[3]["not"]["or"][1]["implies"][1]["equals"], ["y", "y"]
+        )
+
+        domain = ["a", "b"]
+        individuals = [("a",), ("b",)]
+        pairs = [(a, b) for a in domain for b in domain]
+        # Enumerate all unary P/Q and binary R interpretations: 4*4*16 = 256.
+        for pmask in range(4):
+            for qmask in range(4):
+                for rmask in range(16):
+                    predicates = {
+                        name: {
+                            item[0] for bit, item in enumerate(individuals)
+                            if mask & (1 << bit)
+                        }
+                        for name, mask in (("P", pmask), ("Q", qmask))
+                    }
+                    relations = {
+                        "R": {pair for bit, pair in enumerate(pairs) if rmask & (1 << bit)}
+                    }
+                    environment = {"A": "a", "B": "b", "y": "a"}
+                    before = _predicate_formula_value(
+                        formula, predicates, domain, environment, relations, {"R": 2}
+                    )
+                    after = _predicate_formula_value(
+                        transformed, predicates, domain, environment, relations, {"R": 2}
+                    )
+                    self.assertEqual(
+                        before, after,
+                        f"connective/equality substitution mismatch P={pmask}, Q={qmask}, R={rmask}",
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
