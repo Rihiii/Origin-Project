@@ -2688,7 +2688,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         ]}
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed, "nested existential scopes reused an active witness constant")
-        self.assertIn("invalid predicate proof step", reason)
+        self.assertIn("invalid 'exists_assumption' derivation", reason)
 
 
 
