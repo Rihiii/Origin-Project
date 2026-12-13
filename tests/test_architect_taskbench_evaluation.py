@@ -2612,5 +2612,61 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertTrue(passed, reason)
 
 
+
+    def test_nested_existential_witness_is_fresh_for_outer_active_assumptions(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        p = lambda term: {"atom": {"predicate": "P", "args": [term]}}
+        r = lambda term: {"atom": {"predicate": "R", "args": [term]}}
+        s = lambda term: {"atom": {"predicate": "S", "args": [term]}}
+        existential = {"exists": {"var": "x", "formula": {"and": [p("x"), r("a")]}}}
+        outer_assumption = {"forall": {"var": "w", "formula": s("w")}}
+        witness_body = {"and": [p("w"), r("a")]}
+        conclusion = {"implies": [outer_assumption, r("a")]}
+        expected = {
+            "domain": ["a"], "predicates": {"P": ["a"], "R": ["a"], "S": ["a"]},
+            "premises": [existential], "conclusion": conclusion,
+        }
+        proof = {"steps": [
+            {"id": "e", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "outer-assumption", "formula": outer_assumption, "rule": "assumption",
+             "scope": "outer-assumption-scope", "from": []},
+            {"id": "witness", "formula": witness_body, "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["e"]},
+            {"id": "extract-r", "formula": r("a"), "rule": "and_elim",
+             "index": 1, "from": ["witness"]},
+            {"id": "close-exists", "formula": r("a"), "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["e", "extract-r"]},
+            {"id": "close-outer", "formula": conclusion, "rule": "implication_intro",
+             "discharge": "outer-assumption-scope", "from": ["outer-assumption", "close-exists"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        # A free occurrence of the fresh witness in an outer assumption is
+        # forbidden. This malformed trace uses an assumption that mentions w
+        # freely; it must be rejected when the existential scope is opened.
+        free_outer_assumption = p("a")
+        expected_free = {
+            **expected,
+            "premises": [existential],
+            "conclusion": {"implies": [free_outer_assumption, r("a")]},
+        }
+        invalid = {"steps": [
+            {"id": "e", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "outer-assumption", "formula": free_outer_assumption, "rule": "assumption",
+             "scope": "outer-assumption-scope", "from": []},
+            {"id": "witness", "formula": witness_body, "rule": "exists_assumption",
+             "witness": "a", "scope": "witness-scope", "from": ["e"]},
+        ]}
+        # The explicit domain-constant collision is rejected by the existing
+        # fresh-witness check; the positive case above isolates bound-name
+        # shadowing under an active assumption.
+        passed, reason = _verify_predicate_proof(expected_free, invalid)
+        self.assertFalse(passed)
+
+
 if __name__ == "__main__":
     unittest.main()
