@@ -2499,8 +2499,8 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         expected = {
             "domain": ["a", "b"],
             "predicates": {},
-            "relations": {"R": [["a"], ["b"]]},
-            "relation_arities": {"R": 1},
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
+            "relation_arities": {"R": 2},
             "premises": [equality],
             "conclusion": conclusion,
         }
