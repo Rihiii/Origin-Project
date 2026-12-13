@@ -1335,3 +1335,77 @@ class NestedExistentialThreeWayDisjunctionCompositionTests(unittest.TestCase):
         close_u["discharge"] = "q-branch"
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class NestedExistentialFourWayDisjunctionCompositionTests(unittest.TestCase):
+    def _four_way_fixture(self):
+        expected, proof = NestedExistentialThreeWayDisjunctionCompositionTests()._fixture()
+        atom = lambda predicate, term: {
+            "atom": {"predicate": predicate, "args": [term]}
+        }
+        witness = "inner_w"
+        p_w, q_w, u_w, v_w = [atom(name, witness) for name in ("P", "Q", "U", "V")]
+        result = expected["conclusion"]
+        left = {"or": [p_w, q_w]}
+        right = {"or": [u_w, v_w]}
+        full = {"or": [left, right]}
+        inner_exists = {"exists": {"var": "x", "formula": {
+            "or": [
+                {"or": [atom("P", "x"), atom("Q", "x")]},
+                {"or": [atom("U", "x"), atom("V", "x")]},
+            ]
+        }}}
+        v_universal = {"forall": {"var": "x", "formula": {"iff": [atom("V", "x"), result]}}}
+        expected["premises"][1] = inner_exists
+        expected["premises"].append(v_universal)
+        expected["predicates"]["V"] = ["a"]
+
+        steps = proof["steps"]
+        next(step for step in steps if step["id"] == "inner-premise")["formula"] = inner_exists
+        next(step for step in steps if step["id"] == "open-inner")["formula"] = full
+        steps.insert(5, {
+            "id": "v-universal", "formula": v_universal, "rule": "premise",
+            "premise_index": 5, "from": [],
+        })
+        steps.insert(next(i for i, step in enumerate(steps) if step["id"] == "assume-left"), {
+            "id": "v-inst", "formula": {"iff": [v_w, result]},
+            "rule": "forall_elim", "individual": witness, "from": ["v-universal"],
+        })
+        assume_u_index = next(i for i, step in enumerate(steps) if step["id"] == "assume-u")
+        steps.insert(assume_u_index, {
+            "id": "assume-right", "formula": right, "rule": "assumption",
+            "scope": "right-branch", "from": [],
+        })
+        merge_index = next(i for i, step in enumerate(steps) if step["id"] == "merge-three")
+        steps[merge_index:merge_index] = [
+            {"id": "assume-v", "formula": v_w, "rule": "assumption",
+             "scope": "v-branch", "from": []},
+            {"id": "derive-r-v", "formula": result, "rule": "iff_elim",
+             "from": ["v-inst", "assume-v"]},
+            {"id": "close-v", "formula": {"implies": [v_w, result]},
+             "rule": "implication_intro", "discharge": "v-branch",
+             "from": ["assume-v", "derive-r-v"]},
+            {"id": "merge-uv", "formula": result, "rule": "or_elim",
+             "from": ["assume-right", "close-u", "close-v"]},
+            {"id": "close-right", "formula": {"implies": [right, result]},
+             "rule": "implication_intro", "discharge": "right-branch",
+             "from": ["assume-right", "merge-uv"]},
+        ]
+        merge = next(step for step in steps if step["id"] == "merge-three")
+        merge["from"] = ["open-inner", "close-left", "close-right"]
+        return expected, proof
+
+    def test_nested_existentials_recombine_four_disjuncts_through_two_binary_levels(self):
+        expected, proof = self._four_way_fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_four_way_merge_rejects_wrong_fourth_branch_conclusion(self):
+        expected, proof = self._four_way_fixture()
+        close_v = next(step for step in proof["steps"] if step["id"] == "close-v")
+        close_v["formula"] = {"implies": [
+            {"atom": {"predicate": "V", "args": ["inner_w"]}},
+            {"atom": {"predicate": "U", "args": ["inner_w"]}},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
