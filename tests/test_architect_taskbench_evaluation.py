@@ -4694,7 +4694,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         condition = atom("P", "y")
         existential_s = {"exists": {"var": "z", "formula": atom("S", "z")}}
         implication = {"implies": [condition, existential_s]}
-        conclusion = {"forall": {"var": "t", "formula": implication}}
+        generalized_implication = {"implies": [atom("P", "t"), existential_s]}
+        conclusion = {"forall": {"var": "t", "formula": generalized_implication}}
         expected = {
             "domain": ["a", "b", "y"],
             "predicates": {"P": ["a", "b", "y"], "Q": ["a"], "R": ["a"], "S": ["a"]},
