@@ -1882,91 +1882,57 @@ class BinaryRelationVariableCaptureAuditTests(unittest.TestCase):
             }
         }
 
-    def _value(self, formula, relations):
+    def _value(self, formula, env, relations):
         return _predicate_formula_value(
-            formula, {}, self.DOMAIN, {}, relations, {"R": 2}
+            formula, {}, self.DOMAIN, env, relations, {"R": 2}
         )
 
-    def test_free_variable_is_not_captured_by_nested_universal_binder(self):
+    def _audit_capture(self, quantifier):
         original = {
-            "forall": {
+            quantifier: {
                 "var": "x",
                 "formula": self._relation("x", "y"),
             },
         }
         safely_renamed = {
-            "forall": {
+            quantifier: {
                 "var": "z",
                 "formula": self._relation("z", "y"),
             },
         }
         captured = {
-            "forall": {
+            quantifier: {
                 "var": "y",
                 "formula": self._relation("x", "y"),
             },
         }
-        for mask in range(1 << 9):
-            relations = self._models(mask)
-            for free_y in self.DOMAIN:
-                env = {"y": free_y}
-                self.assertEqual(
-                    _predicate_formula_value(original, {}, self.DOMAIN, env, relations, {"R": 2}),
-                    _predicate_formula_value(safely_renamed, {}, self.DOMAIN, env, relations, {"R": 2}),
-                    msg=f"safe alpha rename mask={mask}, y={free_y}",
-                )
         witness = None
         for mask in range(1 << 9):
             relations = self._models(mask)
-            for free_y in self.DOMAIN:
-                env = {"y": free_y}
-                left = _predicate_formula_value(original, {}, self.DOMAIN, env, relations, {"R": 2})
-                wrong = _predicate_formula_value(captured, {}, self.DOMAIN, env, relations, {"R": 2})
-                if left != wrong:
-                    witness = (mask, free_y)
+            for free_x in self.DOMAIN:
+                for free_y in self.DOMAIN:
+                    env = {"x": free_x, "y": free_y}
+                    expected = self._value(original, env, relations)
+                    safe = self._value(safely_renamed, env, relations)
+                    self.assertEqual(
+                        expected,
+                        safe,
+                        msg=f"safe alpha rename q={quantifier}, mask={mask}, env={env}",
+                    )
+                    if self._value(captured, env, relations) != expected:
+                        witness = (mask, free_x, free_y)
+                        break
+                if witness:
                     break
             if witness:
                 break
-        self.assertIsNotNone(witness, "capture must change truth in at least one finite model")
+        self.assertIsNotNone(
+            witness,
+            f"{quantifier} binder capture must have a finite countermodel",
+        )
 
-    def test_free_variable_is_not_captured_by_nested_existential_binder(self):
-        original = {
-            "exists": {
-                "var": "x",
-                "formula": self._relation("x", "y"),
-            },
-        }
-        safely_renamed = {
-            "exists": {
-                "var": "z",
-                "formula": self._relation("z", "y"),
-            },
-        }
-        captured = {
-            "exists": {
-                "var": "y",
-                "formula": self._relation("x", "y"),
-            },
-        }
-        for mask in range(1 << 9):
-            relations = self._models(mask)
-            for free_y in self.DOMAIN:
-                env = {"y": free_y}
-                self.assertEqual(
-                    _predicate_formula_value(original, {}, self.DOMAIN, env, relations, {"R": 2}),
-                    _predicate_formula_value(safely_renamed, {}, self.DOMAIN, env, relations, {"R": 2}),
-                    msg=f"safe alpha rename mask={mask}, y={free_y}",
-                )
-        witness = None
-        for mask in range(1 << 9):
-            relations = self._models(mask)
-            for free_y in self.DOMAIN:
-                env = {"y": free_y}
-                left = _predicate_formula_value(original, {}, self.DOMAIN, env, relations, {"R": 2})
-                wrong = _predicate_formula_value(captured, {}, self.DOMAIN, env, relations, {"R": 2})
-                if left != wrong:
-                    witness = (mask, free_y)
-                    break
-            if witness:
-                break
-        self.assertIsNotNone(witness, "capture must change truth in at least one finite model")
+    def test_free_variable_is_not_captured_by_universal_binder(self):
+        self._audit_capture("forall")
+
+    def test_free_variable_is_not_captured_by_existential_binder(self):
+        self._audit_capture("exists")
