@@ -394,3 +394,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **284 tests passed in 12.363s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. This validates bounded proof-trace scope lifetime only; it does not establish unrestricted first-order logic completeness or production readiness.
+
+
+## Rejecting parent-scope discharge while a child remains active — CI #398
+- Added a negative proof trace that attempts to discharge the outer assumption while its inner child assumption is still open.
+- The verifier rejects the premature parent discharge.
+- Workflow #398: https://github.com/Rihiii/Origin-Project/actions/runs/49158765861
+- Code/test head: `2d778cd9904b26cc98f0c6323a84489cf66a3d81`.
+- Result: **285 tests passed in 15.252s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This is a bounded scope-order regression check, not proof of unrestricted first-order logic completeness or production readiness.
