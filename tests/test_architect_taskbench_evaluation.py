@@ -2832,5 +2832,73 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "disjunction elimination accepted a branch-only conclusion")
 
 
+    def test_predicate_proof_combines_disjunction_elimination_with_existential_scope(self):
+        witness_var = "x"
+        p_w = {"atom": {"predicate": "P", "args": ["w"]}}
+        q_w = {"atom": {"predicate": "Q", "args": ["w"]}}
+        result = {"atom": {"predicate": "R", "args": ["a"]}}
+        disjunction_w = {"or": [p_w, q_w]}
+        existential = {"exists": {"var": witness_var, "formula": {
+            "or": [
+                {"atom": {"predicate": "P", "args": [witness_var]}},
+                {"atom": {"predicate": "Q", "args": [witness_var]}},
+            ]
+        }}}
+        p_implication = {"forall": {"var": "x", "formula": {"implies": [
+            {"atom": {"predicate": "P", "args": ["x"]}}, result
+        ]}}}
+        q_implication = {"forall": {"var": "x", "formula": {"implies": [
+            {"atom": {"predicate": "Q", "args": ["x"]}}, result
+        ]}}}
+        p_to_result = {"implies": [p_w, result]}
+        q_to_result = {"implies": [q_w, result]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": [], "R": ["a"]},
+            "premises": [existential, p_implication, q_implication],
+            "conclusion": result,
+        }
+        proof = {"steps": [
+            {"id": "exists-premise", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "p-universal", "formula": p_implication, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "q-universal", "formula": q_implication, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": disjunction_w, "rule": "exists_assumption",
+             "scope": "witness-scope", "witness": "w", "from": ["exists-premise"]},
+            {"id": "p-instantiated", "formula": p_to_result, "rule": "forall_elim",
+             "individual": "w", "from": ["p-universal"]},
+            {"id": "q-instantiated", "formula": q_to_result, "rule": "forall_elim",
+             "individual": "w", "from": ["q-universal"]},
+            {"id": "assume-p", "formula": p_w, "rule": "assumption",
+             "scope": "left-branch", "from": []},
+            {"id": "derive-left", "formula": result, "rule": "modus_ponens",
+             "from": ["p-instantiated", "assume-p"]},
+            {"id": "left-implication", "formula": p_to_result,
+             "rule": "implication_intro", "discharge": "left-branch",
+             "from": ["assume-p", "derive-left"]},
+            {"id": "assume-q", "formula": q_w, "rule": "assumption",
+             "scope": "right-branch", "from": []},
+            {"id": "derive-right", "formula": result, "rule": "modus_ponens",
+             "from": ["q-instantiated", "assume-q"]},
+            {"id": "right-implication", "formula": q_to_result,
+             "rule": "implication_intro", "discharge": "right-branch",
+             "from": ["assume-q", "derive-right"]},
+            {"id": "case-result", "formula": result, "rule": "or_elim",
+             "from": ["open-witness", "left-implication", "right-implication"]},
+            {"id": "close-witness", "formula": result, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-premise", "case-result"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        leaking = {"steps": [dict(step) for step in proof["steps"]]}
+        leaking[-1]["formula"] = {"atom": {"predicate": "R", "args": ["w"]}}
+        passed, reason = _verify_predicate_proof(expected, leaking)
+        self.assertFalse(passed, "existential elimination accepted a conclusion containing its witness")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
