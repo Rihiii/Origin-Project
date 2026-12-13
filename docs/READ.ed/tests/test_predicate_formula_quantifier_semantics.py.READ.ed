@@ -196,3 +196,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **237 tests passed in 20.942s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。機械判定対象外2件を含む。これは固定参照回答との整合性検査であり、モデル能力の測定ではない。
 - `production_deployment_allowed=false`。実験ブランチ限定であり、マージ・公開は行っていない。
+
+## 入れ子三分岐の誤った枝結論・閉鎖の追加拒否検証 — CI #367
+- 三分岐選言の証明トレースに対し、内側左枝の結論すり替え、外側右枝の結論すり替え、既に閉じた内側枝スコープを再度閉じる操作を拒否する負例を追加。
+- Workflow #367: https://github.com/Rihiii/Origin-Project/actions/runs/49153941243
+- Code/test head: `457198feda50b56385941ea22404960935858e30`。
+- 結果: **240 tests passed in 19.668s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。2件は機械検証対象外。1.0は固定参照回答との整合性のみで、モデル精度・知能を示さない。
+- `production_deployment_allowed=false`。実験ブランチ限定。完全な一階論理の定理証明器・本番推論ランタイムを意味しない。
