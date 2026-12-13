@@ -867,7 +867,7 @@ def _verify_predicate_proof(expected, observed):
                 quantifier = source["forall"]
                 if isinstance(quantifier, dict) and isinstance(quantifier.get("var"), str):
                     individual = step.get("individual")
-                    if isinstance(individual, str) and individual in domain:
+                    if isinstance(individual, str) and individual in current_domain:
                         try:
                             derived = _predicate_substitute(quantifier.get("formula"), quantifier["var"], individual)
                             valid = _predicate_formula_key(derived) == _predicate_formula_key(formula)
