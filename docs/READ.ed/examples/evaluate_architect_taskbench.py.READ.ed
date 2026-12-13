@@ -12,7 +12,8 @@
 - logic_proof: premise / assumption / and_intro / and_elim / double_negation_intro / double_negation_elim（古典命題論理の二重否定） / modus_ponens / modus_tollens / implication_intro（含意導入）、contradiction（否定対からFalse）、proof_by_contradiction（古典的背理法）、or_elim（A∨Bと、A・Bの各仮定スコープ内で同じ結論を導き、implication_introで仮定解除した証明行を要求。単なる前提の含意式は受け付けない） の限定規則で証明トレースを検査（最大8階層・128ステップ）
 - predicate_entailment: 最大8個体の有限領域で単項述語・2〜4項関係述語・等号/不等号（equals / not_equals）（relations、各関係最大256タプル・関係内の引数数は固定）および forall / exists を評価
 - relation_arities: 空の関係を含め、関係名ごとに2〜4の引数数を明示。非空外延ではタプルから推定し、明示値との一致を検査
-- relation_inverses: 逆関係名から元の関係名を宣言し、逆順タプルの有限外延が完全一致する場合だけ許可
+- relation_inverses: 逆関係名から元の関係名を宣言し、2〜4項関係の全引数を逆順にした有限外延が完全一致する場合だけ許可。自己逆関係も外延が対称なら許可
+- relation_compositions: 複数の明示宣言を連鎖できるが、各段は二項関係の合成として個別に有限外延との完全一致を要求
 - relation_compositions: result / left / right で二項関係の合成を宣言。R(a,b) と S(b,c) から T(a,c) を導き、有限外延が完全一致することを検証
 - relation_inclusions: subrelation / superrelation で包含を宣言し、全タプルが上位関係に含まれる場合だけ導出可能
 - predicate_entailment の反例モデル検証にも arity・関係性質・逆関係・合成・包含の宣言を引き継ぎ、反例外延も同じ制約を満たすことを検証
