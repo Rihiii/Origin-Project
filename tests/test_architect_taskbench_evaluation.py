@@ -3180,5 +3180,85 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "alpha-renaming after equality substitution bypassed forall eigen-individual freshness")
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
+
+    def test_equality_and_existential_discharge_allow_generalization_only_after_assumption_closes(self):
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        existential = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        quantified_relation = {"forall": {"var": "x", "formula": {
+            "implies": [atom("S", "x"), atom("R", "a", "x")]
+        }}}
+        assumption = atom("S", "b")
+        existential_result = {"exists": {"var": "z", "formula": atom("R", "z", "b")}}
+        implication_result = {"implies": [assumption, existential_result]}
+        conclusion = {"forall": {"var": "y", "formula": {
+            "implies": [atom("S", "y"), {"exists": {"var": "z", "formula": atom("R", "z", "y")}}]
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"T": ["a"], "S": ["b"]},
+            "relations": {"R": [["a", "b"]]},
+            "premises": [existential, universal_equality, quantified_relation],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "exists-premise", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "equality-premise", "formula": universal_equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "relation-premise", "formula": quantified_relation, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-assumption", "formula": assumption, "rule": "assumption",
+             "scope": "condition-scope", "from": []},
+            {"id": "open-witness", "formula": atom("T", "w"), "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["exists-premise"]},
+            {"id": "eq-first", "formula": {"forall": {"var": "v", "formula": {
+                "equals": ["a", "v"]
+            }}}, "rule": "forall_elim", "individual": "a", "from": ["equality-premise"]},
+            {"id": "a-equals-w", "formula": {"equals": ["a", "w"]},
+             "rule": "forall_elim", "individual": "w", "from": ["eq-first"]},
+            {"id": "rewrite-relation", "formula": {"forall": {"var": "x", "formula": {
+                "implies": [atom("S", "x"), atom("R", "w", "x")]
+            }}}, "rule": "equality_elim", "from": ["a-equals-w", "relation-premise"]},
+            {"id": "instantiate-relation", "formula": {"implies": [
+                assumption, atom("R", "w", "b")
+            ]}, "rule": "forall_elim", "individual": "b", "from": ["rewrite-relation"]},
+            {"id": "derive-under-assumption", "formula": atom("R", "w", "b"),
+             "rule": "modus_ponens", "from": ["instantiate-relation", "open-assumption"]},
+            {"id": "repack-existential", "formula": existential_result,
+             "rule": "exists_intro", "individual": "w", "from": ["derive-under-assumption"]},
+            {"id": "close-witness", "formula": existential_result, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-premise", "repack-existential"]},
+            {"id": "close-assumption", "formula": implication_result,
+             "rule": "implication_intro", "discharge": "condition-scope",
+             "from": ["open-assumption", "close-witness"]},
+            {"id": "generalize-after-discharge", "formula": conclusion,
+             "rule": "forall_intro", "individual": "b", "variable": "y",
+             "from": ["close-assumption"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Before discharging S(b), the eigen-individual b is still free in an
+        # active assumption and must not be universally generalized.
+        premature = {"steps": [*steps[:12], {
+            "id": "premature-generalization",
+            "formula": {"forall": {"var": "y", "formula": existential_result}},
+            "rule": "forall_intro", "individual": "b", "variable": "y",
+            "from": ["close-witness"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, premature)
+        self.assertFalse(passed, "forall_intro generalized an individual still used by an active assumption")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+        # Discharging the wrong scope must not make the assumption disappear.
+        wrong_discharge = {"steps": [dict(step) for step in steps]}
+        wrong_discharge["steps"][12]["discharge"] = "witness-scope"
+        passed, reason = _verify_predicate_proof(expected, wrong_discharge)
+        self.assertFalse(passed, "implication introduction discharged the existential witness scope")
+        self.assertIn("invalid 'implication_intro' derivation", reason)
+
 if __name__ == "__main__":
     unittest.main()
