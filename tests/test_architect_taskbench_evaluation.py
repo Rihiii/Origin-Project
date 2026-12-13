@@ -4923,5 +4923,77 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, premature_witness_close)
         self.assertFalse(passed, "existential witness closed before outer disjunction remerged")
 
+
+    def test_reductio_remerges_disjunction_branches_inside_existential_witness_scope(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *terms: {"atom": {"predicate": predicate, "args": list(terms)}}
+        exists_t = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        disjunction = {"or": [atom("A", "a"), atom("B", "a")]}
+        a_to_r = {"implies": [atom("A", "a"), atom("R", "a")]}
+        b_to_r = {"implies": [atom("B", "a"), atom("R", "a")]}
+        result = atom("R", "a")
+        negated_result = {"not": result}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"T": ["a"], "A": ["a"], "B": [], "R": ["a"]},
+            "premises": [exists_t, disjunction, a_to_r, b_to_r],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "exists-premise", "formula": exists_t, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "or-premise", "formula": disjunction, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "a-imp-premise", "formula": a_to_r, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "b-imp-premise", "formula": b_to_r, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "open-witness", "formula": atom("T", "w"), "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["exists-premise"]},
+            {"id": "assume-not-r", "formula": negated_result, "rule": "assumption",
+             "scope": "reductio-scope", "from": []},
+            {"id": "assume-a", "formula": atom("A", "a"), "rule": "assumption",
+             "scope": "a-branch", "from": []},
+            {"id": "derive-r-a", "formula": result, "rule": "modus_ponens",
+             "from": ["a-imp-premise", "assume-a"]},
+            {"id": "close-a", "formula": a_to_r, "rule": "implication_intro",
+             "discharge": "a-branch", "from": ["assume-a", "derive-r-a"]},
+            {"id": "assume-b", "formula": atom("B", "a"), "rule": "assumption",
+             "scope": "b-branch", "from": []},
+            {"id": "derive-r-b", "formula": result, "rule": "modus_ponens",
+             "from": ["b-imp-premise", "assume-b"]},
+            {"id": "close-b", "formula": b_to_r, "rule": "implication_intro",
+             "discharge": "b-branch", "from": ["assume-b", "derive-r-b"]},
+            {"id": "remerge-cases", "formula": result, "rule": "or_elim",
+             "from": ["or-premise", "close-a", "close-b"]},
+            {"id": "derive-contradiction", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["remerge-cases", "assume-not-r"]},
+            {"id": "close-reductio", "formula": result, "rule": "proof_by_contradiction",
+             "discharge": "reductio-scope", "from": ["derive-contradiction"]},
+            {"id": "close-witness", "formula": result, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-premise", "close-reductio"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The witness scope cannot be discharged while the reductio assumption is active.
+        premature_witness = {"steps": [dict(step) for step in steps]}
+        premature_witness["steps"][14]["discharge"] = "witness-scope"
+        passed, reason = _verify_predicate_proof(expected, premature_witness)
+        self.assertFalse(passed, "existential witness was discharged before the inner reductio")
+
+        # The reductio must close its own assumption, not the enclosing witness.
+        wrong_reductio = {"steps": [dict(step) for step in steps]}
+        wrong_reductio["steps"][14]["discharge"] = "witness-scope"
+        passed, reason = _verify_predicate_proof(expected, wrong_reductio)
+        self.assertFalse(passed, "reductio discharged an existential witness scope")
+
+        # The final result cannot expose the existential witness.
+        witness_leak = {"steps": [dict(step) for step in steps]}
+        witness_leak["steps"][15]["formula"] = atom("R", "w")
+        passed, reason = _verify_predicate_proof(expected, witness_leak)
+        self.assertFalse(passed, "existential witness leaked through reductio and existential elimination")
+
 if __name__ == "__main__":
     unittest.main()
