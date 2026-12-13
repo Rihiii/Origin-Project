@@ -7426,5 +7426,54 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 
 
+    def test_forall_intro_ignores_bound_eigenname_in_active_assumption_but_rejects_free_use(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {
+            "atom": {"predicate": relation, "args": list(terms)}
+        }
+        universal_p = {"forall": {"var": "x", "formula": atom("P", "x")}}
+        bound_assumption = {"forall": {"var": "a", "formula": atom("Q", "a")}}
+        generalized_p = {"forall": {"var": "y", "formula": atom("P", "y")}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "Q": ["a", "b"]},
+            "premises": [universal_p],
+            "conclusion": {"implies": [bound_assumption, generalized_p]},
+        }
+        steps = [
+            {"id": "universal-premise", "formula": universal_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "open-bound-assumption", "formula": bound_assumption,
+             "rule": "assumption", "scope": "bound-assumption", "from": []},
+            {"id": "instantiate-at-a", "formula": atom("P", "a"),
+             "rule": "forall_elim", "individual": "a", "from": ["universal-premise"]},
+            {"id": "generalize-a", "formula": generalized_p,
+             "rule": "forall_intro", "individual": "a", "variable": "y",
+             "from": ["instantiate-at-a"]},
+            {"id": "close-assumption", "formula": expected["conclusion"],
+             "rule": "implication_intro", "discharge": "bound-assumption",
+             "from": ["open-bound-assumption", "generalize-a"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The same spelling is no longer protected when it occurs freely in
+        # an active assumption: generalization must then be rejected.
+        free_assumption = atom("Q", "a")
+        negative = [dict(step) for step in steps[:2]]
+        negative[1]["formula"] = free_assumption
+        negative[1]["scope"] = "free-assumption"
+        negative.append({
+            "id": "invalid-generalize-a", "formula": generalized_p,
+            "rule": "forall_intro", "individual": "a", "variable": "y",
+            "from": ["instantiate-at-a"],
+        })
+        negative[2] = dict(steps[2])
+        passed, reason = _verify_predicate_proof(expected, {"steps": negative})
+        self.assertFalse(passed, "forall_intro generalized an individual used freely by an active assumption")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
