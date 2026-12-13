@@ -1,1 +1,1 @@
-Regression tests cover quantified inverse-relation proofs, relation inclusion combined with scoped equality substitution, and nested assumption discharge with rejection of leaked inner-scope references.
+Regression tests cover quantified inverse-relation proofs, relation inclusion combined with scoped equality substitution, nested assumption discharge, existential witness elimination across relation composition, rejection of witness leakage, and rejection of witness reuse after scope closure.
