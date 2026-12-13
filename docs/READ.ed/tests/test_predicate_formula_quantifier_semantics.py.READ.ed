@@ -513,3 +513,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **316 tests passed in 15.460s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. These tests validate proof-reference input shape and earlier-line availability in the bounded trace verifier; they do not establish unrestricted first-order logic completeness or production readiness.
+
+
+## Composed predicate inference-chain verification — CI #410
+- Added a positive five-step proof chain: premise P(a), premise Q(a), conjunction introduction, conjunction elimination, then disjunction introduction.
+- Added negative mutations proving the verifier rejects an unproved conjunct, extraction of a non-conjunct, and a disjunction that omits the derived formula.
+- Workflow #410: https://github.com/Rihiii/Origin-Project/actions/runs/49160924382
+- Code/test head: `e6883248a6b0323aa8c2149eda487db5bf1ae5fd`.
+- Result: **320 tests passed in 14.934s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This validates composition of the tested conjunction/disjunction rules in a bounded proof trace; it does not establish completeness for first-order logic or production readiness.
