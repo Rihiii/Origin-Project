@@ -2358,3 +2358,135 @@ class ChainedEqualityReplacementProofTraceTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("invalid 'equality_elim' derivation", reason)
 
+class DeepChainedEqualityTraceAuditTests(unittest.TestCase):
+    def test_three_stage_rewrite_preserves_nested_connectives_and_renames_each_binder(self):
+        import itertools
+
+        def atom(name, *args):
+            return {"atom": {"predicate": name, "args": list(args)}}
+
+        equalities = [
+            {"equals": ["a", "b"]},
+            {"equals": ["b", "c"]},
+            {"equals": ["c", "d"]},
+        ]
+        source = {"forall": {"var": "b", "formula": {
+            "exists": {"var": "c", "formula": {
+                "forall": {"var": "d", "formula": {
+                    "and": [
+                        atom("R", "a", "b", "c", "d"),
+                        {"implies": [
+                            atom("S", "a", "b", "c", "d"),
+                            {"or": [
+                                atom("T", "a", "b", "c", "d"),
+                                atom("U", "a", "b", "c", "d"),
+                            ]},
+                        ]},
+                    ]
+                }}
+            }}
+        }}}
+
+        after_first = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "exists": {"var": "c", "formula": {
+                "forall": {"var": "d", "formula": {
+                    "and": [
+                        atom("R", "b", "_origin_alpha_0", "c", "d"),
+                        {"implies": [
+                            atom("S", "b", "_origin_alpha_0", "c", "d"),
+                            {"or": [
+                                atom("T", "b", "_origin_alpha_0", "c", "d"),
+                                atom("U", "b", "_origin_alpha_0", "c", "d"),
+                            ]},
+                        ]},
+                    ]
+                }}
+            }}
+        }}}
+        after_second = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "exists": {"var": "_origin_alpha_1", "formula": {
+                "forall": {"var": "d", "formula": {
+                    "and": [
+                        atom("R", "c", "_origin_alpha_0", "_origin_alpha_1", "d"),
+                        {"implies": [
+                            atom("S", "c", "_origin_alpha_0", "_origin_alpha_1", "d"),
+                            {"or": [
+                                atom("T", "c", "_origin_alpha_0", "_origin_alpha_1", "d"),
+                                atom("U", "c", "_origin_alpha_0", "_origin_alpha_1", "d"),
+                            ]},
+                        ]},
+                    ]
+                }}
+            }}
+        }}}
+        final_formula = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "exists": {"var": "_origin_alpha_1", "formula": {
+                "forall": {"var": "_origin_alpha_2", "formula": {
+                    "and": [
+                        atom("R", "d", "_origin_alpha_0", "_origin_alpha_1", "_origin_alpha_2"),
+                        {"implies": [
+                            atom("S", "d", "_origin_alpha_0", "_origin_alpha_1", "_origin_alpha_2"),
+                            {"or": [
+                                atom("T", "d", "_origin_alpha_0", "_origin_alpha_1", "_origin_alpha_2"),
+                                atom("U", "d", "_origin_alpha_0", "_origin_alpha_1", "_origin_alpha_2"),
+                            ]},
+                        ]},
+                    ]
+                }}
+            }}
+        }}}
+
+        tuples = [list(item) for item in itertools.product(
+            ("a", "b", "c", "d"), repeat=4
+        )]
+        expected = {
+            "domain": ["a", "b", "c", "d"],
+            "predicates": {},
+            "relations": {name: tuples for name in ("R", "S", "T", "U")},
+            "relation_arities": {name: 4 for name in ("R", "S", "T", "U")},
+            "premises": [*equalities, source],
+            "conclusion": final_formula,
+        }
+        proof = {"steps": [
+            {"id": "eq_ab", "formula": equalities[0], "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "eq_bc", "formula": equalities[1], "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "eq_cd", "formula": equalities[2], "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "rewrite_ab", "formula": after_first, "rule": "equality_elim",
+             "from": ["eq_ab", "source"]},
+            {"id": "rewrite_bc", "formula": after_second, "rule": "equality_elim",
+             "from": ["eq_bc", "rewrite_ab"]},
+            {"id": "rewrite_cd", "formula": final_formula, "rule": "equality_elim",
+             "from": ["eq_cd", "rewrite_bc"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_proof_trace_rejects_forward_reference_to_later_step(self):
+        equality = {"equals": ["a", "b"]}
+        source = {"atom": {"predicate": "R", "args": ["a", "b"]}}
+        conclusion = {"atom": {"predicate": "R", "args": ["b", "b"]}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
+            "relation_arities": {"R": 2},
+            "premises": [equality, source],
+            "conclusion": conclusion,
+        }
+        proof = {"steps": [
+            {"id": "rewrite", "formula": conclusion, "rule": "equality_elim",
+             "from": ["eq", "source"]},
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("unavailable earlier steps", reason)
+
