@@ -331,3 +331,22 @@ class ArchitectTaskbenchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PredicateBiconditionalSchemaTests(unittest.TestCase):
+    def test_predicate_schema_accepts_well_formed_iff_and_rejects_wrong_arity(self):
+        row = make_record(method="predicate_proof")
+        row["metadata"]["task_type"] = "predicate_reasoning"
+        atom_p = {"atom": {"predicate": "P", "args": ["a"]}}
+        atom_q = {"atom": {"predicate": "Q", "args": ["a"]}}
+        row["verification"]["expected"] = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [{"iff": [atom_p, atom_q]}],
+            "conclusion": atom_p,
+        }
+        self.assertTrue(validate_record(row, 1)[2])
+
+        row["verification"]["expected"]["premises"] = [{"iff": [atom_p]}]
+        with self.assertRaisesRegex(ValueError, "iff requires two formulas"):
+            validate_record(row, 1)
