@@ -7218,6 +7218,106 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("outside the active assumption scopes", reason)
 
 
+    def test_existential_witness_nested_inside_reductio_with_equality_rewrite(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {
+            "atom": {"predicate": relation, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "y", "formula": atom("Q", "y")}}
+        equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        witness_q = atom("Q", "w1")
+        witness_q_inner = atom("Q", "w2")
+        result = {"exists": {"var": "z", "formula": atom("Q", "z")}}
+        negated_result = {"not": result}
+        negated_witness_q = {"not": witness_q}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [exists_p, exists_q, equality],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-eq", "formula": equality, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"),
+             "rule": "exists_assumption", "witness": "w1",
+             "scope": "scope-w1", "from": ["prem-p"]},
+            {"id": "assume-not-result", "formula": negated_result,
+             "rule": "assumption", "scope": "outer-reductio", "from": []},
+            {"id": "assume-not-qw1", "formula": negated_witness_q,
+             "rule": "assumption", "scope": "inner-reductio", "from": []},
+            {"id": "open-w2", "formula": witness_q_inner,
+             "rule": "exists_assumption", "witness": "w2",
+             "scope": "scope-w2", "from": ["prem-q"]},
+            {"id": "eq-prefix", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w1", "v"]}}},
+             "rule": "forall_elim", "individual": "w1", "from": ["prem-eq"]},
+            {"id": "w1-eq-w2", "formula": {"equals": ["w1", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq-prefix"]},
+            {"id": "rewrite-w2-to-w1", "formula": witness_q,
+             "rule": "equality_elim", "from": ["w1-eq-w2", "open-w2"]},
+            {"id": "close-w2", "formula": witness_q,
+             "rule": "exists_elim", "discharge": "scope-w2",
+             "from": ["prem-q", "rewrite-w2-to-w1"]},
+            {"id": "inner-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["close-w2", "assume-not-qw1"]},
+            {"id": "close-inner-reductio", "formula": witness_q,
+             "rule": "proof_by_contradiction", "discharge": "inner-reductio",
+             "from": ["inner-contradiction"]},
+            {"id": "package-result", "formula": result, "rule": "exists_intro",
+             "individual": "w1", "from": ["close-inner-reductio"]},
+            {"id": "outer-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["package-result", "assume-not-result"]},
+            {"id": "close-outer-reductio", "formula": result,
+             "rule": "proof_by_contradiction", "discharge": "outer-reductio",
+             "from": ["outer-contradiction"]},
+            {"id": "close-w1", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w1", "from": ["prem-p", "close-outer-reductio"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The inner reductio cannot close while the existential witness
+        # introduced inside it is still active.
+        premature_inner_close = [dict(step) for step in steps[:12]]
+        premature_inner_close.append({
+            "id": "premature-inner-close", "formula": witness_q,
+            "rule": "proof_by_contradiction", "discharge": "inner-reductio",
+            "from": ["inner-contradiction"],
+        })
+        passed, reason = _verify_predicate_proof(
+            expected, {"steps": premature_inner_close}
+        )
+        self.assertFalse(passed, "inner reductio closed before its nested witness")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # exists_elim must not export the local w2 witness.
+        leaked_witness = [dict(step) for step in steps]
+        leaked_witness[10] = dict(leaked_witness[10], formula=witness_q_inner)
+        passed, reason = _verify_predicate_proof(expected, {"steps": leaked_witness})
+        self.assertFalse(passed, "nested witness escaped through exists_elim")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        # A line derived from w2 is unavailable after its existential scope closes.
+        stale_nested_line = [dict(step) for step in steps]
+        stale_nested_line.append({
+            "id": "reuse-closed-w2", "formula": result,
+            "rule": "exists_intro", "individual": "w2",
+            "from": ["rewrite-w2-to-w1"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": stale_nested_line})
+        self.assertFalse(passed, "a line depending on closed w2 remained reusable")
+        self.assertIn("outside the active assumption scopes", reason)
+
+
 
 if __name__ == "__main__":
     unittest.main()
