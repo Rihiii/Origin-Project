@@ -2605,3 +2605,19 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("outside the active assumption scopes", reason)
+
+    def test_parent_scope_cannot_close_while_child_scope_is_active(self):
+        expected, steps, outer, _, _ = self._nested_problem()
+        premature_close = {
+            "id": "premature-parent-close",
+            "formula": {"implies": [
+                outer,
+                {"atom": {"predicate": "Q", "args": ["a"]}},
+            ]},
+            "rule": "implication_intro",
+            "discharge": "outer-scope",
+            "from": ["outer-open", "inner-open"],
+        }
+        steps.insert(-1, premature_close)
+        passed, _ = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
