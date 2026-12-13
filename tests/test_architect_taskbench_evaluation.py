@@ -3576,12 +3576,18 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "inner witness escaped through existential elimination")
         self.assertIn("outside the active assumption scopes", reason)
 
-        # The reductio assumption must be discharged before either witness.
+        # The inner witness must close before reductio; the outer witness must remain open until afterward.
         premature_witness_close = {"steps": [dict(step) for step in steps]}
         premature_witness_close["steps"][17]["discharge"] = "reductio"
         passed, reason = _verify_predicate_proof(expected, premature_witness_close)
         self.assertFalse(passed, "existential elimination closed a witness before reductio")
-        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        premature_outer_witness_close = {"steps": [dict(step) for step in steps]}
+        premature_outer_witness_close["steps"][20]["discharge"] = "reductio"
+        passed, reason = _verify_predicate_proof(expected, premature_outer_witness_close)
+        self.assertFalse(passed, "outer existential witness closed before reductio")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
 
         # Generalization is forbidden while the ordinary condition remains open.
         premature_generalization = {"steps": [*steps[:22], {
