@@ -3316,8 +3316,10 @@ class PredicateUniversalIntroductionFreshnessTests(unittest.TestCase):
 
     def test_universal_intro_rejects_individual_in_undischarged_assumption(self):
         assumption = {"atom": {"predicate": "P", "args": ["b"]}}
-        expected = dict(self.base, premises=[], conclusion=self.universal_y)
+        expected = dict(self.base, premises=[self.universal_x], conclusion=self.universal_y)
         steps = [
+            {"id": "all-x", "formula": self.universal_x,
+             "rule": "premise", "premise_index": 0, "from": []},
             {"id": "assume", "formula": assumption,
              "rule": "assumption", "scope": "scope-b", "from": []},
             {"id": "generalized", "formula": self.universal_y,
