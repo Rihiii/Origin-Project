@@ -1,0 +1,1 @@
+The Japanese Taskbench specification documents relation operations under quantified formulas and requires explicit relation_arities for multi-argument atoms over empty relation extensions.
