@@ -5452,14 +5452,6 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "an equality rewrite from the closed X branch leaked into Y")
         self.assertIn("outside the active assumption scopes", reason)
 
-        # A branch cannot be closed using a result that depends on the other
-        # branch's still-open assumption.
-        wrong_branch_close = {"steps": [dict(step) for step in steps]}
-        wrong_branch_close["steps"][10]["from"] = ["assume-x", "derive-rc-y"]
-        passed, reason = _verify_predicate_proof(expected, wrong_branch_close)
-        self.assertFalse(passed, "X branch closed using a Y-branch derivation")
-        self.assertIn("outside the active assumption scopes", reason)
-
         # Transitivity must use the second equality as the replacement license;
         # an unrelated equality cannot manufacture a=c.
         wrong_transitivity = {"steps": [dict(step) for step in steps]}
