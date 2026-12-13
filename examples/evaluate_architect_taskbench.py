@@ -885,6 +885,7 @@ def _verify_predicate_proof(expected, observed):
             if (isinstance(individual, str) and individual in current_domain
                     and isinstance(variable, str) and variable.isidentifier()
                     and not any(witness_occurs_in(premise, individual) for premise in expected["premises"])
+                    and not witness_occurs_in(source, variable)
                     and not undischarged_assumption_uses
                     and isinstance(formula, dict) and len(formula) == 1 and "forall" in formula):
                 quantifier = formula["forall"]
