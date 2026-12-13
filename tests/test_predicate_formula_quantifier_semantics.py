@@ -2805,3 +2805,57 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("outside the active assumption scopes", reason)
+
+
+    def test_middle_scope_cannot_close_while_grandchild_scope_is_active(self):
+        expected, base_steps, outer, _, _ = self._nested_problem()
+        steps = base_steps[:2]
+        middle = {"atom": {"predicate": "S", "args": ["a"]}}
+        grandchild = {"atom": {"predicate": "T", "args": ["a"]}}
+        grandchild_rewritten = {"atom": {"predicate": "T", "args": ["b"]}}
+        expected["predicates"].update({"S": ["a"], "T": ["a", "b"]})
+        steps.extend([
+            {"id": "middle-open", "formula": middle, "rule": "assumption",
+             "scope": "middle-scope", "from": []},
+            {"id": "grandchild-open", "formula": grandchild, "rule": "assumption",
+             "scope": "grandchild-scope", "from": []},
+            {"id": "grandchild-rewrite", "formula": grandchild_rewritten,
+             "rule": "equality_elim", "from": ["eq", "grandchild-open"]},
+            {"id": "premature-middle-close",
+             "formula": {"implies": [middle, grandchild_rewritten]},
+             "rule": "implication_intro", "discharge": "middle-scope",
+             "from": ["middle-open", "grandchild-rewrite"]},
+        ])
+        passed, _ = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+
+    def test_three_level_scope_chain_closes_from_inner_to_outer(self):
+        expected, base_steps, _, rewritten, _ = self._nested_problem()
+        steps = base_steps[:2]
+        middle = {"atom": {"predicate": "S", "args": ["a"]}}
+        grandchild = {"atom": {"predicate": "T", "args": ["a"]}}
+        grandchild_rewritten = {"atom": {"predicate": "T", "args": ["b"]}}
+        grandchild_result = {"implies": [grandchild, grandchild_rewritten]}
+        middle_result = {"implies": [middle, grandchild_result]}
+        expected["predicates"].update({"S": ["a"], "T": ["a", "b"]})
+        steps.extend([
+            {"id": "middle-open", "formula": middle, "rule": "assumption",
+             "scope": "middle-scope", "from": []},
+            {"id": "grandchild-open", "formula": grandchild, "rule": "assumption",
+             "scope": "grandchild-scope", "from": []},
+            {"id": "grandchild-rewrite", "formula": grandchild_rewritten,
+             "rule": "equality_elim", "from": ["eq", "grandchild-open"]},
+            {"id": "grandchild-close", "formula": grandchild_result,
+             "rule": "implication_intro", "discharge": "grandchild-scope",
+             "from": ["grandchild-open", "grandchild-rewrite"]},
+            {"id": "middle-close", "formula": middle_result,
+             "rule": "implication_intro", "discharge": "middle-scope",
+             "from": ["middle-open", "grandchild-close"]},
+            {"id": "parent-rewrite", "formula": rewritten,
+             "rule": "equality_elim", "from": ["eq", "outer-open"]},
+            {"id": "outer-close", "formula": expected["conclusion"],
+             "rule": "implication_intro", "discharge": "outer-scope",
+             "from": ["outer-open", "parent-rewrite"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
