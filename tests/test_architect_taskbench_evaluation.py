@@ -3686,5 +3686,106 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "existential elimination closed the outer witness first")
         self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
 
+
+    def test_equality_substitution_skips_reserved_outer_alpha_name_inside_reductio(self):
+        atom = lambda relation, *terms: {"atom": {"predicate": relation, "args": list(terms)}}
+        exists_t = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        universal_equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        quantified_relation = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "forall": {"var": "w", "formula": {
+                "implies": [
+                    atom("S", "_origin_alpha_0"),
+                    atom("R", "a", "w"),
+                ]
+            }}
+        }}}
+        alpha_safe_relation = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "forall": {"var": "_origin_alpha_1", "formula": {
+                "implies": [
+                    atom("S", "_origin_alpha_0"),
+                    atom("R", "w", "_origin_alpha_1"),
+                ]
+            }}
+        }}}
+        condition = atom("S", "a")
+        result = {"exists": {"var": "z", "formula": atom("R", "z", "a")}}
+        negated_result = {"not": result}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"T": ["a"], "S": ["a"]},
+            "relations": {"R": [["a", "a"]]},
+            "premises": [exists_t, universal_equality, quantified_relation, condition],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "exists-premise", "formula": exists_t, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "equality-premise", "formula": universal_equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "relation-premise", "formula": quantified_relation, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "condition-premise", "formula": condition, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "open-witness", "formula": atom("T", "w"),
+             "rule": "exists_assumption", "witness": "w", "scope": "witness",
+             "from": ["exists-premise"]},
+            {"id": "open-reductio", "formula": negated_result,
+             "rule": "assumption", "scope": "reductio", "from": []},
+            {"id": "eq-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["a", "v"]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["equality-premise"]},
+            {"id": "a-equals-w", "formula": {"equals": ["a", "w"]},
+             "rule": "forall_elim", "individual": "w", "from": ["eq-first"]},
+            {"id": "reserved-alpha-rewrite", "formula": alpha_safe_relation,
+             "rule": "equality_elim", "from": ["a-equals-w", "relation-premise"]},
+            {"id": "instantiate-outer", "formula": {"forall": {"var": "_origin_alpha_1",
+                "formula": {"implies": [condition, atom("R", "w", "_origin_alpha_1")]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["reserved-alpha-rewrite"]},
+            {"id": "instantiate-inner", "formula": {"implies": [condition, atom("R", "w", "a")]},
+             "rule": "forall_elim", "individual": "a", "from": ["instantiate-outer"]},
+            {"id": "derive-r", "formula": atom("R", "w", "a"),
+             "rule": "modus_ponens", "from": ["instantiate-inner", "condition-premise"]},
+            {"id": "repack", "formula": result, "rule": "exists_intro",
+             "individual": "w", "from": ["derive-r"]},
+            {"id": "contradiction", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["repack", "open-reductio"]},
+            {"id": "close-reductio", "formula": result,
+             "rule": "proof_by_contradiction", "discharge": "reductio",
+             "from": ["contradiction"]},
+            {"id": "close-witness", "formula": result, "rule": "exists_elim",
+             "discharge": "witness", "from": ["exists-premise", "close-reductio"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Reusing the already-active outer alpha name for the inner binder
+        # would capture the outer S-variable and must be rejected.
+        colliding_alpha = {"steps": [dict(step) for step in steps]}
+        colliding_alpha["steps"][8]["formula"] = {"forall": {"var": "_origin_alpha_0",
+            "formula": {"forall": {"var": "_origin_alpha_0", "formula": {
+                "implies": [
+                    atom("S", "_origin_alpha_0"),
+                    atom("R", "w", "_origin_alpha_0"),
+                ]
+            }}}}
+        passed, reason = _verify_predicate_proof(expected, colliding_alpha)
+        self.assertFalse(passed, "inner alpha-renaming reused an enclosing binder name")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+        # Omitting alpha-renaming captures w as the inner bound variable.
+        captured_witness = {"steps": [dict(step) for step in steps]}
+        captured_witness["steps"][8]["formula"] = {"forall": {"var": "_origin_alpha_0",
+            "formula": {"forall": {"var": "w", "formula": {
+                "implies": [
+                    atom("S", "_origin_alpha_0"),
+                    atom("R", "w", "w"),
+                ]
+            }}}}
+        passed, reason = _verify_predicate_proof(expected, captured_witness)
+        self.assertFalse(passed, "equality substitution captured the existential witness")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
 if __name__ == "__main__":
     unittest.main()
