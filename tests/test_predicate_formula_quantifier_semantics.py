@@ -1084,7 +1084,7 @@ class AlphaEquivalentNestedExistentialCaseMergeTests(unittest.TestCase):
         expected, proof = NestedExistentialBiconditionalCaseCompositionTests()._proof_fixture()
         old_result = {"atom": {"predicate": "R", "args": ["a"]}}
         new_result = {"forall": {"var": "x", "formula": {
-            "atom": {"predicate": "S", "args": ["x"]}
+            "atom": {"predicate": "S", "args": ["a"]}
         }}}
 
         def replace(node):
@@ -1097,6 +1097,7 @@ class AlphaEquivalentNestedExistentialCaseMergeTests(unittest.TestCase):
             return node
 
         expected = replace(expected)
+        expected["domain"] = ["a", "b"]
         expected["predicates"]["S"] = ["a"]
         proof = replace(proof)
         return expected, proof, new_result
@@ -1104,7 +1105,7 @@ class AlphaEquivalentNestedExistentialCaseMergeTests(unittest.TestCase):
     def test_nested_existential_or_merge_accepts_alpha_equivalent_branch_result(self):
         expected, proof, result = self._alpha_fixture()
         alpha_result = {"forall": {"var": "y", "formula": {
-            "atom": {"predicate": "S", "args": ["y"]}
+            "atom": {"predicate": "S", "args": ["a"]}
         }}}
         proof["steps"][12]["formula"] = alpha_result
         proof["steps"][13]["formula"] = {
@@ -1122,6 +1123,32 @@ class AlphaEquivalentNestedExistentialCaseMergeTests(unittest.TestCase):
         proof["steps"][12]["formula"] = wrong_result
         proof["steps"][13]["formula"] = {
             "implies": [proof["steps"][11]["formula"], wrong_result]
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+
+    def test_nested_existential_or_merge_preserves_free_term_under_alpha_renaming(self):
+        expected, proof, result = self._alpha_fixture()
+        renamed = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "S", "args": ["a"]}
+        }}}
+        proof["steps"][12]["formula"] = renamed
+        proof["steps"][13]["formula"] = {
+            "implies": [proof["steps"][11]["formula"], renamed]
+        }
+        proof["steps"][14]["formula"] = result
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_nested_existential_or_merge_rejects_changed_free_term(self):
+        expected, proof, _ = self._alpha_fixture()
+        changed_free = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "S", "args": ["b"]}
+        }}}
+        proof["steps"][12]["formula"] = changed_free
+        proof["steps"][13]["formula"] = {
+            "implies": [proof["steps"][11]["formula"], changed_free]
         }
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
