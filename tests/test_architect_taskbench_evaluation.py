@@ -4747,7 +4747,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         premature_generalization["steps"][14]["from"] = ["introduce-exists"]
         passed, reason = _verify_predicate_proof(expected, premature_generalization)
         self.assertFalse(passed, "universal introduction generalized while assumptions remained open")
-        self.assertIn("invalid 'forall_intro' derivation", reason)
+        self.assertIn("outside the active assumption scopes", reason)
 
         # The witness may not occur in the conclusion after existential elimination.
         leaked = {"steps": [dict(step) for step in steps]}
