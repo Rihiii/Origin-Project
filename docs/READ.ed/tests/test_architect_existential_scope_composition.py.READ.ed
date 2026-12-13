@@ -1,0 +1,9 @@
+# READ.ed — test_architect_existential_scope_composition.py
+
+## Audit #333 — two existential witnesses with implication and reductio before ordered discharge
+
+Added a proof-trace regression that opens two nested existential witness scopes, derives a shared conjunction from both witness assumptions, instantiates a universally quantified implication at both witnesses, discharges an ordinary conjunction assumption through implication introduction, and derives the target. A nested negated-target assumption is then contradicted and discharged by proof by contradiction. The target formula itself contains neither witness, allowing the inner existential scope to close first and the outer scope second.
+
+Two adversarial mutations are included. The first attempts to discharge the outer witness while the inner witness scope remains active and must be rejected. The second attempts to reuse a derivation that depended on the inner witness after that witness scope has closed; the displayed target formula is witness-free, so rejection must be based on proof-line scope provenance rather than a textual scan of the conclusion alone.
+
+CI Audit #333 passed **179 tests** in **8.725s** (GitHub Actions run #333). The job completed successfully and both the test suite and corpus audit steps succeeded. Corpus structural audit: 21 records, 19 machine-verifiable and 2 non-machine-verifiable. Fixed-reference sanity: **19 passed / 0 failed / 2 skipped**. The reported 1.0 scored-task value is consistency with the fixed reference answers only; it is not ORIGIN model accuracy, intelligence, factuality, or language quality. Synthetic drafts remain human-review-required; automatic quality approval and production deployment remain disabled. No evaluator implementation change, model training, deployment, or Origin-Chat integration was performed. PR #8 remains Draft and unmerged.
