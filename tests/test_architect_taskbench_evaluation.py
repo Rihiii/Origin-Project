@@ -2555,7 +2555,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                         {"R": 2, "S": 2, "T": 2},
                     )
                     after = _predicate_formula_value(
-                        generalized, {}, domain, {"x": "A"}, relations,
+                        generalized_body, {}, domain, {"x": "A"}, relations,
                         {"R": 2, "S": 2, "T": 2},
                     )
                     self.assertEqual(
