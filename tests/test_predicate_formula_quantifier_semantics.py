@@ -847,8 +847,11 @@ class BiconditionalEqualityProofIntegrationTests(unittest.TestCase):
         source = {"forall": {"var": "a", "formula": {
             "iff": [self._atom("P", "b"), self._atom("Q", "a")]
         }}}
-        expected_result = {"forall": {"var": "a", "formula": {
-            "iff": [self._atom("P", "a"), self._atom("Q", "a")]
+        expected_result = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "iff": [
+                self._atom("P", "a"),
+                self._atom("Q", "_origin_alpha_0"),
+            ]
         }}}
         expected = {
             "domain": ["a", "b"],
