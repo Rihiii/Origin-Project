@@ -6164,8 +6164,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             "predicates": {},
             "relations": {
                 "P": [["b", "_origin_alpha_0"], ["x", "_origin_alpha_0"]],
-                "R": [["b", "x", "_origin_alpha_0", "_origin_alpha_1"],
-                      ["x", "_origin_alpha_3", "_origin_alpha_0", "_origin_alpha_1"]],
+                "R": [["b", "x", "_origin_alpha_0", "_origin_alpha_1"]],
             },
             "premises": [equality_ab, equality_bx, source],
             "conclusion": expected_after_second,
