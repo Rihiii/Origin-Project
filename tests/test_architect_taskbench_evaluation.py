@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from examples.evaluate_architect_taskbench import (evaluate, _compare, _predicate_entails, _verify_predicate_proof, _predicate_formula_value, _predicate_rename_bound_variable)
+from examples.evaluate_architect_taskbench import (evaluate, _compare, _predicate_entails, _verify_predicate_proof, _predicate_formula_value, _predicate_rename_bound_variable, _predicate_formula_key)
 
 
 def record(task_id, method, expected, answer):
@@ -8209,6 +8209,126 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": witness_generalization})
         self.assertFalse(passed, "forall_intro generalized an active existential witness")
         self.assertIn("invalid 'forall_intro' derivation", reason)
+
+
+class PredicateFormulaKeyAdversarialTests(unittest.TestCase):
+    def test_alpha_keys_preserve_shadowing_depth_and_free_names(self):
+        original = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "x", "formula": {
+                "and": [
+                    {"atom": {"predicate": "P", "args": ["x"]}},
+                    {"equals": ["x", "free_name"]},
+                ]
+            }}
+        }}}
+        renamed = {"forall": {"var": "outer", "formula": {
+            "exists": {"var": "inner", "formula": {
+                "and": [
+                    {"atom": {"predicate": "P", "args": ["inner"]}},
+                    {"equals": ["inner", "free_name"]},
+                ]
+            }}
+        }}}
+        self.assertEqual(_predicate_formula_key(original), _predicate_formula_key(renamed))
+
+        changed_free_name = {"forall": {"var": "outer", "formula": {
+            "exists": {"var": "inner", "formula": {
+                "and": [
+                    {"atom": {"predicate": "P", "args": ["inner"]}},
+                    {"equals": ["inner", "different_free_name"]},
+                ]
+            }}
+        }}}
+        self.assertNotEqual(
+            _predicate_formula_key(original),
+            _predicate_formula_key(changed_free_name),
+        )
+
+        changed_binding_depth = {"forall": {"var": "outer", "formula": {
+            "exists": {"var": "inner", "formula": {
+                "atom": {"predicate": "P", "args": ["outer"]}
+            }}
+        }}}
+        nearest_binding = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "atom": {"predicate": "P", "args": ["y"]}
+            }}
+        }}}
+        self.assertNotEqual(
+            _predicate_formula_key(changed_binding_depth),
+            _predicate_formula_key(nearest_binding),
+        )
+
+    def test_alpha_keys_do_not_commute_quantifier_order_or_free_bound_status(self):
+        forall_exists = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "atom": {"predicate": "R", "args": ["x", "y"]}
+            }}
+        }}}
+        exists_forall = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": {
+                "atom": {"predicate": "R", "args": ["x", "y"]}
+            }}
+        }}}
+        self.assertNotEqual(
+            _predicate_formula_key(forall_exists),
+            _predicate_formula_key(exists_forall),
+        )
+
+        free_z = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "P", "args": ["x", "z"]}
+        }}}
+        free_x = {"forall": {"var": "renamed", "formula": {
+            "atom": {"predicate": "P", "args": ["renamed", "x"]}
+        }}}
+        self.assertNotEqual(_predicate_formula_key(free_z), _predicate_formula_key(free_x))
+
+    def test_alpha_key_validates_every_supported_operator_shape(self):
+        original = {"forall": {"var": "x", "formula": {
+            "implies": [
+                {"not": {"atom": {"predicate": "P", "args": ["x"]}}},
+                {"and": [
+                    {"equals": ["x", "a"]},
+                    {"not_equals": ["x", "b"]},
+                    {"or": [
+                        {"false": True},
+                        {"atom": {"predicate": "Q", "args": ["x"]}},
+                    ]},
+                ]},
+            ]
+        }}}
+        renamed = {"forall": {"var": "renamed", "formula": {
+            "implies": [
+                {"not": {"atom": {"predicate": "P", "args": ["renamed"]}}},
+                {"and": [
+                    {"equals": ["renamed", "a"]},
+                    {"not_equals": ["renamed", "b"]},
+                    {"or": [
+                        {"false": True},
+                        {"atom": {"predicate": "Q", "args": ["renamed"]}},
+                    ]},
+                ]},
+            ]
+        }}}
+        self.assertEqual(_predicate_formula_key(original), _predicate_formula_key(renamed))
+
+        malformed = [
+            {"atom": {"predicate": "P", "args": []}},
+            {"atom": {"predicate": "P", "args": ["x"], "extra": True}},
+            {"equals": ["a"]},
+            {"not_equals": ["a", "b", "c"]},
+            {"false": False},
+            {"and": []},
+            {"or": []},
+            {"implies": [{"false": True}]},
+            {"forall": {"var": "not-an-identifier", "formula": {"false": True}}},
+            {"exists": {"var": "x", "formula": {"false": True}, "extra": True}},
+            {"unknown_operator": {"false": True}},
+        ]
+        for formula in malformed:
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_formula_key(formula)
 
 
 if __name__ == "__main__":
