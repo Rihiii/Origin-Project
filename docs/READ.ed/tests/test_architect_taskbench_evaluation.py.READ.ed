@@ -26,3 +26,6 @@ Predicate disjunction-elimination regression: derive the same result independent
 
 
 Predicate proof scope-composition regression: open a fresh existential witness for a disjunction, instantiate two universal implications at that witness, derive the same witness-independent result in each disjunct branch, discharge both branch assumptions, apply disjunction elimination, then close the existential witness scope. A negative mutation that leaves the temporary witness free in the existential-elimination conclusion must be rejected. This tests one bounded composition of scope rules; it does not establish general first-order completeness.
+
+
+Nested existential/disjunction regression: introduce two distinct existential witnesses in nested scopes; perform disjunction elimination using the inner witness; derive a conclusion independent of both witnesses; close the inner scope before the outer scope. Negative mutations verify that closing the outer scope first is rejected and that an inner witness cannot leak through its existential-elimination conclusion. This is a bounded regression for ordering and witness isolation, not a completeness proof.
