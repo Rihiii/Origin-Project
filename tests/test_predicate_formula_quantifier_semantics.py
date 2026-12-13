@@ -2696,3 +2696,58 @@ class EqualityRewriteAssumptionScopeAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("outside the active assumption scopes", reason)
+
+
+    def test_sibling_discharge_result_is_available_in_parent_scope(self):
+        expected, steps, _, rewritten, _ = self._nested_problem()
+        sibling = {"atom": {"predicate": "S", "args": ["a"]}}
+        sibling_rewritten = {"atom": {"predicate": "S", "args": ["b"]}}
+        sibling_discharge = {"implies": [sibling, sibling_rewritten]}
+        sibling_rewritten_again = {"implies": [sibling_rewritten, sibling_rewritten]}
+        expected["predicates"]["S"] = ["a", "b"]
+        steps.extend([
+            {"id": "sibling-open", "formula": sibling, "rule": "assumption",
+             "scope": "sibling-scope", "from": []},
+            {"id": "sibling-rewrite", "formula": sibling_rewritten,
+             "rule": "equality_elim", "from": ["eq", "sibling-open"]},
+            {"id": "sibling-close", "formula": sibling_discharge,
+             "rule": "implication_intro", "discharge": "sibling-scope",
+             "from": ["sibling-open", "sibling-rewrite"]},
+            {"id": "rewrite-sibling-discharge-in-parent",
+             "formula": sibling_rewritten_again, "rule": "equality_elim",
+             "from": ["eq", "sibling-close"]},
+            {"id": "parent-rewrite", "formula": rewritten,
+             "rule": "equality_elim", "from": ["eq", "outer-open"]},
+            {"id": "outer-close", "formula": expected["conclusion"],
+             "rule": "implication_intro", "discharge": "outer-scope",
+             "from": ["outer-open", "parent-rewrite"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_sibling_discharge_result_cannot_escape_parent_scope(self):
+        expected, steps, _, rewritten, _ = self._nested_problem()
+        sibling = {"atom": {"predicate": "S", "args": ["a"]}}
+        sibling_rewritten = {"atom": {"predicate": "S", "args": ["b"]}}
+        sibling_discharge = {"implies": [sibling, sibling_rewritten]}
+        expected["predicates"]["S"] = ["a", "b"]
+        steps.extend([
+            {"id": "sibling-open", "formula": sibling, "rule": "assumption",
+             "scope": "sibling-scope", "from": []},
+            {"id": "sibling-rewrite", "formula": sibling_rewritten,
+             "rule": "equality_elim", "from": ["eq", "sibling-open"]},
+            {"id": "sibling-close", "formula": sibling_discharge,
+             "rule": "implication_intro", "discharge": "sibling-scope",
+             "from": ["sibling-open", "sibling-rewrite"]},
+            {"id": "parent-rewrite", "formula": rewritten,
+             "rule": "equality_elim", "from": ["eq", "outer-open"]},
+            {"id": "outer-close", "formula": expected["conclusion"],
+             "rule": "implication_intro", "discharge": "outer-scope",
+             "from": ["outer-open", "parent-rewrite"]},
+            {"id": "reuse-sibling-discharge-after-parent-close",
+             "formula": {"implies": [sibling_rewritten, sibling_rewritten]},
+             "rule": "equality_elim", "from": ["eq", "sibling-close"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
