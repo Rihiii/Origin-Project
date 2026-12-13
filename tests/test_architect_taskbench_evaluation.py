@@ -3959,7 +3959,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         # any stage captures a term that must remain free.
         for index, wrong in enumerate((after_one, after_two, after_three)):
             mutated = {"steps": [dict(step) for step in steps]}
-            target_step = mutated["steps"][5 + index]
+            target_step = mutated["steps"][4 + index]
             wrong_formula = {
                 0: {"forall": {"var": "B", "formula": after_one["forall"]["formula"]}},
                 1: {"forall": {"var": "_origin_alpha_0", "formula": after_two["forall"]["formula"]}},
