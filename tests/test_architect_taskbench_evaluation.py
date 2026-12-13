@@ -2508,5 +2508,60 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             valid, reason = _verify_predicate_proof(expected, proof)
             self.assertTrue(valid, f"{task_id}: {reason}")
 
+
+    def test_generalization_alpha_renames_repeated_target_binders_without_capture(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_value, _predicate_generalize,
+        )
+
+        # Both nested binders use the generalization target x. The outer
+        # rename must stop at the inner shadowing binder; the recursive
+        # generalization then renames that inner binder independently.
+        formula = {"exists": {"var": "x", "formula": {
+            "and": [
+                {"atom": {"predicate": "R", "args": ["a", "x"]}},
+                {"forall": {"var": "x", "formula": {
+                    "and": [
+                        {"atom": {"predicate": "S", "args": ["a", "x"]}},
+                        {"atom": {"predicate": "T", "args": ["x", "a"]}},
+                    ]
+                }}},
+            ]
+        }}}
+        generalized_body = _predicate_generalize(formula, "a", "x")
+        generalized = {"forall": {"var": "x", "formula": generalized_body}}
+
+        outer = generalized_body["exists"]["var"]
+        inner = generalized_body["exists"]["formula"]["and"][1]["forall"]["var"]
+        self.assertNotEqual(outer, "x")
+        self.assertNotEqual(inner, "x")
+        self.assertNotEqual(outer, inner)
+
+        domain = ["A", "B"]
+        pairs = [(left, right) for left in domain for right in domain]
+        for rmask in range(16):
+            for smask in range(16):
+                for tmask in range(16):
+                    relations = {
+                        name: {
+                            pair for bit, pair in enumerate(pairs) if mask & (1 << bit)
+                        }
+                        for name, mask in (("R", rmask), ("S", smask), ("T", tmask))
+                    }
+                    # The equality assignment a=x is the side condition for
+                    # replacing the arbitrary eigen-individual by x.
+                    before = _predicate_formula_value(
+                        formula, {}, domain, {"a": "A", "x": "A"}, relations,
+                        {"R": 2, "S": 2, "T": 2},
+                    )
+                    after = _predicate_formula_value(
+                        generalized, {}, domain, {"x": "A"}, relations,
+                        {"R": 2, "S": 2, "T": 2},
+                    )
+                    self.assertEqual(
+                        before, after,
+                        f"generalization alpha-renaming mismatch R={rmask}, S={smask}, T={tmask}",
+                    )
+
 if __name__ == "__main__":
     unittest.main()
