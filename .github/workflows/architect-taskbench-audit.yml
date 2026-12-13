@@ -14,6 +14,7 @@ on:
       - "tests/test_architect_taskbench_evaluation.py"
       - "tests/test_predicate_proof_scope_identity.py"
       - "tests/test_architect_existential_scope_composition.py"
+      - "tests/test_predicate_formula_quantifier_semantics.py"
   workflow_dispatch:
 
 permissions:
@@ -33,7 +34,7 @@ jobs:
       - name: Test taskbench tools
         run: |
           python -m py_compile examples/validate_architect_taskbench.py examples/evaluate_architect_taskbench.py
-          python -m unittest tests.test_architect_taskbench tests.test_architect_taskbench_evaluation tests.test_predicate_proof_scope_identity tests.test_architect_existential_scope_composition -v
+          python -m unittest tests.test_architect_taskbench tests.test_architect_taskbench_evaluation tests.test_predicate_proof_scope_identity tests.test_architect_existential_scope_composition tests.test_predicate_formula_quantifier_semantics -v
       - name: Audit draft taskbench corpus
         run: |
           python -m examples.validate_architect_taskbench \
