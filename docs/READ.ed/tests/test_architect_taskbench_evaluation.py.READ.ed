@@ -13,3 +13,5 @@ A generated alpha-name collision with a later substitution target is covered: af
 
 Reserved outer alpha-name regression: when an enclosing binder already uses `_origin_alpha_0`, an inner conflicting `y` binder must be renamed to `_origin_alpha_1`. Semantic comparison uses equal denotations for the original term A and replacement term y, as required for equality substitution, and checks all 16×16 interpretations of binary relations R and S on a two-element domain.
 A connective/equality traversal regression checks replacement through atoms, equality, inequality, negation, disjunction, implication, and nested conjunction. It compares truth values for all 256 interpretations of unary P/Q and binary R over a two-element domain, with A and y denoting the same individual. These are finite regression tests, not a formal proof of the general equality-substitution theorem.
+
+False-constant quantifier regression: verify forall_elim on `forall x false`, exists_intro from `false` to `exists x false`, and forall_intro from `false` to `forall x false`. The constant contains no terms, so each transformation must preserve it unchanged.
