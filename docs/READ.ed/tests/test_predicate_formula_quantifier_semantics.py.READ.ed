@@ -213,3 +213,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Code/test head: `0ab32cf5a6f8c63c8c1e9972cdf5872c1d0ae46b`。
 - 結果: **242 tests passed**。Workflow/job success。実行時間・Taskbench件数はログの最終記録を確認して反映。
 - `production_deployment_allowed=false`。これは限定された証明トレース検証器のテスト拡張であり、一般一階論理の完全性を示さない。
+
+## 重複選言 P ∨ P の独立スコープ監査 — CI #371
+- 同じ選言肢が左右に重複する `P or P` を入れ子存在証人スコープ内で検証。
+- 左右の同一式を別々の仮定スコープで証明する肯定テストを追加。
+- 片方の枝の閉鎖証明を両側で再利用する負例、および同一の枝参照を二度指定する負例を追加。
+- #369/#370で検出したfixture不備は、Q枝の双条件参照先および左枝閉鎖式の不整合。証明器本体ではなくテスト構成を修正。
+- Workflow #371: https://github.com/Rihiii/Origin-Project/actions/runs/49154443994
+- Code/test head: `7f539ac7efb95f2bda14e46e4405d2b763fab82a`。
+- 結果: **245 tests passed in 22.648s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。限定された証明トレース検証器の監査であり、一般一階論理の完全性を主張しない。
