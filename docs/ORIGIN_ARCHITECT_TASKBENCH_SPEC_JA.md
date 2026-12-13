@@ -36,3 +36,4 @@ review_status は synthetic_draft_requires_human_review または reviewed_by_hu
 - production_deployment_allowed=false。
 - 新形式のデータを追加しても、既存の合成ドラフトがレビュー済みになるわけではない。
 - 本仕様・検査器だけではチェックポイントをOrigin-Chatや本番APIへ接続しない。
+等号置換の捕獲回避については、A と自由変数 y が等しい割当の下で、置換前後の式の真理値が一致することを有限モデルで検査する。二個体領域上の二項関係の全16外延を列挙し、通常の入れ子 forall/exists と同名束縛子によるシャドーイングの両方を対象とする。この検査は指定した有限領域・有限解釈に対する回帰検査であり、一般的な意味論的完全性を主張しない。
