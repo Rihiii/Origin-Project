@@ -363,3 +363,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。この結果は限定された有限モデルと証明トレース検査の回帰テストであり、一般一階論理の完全性・健全性、ORIGINモデルの推論能力、実運用可能性を示すものではない。
 
+
+## 等号除去の仮定スコープ内適用と閉鎖後の再利用拒否 — CI #395
+- 単項述語 P(a) を仮定スコープ内で a=b により P(b) へ等号除去する肯定テストを追加。
+- implication_intro で仮定を閉じ、P(a) -> P(b) を導く一連の証明トレースを検証。
+- 仮定スコープを閉じた後、内部で導出した P(b) を equality_elim の入力として再利用する負例を追加し、active assumption scopes 外の行参照として拒否されることを確認。
+- #392/#393では関係タプルのテストfixtureが2〜4項関係の形式要件に違反して失敗。単項述語へ変更し、今回のスコープ検証に不要な関係データを除去した。
+- Workflow #395: https://github.com/Rihiii/Origin-Project/actions/runs/49158303628
+- Code/test head: f030bc63dff6472c44fafcbf8624aa71227bfd6c。
+- 結果: **281 tests passed in 15.749s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみであり、モデル精度・知能の評価ではない。
+- production_deployment_allowed=false。本テストは有限述語論理の限定された証明トレースにおける仮定スコープ可視性を検証するもので、一般一階論理の完全性・健全性を証明しない。
