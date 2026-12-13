@@ -924,3 +924,64 @@ class AlphaEquivalentBiconditionalProofIntegrationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("invalid 'iff_elim' derivation", reason)
+
+
+class BiconditionalDisjunctionProofCompositionTests(unittest.TestCase):
+    def _fixture(self):
+        atom = lambda name: {"atom": {"predicate": name, "args": ["a"]}}
+        p, q, result = atom("P"), atom("Q"), atom("R")
+        disjunction = {"or": [p, q]}
+        p_iff_r, q_iff_r = {"iff": [p, result]}, {"iff": [q, result]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"], "R": ["a"]},
+            "premises": [disjunction, p_iff_r, q_iff_r],
+            "conclusion": result,
+        }
+        proof = {"steps": [
+            {"id": "cases", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "p-iff-r", "formula": p_iff_r, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "q-iff-r", "formula": q_iff_r, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "assume-p", "formula": p, "rule": "assumption",
+             "scope": "p-case", "from": []},
+            {"id": "derive-r-p", "formula": result, "rule": "iff_elim",
+             "from": ["p-iff-r", "assume-p"]},
+            {"id": "p-branch", "formula": {"implies": [p, result]},
+             "rule": "implication_intro", "discharge": "p-case",
+             "from": ["assume-p", "derive-r-p"]},
+            {"id": "assume-q", "formula": q, "rule": "assumption",
+             "scope": "q-case", "from": []},
+            {"id": "derive-r-q", "formula": result, "rule": "iff_elim",
+             "from": ["q-iff-r", "assume-q"]},
+            {"id": "q-branch", "formula": {"implies": [q, result]},
+             "rule": "implication_intro", "discharge": "q-case",
+             "from": ["assume-q", "derive-r-q"]},
+            {"id": "merge", "formula": result, "rule": "or_elim",
+             "from": ["cases", "p-branch", "q-branch"]},
+        ]}
+        return expected, proof
+
+    def test_disjunction_elimination_composes_two_biconditional_directions(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_disjunction_elimination_rejects_wrong_biconditional_in_second_branch(self):
+        expected, proof = self._fixture()
+        proof["steps"][7] = dict(
+            proof["steps"][7], **{"from": ["p-iff-r", "assume-q"]}
+        )
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'iff_elim' derivation", reason)
+
+    def test_disjunction_elimination_rejects_branch_conclusion_leakage(self):
+        expected, proof = self._fixture()
+        proof["steps"][9] = dict(
+            proof["steps"][9], **{"from": ["cases", "p-branch", "derive-r-q"]}
+        )
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
