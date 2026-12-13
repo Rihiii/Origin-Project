@@ -7062,6 +7062,162 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
 
 
+    def test_three_existential_witnesses_two_equalities_nested_reductio_scopes(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {
+            "atom": {"predicate": relation, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "x", "formula": atom("Q", "x")}}
+        exists_u = {"exists": {"var": "x", "formula": atom("U", "x")}}
+        equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        source = {"forall": {"var": "t", "formula": {
+            "implies": [atom("S", "t"), atom("R", "a", "t")]
+        }}}
+        rewrite_once = {"forall": {"var": "t", "formula": {
+            "implies": [atom("S", "t"), atom("R", "w2", "t")]
+        }}}
+        rewrite_twice = {"forall": {"var": "t", "formula": {
+            "implies": [atom("S", "t"), atom("R", "w3", "t")]
+        }}}
+        condition = atom("S", "b")
+        relation_result = atom("R", "w3", "b")
+        negated_relation = {"not": relation_result}
+        result = {"exists": {"var": "z", "formula": atom("R", "z", "b")}}
+        negated_result = {"not": result}
+        conclusion = {"implies": [condition, result]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {
+                "P": ["a"], "Q": ["a"], "U": ["a"], "S": ["b"]
+            },
+            "relations": {"R": [["a", "b"]]},
+            "premises": [exists_p, exists_q, exists_u, equality, source],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-u", "formula": exists_u, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "prem-eq", "formula": equality, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "prem-source", "formula": source, "rule": "premise",
+             "premise_index": 4, "from": []},
+            {"id": "open-condition", "formula": condition, "rule": "assumption",
+             "scope": "condition-scope", "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"),
+             "rule": "exists_assumption", "witness": "w1",
+             "scope": "scope-w1", "from": ["prem-p"]},
+            {"id": "open-w2", "formula": atom("Q", "w2"),
+             "rule": "exists_assumption", "witness": "w2",
+             "scope": "scope-w2", "from": ["prem-q"]},
+            {"id": "open-w3", "formula": atom("U", "w3"),
+             "rule": "exists_assumption", "witness": "w3",
+             "scope": "scope-w3", "from": ["prem-u"]},
+            {"id": "assume-not-exists", "formula": negated_result,
+             "rule": "assumption", "scope": "outer-reductio", "from": []},
+            {"id": "eq-a-prefix", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["a", "v"]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["prem-eq"]},
+            {"id": "a-eq-w2", "formula": {"equals": ["a", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq-a-prefix"]},
+            {"id": "eq-w2-prefix", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w2", "v"]}}},
+             "rule": "forall_elim", "individual": "w2", "from": ["prem-eq"]},
+            {"id": "w2-eq-w3", "formula": {"equals": ["w2", "w3"]},
+             "rule": "forall_elim", "individual": "w3", "from": ["eq-w2-prefix"]},
+            {"id": "rewrite-a-w2", "formula": rewrite_once,
+             "rule": "equality_elim", "from": ["a-eq-w2", "prem-source"]},
+            {"id": "rewrite-w2-w3", "formula": rewrite_twice,
+             "rule": "equality_elim", "from": ["w2-eq-w3", "rewrite-a-w2"]},
+            {"id": "instantiate-source", "formula": {
+                "implies": [condition, relation_result]
+            }, "rule": "forall_elim", "individual": "b",
+             "from": ["rewrite-w2-w3"]},
+            {"id": "derive-relation", "formula": relation_result,
+             "rule": "modus_ponens", "from": ["instantiate-source", "open-condition"]},
+            {"id": "assume-not-relation", "formula": negated_relation,
+             "rule": "assumption", "scope": "inner-reductio", "from": []},
+            {"id": "inner-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["derive-relation", "assume-not-relation"]},
+            {"id": "close-inner-reductio", "formula": relation_result,
+             "rule": "proof_by_contradiction", "discharge": "inner-reductio",
+             "from": ["inner-contradiction"]},
+            {"id": "package-result", "formula": result, "rule": "exists_intro",
+             "individual": "w3", "from": ["close-inner-reductio"]},
+            {"id": "outer-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["package-result", "assume-not-exists"]},
+            {"id": "close-outer-reductio", "formula": result,
+             "rule": "proof_by_contradiction", "discharge": "outer-reductio",
+             "from": ["outer-contradiction"]},
+            {"id": "close-w3", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w3", "from": ["prem-u", "close-outer-reductio"]},
+            {"id": "close-w2", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w2", "from": ["prem-q", "close-w3"]},
+            {"id": "close-w1", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w1", "from": ["prem-p", "close-w2"]},
+            {"id": "close-condition", "formula": conclusion,
+             "rule": "implication_intro", "discharge": "condition-scope",
+             "from": ["open-condition", "close-w1"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The inner reductio may close only its own assumption, not the outer
+        # reductio or an enclosing existential witness.
+        wrong_inner_discharge = [dict(step) for step in steps]
+        wrong_inner_discharge[20] = dict(
+            wrong_inner_discharge[20], discharge="outer-reductio"
+        )
+        passed, reason = _verify_predicate_proof(expected, {"steps": wrong_inner_discharge})
+        self.assertFalse(passed, "inner reductio discharged the outer negated-result scope")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        wrong_outer_discharge = [dict(step) for step in steps]
+        wrong_outer_discharge[23] = dict(
+            wrong_outer_discharge[23], discharge="scope-w3"
+        )
+        passed, reason = _verify_predicate_proof(expected, {"steps": wrong_outer_discharge})
+        self.assertFalse(passed, "outer reductio discharged an existential witness scope")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # The outer reductio cannot close before its inner reductio has closed.
+        outer_before_inner = [dict(step) for step in steps[:20]]
+        outer_before_inner.extend([
+            {"id": "premature-outer", "formula": result,
+             "rule": "proof_by_contradiction", "discharge": "outer-reductio",
+             "from": ["inner-contradiction"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": outer_before_inner})
+        self.assertFalse(passed, "outer reductio closed while the inner reductio remained active")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # Neither reductio may export a temporary witness in its result.
+        leaked = [dict(step) for step in steps]
+        leaked[23] = dict(leaked[23], formula=atom("R", "w3", "b"))
+        passed, reason = _verify_predicate_proof(expected, {"steps": leaked})
+        self.assertFalse(passed, "outer reductio exported the innermost existential witness")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # A line depending on the inner reductio assumption is unavailable
+        # after that assumption has been discharged.
+        stale_inner_line = [dict(step) for step in steps]
+        stale_inner_line.append({
+            "id": "reuse-inner-assumption", "formula": result,
+            "rule": "exists_intro", "individual": "w3",
+            "from": ["inner-contradiction"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": stale_inner_line})
+        self.assertFalse(passed, "closed inner reductio dependency remained visible")
+        self.assertIn("outside the active assumption scopes", reason)
+
+
 
 if __name__ == "__main__":
     unittest.main()
