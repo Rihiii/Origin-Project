@@ -1152,3 +1152,120 @@ class AlphaEquivalentNestedExistentialCaseMergeTests(unittest.TestCase):
         }
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+
+class NestedExistentialThreeWayDisjunctionCompositionTests(unittest.TestCase):
+    def _fixture(self):
+        atom = lambda predicate, term: {
+            "atom": {"predicate": predicate, "args": [term]}
+        }
+        p_w, q_w, u_w = (
+            atom("P", "inner_w"),
+            atom("Q", "inner_w"),
+            atom("U", "inner_w"),
+        )
+        result = atom("R", "a")
+        left_disjunction = {"or": [p_w, q_w]}
+        full_disjunction = {"or": [left_disjunction, u_w]}
+        outer_exists = {"exists": {"var": "t", "formula": atom("T", "t")}}
+        inner_exists = {"exists": {"var": "x", "formula": {
+            "or": [
+                {"or": [atom("P", "x"), atom("Q", "x")]},
+                atom("U", "x"),
+            ]
+        }}}
+        universal_iffs = [
+            {"forall": {"var": "x", "formula": {"iff": [atom(name, "x"), result]}}}
+            for name in ("P", "Q", "U")
+        ]
+        expected = {
+            "domain": ["a"],
+            "predicates": {
+                "T": ["a"], "P": ["a"], "Q": [], "U": ["a"], "R": ["a"]
+            },
+            "premises": [outer_exists, inner_exists, *universal_iffs],
+            "conclusion": result,
+        }
+        proof = {"steps": [
+            {"id": "outer-premise", "formula": outer_exists, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "inner-premise", "formula": inner_exists, "rule": "premise",
+             "premise_index": 1, "from": []},
+            *[
+                {"id": f"{name.lower()}-universal", "formula": formula,
+                 "rule": "premise", "premise_index": index + 2, "from": []}
+                for index, (name, formula) in enumerate(zip(("P", "Q", "U"), universal_iffs))
+            ],
+            {"id": "open-outer", "formula": atom("T", "outer_w"),
+             "rule": "exists_assumption", "witness": "outer_w",
+             "scope": "outer-scope", "from": ["outer-premise"]},
+            {"id": "open-inner", "formula": full_disjunction,
+             "rule": "exists_assumption", "witness": "inner_w",
+             "scope": "inner-scope", "from": ["inner-premise"]},
+            {"id": "p-inst", "formula": {"iff": [p_w, result]},
+             "rule": "forall_elim", "individual": "inner_w", "from": ["p-universal"]},
+            {"id": "q-inst", "formula": {"iff": [q_w, result]},
+             "rule": "forall_elim", "individual": "inner_w", "from": ["q-universal"]},
+            {"id": "u-inst", "formula": {"iff": [u_w, result]},
+             "rule": "forall_elim", "individual": "inner_w", "from": ["u-universal"]},
+            {"id": "assume-p", "formula": p_w, "rule": "assumption",
+             "scope": "p-branch", "from": []},
+            {"id": "derive-r-p", "formula": result, "rule": "iff_elim",
+             "from": ["p-inst", "assume-p"]},
+            {"id": "close-p", "formula": {"implies": [p_w, result]},
+             "rule": "implication_intro", "discharge": "p-branch",
+             "from": ["assume-p", "derive-r-p"]},
+            {"id": "assume-q", "formula": q_w, "rule": "assumption",
+             "scope": "q-branch", "from": []},
+            {"id": "derive-r-q", "formula": result, "rule": "iff_elim",
+             "from": ["q-inst", "assume-q"]},
+            {"id": "close-q", "formula": {"implies": [q_w, result]},
+             "rule": "implication_intro", "discharge": "q-branch",
+             "from": ["assume-q", "derive-r-q"]},
+            {"id": "merge-pq", "formula": result, "rule": "or_elim",
+             "from": ["open-inner", "close-p", "close-q"]},
+            {"id": "assume-left", "formula": left_disjunction,
+             "rule": "assumption", "scope": "left-branch", "from": []},
+            {"id": "close-left", "formula": {"implies": [left_disjunction, result]},
+             "rule": "implication_intro", "discharge": "left-branch",
+             "from": ["assume-left", "merge-pq"]},
+            {"id": "assume-u", "formula": u_w, "rule": "assumption",
+             "scope": "u-branch", "from": []},
+            {"id": "derive-r-u", "formula": result, "rule": "iff_elim",
+             "from": ["u-inst", "assume-u"]},
+            {"id": "close-u", "formula": {"implies": [u_w, result]},
+             "rule": "implication_intro", "discharge": "u-branch",
+             "from": ["assume-u", "derive-r-u"]},
+            {"id": "merge-three", "formula": result, "rule": "or_elim",
+             "from": ["open-inner", "close-left", "close-u"]},
+            {"id": "close-inner", "formula": result, "rule": "exists_elim",
+             "discharge": "inner-scope", "from": ["inner-premise", "merge-three"]},
+            {"id": "close-outer", "formula": result, "rule": "exists_elim",
+             "discharge": "outer-scope", "from": ["outer-premise", "close-inner"]},
+        ]}
+        return expected, proof
+
+    def test_nested_existentials_recombine_three_disjuncts_via_nested_or_elim(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_three_way_merge_rejects_wrong_formula_for_second_inner_branch(self):
+        expected, proof = self._fixture()
+        wrong = dict(proof["steps"][14])
+        wrong["formula"] = {"implies": [proof["steps"][9]["formula"], expected["conclusion"]]}
+        proof["steps"][14] = wrong
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_three_way_merge_rejects_outer_witness_closed_before_inner(self):
+        expected, proof = self._fixture()
+        premature = {"steps": [dict(step) for step in proof["steps"][:-1]]}
+        premature["steps"][-1] = {
+            "id": "close-outer-first", "formula": expected["conclusion"],
+            "rule": "exists_elim", "discharge": "outer-scope",
+            "from": ["outer-premise", "merge-three"],
+        }
+        passed, reason = _verify_predicate_proof(expected, premature)
+        self.assertFalse(passed)
