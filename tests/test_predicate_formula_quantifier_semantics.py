@@ -1462,3 +1462,53 @@ class DuplicateDisjunctOrEliminationAuditTests(unittest.TestCase):
         merge["from"] = ["assume-left", "close-q", "close-q"]
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class DisjunctionSemanticAlgebraAuditTests(unittest.TestCase):
+    def _atom(self, predicate, term="a"):
+        return {"atom": {"predicate": predicate, "args": [term]}}
+
+    def test_duplicate_disjunct_is_idempotent_over_all_unary_interpretations(self):
+        domain = ["a", "b"]
+        p = self._atom("P")
+        duplicate = {"or": [p, p]}
+        for mask in range(4):
+            predicates = {
+                "P": {domain[i] for i in range(2) if mask & (1 << i)}
+            }
+            self.assertEqual(
+                _predicate_formula_value(duplicate, predicates, domain, {}),
+                _predicate_formula_value(p, predicates, domain, {}),
+            )
+
+    def test_disjunction_is_commutative_over_all_binary_unary_interpretations(self):
+        domain = ["a", "b"]
+        p, q = self._atom("P"), self._atom("Q")
+        pq, qp = {"or": [p, q]}, {"or": [q, p]}
+        for p_mask in range(4):
+            for q_mask in range(4):
+                predicates = {
+                    "P": {domain[i] for i in range(2) if p_mask & (1 << i)},
+                    "Q": {domain[i] for i in range(2) if q_mask & (1 << i)},
+                }
+                self.assertEqual(
+                    _predicate_formula_value(pq, predicates, domain, {}),
+                    _predicate_formula_value(qp, predicates, domain, {}),
+                )
+
+    def test_nested_disjunction_is_associative_over_all_three_predicate_interpretations(self):
+        domain = ["a", "b"]
+        p, q, r = (self._atom(name) for name in ("P", "Q", "R"))
+        left = {"or": [{"or": [p, q]}, r]}
+        right = {"or": [p, {"or": [q, r]}]}
+        for p_mask in range(4):
+            for q_mask in range(4):
+                for r_mask in range(4):
+                    predicates = {
+                        name: {domain[i] for i in range(2) if mask & (1 << i)}
+                        for name, mask in (("P", p_mask), ("Q", q_mask), ("R", r_mask))
+                    }
+                    self.assertEqual(
+                        _predicate_formula_value(left, predicates, domain, {}),
+                        _predicate_formula_value(right, predicates, domain, {}),
+                    )
