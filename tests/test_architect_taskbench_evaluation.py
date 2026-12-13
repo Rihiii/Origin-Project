@@ -6359,5 +6359,66 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             )
 
 
+    def test_alternating_quantifiers_capture_avoidance_preserves_finite_semantics(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_key,
+            _predicate_formula_value,
+            _predicate_replace_term,
+        )
+
+        atom = lambda *terms: {"atom": {"predicate": "R", "args": list(terms)}}
+        original = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "z", "formula": {
+                "forall": {"var": "z", "formula": atom("A", "x", "z")}
+            }}
+        }}}
+        replaced = _predicate_replace_term(original, "A", "z")
+        self.assertEqual(
+            replaced,
+            {"forall": {"var": "x", "formula": {
+                "exists": {"var": "_origin_alpha_0", "formula": {
+                    "forall": {"var": "_origin_alpha_1", "formula":
+                        atom("z", "x", "_origin_alpha_1")}
+                }}
+            }}},
+        )
+        alpha_equivalent = {"forall": {"var": "u", "formula": {
+            "exists": {"var": "v", "formula": {
+                "forall": {"var": "w", "formula": atom("z", "u", "w")}
+            }}
+        }}}
+        self.assertEqual(
+            _predicate_formula_key(replaced),
+            _predicate_formula_key(alpha_equivalent),
+        )
+        captured = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "z", "formula": {
+                "forall": {"var": "z", "formula": atom("z", "x", "z")}
+            }}
+        }}}
+        self.assertNotEqual(
+            _predicate_formula_key(replaced),
+            _predicate_formula_key(captured),
+        )
+
+        # Exhaust every ternary relation over a two-individual domain.
+        domain = ["A", "B"]
+        tuples = [(a, b, c) for a in domain for b in domain for c in domain]
+        for mask in range(1 << len(tuples)):
+            extension = {item for bit, item in enumerate(tuples) if mask & (1 << bit)}
+            relations = {"R": extension}
+            before = _predicate_formula_value(
+                original, {}, domain, {"z": "A"}, relations, {"R": 3}
+            )
+            after = _predicate_formula_value(
+                replaced, {}, domain, {"z": "A"}, relations, {"R": 3}
+            )
+            self.assertEqual(
+                before, after,
+                f"alternating-quantifier replacement changed truth for relation mask {mask}",
+            )
+
+
+
 if __name__ == "__main__":
     unittest.main()
