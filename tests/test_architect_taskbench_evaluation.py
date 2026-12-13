@@ -5558,5 +5558,86 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "P-branch derivation leaked into the Q branch")
         self.assertIn("outside the active assumption scopes", reason)
 
+
+    def test_nested_existential_introduction_alpha_renames_witness_binder_before_discharge(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *terms: {
+            "atom": {"predicate": predicate, "args": list(terms)}
+        }
+        existential_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        universal_rule = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "implies": [atom("P", "x"), atom("R", "x", "y")]
+            }}
+        }}}
+        witness_p = atom("P", "w")
+        implication_at_w = {"forall": {"var": "y", "formula": {
+            "implies": [atom("P", "w"), atom("R", "w", "y")]
+        }}}
+        implication_at_c = {"implies": [witness_p, atom("R", "w", "c")]}
+        inner_existential = {"exists": {"var": "y", "formula": atom("R", "w", "y")}}
+        # The inner binder deliberately has the same spelling as the outer
+        # existential witness. Substituting z := w must alpha-rename it.
+        nested_conclusion = {"exists": {"var": "z", "formula": {
+            "exists": {"var": "w", "formula": atom("R", "z", "w")}
+        }}}
+        expected = {
+            "domain": ["a", "c"],
+            "predicates": {"P": ["a"], "R": [["a", "c"]]},
+            "premises": [existential_p, universal_rule],
+            "conclusion": nested_conclusion,
+        }
+        steps = [
+            {"id": "exists-premise", "formula": existential_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "universal-premise", "formula": universal_rule, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "open-witness", "formula": witness_p, "rule": "exists_assumption",
+             "witness": "w", "scope": "outer-witness", "from": ["exists-premise"]},
+            {"id": "instantiate-x", "formula": implication_at_w, "rule": "forall_elim",
+             "individual": "w", "from": ["universal-premise"]},
+            {"id": "instantiate-y", "formula": implication_at_c, "rule": "forall_elim",
+             "individual": "c", "from": ["instantiate-x"]},
+            {"id": "derive-r", "formula": atom("R", "w", "c"), "rule": "modus_ponens",
+             "from": ["instantiate-y", "open-witness"]},
+            {"id": "introduce-inner-exists", "formula": inner_existential,
+             "rule": "exists_intro", "individual": "c", "from": ["derive-r"]},
+            {"id": "introduce-outer-exists", "formula": nested_conclusion,
+             "rule": "exists_intro", "individual": "w", "from": ["introduce-inner-exists"]},
+            {"id": "discharge-witness", "formula": nested_conclusion,
+             "rule": "exists_elim", "discharge": "outer-witness",
+             "from": ["exists-premise", "introduce-outer-exists"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The outer existential introduction must not capture the free witness
+        # in its inner existential binder; an unrenamed target is rejected.
+        captured = {"steps": [dict(step) for step in steps]}
+        captured["steps"][7]["formula"] = {
+            "exists": {"var": "z", "formula": {
+                "exists": {"var": "w", "formula": atom("R", "z", "w")}
+            }}
+        }
+        # The same shape is the intended alpha-safe target; instead mutate the
+        # source to a formula whose inner binder is incorrectly instantiated.
+        captured["steps"][6]["formula"] = {
+            "exists": {"var": "y", "formula": atom("R", "y", "y")}
+        }
+        passed, reason = _verify_predicate_proof(expected, captured)
+        self.assertFalse(passed, "exists_intro accepted an inner existential with the wrong witness position")
+        self.assertIn("invalid 'exists_intro' derivation", reason)
+
+        leaked = {"steps": [dict(step) for step in steps]}
+        leaked["steps"][-1]["formula"] = {
+            "exists": {"var": "z", "formula": {
+                "exists": {"var": "y", "formula": atom("R", "w", "y")}
+            }}
+        }
+        passed, reason = _verify_predicate_proof(expected, leaked)
+        self.assertFalse(passed, "nested existential elimination allowed the outer witness to escape")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
 if __name__ == "__main__":
     unittest.main()
