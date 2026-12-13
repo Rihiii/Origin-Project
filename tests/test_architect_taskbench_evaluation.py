@@ -555,7 +555,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             _predicate_replace_term(nested_capture, "A", "y"),
             {"forall": {"var": "z", "formula": {
                 "exists": {"var": "_origin_alpha_0", "formula": {
-                    "atom": {"predicate": "R", "args": ["y", "z", "_origin_alpha_0"]}
+                    "atom": {"predicate": "R", "args": ["y", "_origin_alpha_0"]}
                 }}
             }}},
         )
@@ -2000,7 +2000,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         cases = (
             {"forall": {"var": "z", "formula": {
                 "exists": {"var": "y", "formula": {
-                    "atom": {"predicate": "R", "args": ["A", "z", "y"]}
+                    "atom": {"predicate": "R", "args": ["A", "y"]}
                 }}
             }}},
             {"forall": {"var": "y", "formula": {
