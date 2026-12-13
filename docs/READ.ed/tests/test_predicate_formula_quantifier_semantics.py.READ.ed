@@ -332,3 +332,12 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - #388結果: **273 tests passed in 16.493s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。この限定的な証明トレース検査は一般一階論理の完全性・健全性を示すものではない。
+
+## 複数階層の同名束縛子を含む等号除去証明 — CI #389
+- `forall b exists b R(a,b)` に対して `a=b` を使う等号除去を証明トレースで検証。
+- 挿入される自由変数bとの衝突を避けるため、外側・内側の同名束縛子を別々の新鮮変数 `_origin_alpha_0` / `_origin_alpha_1` に変更した結果だけを受理する回帰テストを追加。
+- Workflow #389: https://github.com/Rihiii/Origin-Project/actions/runs/49156412488
+- Code/test head: 1da69b13834a1a2bf2ada363dd91b69a499f2e1b。
+- 結果: **274 tests passed in 22.582s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。限定された有限ドメイン・証明トレース検査であり、一般一階論理の完全性・健全性の証明ではない。
