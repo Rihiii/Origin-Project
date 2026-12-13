@@ -985,3 +985,95 @@ class BiconditionalDisjunctionProofCompositionTests(unittest.TestCase):
         )
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class NestedExistentialBiconditionalCaseCompositionTests(unittest.TestCase):
+    def _proof_fixture(self):
+        atom = lambda predicate, term: {"atom": {"predicate": predicate, "args": [term]}}
+        p_w, q_w = atom("P", "inner_w"), atom("Q", "inner_w")
+        result = atom("R", "a")
+        disjunction_w = {"or": [p_w, q_w]}
+        outer_exists = {"exists": {"var": "u", "formula": atom("T", "u")}}
+        inner_exists = {"exists": {"var": "x", "formula": {
+            "or": [atom("P", "x"), atom("Q", "x")]
+        }}}
+        p_iff_r = {"forall": {"var": "x", "formula": {"iff": [
+            atom("P", "x"), result
+        ]}}}
+        q_iff_r = {"forall": {"var": "x", "formula": {"iff": [
+            atom("Q", "x"), result
+        ]}}}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"T": ["a"], "P": ["a"], "Q": [], "R": ["a"]},
+            "premises": [outer_exists, inner_exists, p_iff_r, q_iff_r],
+            "conclusion": result,
+        }
+        proof = {"steps": [
+            {"id": "outer-premise", "formula": outer_exists, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "inner-premise", "formula": inner_exists, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "p-universal", "formula": p_iff_r, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "q-universal", "formula": q_iff_r, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "open-outer", "formula": atom("T", "outer_w"),
+             "rule": "exists_assumption", "witness": "outer_w",
+             "scope": "outer-scope", "from": ["outer-premise"]},
+            {"id": "open-inner", "formula": disjunction_w,
+             "rule": "exists_assumption", "witness": "inner_w",
+             "scope": "inner-scope", "from": ["inner-premise"]},
+            {"id": "p-inst", "formula": {"iff": [p_w, result]},
+             "rule": "forall_elim", "individual": "inner_w", "from": ["p-universal"]},
+            {"id": "q-inst", "formula": {"iff": [q_w, result]},
+             "rule": "forall_elim", "individual": "inner_w", "from": ["q-universal"]},
+            {"id": "assume-p", "formula": p_w, "rule": "assumption",
+             "scope": "p-branch", "from": []},
+            {"id": "derive-r-p", "formula": result, "rule": "iff_elim",
+             "from": ["p-inst", "assume-p"]},
+            {"id": "close-p", "formula": {"implies": [p_w, result]},
+             "rule": "implication_intro", "discharge": "p-branch",
+             "from": ["assume-p", "derive-r-p"]},
+            {"id": "assume-q", "formula": q_w, "rule": "assumption",
+             "scope": "q-branch", "from": []},
+            {"id": "derive-r-q", "formula": result, "rule": "iff_elim",
+             "from": ["q-inst", "assume-q"]},
+            {"id": "close-q", "formula": {"implies": [q_w, result]},
+             "rule": "implication_intro", "discharge": "q-branch",
+             "from": ["assume-q", "derive-r-q"]},
+            {"id": "merge", "formula": result, "rule": "or_elim",
+             "from": ["open-inner", "close-p", "close-q"]},
+            {"id": "close-inner", "formula": result, "rule": "exists_elim",
+             "discharge": "inner-scope", "from": ["inner-premise", "merge"]},
+            {"id": "close-outer", "formula": result, "rule": "exists_elim",
+             "discharge": "outer-scope", "from": ["outer-premise", "close-inner"]},
+        ]}
+        return expected, proof
+
+    def test_nested_existentials_recombine_biconditional_case_branches(self):
+        expected, proof = self._proof_fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_nested_existential_case_proof_rejects_inner_witness_leak(self):
+        expected, proof = self._proof_fixture()
+        proof["steps"][-2] = dict(
+            proof["steps"][-2],
+            **{"formula": {"atom": {"predicate": "R", "args": ["inner_w"]}}}
+        )
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+    def test_nested_existential_case_proof_requires_inner_scope_to_close_first(self):
+        expected, proof = self._proof_fixture()
+        premature = {"steps": [dict(step) for step in proof["steps"][:-1]]}
+        premature["steps"][-1] = {
+            "id": "close-outer-first", "formula": expected["conclusion"],
+            "rule": "exists_elim", "discharge": "outer-scope",
+            "from": ["outer-premise", "merge"],
+        }
+        passed, reason = _verify_predicate_proof(expected, premature)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_elim' derivation", reason)
