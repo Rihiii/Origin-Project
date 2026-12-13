@@ -2363,6 +2363,8 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 
     def test_alpha_renaming_reserves_outer_generated_names(self):
+        # The outer binder's generated-looking name is reserved while choosing
+        # a fresh name for the inner capture-avoiding rename.
         from examples.evaluate_architect_taskbench import (
             _predicate_formula_value, _predicate_replace_term,
         )
