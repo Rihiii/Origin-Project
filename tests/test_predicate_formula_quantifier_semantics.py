@@ -1512,3 +1512,60 @@ class DisjunctionSemanticAlgebraAuditTests(unittest.TestCase):
                         _predicate_formula_value(left, predicates, domain, {}),
                         _predicate_formula_value(right, predicates, domain, {}),
                     )
+
+    def test_de_morgan_laws_hold_over_all_three_predicate_interpretations(self):
+        domain = ["a", "b"]
+        p, q = self._atom("P"), self._atom("Q")
+        laws = [
+            ({"not": {"or": [p, q]}},
+             {"and": [{"not": p}, {"not": q}]}),
+            ({"not": {"and": [p, q]}},
+             {"or": [{"not": p}, {"not": q}]}),
+        ]
+        for p_mask in range(4):
+            for q_mask in range(4):
+                predicates = {
+                    "P": {domain[i] for i in range(2) if p_mask & (1 << i)},
+                    "Q": {domain[i] for i in range(2) if q_mask & (1 << i)},
+                }
+                for left, right in laws:
+                    self.assertEqual(
+                        _predicate_formula_value(left, predicates, domain, {}),
+                        _predicate_formula_value(right, predicates, domain, {}),
+                    )
+
+    def test_disjunction_distributes_over_conjunction_for_all_interpretations(self):
+        domain = ["a", "b"]
+        p, q, r = (self._atom(name) for name in ("P", "Q", "R"))
+        left = {"or": [p, {"and": [q, r]}]}
+        right = {"and": [{"or": [p, q]}, {"or": [p, r]}]}
+        for p_mask in range(4):
+            for q_mask in range(4):
+                for r_mask in range(4):
+                    predicates = {
+                        name: {domain[i] for i in range(2) if mask & (1 << i)}
+                        for name, mask in (("P", p_mask), ("Q", q_mask), ("R", r_mask))
+                    }
+                    self.assertEqual(
+                        _predicate_formula_value(left, predicates, domain, {}),
+                        _predicate_formula_value(right, predicates, domain, {}),
+                    )
+
+    def test_absorption_laws_hold_over_all_binary_unary_interpretations(self):
+        domain = ["a", "b"]
+        p, q = self._atom("P"), self._atom("Q")
+        laws = [
+            ({"or": [p, {"and": [p, q]}]}, p),
+            ({"and": [p, {"or": [p, q]}]}, p),
+        ]
+        for p_mask in range(4):
+            for q_mask in range(4):
+                predicates = {
+                    "P": {domain[i] for i in range(2) if p_mask & (1 << i)},
+                    "Q": {domain[i] for i in range(2) if q_mask & (1 << i)},
+                }
+                for left, right in laws:
+                    self.assertEqual(
+                        _predicate_formula_value(left, predicates, domain, {}),
+                        _predicate_formula_value(right, predicates, domain, {}),
+                    )
