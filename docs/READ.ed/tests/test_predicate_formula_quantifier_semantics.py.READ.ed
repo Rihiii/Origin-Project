@@ -187,3 +187,12 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **234 tests passed in 15.347s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。2件は機械検証対象外。固定参照との整合性であり、モデル精度・知能の評価ではない。
 - `production_deployment_allowed=false`。証明器は引き続き限定された有限述語論理の証明トレース検証器であり、完全な一階論理定理証明器ではない。
+
+
+## 入れ子三分岐の敵対的スコープ検証 — CI #366
+- #365で成立した入れ子三分岐選言の証明トレースに対し、再結合元のすり替え、外側分岐の結論のすり替え、閉じた兄弟分岐の証明行の再利用を拒否する負例を追加。
+- 3件の負例を含む関連ユニットテストを実行。
+- Workflow #366: https://github.com/Rihiii/Origin-Project/actions/runs/49153793394
+- 結果: **237 tests passed in 20.942s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。機械判定対象外2件を含む。これは固定参照回答との整合性検査であり、モデル能力の測定ではない。
+- `production_deployment_allowed=false`。実験ブランチ限定であり、マージ・公開は行っていない。
