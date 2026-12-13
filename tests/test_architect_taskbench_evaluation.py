@@ -5926,5 +5926,94 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(_verify_predicate_proof(expected, leaked)[0])
 
 
+    def test_alpha_renamed_equality_rewrite_inside_existential_reductio_scope(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, *terms: {
+            "atom": {"predicate": predicate, "args": list(terms)}
+        }
+        existential_source = {
+            "exists": {"var": "x", "formula": atom("P", "x")}
+        }
+        equality = {"equals": ["A", "B"]}
+        universal_source = {
+            "forall": {"var": "x", "formula": atom("R", "A", "x")}
+        }
+        # The proof cites an alpha-renamed universal premise. The equality
+        # rewrite happens only after instantiating that premise at the active
+        # existential witness.
+        universal_alpha = {
+            "forall": {"var": "q", "formula": atom("R", "A", "q")}
+        }
+        target = {"exists": {"var": "z", "formula": atom("R", "B", "z")}}
+        expected = {
+            "domain": ["A", "B"],
+            "predicates": {"P": ["A"]},
+            "relations": {
+                "R": [["A", "A"], ["A", "B"], ["B", "A"], ["B", "B"]]
+            },
+            "premises": [existential_source, equality, universal_source],
+            "conclusion": target,
+        }
+        steps = [
+            {"id": "exists-premise", "formula": existential_source,
+             "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "equality-premise", "formula": equality,
+             "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "universal-premise", "formula": universal_alpha,
+             "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": atom("P", "w"),
+             "rule": "exists_assumption", "witness": "w",
+             "scope": "witness-scope", "from": ["exists-premise"]},
+            {"id": "instantiate", "formula": atom("R", "A", "w"),
+             "rule": "forall_elim", "individual": "w",
+             "from": ["universal-premise"]},
+            {"id": "rewrite", "formula": atom("R", "B", "w"),
+             "rule": "equality_elim",
+             "from": ["equality-premise", "instantiate"]},
+            {"id": "assume-negated", "formula": {"not": atom("R", "B", "w")},
+             "rule": "assumption", "scope": "reductio-scope", "from": []},
+            {"id": "contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["rewrite", "assume-negated"]},
+            {"id": "restore", "formula": atom("R", "B", "w"),
+             "rule": "proof_by_contradiction",
+             "discharge": "reductio-scope", "from": ["contradiction"]},
+            {"id": "repack", "formula": target, "rule": "exists_intro",
+             "individual": "w", "from": ["restore"]},
+            {"id": "close-witness", "formula": target, "rule": "exists_elim",
+             "discharge": "witness-scope",
+             "from": ["exists-premise", "repack"]},
+        ]
+
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # A rewrite that leaves A unchanged cannot close the contradiction
+        # against the explicitly negated R(B,w) assumption.
+        skipped_rewrite = {"steps": [dict(step) for step in steps]}
+        skipped_rewrite["steps"][5]["formula"] = atom("R", "A", "w")
+        passed, reason = _verify_predicate_proof(expected, skipped_rewrite)
+        self.assertFalse(passed, "reductio accepted a proof with the equality rewrite skipped")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+        # The eigen-witness must not escape merely because the reductio scope
+        # has been discharged successfully.
+        leaked_witness = {"steps": [dict(step) for step in steps]}
+        leaked_witness["steps"][-1]["formula"] = atom("R", "B", "w")
+        passed, reason = _verify_predicate_proof(expected, leaked_witness)
+        self.assertFalse(passed, "existential elimination allowed its witness to escape")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        # Alpha-renaming the bound variable is allowed, but changing the free
+        # individual A in the cited universal premise is not.
+        changed_free_term = {"steps": [dict(step) for step in steps]}
+        changed_free_term["steps"][2]["formula"] = {
+            "forall": {"var": "renamed", "formula": atom("R", "B", "renamed")}
+        }
+        passed, reason = _verify_predicate_proof(expected, changed_free_term)
+        self.assertFalse(passed, "alpha-equivalence conflated a changed free individual")
+        self.assertIn("does not match premise", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
