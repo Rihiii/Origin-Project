@@ -497,7 +497,7 @@ def _predicate_substitute(formula, variable, individual, bound=None):
     if operator == "implies":
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError("implies must contain two formulas")
-        return {"implies": [_predicate_substitute(item, variable, individual) for item in value]}
+        return {"implies": [_predicate_substitute(item, variable, individual, bound) for item in value]}
     if operator in ("forall", "exists"):
         if not isinstance(value, dict) or not isinstance(value.get("var"), str):
             raise ValueError(f"{operator} requires a variable")
