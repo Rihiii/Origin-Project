@@ -5576,7 +5576,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             "implies": [atom("P", "w"), atom("R", "w", "y")]
         }}}
         implication_at_c = {"implies": [witness_p, atom("R", "w", "c")]}
-        inner_existential = {"exists": {"var": "y", "formula": atom("R", "w", "y")}}
+        inner_existential = {"exists": {"var": "_origin_alpha_0", "formula": atom("R", "w", "_origin_alpha_0")}}
         # The inner binder deliberately has the same spelling as the outer
         # existential witness. Substituting z := w must alpha-rename it.
         nested_conclusion = {"exists": {"var": "z", "formula": {
