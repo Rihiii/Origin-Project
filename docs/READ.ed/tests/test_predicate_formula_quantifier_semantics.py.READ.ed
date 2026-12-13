@@ -158,3 +158,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **227 tests passed in 20.165s**, failures 0, errors 0。
 - Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
+
+
+## 入れ子存在証人の選言再結合におけるα同値監査 — CI #362
+- #361の入れ子存在証人・双条件・選言除去の統合証明を拡張し、各分岐の共通結論を量化式 `forall x S(x)` に変更。
+- 一方の分岐だけ束縛変数名を `x` から `y` に変更したα同値式でも、`iff_elim` と `or_elim` が正しく受理することを検証。
+- 反対に、同じ形の存在量化式 `exists y S(y)` を分岐結果に置いた場合はα同値ではないため拒否するテストを追加。
+- Workflow #362: https://github.com/Rihiii/Origin-Project/actions/runs/49152834383
+- 結果: **229 tests passed in 15.186s**, failures 0, errors 0。
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
