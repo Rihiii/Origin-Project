@@ -5140,5 +5140,121 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, reused_outer_witness)
         self.assertFalse(passed, "outer witness leaked into the final conclusion")
 
+
+    def test_two_existential_witnesses_nested_reductio_and_capture_avoiding_equality(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda name, *terms: {
+            "atom": {"predicate": name, "args": list(terms)}
+        }
+        exists_t = {"exists": {"var": "x", "formula": atom("T", "x")}}
+        exists_u = {"exists": {"var": "y", "formula": atom("U", "y")}}
+        all_equal = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        source_rule = {"forall": {"var": "w2", "formula": {
+            "implies": [atom("S", "w2"), atom("R", "a", "w2")]
+        }}}
+        rewritten_rule = {"forall": {"var": "_origin_alpha_0", "formula": {
+            "implies": [
+                atom("S", "_origin_alpha_0"),
+                atom("R", "w2", "_origin_alpha_0"),
+            ]
+        }}}
+        fact_s = atom("S", "b")
+        target = atom("R", "w2", "b")
+        goal = {"exists": {"var": "z", "formula": atom("R", "z", "b")}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"T": ["a"], "U": ["b"], "S": ["b"]},
+            "relations": {"R": [["a", "b"]]},
+            "premises": [exists_t, exists_u, all_equal, source_rule, fact_s],
+            "conclusion": goal,
+        }
+        steps = [
+            {"id": "exists-t", "formula": exists_t, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "exists-u", "formula": exists_u, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "all-equal", "formula": all_equal, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "source-rule", "formula": source_rule, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "fact-s", "formula": fact_s, "rule": "premise",
+             "premise_index": 4, "from": []},
+            {"id": "open-w1", "formula": atom("T", "w1"),
+             "rule": "exists_assumption", "witness": "w1",
+             "scope": "outer-witness", "from": ["exists-t"]},
+            {"id": "open-w2", "formula": atom("U", "w2"),
+             "rule": "exists_assumption", "witness": "w2",
+             "scope": "inner-witness", "from": ["exists-u"]},
+            {"id": "assume-not-goal", "formula": {"not": goal},
+             "rule": "assumption", "scope": "outer-reductio", "from": []},
+            {"id": "assume-not-target", "formula": {"not": target},
+             "rule": "assumption", "scope": "inner-reductio", "from": []},
+            {"id": "eq-first", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["a", "v"]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["all-equal"]},
+            {"id": "eq-witness", "formula": {"equals": ["a", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq-first"]},
+            {"id": "capture-avoiding-rewrite", "formula": rewritten_rule,
+             "rule": "equality_elim", "from": ["eq-witness", "source-rule"]},
+            {"id": "instantiate-rewritten", "formula": {
+                "implies": [fact_s, target]
+            }, "rule": "forall_elim", "individual": "b",
+             "from": ["capture-avoiding-rewrite"]},
+            {"id": "derive-target", "formula": target, "rule": "modus_ponens",
+             "from": ["instantiate-rewritten", "fact-s"]},
+            {"id": "inner-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["derive-target", "assume-not-target"]},
+            {"id": "close-inner-reductio", "formula": target,
+             "rule": "proof_by_contradiction", "discharge": "inner-reductio",
+             "from": ["inner-contradiction"]},
+            {"id": "introduce-goal", "formula": goal, "rule": "exists_intro",
+             "individual": "w2", "from": ["close-inner-reductio"]},
+            {"id": "outer-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["introduce-goal", "assume-not-goal"]},
+            {"id": "close-outer-reductio", "formula": goal,
+             "rule": "proof_by_contradiction", "discharge": "outer-reductio",
+             "from": ["outer-contradiction"]},
+            {"id": "close-w2", "formula": goal, "rule": "exists_elim",
+             "discharge": "inner-witness", "from": ["exists-u", "close-outer-reductio"]},
+            {"id": "close-w1", "formula": goal, "rule": "exists_elim",
+             "discharge": "outer-witness", "from": ["exists-t", "close-w2"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The replacement witness must not be captured by the source's w2 binder.
+        captured = {"steps": [dict(step) for step in steps]}
+        captured["steps"][11]["formula"] = {"forall": {"var": "w2", "formula": {
+            "implies": [atom("S", "w2"), atom("R", "w2", "w2")]
+        }}}
+        passed, reason = _verify_predicate_proof(expected, captured)
+        self.assertFalse(passed, "equality substitution captured the active existential witness")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+        # The inner reductio cannot discharge the enclosing witness instead.
+        wrong_nested_discharge = {"steps": [dict(step) for step in steps]}
+        wrong_nested_discharge["steps"][15]["discharge"] = "inner-witness"
+        passed, reason = _verify_predicate_proof(expected, wrong_nested_discharge)
+        self.assertFalse(passed, "inner reductio discharged an existential witness")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # A closed witness-dependent derivation cannot be reused by the outer branch.
+        stale_witness_line = {"steps": [dict(step) for step in steps]}
+        stale_witness_line["steps"][20]["from"] = ["exists-t", "derive-target"]
+        passed, reason = _verify_predicate_proof(expected, stale_witness_line)
+        self.assertFalse(passed, "inner witness-dependent line survived existential discharge")
+        self.assertIn("outside the active assumption scopes", reason)
+
+        # The final existential result must not expose either temporary witness.
+        leaked_witness = {"steps": [dict(step) for step in steps]}
+        leaked_witness["steps"][19]["formula"] = {
+            "exists": {"var": "z", "formula": atom("R", "z", "w2")}
+        }
+        passed, reason = _verify_predicate_proof(expected, leaked_witness)
+        self.assertFalse(passed, "temporary witness leaked into the existential result")
+
 if __name__ == "__main__":
     unittest.main()
