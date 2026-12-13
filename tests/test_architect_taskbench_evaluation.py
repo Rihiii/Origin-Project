@@ -4694,7 +4694,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         condition = atom("P", "y")
         existential_s = {"exists": {"var": "z", "formula": atom("S", "z")}}
         implication = {"implies": [condition, existential_s]}
-        conclusion = {"forall": {"var": "x", "formula": implication}}
+        conclusion = {"forall": {"var": "t", "formula": implication}}
         expected = {
             "domain": ["a", "b", "y"],
             "predicates": {"P": ["a", "b", "y"], "Q": ["a"], "R": ["a"], "S": ["a"]},
@@ -4728,7 +4728,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             {"id": "close-condition", "formula": implication, "rule": "implication_intro",
              "discharge": "condition", "from": ["open-condition", "close-witness"]},
             {"id": "generalize-condition", "formula": conclusion, "rule": "forall_intro",
-             "individual": "y", "variable": "x", "from": ["close-condition"]},
+             "individual": "y", "variable": "t", "from": ["close-condition"]},
         ]
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
