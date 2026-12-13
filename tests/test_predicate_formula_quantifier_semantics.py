@@ -2154,7 +2154,9 @@ class NestedEqualityReplacementProofTraceTests(unittest.TestCase):
         }
         expected = {
             "domain": ["a", "b"],
-            "predicates": {"R": ["a", "b"]},
+            "predicates": {},
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
+            "relation_arities": {"R": 2},
             "premises": [equality, source],
             "conclusion": expected_result,
         }
