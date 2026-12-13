@@ -2227,8 +2227,17 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
                 names.append(node[operator]["var"])
                 node = node[operator]["formula"]
             self.assertEqual(len(set(names)), 4)
-            self.assertTrue(all(name.startswith("_origin_alpha_") for name in names))
-            self.assertEqual(node["atom"]["args"][0], "E" if transformed is forward else "B")
+            if transformed is forward:
+                self.assertTrue(all(name.startswith("_origin_alpha_") for name in names))
+                self.assertEqual(node["atom"]["args"][0], "E")
+            else:
+                # In reverse order B→C is correctly blocked by the outer
+                # forall B binder; that binder is renamed only by A→B later.
+                self.assertTrue(names[0].startswith("_origin_alpha_"))
+                self.assertEqual(names[1], "C")
+                self.assertTrue(names[2].startswith("_origin_alpha_"))
+                self.assertTrue(names[3].startswith("_origin_alpha_"))
+                self.assertEqual(node["atom"]["args"][0], "B")
 
         domain = ["a", "b"]
         environment = {"A": "a", "B": "a", "E": "a"}
