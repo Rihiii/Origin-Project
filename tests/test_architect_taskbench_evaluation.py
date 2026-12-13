@@ -1383,5 +1383,81 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("countermodel", reason)
 
+    def test_nary_inverse_and_multistage_relation_composition(self):
+        def atom(name, *terms):
+            return {"atom": {"predicate": name, "args": list(terms)}}
+
+        # Inverse relations reverse every argument, including ternary and 4-ary tuples.
+        expected = {
+            "domain": ["a", "b", "c", "d"],
+            "predicates": {},
+            "relations": {
+                "R3": [["a", "b", "c"]],
+                "R3_inv": [["c", "b", "a"]],
+                "R4": [["a", "b", "c", "d"]],
+                "R4_inv": [["d", "c", "b", "a"]],
+                "Sym": [["a", "b"], ["b", "a"]],
+            },
+            "relation_arities": {"R3": 3, "R3_inv": 3, "R4": 4, "R4_inv": 4, "Sym": 2},
+            "relation_inverses": {"R3_inv": "R3", "R4_inv": "R4", "Sym": "Sym"},
+            "premises": [atom("R3", "a", "b", "c")],
+            "conclusion": atom("R3_inv", "c", "b", "a"),
+        }
+        inverse_proof = {"steps": [
+            {"id": "p3", "formula": atom("R3", "a", "b", "c"), "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "i3", "formula": atom("R3_inv", "c", "b", "a"), "rule": "relation_inverse",
+             "relation": "R3", "inverse": "R3_inv", "from": ["p3"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, inverse_proof)
+        self.assertTrue(passed, reason)
+
+        four_expected = {**expected, "premises": [atom("R4", "a", "b", "c", "d")],
+                         "conclusion": atom("R4_inv", "d", "c", "b", "a")}
+        inverse4_proof = {"steps": [
+            {"id": "p4", "formula": atom("R4", "a", "b", "c", "d"), "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "i4", "formula": atom("R4_inv", "d", "c", "b", "a"), "rule": "relation_inverse",
+             "relation": "R4", "inverse": "R4_inv", "from": ["p4"]},
+        ]}
+        passed, reason = _verify_predicate_proof(four_expected, inverse4_proof)
+        self.assertTrue(passed, reason)
+
+        # Two explicitly declared compositions can be chained without implicit assumptions.
+        chain = {
+            "domain": ["a", "b", "c", "d"],
+            "predicates": {},
+            "relations": {
+                "R": [["a", "b"]], "S": [["b", "c"]], "T": [["a", "c"]],
+                "U": [["c", "d"]], "V": [["a", "d"]],
+            },
+            "relation_arities": {"R": 2, "S": 2, "T": 2, "U": 2, "V": 2},
+            "relation_compositions": [
+                {"result": "T", "left": "R", "right": "S"},
+                {"result": "V", "left": "T", "right": "U"},
+            ],
+            "premises": [atom("R", "a", "b"), atom("S", "b", "c"), atom("U", "c", "d")],
+            "conclusion": atom("V", "a", "d"),
+        }
+        chain_proof = {"steps": [
+            {"id": "r", "formula": atom("R", "a", "b"), "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "s", "formula": atom("S", "b", "c"), "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "u", "formula": atom("U", "c", "d"), "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "t", "formula": atom("T", "a", "c"), "rule": "relation_composition",
+             "relation": "T", "left_relation": "R", "right_relation": "S", "from": ["r", "s"]},
+            {"id": "v", "formula": atom("V", "a", "d"), "rule": "relation_composition",
+             "relation": "V", "left_relation": "T", "right_relation": "U", "from": ["t", "u"]},
+        ]}
+        passed, reason = _verify_predicate_proof(chain, chain_proof)
+        self.assertTrue(passed, reason)
+        self.assertTrue(_predicate_entails(chain))
+
+        bad_chain = {**chain, "relation_compositions": chain["relation_compositions"][:1]}
+        passed, _ = _verify_predicate_proof(bad_chain, chain_proof)
+        self.assertFalse(passed)
+
 if __name__ == "__main__":
     unittest.main()
