@@ -1574,5 +1574,89 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("outside the active assumption scopes", reason)
 
+
+    def test_existential_witness_scope_composes_relations_and_nests_assumptions(self):
+        def atom(name, *terms):
+            return {"atom": {"predicate": name, "args": list(terms)}}
+
+        q = atom("Q", "a")
+        existential = {"exists": {"var": "x", "formula": {"and": [
+            atom("R", "a", "x"), atom("S", "x", "c")
+        ]}}}
+        target = {"implies": [q, {"and": [q, atom("T", "a", "c")]}]}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {"Q": ["a"]},
+            "relations": {
+                "R": [["a", "b"]], "S": [["b", "c"]], "T": [["a", "c"]]
+            },
+            "relation_arities": {"R": 2, "S": 2, "T": 2},
+            "relation_compositions": [{"result": "T", "left": "R", "right": "S"}],
+            "premises": [existential],
+            "conclusion": target,
+        }
+        witness_conjunction = {"and": [atom("R", "a", "w"), atom("S", "w", "c")]}
+        combined = {"and": [q, atom("T", "a", "c")]}
+        proof = {"steps": [
+            {"id": "exists-premise", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "witness-branch", "formula": witness_conjunction,
+             "rule": "exists_assumption", "scope": "witness-scope",
+             "witness": "w", "from": ["exists-premise"]},
+            {"id": "r-w", "formula": atom("R", "a", "w"), "rule": "and_elim",
+             "from": ["witness-branch"]},
+            {"id": "s-w", "formula": atom("S", "w", "c"), "rule": "and_elim",
+             "from": ["witness-branch"]},
+            {"id": "t-ac", "formula": atom("T", "a", "c"),
+             "rule": "relation_composition", "relation": "T",
+             "left_relation": "R", "right_relation": "S", "from": ["r-w", "s-w"]},
+            {"id": "assume-q", "formula": q, "rule": "assumption",
+             "scope": "inner-q", "from": []},
+            {"id": "q-and-t", "formula": combined, "rule": "and_intro",
+             "from": ["assume-q", "t-ac"]},
+            {"id": "conditional", "formula": target, "rule": "implication_intro",
+             "discharge": "inner-q", "from": ["assume-q", "q-and-t"]},
+            {"id": "close-exists", "formula": target, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-premise", "conditional"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        leaked = {**proof, "steps": [*proof["steps"][:-1], {
+            "id": "leaked-result", "formula": atom("T", "a", "w"),
+            "rule": "exists_elim", "discharge": "witness-scope",
+            "from": ["exists-premise", "t-ac"],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, leaked)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_elim'", reason)
+
+    def test_existential_witness_cannot_be_reused_after_scope_closes(self):
+        def atom(name, *terms):
+            return {"atom": {"predicate": name, "args": list(terms)}}
+
+        existential = {"exists": {"var": "x", "formula": atom("R", "a", "x")}}
+        expected = {
+            "domain": ["a", "b"], "predicates": {},
+            "relations": {"R": [["a", "b"]]},
+            "relation_arities": {"R": 2},
+            "premises": [existential], "conclusion": atom("R", "a", "b"),
+        }
+        proof = {"steps": [
+            {"id": "exists-premise", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "witness", "formula": atom("R", "a", "w"),
+             "rule": "exists_assumption", "scope": "first",
+             "witness": "w", "from": ["exists-premise"]},
+            {"id": "close", "formula": atom("R", "a", "b"), "rule": "exists_elim",
+             "discharge": "first", "from": ["exists-premise", "witness"]},
+            {"id": "reuse", "formula": atom("R", "a", "w"),
+             "rule": "exists_assumption", "scope": "second",
+             "witness": "w", "from": ["exists-premise"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_assumption'", reason)
+
 if __name__ == "__main__":
     unittest.main()
