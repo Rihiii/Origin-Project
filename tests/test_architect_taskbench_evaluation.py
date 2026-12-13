@@ -2785,5 +2785,41 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("128-step limit", reason)
 
 
+    def test_predicate_proof_supports_disjunction_elimination_from_scoped_branches(self):
+        p = {"atom": {"predicate": "P", "args": ["a"]}}
+        q = {"atom": {"predicate": "Q", "args": ["a"]}}
+        result = {"atom": {"predicate": "R", "args": ["a"]}}
+        disjunction = {"or": [p, q]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"], "R": ["a"]},
+            "premises": [disjunction],
+            "conclusion": result,
+        }
+        proof = {"steps": [
+            {"id": "premise-or", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "assume-p", "formula": p, "rule": "assumption",
+             "scope": "left", "from": []},
+            {"id": "left-result", "formula": {"implies": [p, result]},
+             "rule": "implication_intro", "discharge": "left",
+             "from": ["assume-p", "premise-or"]},
+            {"id": "assume-q", "formula": q, "rule": "assumption",
+             "scope": "right", "from": []},
+            {"id": "right-result", "formula": {"implies": [q, result]},
+             "rule": "implication_intro", "discharge": "right",
+             "from": ["assume-q", "premise-or"]},
+            {"id": "or-result", "formula": result, "rule": "or_elim",
+             "from": ["premise-or", "left-result", "right-result"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+        wrong = {"steps": [dict(step) for step in proof["steps"]]}
+        wrong["steps"][-1]["formula"] = p
+        passed, reason = _verify_predicate_proof(expected, wrong)
+        self.assertFalse(passed, "disjunction elimination accepted a branch-only conclusion")
+
+
 if __name__ == "__main__":
     unittest.main()
