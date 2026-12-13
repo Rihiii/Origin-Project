@@ -8128,5 +8128,88 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertFalse(passed, "a discharged negation-scope line was reused")
 
 
+    def test_existential_scope_composes_implication_reductio_and_universal_generalization(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, term: {
+            "atom": {"predicate": predicate, "args": [term]}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        all_q = {"forall": {"var": "x", "formula": atom("Q", "x")}}
+        all_q_implies_t = {"forall": {"var": "x", "formula": {
+            "implies": [atom("Q", "x"), atom("T", "x")]
+        }}}
+        q_a, t_a = atom("Q", "a"), atom("T", "a")
+        q_to_t_a = {"implies": [q_a, t_a]}
+        not_t_a = {"not": t_a}
+        all_t = {"forall": {"var": "y", "formula": atom("T", "y")}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a", "b"], "T": ["a", "b"]},
+            "premises": [exists_p, all_q, all_q_implies_t],
+            "conclusion": all_t,
+        }
+        steps = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "all-q", "formula": all_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "all-imp", "formula": all_q_implies_t, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "witness", "formula": atom("P", "w"),
+             "rule": "exists_assumption", "witness": "w",
+             "scope": "witness-scope", "from": ["exists-p"]},
+            {"id": "q-a", "formula": q_a, "rule": "forall_elim",
+             "individual": "a", "from": ["all-q"]},
+            {"id": "imp-a", "formula": q_to_t_a, "rule": "forall_elim",
+             "individual": "a", "from": ["all-imp"]},
+            {"id": "assume-q-a", "formula": q_a, "rule": "assumption",
+             "scope": "implication-scope", "from": []},
+            {"id": "t-a-in-q", "formula": t_a, "rule": "modus_ponens",
+             "from": ["imp-a", "q-a"]},
+            {"id": "introduce-implication", "formula": q_to_t_a,
+             "rule": "implication_intro", "discharge": "implication-scope",
+             "from": ["assume-q-a", "t-a-in-q"]},
+            {"id": "derive-t-a", "formula": t_a, "rule": "modus_ponens",
+             "from": ["introduce-implication", "q-a"]},
+            {"id": "assume-not-t-a", "formula": not_t_a, "rule": "assumption",
+             "scope": "negation-scope", "from": []},
+            {"id": "contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["derive-t-a", "assume-not-t-a"]},
+            {"id": "pbc", "formula": t_a, "rule": "proof_by_contradiction",
+             "discharge": "negation-scope", "from": ["contradiction"]},
+            {"id": "generalize-a", "formula": all_t, "rule": "forall_intro",
+             "individual": "a", "variable": "y", "from": ["pbc"]},
+            {"id": "close-existential", "formula": all_t, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-p", "generalize-a"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # The arbitrary individual cannot be generalized while the
+        # negated target assumption that mentions it is still open.
+        premature = [dict(step) for step in steps[:11]]
+        premature.append({
+            "id": "premature-generalize", "formula": all_t,
+            "rule": "forall_intro", "individual": "a", "variable": "y",
+            "from": ["derive-t-a"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": premature})
+        self.assertFalse(passed, "forall_intro generalized an individual used by an open reductio assumption")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+        # The witness is not an arbitrary individual either, even though
+        # the universal conclusion itself is witness-free.
+        witness_generalization = [dict(step) for step in steps[:5]]
+        witness_generalization.append({
+            "id": "generalize-witness", "formula": all_t,
+            "rule": "forall_intro", "individual": "w", "variable": "y",
+            "from": ["q-a"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": witness_generalization})
+        self.assertFalse(passed, "forall_intro generalized an active existential witness")
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+
 if __name__ == "__main__":
     unittest.main()
