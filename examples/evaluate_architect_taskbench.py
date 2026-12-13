@@ -369,9 +369,9 @@ def _predicate_all_names(formula):
     return names
 
 
-def _predicate_fresh_variable(formula):
-    """Choose a deterministic identifier absent from the complete formula."""
-    used = _predicate_all_names(formula)
+def _predicate_fresh_variable(formula, reserved=()):
+    """Choose a deterministic identifier absent from the formula and outer scopes."""
+    used = _predicate_all_names(formula) | set(reserved)
     index = 0
     while f"_origin_alpha_{index}" in used:
         index += 1
@@ -459,7 +459,7 @@ def _predicate_replace_term(formula, old_term, new_term, bound=None):
             return formula
         body = value.get("formula")
         if variable == new_term:
-            fresh = _predicate_fresh_variable(formula)
+            fresh = _predicate_fresh_variable(formula, bound)
             body = _predicate_rename_bound_variable(body, variable, fresh)
             variable = fresh
         return {operator: {
@@ -508,8 +508,10 @@ def _predicate_substitute(formula, variable, individual):
 
 
 
-def _predicate_generalize(formula, individual, variable):
-    """Replace an eigen-individual with a bound variable without variable capture."""
+def _predicate_generalize(formula, individual, variable, bound=None):
+    """Replace a free eigen-individual; alpha-rename conflicting binders."""
+    if bound is None:
+        bound = set()
     if not isinstance(formula, dict) or len(formula) != 1:
         raise ValueError("predicate proof formula nodes must contain exactly one operator")
     operator, value = next(iter(formula.items()))
@@ -524,16 +526,16 @@ def _predicate_generalize(formula, individual, variable):
             raise ValueError("equality formula requires two terms")
         return {operator: [variable if term == individual else term for term in value]}
     if operator == "not":
-        return {"not": _predicate_generalize(value, individual, variable)}
+        return {"not": _predicate_generalize(value, individual, variable, bound)}
     if operator in ("and", "or"):
         if not isinstance(value, list):
             raise ValueError(f"{operator} must contain a formula list")
-        return {operator: [_predicate_generalize(item, individual, variable) for item in value]}
+        return {operator: [_predicate_generalize(item, individual, variable, bound) for item in value]}
     if operator == "implies":
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError("implies must contain two formulas")
         return {"implies": [
-            _predicate_generalize(item, individual, variable) for item in value
+            _predicate_generalize(item, individual, variable, bound) for item in value
         ]}
     if operator in ("forall", "exists"):
         if not isinstance(value, dict) or not isinstance(value.get("var"), str):
@@ -541,7 +543,7 @@ def _predicate_generalize(formula, individual, variable):
         binder = value["var"]
         body = value.get("formula")
         if binder in (variable, individual):
-            fresh = _predicate_fresh_variable(formula)
+            fresh = _predicate_fresh_variable(formula, bound)
             body = _predicate_rename_bound_variable(body, binder, fresh)
             binder = fresh
         return {operator: {
