@@ -2465,3 +2465,47 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+    def test_quantifier_transformations_preserve_false_constant(self):
+        false_formula = {"false": True}
+        universal_false = {"forall": {"var": "x", "formula": false_formula}}
+        existential_false = {"exists": {"var": "x", "formula": false_formula}}
+        cases = [
+            (
+                "forall-elim-false",
+                {"premises": [universal_false], "conclusion": false_formula},
+                {"steps": [
+                    {"id": "u", "formula": universal_false, "rule": "premise",
+                     "premise_index": 0, "from": []},
+                    {"id": "f", "formula": false_formula, "rule": "forall_elim",
+                     "individual": "a", "from": ["u"]},
+                ]},
+            ),
+            (
+                "exists-intro-false",
+                {"premises": [false_formula], "conclusion": existential_false},
+                {"steps": [
+                    {"id": "f", "formula": false_formula, "rule": "premise",
+                     "premise_index": 0, "from": []},
+                    {"id": "e", "formula": existential_false, "rule": "exists_intro",
+                     "individual": "a", "from": ["f"]},
+                ]},
+            ),
+            (
+                "forall-intro-false",
+                {"premises": [false_formula], "conclusion": universal_false},
+                {"steps": [
+                    {"id": "f", "formula": false_formula, "rule": "premise",
+                     "premise_index": 0, "from": []},
+                    {"id": "u", "formula": universal_false, "rule": "forall_intro",
+                     "individual": "a", "variable": "x", "from": ["f"]},
+                ]},
+            ),
+        ]
+        for task_id, expected, proof in cases:
+            expected = {
+                **expected,
+                "domain": ["a"],
+                "predicates": {},
+            }
+            valid, reason = _verify_predicate_proof(expected, proof)
+            self.assertTrue(valid, f"{task_id}: {reason}")
