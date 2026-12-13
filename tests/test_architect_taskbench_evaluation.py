@@ -7287,12 +7287,14 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
         # The inner reductio cannot close while the existential witness
         # introduced inside it is still active.
-        premature_inner_close = [dict(step) for step in steps[:12]]
-        premature_inner_close.append({
-            "id": "premature-inner-close", "formula": witness_q,
-            "rule": "proof_by_contradiction", "discharge": "inner-reductio",
-            "from": ["inner-contradiction"],
-        })
+        premature_inner_close = [dict(step) for step in steps[:10]]
+        premature_inner_close.extend([
+            {"id": "premature-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["rewrite-w2-to-w1", "assume-not-qw1"]},
+            {"id": "premature-inner-close", "formula": witness_q,
+             "rule": "proof_by_contradiction", "discharge": "inner-reductio",
+             "from": ["premature-contradiction"]},
+        ])
         passed, reason = _verify_predicate_proof(
             expected, {"steps": premature_inner_close}
         )
