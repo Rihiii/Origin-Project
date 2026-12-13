@@ -6930,6 +6930,138 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'exists_elim'", reason)
 
 
+    def test_three_witness_two_equality_chain_reductio_then_implication_discharge(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda relation, *terms: {
+            "atom": {"predicate": relation, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "x", "formula": atom("Q", "x")}}
+        exists_u = {"exists": {"var": "x", "formula": atom("U", "x")}}
+        equality = {"forall": {"var": "u", "formula": {
+            "forall": {"var": "v", "formula": {"equals": ["u", "v"]}}
+        }}}
+        source = {"forall": {"var": "t", "formula": {
+            "implies": [atom("S", "t"), atom("R", "a", "t")]
+        }}}
+        rewrite_once = {"forall": {"var": "t", "formula": {
+            "implies": [atom("S", "t"), atom("R", "w2", "t")]
+        }}}
+        rewrite_twice = {"forall": {"var": "t", "formula": {
+            "implies": [atom("S", "t"), atom("R", "w3", "t")]
+        }}}
+        condition = atom("S", "b")
+        result = {"exists": {"var": "z", "formula": atom("R", "z", "b")}}
+        negated_result = {"not": result}
+        conclusion = {"implies": [condition, result]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {
+                "P": ["a"], "Q": ["a"], "U": ["a"], "S": ["b"]
+            },
+            "relations": {"R": [["a", "b"]]},
+            "premises": [exists_p, exists_q, exists_u, equality, source],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-u", "formula": exists_u, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "prem-eq", "formula": equality, "rule": "premise",
+             "premise_index": 3, "from": []},
+            {"id": "prem-source", "formula": source, "rule": "premise",
+             "premise_index": 4, "from": []},
+            {"id": "open-condition", "formula": condition, "rule": "assumption",
+             "scope": "condition-scope", "from": []},
+            {"id": "open-w1", "formula": atom("P", "w1"),
+             "rule": "exists_assumption", "witness": "w1",
+             "scope": "scope-w1", "from": ["prem-p"]},
+            {"id": "open-w2", "formula": atom("Q", "w2"),
+             "rule": "exists_assumption", "witness": "w2",
+             "scope": "scope-w2", "from": ["prem-q"]},
+            {"id": "open-w3", "formula": atom("U", "w3"),
+             "rule": "exists_assumption", "witness": "w3",
+             "scope": "scope-w3", "from": ["prem-u"]},
+            {"id": "assume-not-result", "formula": negated_result,
+             "rule": "assumption", "scope": "reductio-scope", "from": []},
+            {"id": "eq-a-prefix", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["a", "v"]}}},
+             "rule": "forall_elim", "individual": "a", "from": ["prem-eq"]},
+            {"id": "a-eq-w2", "formula": {"equals": ["a", "w2"]},
+             "rule": "forall_elim", "individual": "w2", "from": ["eq-a-prefix"]},
+            {"id": "eq-w2-prefix", "formula": {"forall": {"var": "v",
+                "formula": {"equals": ["w2", "v"]}}},
+             "rule": "forall_elim", "individual": "w2", "from": ["prem-eq"]},
+            {"id": "w2-eq-w3", "formula": {"equals": ["w2", "w3"]},
+             "rule": "forall_elim", "individual": "w3", "from": ["eq-w2-prefix"]},
+            {"id": "rewrite-a-to-w2", "formula": rewrite_once,
+             "rule": "equality_elim", "from": ["a-eq-w2", "prem-source"]},
+            {"id": "rewrite-w2-to-w3", "formula": rewrite_twice,
+             "rule": "equality_elim", "from": ["w2-eq-w3", "rewrite-a-to-w2"]},
+            {"id": "instantiate-source", "formula": {
+                "implies": [condition, atom("R", "w3", "b")]
+            }, "rule": "forall_elim", "individual": "b",
+             "from": ["rewrite-w2-to-w3"]},
+            {"id": "derive-relation", "formula": atom("R", "w3", "b"),
+             "rule": "modus_ponens", "from": ["instantiate-source", "open-condition"]},
+            {"id": "package-result", "formula": result, "rule": "exists_intro",
+             "individual": "w3", "from": ["derive-relation"]},
+            {"id": "contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["package-result", "assume-not-result"]},
+            {"id": "close-reductio", "formula": result,
+             "rule": "proof_by_contradiction", "discharge": "reductio-scope",
+             "from": ["contradiction"]},
+            {"id": "close-w3", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w3", "from": ["prem-u", "close-reductio"]},
+            {"id": "close-w2", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w2", "from": ["prem-q", "close-w3"]},
+            {"id": "close-w1", "formula": result, "rule": "exists_elim",
+             "discharge": "scope-w1", "from": ["prem-p", "close-w2"]},
+            {"id": "close-condition", "formula": conclusion,
+             "rule": "implication_intro", "discharge": "condition-scope",
+             "from": ["open-condition", "close-w1"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # Both equality links must be applied in sequence.
+        skipped_rewrite = [dict(step) for step in steps]
+        skipped_rewrite[15] = {
+            "id": "rewrite-w2-to-w3", "formula": rewrite_twice,
+            "rule": "equality_elim", "from": ["w2-eq-w3", "prem-source"],
+        }
+        passed, reason = _verify_predicate_proof(expected, {"steps": skipped_rewrite})
+        self.assertFalse(passed, "the second equality rewrite skipped its intermediate source")
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+        # Reductio must close before any existential witness can be discharged.
+        premature_witness = [dict(step) for step in steps]
+        premature_witness[21] = dict(premature_witness[21], discharge="scope-w3")
+        passed, reason = _verify_predicate_proof(expected, {"steps": premature_witness})
+        self.assertFalse(passed, "the innermost witness closed before reductio")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+        # The ordinary implication assumption must outlive all three witnesses.
+        premature_condition = [dict(step) for step in steps]
+        premature_condition[22] = dict(premature_condition[22], discharge="condition-scope")
+        passed, reason = _verify_predicate_proof(expected, {"steps": premature_condition})
+        self.assertFalse(passed, "the implication assumption closed as an existential scope")
+        self.assertIn("invalid 'exists_elim' derivation", reason)
+
+        # The innermost witness must not leak through reductio or exists_elim.
+        witness_leak = [dict(step) for step in steps]
+        witness_leak[20] = dict(witness_leak[20], formula={
+            "exists": {"var": "z", "formula": atom("R", "z", "w3")}
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": witness_leak})
+        self.assertFalse(passed, "the innermost witness leaked from reductio")
+        self.assertIn("invalid 'proof_by_contradiction' derivation", reason)
+
+
 
 if __name__ == "__main__":
     unittest.main()
