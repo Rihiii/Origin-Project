@@ -2015,3 +2015,44 @@ class PredicateSubstitutionCaptureAuditTests(unittest.TestCase):
             ],
         }
         self.assertEqual(_predicate_substitute(source, "x", "b"), expected)
+
+
+class PredicateSubstitutionFiniteSemanticsAuditTests(unittest.TestCase):
+    DOMAIN = ["a", "b", "c"]
+
+    def _models(self, mask):
+        return {
+            "R": {
+                (self.DOMAIN[i], self.DOMAIN[j])
+                for i in range(3)
+                for j in range(3)
+                if mask & (1 << (i * 3 + j))
+            }
+        }
+
+    def test_quantified_substitution_preserves_truth_for_all_512_relation_models(self):
+        for quantifier in ("forall", "exists"):
+            source = {
+                quantifier: {
+                    "var": "y",
+                    "formula": {
+                        "atom": {"predicate": "R", "args": ["x", "y"]},
+                    },
+                },
+            }
+            substituted = _predicate_substitute(source, "x", "a")
+            for mask in range(1 << 9):
+                relations = self._models(mask)
+                before = _predicate_formula_value(
+                    source, {}, self.DOMAIN, {"x": "a"},
+                    relations, {"R": 2},
+                )
+                after = _predicate_formula_value(
+                    substituted, {}, self.DOMAIN, {},
+                    relations, {"R": 2},
+                )
+                self.assertEqual(
+                    before,
+                    after,
+                    msg=f"q={quantifier}, relation interpretation mask={mask}",
+                )
