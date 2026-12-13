@@ -234,3 +234,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 結果: **248 tests passed in 16.994s**, failures 0, errors 0。
 - Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
 - `production_deployment_allowed=false`。有限領域での意味評価テストであり、完全性・健全性の数学的証明ではない。
+
+## 選言の古典命題意味論・結合子法則監査 — CI #373
+- De Morganの2法則を、2個体有限領域における全P/Q単項述語解釈で照合。
+- 選言の分配法則 `P or (Q and R)` と `(P or Q) and (P or R)` をP/Q/Rの全解釈で照合。
+- 吸収法則の選言形・連言形を全P/Q解釈で照合。
+- Workflow #373: https://github.com/Rihiii/Origin-Project/actions/runs/49154654522
+- Code/test head: `323dcf1466089ac0941b7c6082dd09e638113707`。
+- 結果: **251 tests passed in 15.245s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。有限領域の意味評価であり、証明器の完全性・健全性を単独で証明するものではない。
