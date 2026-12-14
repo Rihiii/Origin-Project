@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from src.origin.corpus_ingestion import (
     discover_corpus_files, ingest_corpus, verify_corpus_artifacts,
@@ -81,7 +82,7 @@ class CorpusIngestionTests(unittest.TestCase):
                 self.assertEqual(artifact["records"], report["split_coverage"]["counts"][split])
 
             Path(report["outputs"]["validation"]).write_text(
-                "tampered\\n", encoding="utf-8"
+                "tampered\n", encoding="utf-8"
             )
             tampered = verify_corpus_artifacts(saved_report)
             self.assertFalse(tampered["valid"])
@@ -97,6 +98,71 @@ class CorpusIngestionTests(unittest.TestCase):
                 {"split": "test", "reason": "missing_file"},
                 missing["mismatches"],
             )
+    def test_disk_backed_deduplication_cleans_temporary_index(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "large.jsonl"
+            records = []
+            for index in range(1200):
+                records.append({
+                    "text": f"大量コーパスの学習文章番号{index:06d}に固有の情報があります。"
+                })
+                if index % 10 == 0:
+                    records.append(records[-1])
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in records),
+                encoding="utf-8",
+            )
+            output = root / "out"
+            report = ingest_corpus([source], output, min_characters=5, seed=53)
+
+            self.assertEqual(report["counts"]["accepted_documents"], 1200)
+            self.assertEqual(report["counts"]["duplicates"], 120)
+            self.assertTrue(verify_corpus_artifacts(report)["valid"])
+            self.assertEqual(list(output.glob(".origin-corpus-dedupe-*")), [])
+            self.assertFalse((output / ".corpus_ingestion_in_progress").exists())
+
+    def test_interrupted_split_replacement_blocks_verification_and_rerun_recovers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "source.txt"
+            source.write_text(
+                "最初の十分に長いコーパス文章です。\n\n"
+                "二番目の十分に長いコーパス文章です。\n\n"
+                "三番目の十分に長いコーパス文章です。\n",
+                encoding="utf-8",
+            )
+            output = root / "out"
+            first_report = ingest_corpus([source], output, min_characters=5, seed=59)
+
+            with source.open("a", encoding="utf-8") as handle:
+                handle.write("\n四番目となる別の学習用コーパス文章です。\n")
+
+            original_replace = Path.replace
+
+            def fail_validation_replace(path, target):
+                if path.name == "validation.jsonl.tmp":
+                    raise OSError("simulated split replacement failure")
+                return original_replace(path, target)
+
+            with patch.object(Path, "replace", new=fail_validation_replace):
+                with self.assertRaisesRegex(OSError, "simulated split replacement failure"):
+                    ingest_corpus([source], output, min_characters=5, seed=59)
+
+            marker = output / ".corpus_ingestion_in_progress"
+            self.assertTrue(marker.exists())
+            blocked = verify_corpus_artifacts(first_report)
+            self.assertFalse(blocked["valid"])
+            self.assertEqual(
+                blocked["mismatches"],
+                [{"reason": "generation_in_progress"}],
+            )
+            self.assertEqual(list(output.glob(".origin-corpus-dedupe-*")), [])
+
+            recovered_report = ingest_corpus([source], output, min_characters=5, seed=59)
+            self.assertFalse(marker.exists())
+            self.assertTrue(verify_corpus_artifacts(recovered_report)["valid"])
+
     def test_rejects_short_and_long_documents(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "source.txt"
