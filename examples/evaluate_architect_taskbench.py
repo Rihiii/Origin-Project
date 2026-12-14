@@ -1502,9 +1502,16 @@ def _verify_logic_proof(expected, observed):
             )
             implications = [_logic_implication_parts(part) for part in equivalence_parts]
             if len(implications) == 2 and all(part is not None for part in implications):
+                first, second = implications
+                # An iff must contain both directions over the same pair;
+                # two unrelated implications are not a biconditional.
+                is_reverse_pair = (
+                    _logic_canonical(first[0]) == _logic_canonical(second[1])
+                    and _logic_canonical(first[1]) == _logic_canonical(second[0])
+                )
                 source_key = _logic_canonical(sources[1])
                 formula_key = _logic_canonical(formula)
-                valid = any(
+                valid = is_reverse_pair and any(
                     _logic_canonical(antecedent) == source_key
                     and _logic_canonical(consequent) == formula_key
                     for antecedent, consequent in implications
