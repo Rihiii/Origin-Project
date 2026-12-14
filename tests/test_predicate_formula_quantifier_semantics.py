@@ -4078,3 +4078,70 @@ class PredicateSubstitutionDeepCaptureTests(unittest.TestCase):
         }}}
         self.assertEqual(_predicate_substitute(source, "x", "b"), source)
 
+
+class PredicateUniversalIntroductionBoundEigenNameTests(unittest.TestCase):
+    def test_generalization_allows_eigen_name_bound_in_a_premise(self):
+        bound_b = {"forall": {"var": "b", "formula": {
+            "atom": {"predicate": "P", "args": ["b"]}
+        }}}
+        universal_r = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["x"]}
+        }}}
+        r_b = {"atom": {"predicate": "R", "args": ["b"]}}
+        conclusion = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "R", "args": ["y"]}
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "R": ["a", "b"]},
+            "premises": [bound_b, universal_r],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "bound-premise", "formula": bound_b, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "universal-r", "formula": universal_r, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "instantiate-r", "formula": r_b, "rule": "forall_elim",
+             "individual": "b", "from": ["universal-r"]},
+            {"id": "generalize-r", "formula": conclusion, "rule": "forall_intro",
+             "individual": "b", "variable": "y", "from": ["instantiate-r"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_generalization_allows_eigen_name_bound_in_open_assumption(self):
+        bound_b = {"forall": {"var": "b", "formula": {
+            "atom": {"predicate": "P", "args": ["b"]}
+        }}}
+        universal_r = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["x"]}
+        }}}
+        r_b = {"atom": {"predicate": "R", "args": ["b"]}}
+        conclusion = {"implies": [bound_b, {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "R", "args": ["y"]}
+        }}}]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "R": ["a", "b"]},
+            "premises": [universal_r],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "universal-r", "formula": universal_r, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "assume-bound-b", "formula": bound_b, "rule": "assumption",
+             "scope": "bound-b-assumption", "from": []},
+            {"id": "instantiate-r", "formula": r_b, "rule": "forall_elim",
+             "individual": "b", "from": ["universal-r"]},
+            {"id": "generalize-r", "formula": {"forall": {"var": "y", "formula": {
+                "atom": {"predicate": "R", "args": ["y"]}
+            }}}, "rule": "forall_intro", "individual": "b",
+             "variable": "y", "from": ["instantiate-r"]},
+            {"id": "discharge", "formula": conclusion, "rule": "implication_intro",
+             "discharge": "bound-b-assumption",
+             "from": ["assume-bound-b", "generalize-r"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
