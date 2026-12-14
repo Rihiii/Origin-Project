@@ -18,6 +18,25 @@ from .multi_head_attention import MultiHeadSelfAttention
 Matrix = Sequence[Sequence[float]]
 
 
+def _is_finite_number(value: object) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        return False
+
+
+def _require_finite_positive(value: object, name: str) -> None:
+    if not _is_finite_number(value) or value <= 0:
+        raise ValueError(f"{name} must be a finite positive number")
+
+
+def _require_positive_integer(value: object, name: str) -> None:
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+
+
 @dataclass
 class _TransformerForwardCache:
     """逆伝播で再利用するTransformer Blockのforward中間値。"""
@@ -43,12 +62,13 @@ def layer_normalize(
 ) -> list[list[float]]:
     """各トークンの特徴次元方向にLayer Normalizationを適用します。"""
     _, dimension = _validate_matrix("inputs", inputs)
-    if epsilon <= 0:
-        raise ValueError("epsilon must be positive")
+    _require_finite_positive(epsilon, "epsilon")
     scale = list(gamma) if gamma is not None else [1.0] * dimension
     shift = list(beta) if beta is not None else [0.0] * dimension
     if len(scale) != dimension or len(shift) != dimension:
         raise ValueError("gamma and beta must match the feature dimension")
+    if any(not _is_finite_number(value) for value in scale + shift):
+        raise ValueError("gamma and beta values must be finite numbers")
 
     result: list[list[float]] = []
     for row in inputs:
@@ -77,13 +97,12 @@ class TransformerBlock:
         seed: int = 42,
         epsilon: float = 1e-5,
     ) -> None:
-        if model_dimension <= 0:
-            raise ValueError("model_dimension must be positive")
+        _require_positive_integer(model_dimension, "model_dimension")
+        _require_positive_integer(num_heads, "num_heads")
+        if feed_forward_dimension is not None:
+            _require_positive_integer(feed_forward_dimension, "feed_forward_dimension")
         hidden_dimension = model_dimension * 4 if feed_forward_dimension is None else feed_forward_dimension
-        if hidden_dimension <= 0:
-            raise ValueError("feed_forward_dimension must be positive")
-        if epsilon <= 0:
-            raise ValueError("epsilon must be positive")
+        _require_finite_positive(epsilon, "epsilon")
 
         self.model_dimension = model_dimension
         self.feed_forward_dimension = hidden_dimension
@@ -133,8 +152,9 @@ class TransformerBlock:
         戻り値は各入力位置に対する勾配。次文字予測の最終位置損失に対応します。
         """
         self._validate(inputs)
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
+        _require_finite_positive(learning_rate, "learning_rate")
+        if any(not _is_finite_number(value) for value in output_gradient):
+            raise ValueError("output_gradient values must be finite numbers")
         length = len(inputs)
         dimension = self.model_dimension
         if len(output_gradient) != dimension:
@@ -305,10 +325,9 @@ class TransformerBlock:
         hidden = self.feed_forward_dimension
         if len(output_gradients) != length:
             raise ValueError("output_gradients must match the input sequence length")
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
-        if max_gradient_norm is not None and max_gradient_norm <= 0:
-            raise ValueError("max_gradient_norm must be positive or None")
+        _require_finite_positive(learning_rate, "learning_rate")
+        if max_gradient_norm is not None:
+            _require_finite_positive(max_gradient_norm, "max_gradient_norm")
         if not causal:
             raise ValueError("train_sequence currently requires causal=True")
 

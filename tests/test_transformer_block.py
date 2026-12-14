@@ -57,6 +57,62 @@ class TransformerBlockTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             TransformerBlock(model_dimension=4, num_heads=2, feed_forward_dimension=0)
 
+    def test_rejects_non_integer_block_dimensions_and_non_finite_epsilon(self) -> None:
+        invalid_options = (
+            {"model_dimension": 4.0},
+            {"model_dimension": True},
+            {"model_dimension": 4, "num_heads": 0},
+            {"model_dimension": 4, "num_heads": 2.0},
+            {"model_dimension": 4, "feed_forward_dimension": 8.5},
+            {"model_dimension": 4, "epsilon": float("nan")},
+            {"model_dimension": 4, "epsilon": float("inf")},
+        )
+        for options in invalid_options:
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    TransformerBlock(**options)
+
+    def test_layer_norm_rejects_non_finite_epsilon_and_affine_values(self) -> None:
+        for epsilon in (float("nan"), float("inf"), float("-inf"), 0.0, True):
+            with self.subTest(epsilon=epsilon):
+                with self.assertRaises(ValueError):
+                    layer_normalize(self.inputs, epsilon=epsilon)
+        with self.assertRaises(ValueError):
+            layer_normalize(self.inputs, gamma=[1.0, float("nan"), 1.0, 1.0])
+
+    def test_train_last_rejects_invalid_learning_rates_before_updates(self) -> None:
+        invalid_rates = (
+            float("nan"), float("inf"), float("-inf"), 0.0, -0.1,
+            True, "0.01", 10 ** 500,
+        )
+        for rate in invalid_rates:
+            block = TransformerBlock(model_dimension=4, num_heads=2, seed=71)
+            before = copy.deepcopy(block.feed_forward_in)
+            with self.subTest(learning_rate=rate):
+                with self.assertRaises(ValueError):
+                    block.train_last(self.inputs, [0.1, -0.2, 0.3, -0.4], learning_rate=rate)
+                self.assertEqual(block.feed_forward_in, before)
+
+    def test_train_sequence_rejects_non_finite_rates_and_clip_norms(self) -> None:
+        invalid_rates = (float("nan"), float("inf"), float("-inf"), True, 10 ** 500)
+        invalid_clip_norms = (float("nan"), float("inf"), float("-inf"), True, 10 ** 500)
+        for rate in invalid_rates:
+            with self.subTest(learning_rate=rate):
+                block = TransformerBlock(model_dimension=4, num_heads=2)
+                with self.assertRaises(ValueError):
+                    block.train_sequence(
+                        self.inputs, [[0.1] * 4 for _ in self.inputs],
+                        learning_rate=rate,
+                    )
+        for clip_norm in invalid_clip_norms:
+            with self.subTest(max_gradient_norm=clip_norm):
+                block = TransformerBlock(model_dimension=4, num_heads=2)
+                with self.assertRaises(ValueError):
+                    block.train_sequence(
+                        self.inputs, [[0.1] * 4 for _ in self.inputs],
+                        max_gradient_norm=clip_norm,
+                    )
+
     def test_rejects_wrong_input_shape(self) -> None:
         block = TransformerBlock(model_dimension=4, num_heads=2)
         with self.assertRaises(ValueError):

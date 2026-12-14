@@ -620,6 +620,65 @@ class TransformerLanguageModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.train(self.samples[:2], epochs=1, max_gradient_norm=0.0)
 
+    def test_constructor_requires_positive_integer_dimensions(self) -> None:
+        invalid_options = (
+            {"vocabulary_size": 280.5},
+            {"vocabulary_size": True},
+            {"vocabulary_size": 280, "context_size": 3.5},
+            {"vocabulary_size": 280, "model_dimension": 4.0},
+            {"vocabulary_size": 280, "num_heads": 0},
+            {"vocabulary_size": 280, "num_heads": 2.0},
+            {"vocabulary_size": 280, "num_layers": 1.5},
+            {"vocabulary_size": 280, "feed_forward_dimension": 7.5},
+        )
+        for options in invalid_options:
+            values = {
+                "vocabulary_size": self.tokenizer.vocabulary_size,
+                "context_size": 3,
+                "model_dimension": 4,
+                "num_heads": 2,
+            }
+            values.update(options)
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    TransformerLanguageModel(**values)
+
+    def test_train_and_fit_require_integer_epoch_counts(self) -> None:
+        invalid_epochs = (0, -1, 1.5, True, "2")
+        for epochs in invalid_epochs:
+            with self.subTest(train_epochs=epochs):
+                model = TransformerLanguageModel(
+                    self.tokenizer.vocabulary_size,
+                    context_size=3,
+                    model_dimension=4,
+                    num_heads=2,
+                )
+                with self.assertRaises(ValueError):
+                    model.train(self.samples[:4], epochs=epochs)
+            with self.subTest(fit_epochs=epochs):
+                model = TransformerLanguageModel(
+                    self.tokenizer.vocabulary_size,
+                    context_size=3,
+                    model_dimension=4,
+                    num_heads=2,
+                )
+                with self.assertRaises(ValueError):
+                    model.fit(
+                        self.samples[:4],
+                        self.samples[4:8],
+                        epochs=epochs,
+                    )
+
+    def test_extremely_large_integer_learning_rate_is_rejected(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size,
+            context_size=3,
+            model_dimension=4,
+            num_heads=2,
+        )
+        with self.assertRaises(ValueError):
+            model.train(self.samples[:4], epochs=1, learning_rate=10 ** 500)
+
     def test_rejects_non_positive_layer_count(self) -> None:
         with self.assertRaises(ValueError):
             TransformerLanguageModel(
