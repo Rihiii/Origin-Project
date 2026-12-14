@@ -187,7 +187,10 @@ def create_model_backed_revision_generation_pipeline(
         )
         if result.get("candidate_id") != candidate_id:
             raise ValueError("specification model must explicitly return the matching candidate_id")
-        if normalize_language(result.get("language")) != language:
+        generated_language = result.get("language")
+        if not isinstance(generated_language, str) or not generated_language.strip():
+            raise ValueError("specification model must explicitly return the requested language")
+        if normalize_language(generated_language) != language:
             raise ValueError("specification model must explicitly return the requested language")
         return result
 
