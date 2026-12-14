@@ -4327,3 +4327,71 @@ class EqualityReplacementNestedBinderCaptureAuditTests(unittest.TestCase):
         ]}
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
+
+
+
+class ExistentialToImplicationDischargePipelineAuditTests(unittest.TestCase):
+    def _fixture(self):
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        bridge = {"forall": {"var": "z", "formula": {
+            "implies": [atom("P", "z"), atom("Q", "z")]
+        }}}
+        assumed = atom("S", "a")
+        witness_p = atom("P", "proof_w")
+        witness_q = atom("Q", "proof_w")
+        exists_q = {"exists": {"var": "y", "formula": atom("Q", "y")}}
+        conclusion = {"implies": [assumed, exists_q]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a"], "S": ["a"]},
+            "premises": [exists_p, bridge],
+            "conclusion": conclusion,
+        }
+        proof = {"steps": [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "bridge", "formula": bridge, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "assume-s", "formula": assumed, "rule": "assumption",
+             "scope": "condition-scope", "from": []},
+            {"id": "open-witness", "formula": witness_p, "rule": "exists_assumption",
+             "witness": "proof_w", "scope": "proof-witness", "from": ["exists-p"]},
+            {"id": "instantiate-bridge",
+             "formula": {"implies": [witness_p, witness_q]},
+             "rule": "forall_elim", "individual": "proof_w", "from": ["bridge"]},
+            {"id": "derive-q", "formula": witness_q, "rule": "modus_ponens",
+             "from": ["instantiate-bridge", "open-witness"]},
+            {"id": "pack-q", "formula": exists_q, "rule": "exists_intro",
+             "individual": "proof_w", "from": ["derive-q"]},
+            {"id": "close-witness", "formula": exists_q, "rule": "exists_elim",
+             "discharge": "proof-witness", "from": ["exists-p", "pack-q"]},
+            {"id": "close-condition", "formula": conclusion,
+             "rule": "implication_intro", "discharge": "condition-scope",
+             "from": ["assume-s", "close-witness"]},
+        ]}
+        return expected, proof
+
+    def test_existential_witness_is_closed_before_outer_implication_discharge(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_outer_condition_cannot_be_discharged_while_witness_scope_is_open(self):
+        expected, proof = self._fixture()
+        premature = dict(proof["steps"][-1])
+        premature["from"] = ["assume-s", "pack-q"]
+        proof["steps"].insert(-1, premature)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_existential_witness_cannot_escape_into_implication_consequent(self):
+        expected, proof = self._fixture()
+        leaked = {"implies": [
+            {"atom": {"predicate": "S", "args": ["a"]}},
+            {"atom": {"predicate": "Q", "args": ["proof_w"]}},
+        ]}
+        proof["steps"][-1]["formula"] = leaked
+        expected["conclusion"] = leaked
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
