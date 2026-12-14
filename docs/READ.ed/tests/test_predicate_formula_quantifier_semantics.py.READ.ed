@@ -843,3 +843,5 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Exactly 128 steps must be accepted, including reverse-order discharge of all eight scopes; 129 steps must be rejected by the global proof-length guard.
 - This combines two independent resource boundaries in one trace shape and checks that scope closure remains valid at the maximum accepted trace length.
 - Test commit: 90935659667c8cc044f3397a294539609ff2ca28. CI pending.
+
+- Follow-up on Workflow #460: the first domain-valid probe was inserted immediately before the target open step because the test had inserted an extra equality premise at index 8. This left the probe outside the target scope, so the verifier correctly reached and rejected equality_elim for a different reason. Corrected the insertion offset to place the probe immediately after the selected open step. Commit: f6137980d4606d274b44335e12f570f63ff53ec5; subsequent CI pending.
