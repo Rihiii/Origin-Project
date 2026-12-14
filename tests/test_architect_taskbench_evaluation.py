@@ -8956,6 +8956,12 @@ class PredicateBiconditionalIntroductionScopeTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
+    def test_iff_introduction_accepts_reversed_reference_order(self):
+        expected, proof = self._fixture(use_unproven_implications=True)
+        proof["steps"][-1]["from"] = ["premise-qp", "premise-pq"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
     def test_iff_introduction_accepts_alpha_equivalent_quantified_directions(self):
         from examples.evaluate_architect_taskbench import _verify_predicate_proof
 
