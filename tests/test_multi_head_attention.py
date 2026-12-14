@@ -116,10 +116,21 @@ class MultiHeadAttentionTests(unittest.TestCase):
 
     def test_train_step_rejects_non_finite_or_non_numeric_learning_rate(self) -> None:
         model = MultiHeadSelfAttention(model_dimension=4, num_heads=2)
-        for invalid_rate in (0.0, -0.1, float("nan"), float("inf"), True, "0.01"):
+        for invalid_rate in (0.0, -0.1, float("nan"), float("inf"), float("-inf"), True, "0.01", 10 ** 500):
             with self.subTest(learning_rate=invalid_rate):
                 with self.assertRaises(ValueError):
                     model.train_step(self.inputs, self.inputs, learning_rate=invalid_rate)
+
+    def test_rejects_non_integer_attention_dimensions(self) -> None:
+        for options in (
+            {"model_dimension": 4.0, "num_heads": 2},
+            {"model_dimension": 4, "num_heads": 2.0},
+            {"model_dimension": 4, "num_heads": True},
+            {"model_dimension": True, "num_heads": 1},
+        ):
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    MultiHeadSelfAttention(**options)
 
     def test_rejects_dimension_not_divisible_by_heads(self) -> None:
         with self.assertRaises(ValueError):
