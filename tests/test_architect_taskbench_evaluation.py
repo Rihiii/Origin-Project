@@ -1417,8 +1417,10 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             "atom": {"predicate": "Human", "args": ["x"]}
         }}}
         witness_atom = {"atom": {"predicate": "Human", "args": ["witness"]}}
+        # The witness must be fresh: it is intentionally not in the domain
+        # or any premise, matching the verifier's eigenconstant condition.
         expected = {
-            "domain": ["a", "witness"], "predicates": {"Human": ["a", "witness"]},
+            "domain": ["a"], "predicates": {"Human": ["a"]},
             "premises": [existential], "conclusion": existential,
         }
         proof = {"steps": [
