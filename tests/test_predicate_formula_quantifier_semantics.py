@@ -7358,3 +7358,66 @@ class PredicateRelationPipelineIntegrationAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("relation_inverse", reason)
+
+
+class PredicateEqualityTransitivityOrientationAuditTests(unittest.TestCase):
+    """Cover every shared-endpoint orientation accepted by equality transitivity."""
+
+    @staticmethod
+    def _proof(first_pair, second_pair, conclusion_pair, reverse_refs=False):
+        first = {"equals": list(first_pair)}
+        second = {"equals": list(second_pair)}
+        conclusion = {"equals": list(conclusion_pair)}
+        expected = {
+            "domain": ["a", "b", "c", "d"],
+            "predicates": {},
+            "relations": {},
+            "premises": [first, second],
+            "conclusion": conclusion,
+        }
+        refs = ["second", "first"] if reverse_refs else ["first", "second"]
+        proof = {"steps": [
+            {"id": "first", "formula": first, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "second", "formula": second, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "derived", "formula": conclusion,
+             "rule": "equality_transitivity", "from": refs},
+        ]}
+        return expected, proof
+
+    def test_all_four_shared_endpoint_orientations(self):
+        cases = [
+            (("a", "b"), ("b", "c"), ("a", "c")),
+            (("a", "b"), ("c", "b"), ("a", "c")),
+            (("a", "b"), ("a", "c"), ("b", "c")),
+            (("a", "b"), ("c", "a"), ("b", "c")),
+        ]
+        for first, second, conclusion in cases:
+            with self.subTest(first=first, second=second, conclusion=conclusion):
+                expected, proof = self._proof(first, second, conclusion)
+                passed, reason = _verify_predicate_proof(expected, proof)
+                self.assertTrue(passed, reason)
+
+    def test_all_four_orientations_allow_reversed_reference_order(self):
+        cases = [
+            (("a", "b"), ("b", "c"), ("a", "c")),
+            (("a", "b"), ("c", "b"), ("a", "c")),
+            (("a", "b"), ("a", "c"), ("b", "c")),
+            (("a", "b"), ("c", "a"), ("b", "c")),
+        ]
+        for first, second, conclusion in cases:
+            with self.subTest(first=first, second=second):
+                expected, proof = self._proof(first, second, conclusion, reverse_refs=True)
+                passed, reason = _verify_predicate_proof(expected, proof)
+                self.assertTrue(passed, reason)
+
+    def test_disjoint_pairs_cannot_derive_an_arbitrary_equality(self):
+        expected, proof = self._proof(("a", "b"), ("c", "d"), ("a", "d"))
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_connected_pairs_reject_a_non_transitive_endpoint_pair(self):
+        expected, proof = self._proof(("a", "b"), ("b", "c"), ("a", "b"))
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
