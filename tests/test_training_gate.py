@@ -6,7 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from src.origin.tokenizer import CharacterTokenizer
-from src.origin.training_gate import train_with_quality_gate
+from src.origin.training_gate import (
+    train_with_quality_gate,
+    train_with_streaming_quality_gate,
+)
 from src.origin.experiment_registry import load_training_runs
 from src.origin.transformer_language_model import TransformerLanguageModel
 
