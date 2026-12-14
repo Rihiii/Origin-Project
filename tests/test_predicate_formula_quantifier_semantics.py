@@ -5549,3 +5549,73 @@ class TripleNestedExistentialReductioCompositionAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("outside the active assumption scopes", reason)
+
+
+
+class TripleWitnessReductioImplicationDischargeAuditTests(unittest.TestCase):
+    """Exercise reductio and implication discharge across three witness scopes."""
+
+    @staticmethod
+    def _fixture():
+        expected, proof = TripleNestedExistentialReductioCompositionAuditTests._fixture()
+        atom = TripleNestedExistentialScopeAuditTests.atom
+        antecedent = atom("A", "a")
+        result = expected["conclusion"]
+        combined = {"and": [antecedent, result]}
+        expected["predicates"]["A"] = ["a"]
+        expected["conclusion"] = {"implies": [antecedent, combined]}
+
+        open_assumption = {
+            "id": "assume-a", "formula": antecedent, "rule": "assumption",
+            "scope": "antecedent-scope", "from": [],
+        }
+        insert_at = next(i for i, step in enumerate(proof["steps"]) if step["id"] == "assume-not-r")
+        proof["steps"].insert(insert_at, open_assumption)
+
+        pack_index = next(i for i, step in enumerate(proof["steps"]) if step["id"] == "pack-r")
+        proof["steps"].insert(pack_index + 1, {
+            "id": "combine-a-and-exists-r", "formula": combined,
+            "rule": "and_intro", "from": ["assume-a", "pack-r"],
+        })
+        for step_id in ("close-inner", "close-middle", "close-outer"):
+            step = next(step for step in proof["steps"] if step["id"] == step_id)
+            step["formula"] = combined
+        proof["steps"][-1]["from"] = ["s", "combine-a-and-exists-r"] if proof["steps"][-1]["id"] == "close-inner" else proof["steps"][-1]["from"]
+        # Rewire the three existential discharges to carry the witness-free conjunction.
+        next(step for step in proof["steps"] if step["id"] == "close-inner")["from"] = ["s", "combine-a-and-exists-r"]
+        next(step for step in proof["steps"] if step["id"] == "close-middle")["from"] = ["q", "close-inner"]
+        next(step for step in proof["steps"] if step["id"] == "close-outer")["from"] = ["p", "close-middle"]
+        proof["steps"].append({
+            "id": "close-antecedent", "formula": expected["conclusion"],
+            "rule": "implication_intro", "discharge": "antecedent-scope",
+            "from": ["assume-a", "close-outer"],
+        })
+        return expected, proof
+
+    def test_reductio_and_implication_discharge_survive_three_witness_closures(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_antecedent_scope_cannot_close_before_existential_witness_scopes(self):
+        expected, proof = self._fixture()
+        close = proof["steps"].pop()
+        proof["steps"].insert(-3, close)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("implication_intro", reason)
+
+    def test_conjunction_cannot_export_inner_witness_through_existential_elimination(self):
+        expected, proof = self._fixture()
+        combined = next(step for step in proof["steps"] if step["id"] == "combine-a-and-exists-r")
+        combined["formula"] = {"and": [
+            {"atom": {"predicate": "A", "args": ["a"]}},
+            {"exists": {"var": "v", "formula": {
+                "atom": {"predicate": "R", "args": ["inner_w"]}
+            }}},
+        ]}
+        for step_id in ("close-inner", "close-middle", "close-outer"):
+            next(step for step in proof["steps"] if step["id"] == step_id)["formula"] = combined["formula"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("exists_elim", reason)
