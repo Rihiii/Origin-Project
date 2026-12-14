@@ -40,6 +40,76 @@ class MultiHeadAttentionTests(unittest.TestCase):
         final_loss = sum((final[i][j] - self.inputs[i][j]) ** 2 for i in range(3) for j in range(4)) / 12
         self.assertLess(final_loss, initial)
 
+    def test_train_step_projection_gradients_match_finite_differences(self) -> None:
+        import copy
+
+        inputs = self.inputs
+        targets = [
+            [0.2, -0.1, 0.3, 0.0],
+            [-0.2, 0.4, 0.1, -0.3],
+            [0.1, 0.2, -0.4, 0.3],
+        ]
+        model = MultiHeadSelfAttention(model_dimension=4, num_heads=2, seed=23)
+
+        def loss(candidate):
+            prediction, _ = candidate.forward(inputs, causal=True)
+            return sum(
+                (prediction[i][j] - targets[i][j]) ** 2
+                for i in range(len(inputs))
+                for j in range(model.model_dimension)
+            ) / (len(inputs) * model.model_dimension)
+
+        epsilon = 1e-5
+        learning_rate = 0.02
+        parameter_groups = (
+            ("query_weights", model.query_weights),
+            ("key_weights", model.key_weights),
+            ("value_weights", model.value_weights),
+            ("output_weights", model.output_weights),
+        )
+
+        # Check every trainable projection element, not only whether weights move.
+        for group_name, group in parameter_groups:
+            for head_or_row, matrix in enumerate(group):
+                for row_index, row in enumerate(matrix):
+                    for column_index, original in enumerate(row):
+                        with self.subTest(
+                            group=group_name,
+                            head_or_row=head_or_row,
+                            row=row_index,
+                            column=column_index,
+                        ):
+                            row[column_index] = original + epsilon
+                            plus = loss(model)
+                            row[column_index] = original - epsilon
+                            minus = loss(model)
+                            row[column_index] = original
+                            numeric_gradient = (plus - minus) / (2.0 * epsilon)
+
+                            updated = copy.deepcopy(model)
+                            updated.train_step(
+                                inputs,
+                                targets,
+                                learning_rate=learning_rate,
+                                causal=True,
+                            )
+                            updated_group = getattr(updated, group_name)
+                            updated_value = updated_group[head_or_row][row_index][column_index]
+                            observed_gradient = (original - updated_value) / learning_rate
+                            self.assertAlmostEqual(
+                                observed_gradient,
+                                numeric_gradient,
+                                delta=2e-5,
+                                msg=f"{group_name}[{head_or_row}][{row_index}][{column_index}]",
+                            )
+
+    def test_train_step_rejects_non_finite_or_non_numeric_learning_rate(self) -> None:
+        model = MultiHeadSelfAttention(model_dimension=4, num_heads=2)
+        for invalid_rate in (0.0, -0.1, float("nan"), float("inf"), True, "0.01"):
+            with self.subTest(learning_rate=invalid_rate):
+                with self.assertRaises(ValueError):
+                    model.train_step(self.inputs, self.inputs, learning_rate=invalid_rate)
+
     def test_rejects_dimension_not_divisible_by_heads(self) -> None:
         with self.assertRaises(ValueError):
             MultiHeadSelfAttention(model_dimension=5, num_heads=2)
