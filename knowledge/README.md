@@ -1,10 +1,10 @@
-# ORIGIN Knowledge Packs
+# ORIGIN知識パック
 
-このディレクトリはORIGINが推論時に検索して参照する、バージョン管理された知識データです。モデル重みとは別に管理します。
+このディレクトリは、ORIGINが推論時に検索して参照する、バージョン管理された知識データです。モデル重みとは別に管理します。
 
 ## 現在のパック
 
-- `base_ja.jsonl`: 日本語の会話基礎、一般的なプログラミング、Python / Java / C# / C++の基礎、コード例、ソフトウェア品質の初期知識。
+- `base_ja.jsonl`：日本語の会話基礎、一般的なプログラミング、Python／Java／C#／C++の基礎、コード例、ソフトウェア品質の初期知識。
 - 全レコードはORIGIN向けに独自作成した文章・コード例で、`CC0-1.0` として公開します。
 - レコードには一意なID、カテゴリ、対象言語、タグ、本文、出典、ライセンス、バージョンを記録します。
 
@@ -18,15 +18,15 @@
 
 各行が1つのJSONオブジェクトです。
 
-- `id`: パック内で一意の識別子
-- `title`: 知識の見出し
-- `category`: `conversation` / `programming` / `programming-language` / `code-example` / `software-engineering` など
-- `language`: `ja` / `all` / `python` / `java` / `csharp` / `cpp`
-- `tags`: 検索用キーワード
-- `content`: 解説または独自コード例
-- `source`: 出典・作成者の説明
-- `license`: 再配布条件
-- `version`: レコード形式のバージョン
+- `id`：パック内で一意の識別子
+- `title`：知識の見出し
+- `category`：`conversation` / `programming` / `programming-language` / `code-example` / `software-engineering` など
+- `language`：`ja` / `all` / `python` / `java` / `csharp` / `cpp`
+- `tags`：検索用キーワード
+- `content`：解説または独自コード例
+- `source`：出典・作成者の説明
+- `license`：再配布条件
+- `version`：レコード形式のバージョン
 
 ## APIでの利用
 
