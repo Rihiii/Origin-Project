@@ -79,6 +79,7 @@ class TransformerLanguageModel:
         self._optimizer_name: str | None = None
         self._adam_state: dict | None = None
         self.training_history: list[dict] = []
+        self.training_metadata: dict = {}
 
     def resize_vocabulary(self, new_size: int) -> None:
         """Append randomly initialized token rows; existing token IDs stay unchanged.
@@ -649,7 +650,7 @@ class TransformerLanguageModel:
         first_block = self.blocks[0]
         payload = {
             "format": "origin-transformer-checkpoint",
-            "version": 6,
+            "version": 7,
             "tokenizer": tokenizer.to_dict(),
             "config": {
                 "vocabulary_size": self.vocabulary_size,
@@ -673,6 +674,7 @@ class TransformerLanguageModel:
                 "adam_state": self._nested_lists(self._adam_state),
             },
             "training_history": copy.deepcopy(self.training_history),
+            "training_metadata": copy.deepcopy(self.training_metadata),
         }
         payload["integrity"] = {
             "algorithm": "sha256",
@@ -712,7 +714,7 @@ class TransformerLanguageModel:
         if not isinstance(payload, dict):
             raise ValueError("checkpoint payload must be a JSON object")
         version = payload.get("version")
-        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3, 4, 5, 6):
+        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3, 4, 5, 6, 7):
             raise ValueError("unsupported or invalid ORIGIN checkpoint format")
         if version >= 6:
             integrity = payload.get("integrity")
@@ -735,6 +737,8 @@ class TransformerLanguageModel:
                 not isinstance(entry, dict) for entry in history
             ):
                 raise ValueError("checkpoint training history is invalid")
+            if version >= 7 and not isinstance(payload.get("training_metadata"), dict):
+                raise ValueError("checkpoint training metadata is invalid")
         config = payload.get("config")
         if not isinstance(config, dict):
             raise ValueError("checkpoint configuration is invalid")
@@ -917,6 +921,8 @@ class TransformerLanguageModel:
             model._rng.setstate(cls._nested_tuples(payload["rng_state"]))
         if version >= 6:
             model.training_history = copy.deepcopy(payload["training_history"])
+        if version >= 7:
+            model.training_metadata = copy.deepcopy(payload["training_metadata"])
         return model, tokenizer
 
     def generate(
