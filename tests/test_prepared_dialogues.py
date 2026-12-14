@@ -74,7 +74,7 @@ class PreparedDialogueTests(unittest.TestCase):
             root = Path(directory)
             source = root / "input.jsonl"
             source.write_text(
-                "".join(json.dumps(item, ensure_ascii=False) + "\\n" for item in sample_dialogues()),
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in sample_dialogues()),
                 encoding="utf-8",
             )
             output = root / "splits"
@@ -90,8 +90,8 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertEqual(verification["checked"], ["train", "validation", "test"])
 
             validation = output / "validation.jsonl"
-            with validation.open("a", encoding="utf-8", newline="\\n") as handle:
-                handle.write(json.dumps(sample_dialogues(13)[12], ensure_ascii=False) + "\\n")
+            with validation.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps(sample_dialogues(13)[12], ensure_ascii=False) + "\n")
             tampered = verify_prepared_dialogue_artifacts(output)
             self.assertFalse(tampered["valid"])
             self.assertTrue(any(
