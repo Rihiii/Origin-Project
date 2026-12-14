@@ -761,3 +761,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - The finite interpretation explicitly declares a symmetric binary relation and checks it over the full three-individual domain.
 - Workflow #449 passed: 390 unit tests; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
 - Three new integration tests are pending CI. No capability score change is claimed.
+
+
+## 2026-12-14 — 複合監査の敵対的ケース修正
+- Workflow #450 ran 393 tests and exposed one test-fixture error; the verifier itself rejected the resulting invalid trace.
+- Diagnosis: the mutation replaced R(b,c) with R(a,c). Because equality elimination correctly permits substitution in either direction for a=b, R(a,c) was a valid result, so the test's expectation of rejection was wrong.
+- Corrected the mutation to R(c,a), which is neither permitted replacement of the source R(a,c) nor R(b,c).
+- Correction commit: `923452cb5febc4b219600aad0ce6b22b4b87d995`; CI is pending.
+- This is a test correction, not a verifier implementation change. No completion score change is claimed.
