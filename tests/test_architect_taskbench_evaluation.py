@@ -8610,7 +8610,7 @@ class PropositionalNaryDisjunctionEliminationTests(unittest.TestCase):
                  "scope": f"{name}-case", "from": []},
                 {"id": f"derive-s-{name}", "formula": "s", "rule": "modus_ponens",
                  "from": [f"prem-{name}-s", f"assume-{name}"]},
-                {"id": f"close-{name}", "formula": f"{name} implies s",
+                {"id": f"close-{name}", "formula": f"not {name} or s",
                  "rule": "implication_intro", "discharge": f"assume-{name}",
                  "from": [f"derive-s-{name}"]},
             ])
