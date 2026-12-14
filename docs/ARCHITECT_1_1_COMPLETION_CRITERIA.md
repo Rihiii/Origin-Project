@@ -24,6 +24,8 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 2. 正規化、長さ・文字品質フィルター、重複排除と除外理由の集計。
 3. 再現可能なTrain / Validation / Test分割。小規模データでも分割不足を明示し、可能な場合は各splitを確保する。
 4. 文書・会話単位の分割と、重複データ・同一会話ターンによるsplit間リーク防止。
+- 通常コーパスのTXT/JSONLも同一出典グループをTrain / Validation / Testへ分散させず、監査時にsource_groupのsplit間重複を検出する。
+- 通常コーパスの取り込みでは、TXTの段落は同一ファイルの出典グループ、JSONLではgroup_idまたはsourceを優先して分割単位にする。レポートには出典IDのSHA-256だけを保存し、監査では同一グループが複数splitに現れた場合に学習審査を拒否する（PR #25 CI確認待ち）。
 5. TokenizerをTrainデータだけで学習し、Validation / Testの内容を語彙構築へ混入させない。
 6. 会話のrole境界、assistantのみの教師ターゲット、専用EOSの整合性。
 7. Validationによる品質ゲート、候補不採用時のモデル・Optimizer状態の復元。Testは最終評価専用。
