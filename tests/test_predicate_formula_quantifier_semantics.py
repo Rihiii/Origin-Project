@@ -1670,6 +1670,114 @@ class NestedExistentialFourWayDisjunctionCompositionTests(unittest.TestCase):
         self.assertFalse(passed)
 
 
+class NestedExistentialFiveWayDisjunctionCompositionTests(unittest.TestCase):
+    def _five_way_fixture(self):
+        expected, proof = NestedExistentialFourWayDisjunctionCompositionTests()._four_way_fixture()
+        atom = lambda predicate, term: {
+            "atom": {"predicate": predicate, "args": [term]}
+        }
+        witness = "inner_w"
+        p_w, q_w, u_w, v_w, w_w = [
+            atom(name, witness) for name in ("P", "Q", "U", "V", "W")
+        ]
+        result = expected["conclusion"]
+        left = {"or": [p_w, q_w]}
+        uv = {"or": [u_w, v_w]}
+        right = {"or": [uv, w_w]}
+        full = {"or": [left, right]}
+        inner_exists = {"exists": {"var": "x", "formula": {
+            "or": [
+                {"or": [atom("P", "x"), atom("Q", "x")]},
+                {"or": [
+                    {"or": [atom("U", "x"), atom("V", "x")]},
+                    atom("W", "x"),
+                ]},
+            ]
+        }}}
+        w_universal = {"forall": {"var": "x", "formula": {
+            "iff": [atom("W", "x"), result]
+        }}}
+        expected["premises"][1] = inner_exists
+        expected["premises"].append(w_universal)
+        expected["predicates"]["W"] = ["a"]
+
+        steps = proof["steps"]
+        next(step for step in steps if step["id"] == "inner-premise")["formula"] = inner_exists
+        next(step for step in steps if step["id"] == "open-inner")["formula"] = full
+        steps.insert(6, {
+            "id": "w-universal", "formula": w_universal, "rule": "premise",
+            "premise_index": 6, "from": [],
+        })
+        assume_left_index = next(i for i, step in enumerate(steps)
+                                 if step["id"] == "assume-left")
+        steps.insert(assume_left_index, {
+            "id": "w-inst", "formula": {"iff": [w_w, result]},
+            "rule": "forall_elim", "individual": witness, "from": ["w-universal"],
+        })
+
+        assume_right = next(step for step in steps if step["id"] == "assume-right")
+        assume_right["formula"] = right
+        assume_uv_index = next(i for i, step in enumerate(steps)
+                               if step["id"] == "assume-u")
+        steps.insert(assume_uv_index, {
+            "id": "assume-subright", "formula": uv, "rule": "assumption",
+            "scope": "subright-branch", "from": [],
+        })
+
+        merge_uv = next(step for step in steps if step["id"] == "merge-uv")
+        close_subright_index = steps.index(merge_uv) + 1
+        steps.insert(close_subright_index, {
+            "id": "close-subright",
+            "formula": {"implies": [uv, result]},
+            "rule": "implication_intro", "discharge": "subright-branch",
+            "from": ["assume-subright", "merge-uv"],
+        })
+        assume_w_index = next(i for i, step in enumerate(steps)
+                              if step["id"] == "close-right")
+        steps[assume_w_index:assume_w_index] = [
+            {"id": "assume-w", "formula": w_w, "rule": "assumption",
+             "scope": "w-branch", "from": []},
+            {"id": "derive-r-w", "formula": result, "rule": "iff_elim",
+             "from": ["w-inst", "assume-w"]},
+            {"id": "close-w", "formula": {"implies": [w_w, result]},
+             "rule": "implication_intro", "discharge": "w-branch",
+             "from": ["assume-w", "derive-r-w"]},
+            {"id": "merge-vw", "formula": result, "rule": "or_elim",
+             "from": ["assume-right", "close-subright", "close-w"]},
+        ]
+        close_right = next(step for step in steps if step["id"] == "close-right")
+        close_right["from"] = ["assume-right", "merge-vw"]
+        return expected, proof
+
+    def test_five_way_nested_disjunction_recombines_all_five_branches(self):
+        expected, proof = self._five_way_fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_five_way_merge_rejects_cross_branch_evidence_in_fifth_leaf(self):
+        expected, proof = self._five_way_fixture()
+        derive_w = next(step for step in proof["steps"] if step["id"] == "derive-r-w")
+        derive_w["from"] = ["v-inst", "assume-w"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_five_way_merge_rejects_reuse_of_closed_fifth_leaf(self):
+        expected, proof = self._five_way_fixture()
+        merge_index = next(i for i, step in enumerate(proof["steps"])
+                           if step["id"] == "merge-vw")
+        proof["steps"].insert(merge_index + 1, {
+            "id": "reuse-closed-w-leaf",
+            "formula": {"and": [
+                expected["conclusion"],
+                {"atom": {"predicate": "W", "args": ["inner_w"]}},
+            ]},
+            "rule": "and_intro",
+            "from": ["merge-vw", "derive-r-w"],
+        })
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+
 class DuplicateDisjunctOrEliminationAuditTests(unittest.TestCase):
     def _duplicate_fixture(self):
         expected, proof = NestedExistentialThreeWayDisjunctionCompositionTests()._fixture()
