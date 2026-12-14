@@ -82,6 +82,37 @@ class MemoryStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MemoryStore(self.path)
 
+    def test_nested_metadata_is_detached_from_inputs_and_results(self):
+        source = {"settings": {"theme": "dark"}}
+        saved = self.store.add("nested metadata", metadata=source)
+        source["settings"]["theme"] = "light"
+        saved["metadata"]["settings"]["theme"] = "mutated"
+        listed = self.store.list_memories()[0]
+        self.assertEqual(listed["metadata"]["settings"]["theme"], "dark")
+        listed["metadata"]["settings"]["theme"] = "changed again"
+        self.assertEqual(
+            self.store.get(saved["id"])["metadata"]["settings"]["theme"], "dark"
+        )
+
+    def test_memory_loader_rejects_duplicate_ids_and_invalid_metadata(self):
+        first = self.store.add("first memory")
+        second = self.store.add("second memory")
+        payload = json.loads(self.path.read_text(encoding="utf-8"))
+        payload["memories"][1]["id"] = first["id"]
+        self.path.write_text(json.dumps(payload), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate memory IDs"):
+            MemoryStore(self.path)
+
+        payload["memories"][1]["id"] = second["id"]
+        payload["memories"][1]["metadata"] = ["not", "an", "object"]
+        self.path.write_text(json.dumps(payload), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "invalid record"):
+            MemoryStore(self.path)
+
+    def test_metadata_rejects_non_finite_json_numbers(self):
+        with self.assertRaisesRegex(TypeError, "finite JSON"):
+            self.store.add("non finite", metadata={"score": float("nan")})
+
     def test_metadata_must_be_json_serializable(self):
         with self.assertRaises(TypeError):
             self.store.add("memory", metadata={"bad": object()})
