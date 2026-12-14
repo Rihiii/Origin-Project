@@ -3,7 +3,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from src.origin.corpus_ingestion import ingest_corpus
+from src.origin.corpus_ingestion import ingest_corpus, verify_corpus_artifacts
 
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder)
@@ -16,4 +16,8 @@ with tempfile.TemporaryDirectory() as folder:
     )
     report = ingest_corpus([source], root / "prepared", min_characters=5, seed=41)
     print(json.dumps(report["counts"], ensure_ascii=False, indent=2))
+    integrity = verify_corpus_artifacts(report)
+    print(json.dumps(integrity, ensure_ascii=False, indent=2))
+    if not integrity["valid"]:
+        raise RuntimeError("corpus artifact integrity verification failed")
     print("Tokenizer must be fitted on train.jsonl only.")
