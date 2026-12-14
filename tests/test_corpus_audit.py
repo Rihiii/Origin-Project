@@ -41,6 +41,41 @@ class CorpusAuditTests(unittest.TestCase):
             self.assertIn("cross_split_exact_duplicates", report["errors"])
             self.assertEqual(report["cross_split_exact_duplicates"][0]["duplicate_documents"], 1)
 
+    def test_detects_cross_split_duplicates_after_training_normalization(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self._write_splits(
+                root,
+                [{"text": "Alpha\\r\\n  Beta\\tGamma\\x01"}],
+                [{"text": "Alpha\\nBeta\\tGamma"}],
+                [{"text": "A distinct held-out evaluation document."}],
+            )
+            report = audit_corpus_splits(root)
+            self.assertFalse(report["ready_for_training_review"])
+            self.assertEqual(
+                report["cross_split_exact_duplicates"],
+                [{"splits": ["train", "validation"], "duplicate_documents": 1}],
+            )
+            self.assertIn("cross_split_exact_duplicates", report["errors"])
+
+    def test_unique_document_counts_match_normalized_training_documents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self._write_splits(
+                root,
+                [
+                    {"text": "First\\r\\nsecond"},
+                    {"text": "First\\nsecond"},
+                    {"text": "Third distinct document"},
+                ],
+                [{"text": "validation document unique"}],
+                [{"text": "test document unique"}],
+            )
+            report = audit_corpus_splits(root)
+            self.assertEqual(report["splits"]["train"]["documents"], 3)
+            self.assertEqual(report["splits"]["train"]["unique_documents"], 2)
+            self.assertFalse(report["ready_for_training_review"])
+
     def test_reports_missing_or_empty_split(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
