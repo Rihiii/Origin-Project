@@ -801,3 +801,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Added adversarial mutations for discharging the middle scope before the inner scope and leaking the innermost witness into the final existential result.
 - These are additional scope-depth and discharge-order checks; no verifier implementation change and no completion-score increase are claimed yet.
 - New tests are queued in Workflow #455.
+
+
+## 2026-12-14 — スコープ深度の資源境界監査
+- Added two boundary tests for nested existential scopes: exactly eight nested scopes must be accepted, while a ninth must be rejected by the documented scope-depth limit.
+- The accepted trace closes all scopes in reverse order and derives a conclusion independent of every witness.
+- This supplements the three-level semantic composition tests with an explicit resource-limit boundary.
+- Workflow #455 is still running for the triple-nested tests; Workflow #456 will include this new boundary pair.
