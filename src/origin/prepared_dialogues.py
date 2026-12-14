@@ -55,7 +55,6 @@ def _dialogue_artifact_metadata(path: Path) -> dict:
 
 def verify_prepared_dialogue_artifacts(directory: str | Path) -> dict:
     """Verify persisted dialogue split files against their atomic manifest."""
-    root = Path(directory)
     manifest_path = root / "dialogue_split_manifest.json"
     if not manifest_path.is_file():
         return {
@@ -250,6 +249,10 @@ def prepare_dialogue_splits(
 
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
+    # A crash during a refresh must not leave a partially replaced dataset
+    # looking like a valid legacy split directory.
+    generation_marker = destination / ".dialogue_split_in_progress"
+    generation_marker.write_text("split generation started\\n", encoding="utf-8")
     temporary_files = []
     source_dialogues = 0
     duplicates_removed = 0
@@ -443,6 +446,7 @@ def prepare_dialogue_splits(
             "prepared dialogue artifact verification failed: "
             + json.dumps(artifact_verification["mismatches"], ensure_ascii=False)
         )
+    generation_marker.unlink(missing_ok=True)
     audit["artifact_manifest"] = manifest
     audit["artifact_verification"] = artifact_verification
     audit["manifest_path"] = str(manifest_path)
@@ -460,7 +464,12 @@ def prepare_dialogue_splits(
 
 def load_prepared_dialogue_splits(directory: str | Path) -> tuple[dict[str, list[dict]], dict]:
     """Load audited splits exactly as stored; never reshuffle or re-split."""
-    audit = audit_prepared_dialogues(directory)
+    root = Path(directory)
+    if (root / ".dialogue_split_in_progress").exists():
+        raise ValueError(
+            "dialogue split generation is incomplete; rerun prepare_dialogue_splits"
+        )
+    audit = audit_prepared_dialogues(root)
     if not audit["ready_for_training_review"]:
         raise ValueError("prepared dialogue split audit failed: " + ", ".join(audit["errors"]))
     root = Path(directory)
