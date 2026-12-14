@@ -3571,7 +3571,7 @@ class PredicateExistentialWitnessShadowingTests(unittest.TestCase):
         r_a = self._atom("R", "a")
         expected = {
             "domain": ["a", "b"],
-            "predicates": {"S": [], "R": ["a"]},
+            "predicates": {"R": ["a"]},
             "relations": {"S": []},
             "relation_arities": {"S": 2},
             "premises": [exists_source, r_a],
