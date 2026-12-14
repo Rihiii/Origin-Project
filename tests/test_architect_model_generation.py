@@ -75,8 +75,21 @@ class ModelBackedRevisionGenerationTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["automatic_knowledge_promotion"])
         self.assertEqual(result["artifact"]["implementation_files"]["src/example.py"].splitlines()[0], "def solve(items):")
+        self.assertEqual(
+            result["artifact"]["specification_sha256"],
+            result["specification"]["specification_sha256"],
+        )
         self.assertEqual(len(calls), 2)
         self.assertTrue(all(call[1]["temperature"] == 0.0 for call in calls))
+
+    def test_rejects_proposals_without_explicit_unverified_status(self):
+        candidate = dict(self.candidate)
+        candidate.pop("proposal_status")
+        pipeline = create_model_backed_revision_generation_pipeline(
+            FakeModel(), FakeTokenizer(), generator=lambda *args, **kwargs: "{}"
+        )
+        with self.assertRaisesRegex(ValueError, "must explicitly be a proposed_unverified"):
+            pipeline(candidate, "python")
 
     def test_rejects_invalid_json_without_repairing_model_output(self):
         def generator(model, tokenizer, prompt, **kwargs):
