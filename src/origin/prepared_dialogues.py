@@ -121,12 +121,16 @@ def verify_prepared_dialogue_artifacts(directory: str | Path) -> dict:
     }
 
 
-def audit_prepared_dialogues(directory: str | Path) -> dict:
+def audit_prepared_dialogues(
+    directory: str | Path, *, allow_in_progress: bool = False
+) -> dict:
     """Audit prepared splits with disk-backed fingerprints and bounded RAM."""
     root = Path(directory)
     if not root.is_dir():
         raise FileNotFoundError(f"prepared dialogue directory not found: {root}")
     errors: list[str] = []
+    if not allow_in_progress and (root / ".dialogue_split_in_progress").exists():
+        errors.append("split_generation_incomplete")
     stats: dict[str, dict] = {}
     within_split_duplicates = []
     overlaps = []
@@ -413,7 +417,7 @@ def prepare_dialogue_splits(
                 except FileNotFoundError:
                     pass
 
-    audit = audit_prepared_dialogues(destination)
+    audit = audit_prepared_dialogues(destination, allow_in_progress=True)
     if not audit["ready_for_training_review"]:
         raise ValueError("prepared dialogue split audit failed: " + ", ".join(audit["errors"]))
     artifacts = {
@@ -439,7 +443,9 @@ def prepare_dialogue_splits(
         encoding="utf-8",
     )
     temporary_manifest.replace(manifest_path)
-    artifact_verification = verify_prepared_dialogue_artifacts(destination)
+    artifact_verification = verify_prepared_dialogue_artifacts(
+        destination, allow_in_progress=True
+    )
     if not artifact_verification["valid"]:
         raise RuntimeError(
             "prepared dialogue artifact verification failed: "
