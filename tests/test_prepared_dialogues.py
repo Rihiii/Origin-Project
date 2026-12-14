@@ -290,12 +290,43 @@ class PreparedDialogueTests(unittest.TestCase):
         )
         first = list(batches)
         second = list(batches)
-        self.assertEqual(first, second)
+        replay = list(_ReiterableSampleBatches(
+            sample_factory,
+            batch_size=4,
+            shuffle_buffer_size=7,
+            seed=53,
+        ))
+        self.assertEqual(first, replay)
+        self.assertNotEqual(first, second)
         self.assertEqual([len(batch) for batch in first], [4, 4, 4, 4, 4, 4, 1])
         self.assertEqual(sorted(sample[1] for batch in first for sample in batch),
                          sorted(sample[1] for sample in samples))
+        self.assertEqual(sorted(sample[1] for batch in second for sample in batch),
+                         sorted(sample[1] for sample in samples))
         self.assertLessEqual(max(map(len, first)), 4)
-        self.assertEqual(len(factory_calls), 2)
+        self.assertLessEqual(max(map(len, second)), 4)
+        self.assertEqual(len(factory_calls), 3)
+
+    def test_dialogue_batch_stream_epoch_offset_reproduces_resume_order(self):
+        samples = [([index, index + 1, index + 2], index + 3) for index in range(40)]
+
+        def factory():
+            yield from samples
+
+        uninterrupted = _ReiterableSampleBatches(
+            factory, batch_size=5, shuffle_buffer_size=11, seed=71,
+        )
+        epochs = [list(uninterrupted) for _ in range(4)]
+        resumed = _ReiterableSampleBatches(
+            factory, batch_size=5, shuffle_buffer_size=11,
+            seed=71, epoch_offset=2,
+        )
+        self.assertEqual(list(resumed), epochs[2])
+        self.assertEqual(list(resumed), epochs[3])
+        self.assertEqual(len({tuple(sample[1] for batch in epoch for sample in batch)
+                              for epoch in epochs}), 1)  # every epoch retains all samples
+        self.assertNotEqual(epochs[0], epochs[1])
+        self.assertNotEqual(epochs[1], epochs[2])
 
     def test_dialogue_batch_stream_rejects_reused_one_shot_generator(self):
         samples = [([1, 2, 3], 4)]
@@ -471,6 +502,8 @@ class PreparedDialogueTests(unittest.TestCase):
             )
             first = train_prepared_dialogues(split_dir, checkpoint, **common)
             self.assertTrue(checkpoint.is_file())
+            first_model, _ = TransformerLanguageModel.load_checkpoint(checkpoint)
+            self.assertEqual(first_model.training_metadata["epochs_completed"], 1)
             self.assertIn("adam_state", json.loads(checkpoint.read_text(encoding="utf-8"))["training_state"])
             second = train_prepared_dialogues(
                 split_dir, checkpoint, resume_from=checkpoint, **common
@@ -483,6 +516,14 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertIn("document_fingerprints", rows[1])
             self.assertIn("split_sha256", rows[1]["metadata"])
             self.assertEqual(first["split_sha256"], second["split_sha256"])
+            second_model, _ = TransformerLanguageModel.load_checkpoint(checkpoint)
+            self.assertEqual(second_model.training_metadata["epochs_completed"], 2)
+            with self.assertRaisesRegex(ValueError, "seed does not match"):
+                train_prepared_dialogues(
+                    split_dir, root / "wrong-seed.json",
+                    resume_from=checkpoint,
+                    **{**common, "seed": 24},
+                )
 
     def test_sft_resume_rejects_split_fingerprint_mismatch(self):
         import hashlib
