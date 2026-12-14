@@ -14,7 +14,24 @@
 
 この完成度は [Architect 1.1 完成基準](docs/ARCHITECT_1_1_COMPLETION_CRITERIA.md) に定義した範囲に対するものです。大規模GPU学習、商用LLM相当の品質、あらゆる自然言語推論や数学問題の解決を意味するものではありません。
 
-PR #33によるprepared corpusの整合性検証を含む最新のmain CI（Run #49362858307）では852件のテストを実行し、833件成功・19件スキップ・失敗0件を確認しました。標準テスト環境で省略されたoptional PyTorch依存テストは、別ジョブのPyTorch backend 23件がすべて成功しています。学習・データ処理・Transformerの主要デモとベンチマーク成果物の保存も成功しています。
+最新のmain CI（Run [#49365666044](https://github.com/Rihiii/Origin-Project/actions/runs/49365666044)）では866件のユニットテストを実行し、847件成功・19件スキップ・失敗0件を確認しました。PyTorch backend統合テスト、学習・データ処理・Transformerの主要デモ、ベンチマーク成果物の保存も成功しています。
+
+## Architect 1.2 完成状況（2026年12月15日）
+
+| 検証領域 | 完成度 | 達成項目 |
+|---|---:|---:|
+| 会話・文章生成能力 | **100%** | 10 / 10 |
+| 長期記憶・知識活用 | **100%** | 10 / 10 |
+
+**Architect 1.2の対象2領域は、定義したソフトウェア機能・データ経路・回帰テストの範囲で完成しました。**
+
+会話履歴の上限・完全なuser/assistantペア検証・生成失敗時のロールバック、明示的な長期記憶の永続化と整合性検査、記憶付き生成のEOS / UTF-8制御、標準知識パック148件のAPI統合を実装・検証しています。
+
+統合後main CI（Run [#49365666044](https://github.com/Rihiii/Origin-Project/actions/runs/49365666044)）は866件実行・847件成功・19件スキップ・失敗0件。PyTorch backendと主要デモも成功しました。変更は[PR #34](https://github.com/Rihiii/Origin-Project/pull/34)および[PR #35](https://github.com/Rihiii/Origin-Project/pull/35)でmainへ統合済みです。
+
+この100%は完成基準書に定めた機能・テスト範囲への判定です。人間同等の自然な会話、あらゆる事実への正答、知識の完全網羅を示しません。記憶・知識検索は現在も日本語bigram / 英数字tokenを使う字句検索であり、意味検索や自動知識獲得ではありません。自由生成の品質は学習データとcheckpointに依存します。
+
+詳細：[Architect 1.2 完成基準](docs/ARCHITECT_1_2_COMPLETION_CRITERIA.md)
 
 ## 開発方針
 - 学習済みAIモデルや外部AI APIに依存せず、AIの中核を自作する
