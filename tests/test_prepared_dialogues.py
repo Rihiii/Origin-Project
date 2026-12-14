@@ -380,7 +380,7 @@ class PreparedDialogueTests(unittest.TestCase):
             source = root / "input.jsonl"
             source.write_text(
                 "".join(
-                    json.dumps(item, ensure_ascii=False) + "\\n"
+                    json.dumps(item, ensure_ascii=False) + "\n"
                     for item in sample_dialogues(12)
                 ),
                 encoding="utf-8",
@@ -393,9 +393,9 @@ class PreparedDialogueTests(unittest.TestCase):
 
             def mutate_test_split(model, batches, **kwargs):
                 baseline_bytes.append(checkpoint.read_bytes())
-                with test_file.open("a", encoding="utf-8", newline="\\n") as handle:
+                with test_file.open("a", encoding="utf-8", newline="\n") as handle:
                     handle.write(
-                        json.dumps(sample_dialogues(13)[12], ensure_ascii=False) + "\\n"
+                        json.dumps(sample_dialogues(13)[12], ensure_ascii=False) + "\n"
                     )
                 return [1.0]
 
