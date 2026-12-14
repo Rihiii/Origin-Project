@@ -103,22 +103,23 @@ SHA-256は偶発的な破損や差し替えの検出用であり、署名付き�
 ## A・B領域の統合検証証跡
 
 - 通常コーパスの出典グループ単位分割は [PR #28](https://github.com/Rihiii/Origin-Project/pull/28) をmainへ統合済み。統合後main CIで回帰テストを確認。
+- 通常コーパス学習CLIのmanifest / snapshot enforcementは [PR #33](https://github.com/Rihiii/Origin-Project/pull/33) をmainへ統合済み。PR CIと統合後main CIの両方で確認。
 - 対話SFTのepoch単位bounded shuffle・seedとepochからの順序再現・checkpoint再開は [PR #32](https://github.com/Rihiii/Origin-Project/pull/32) をmainへ統合済み。PR CI [49361220579](https://github.com/Rihiii/Origin-Project/actions/runs/49361220579) と統合後CIで確認。
-- リリース候補コードコミット：`6505e8561cdcb2743303c8652defbfb602d3c0f4`。
-- 統合後main CI：[run 49361679561](https://github.com/Rihiii/Origin-Project/actions/runs/49361679561) は成功。ユニットテスト846件を実行し、827件成功・19件スキップ・失敗0件。PyTorch backend統合テストも成功。
+- リリース候補コードコミット：`2e5a742396f4582ed287388a180d0d2e891e8a01`（PR #33までの成果物整合性ガードを含む）。
+- 統合後main CI：[run 49362858307](https://github.com/Rihiii/Origin-Project/actions/runs/49362858307) は成功。ユニットテスト852件を実行し、833件成功・19件スキップ・失敗0件。標準環境で省略されたoptional PyTorch依存テストとは別に、PyTorch backendジョブの23件もすべて成功。
 - Transformer学習、BPE / Byte-BPE、データ品質、コーパス取り込み、対話データ・対話学習、品質ゲート、メモリ、文章生成、ミニバッチ学習など、workflow内の主要デモとベンチマーク工程がすべて成功。
-- ベンチマーク成果物：`origin-training-benchmark-49361679561`（Artifact ID `16794423514`）。2027-01-13までGitHub Actionsから取得可能。
+- ベンチマーク成果物：`origin-training-benchmark-49362858307`（Artifact ID `16793969598`）。2027-01-13までGitHub Actionsから取得可能。
 
 ## C. Architect 1.1 リリースゲート
 
 - [x] A・Bの各項目が実装済み
 - [x] 対応する回帰テストが追加済み
-- [x] 全ユニットテストが成功（846件実行、827件成功、19件スキップ、失敗0件）
+- [x] 全ユニットテストが成功（852件実行、833件成功、19件スキップ、失敗0件）
 - [x] 学習・データ処理・Transformerの主要デモが成功
 - [x] PyTorch backend統合テストが成功
 - [x] 再現可能なベンチマーク結果と制限事項を記録
 - [x] READMEの進捗値と実際の検証結果が一致
-- [x] リリース候補コミットを固定し、CI成功を確認（`6505e8561cdcb2743303c8652defbfb602d3c0f4` / [CI run 49361679561](https://github.com/Rihiii/Origin-Project/actions/runs/49361679561)）
+- [x] リリース候補コミットを固定し、CI成功を確認（`2e5a742396f4582ed287388a180d0d2e891e8a01` / [CI run 49362858307](https://github.com/Rihiii/Origin-Project/actions/runs/49362858307)）
 
 **Architect 1.1 判定：完成（2026年12月15日）。**
 
