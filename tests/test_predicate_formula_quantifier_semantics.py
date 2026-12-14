@@ -7637,3 +7637,52 @@ class PredicateFormulaEvaluationBudgetTests(unittest.TestCase):
             self.assertTrue(_predicate_formula_value(
                 formula, {}, ["a"], {}, {}, {}
             ))
+
+
+class PredicateProofAggregateEvaluationBudgetTests(unittest.TestCase):
+    """A proof trace shares one cumulative formula-evaluation work budget."""
+
+    @staticmethod
+    def _formula(atom_count):
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        return {"and": [dict(atom) for _ in range(atom_count)]}
+
+    @staticmethod
+    def _proof(formula, repeat_count):
+        steps = [{
+            "id": "premise",
+            "formula": formula,
+            "rule": "premise",
+            "premise_index": 0,
+            "from": [],
+        }]
+        previous = "premise"
+        for index in range(repeat_count):
+            step_id = f"copy-{index}"
+            steps.append({
+                "id": step_id,
+                "formula": formula,
+                "rule": "reiteration",
+                "from": [previous],
+            })
+            previous = step_id
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [formula],
+            "conclusion": formula,
+        }
+        return expected, {"steps": steps}
+
+    def test_complete_trace_within_aggregate_budget_is_accepted(self):
+        formula = self._formula(500)
+        expected, proof = self._proof(formula, 80)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_complete_trace_over_aggregate_budget_is_rejected(self):
+        formula = self._formula(1000)
+        expected, proof = self._proof(formula, 100)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("100000-node budget", reason)
