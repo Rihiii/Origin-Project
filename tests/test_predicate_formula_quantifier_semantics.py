@@ -6585,3 +6585,45 @@ class EqualityRewriteShadowedTargetBinderTests(unittest.TestCase):
             _predicate_equality_rewrite_matches(source, target, "a", "b"),
             "alpha matching confused two target binders at different depths",
         )
+
+
+
+class EqualityRewriteConnectiveShapeTests(unittest.TestCase):
+    """Equality matching must fail closed on malformed connective shapes."""
+
+    def test_selective_rewrite_descends_through_negation_and_iff(self):
+        from examples.evaluate_architect_taskbench import _predicate_equality_rewrite_matches
+
+        atom = lambda term: {"atom": {"predicate": "R", "args": [term]}}
+        source = {"not": {"iff": [atom("a"), atom("a")]}}
+        target = {"not": {"iff": [atom("b"), atom("a")]}}
+        self.assertTrue(
+            _predicate_equality_rewrite_matches(source, target, "a", "b")
+        )
+
+    def test_selective_rewrite_can_change_both_iff_sides_independently(self):
+        from examples.evaluate_architect_taskbench import _predicate_equality_rewrite_matches
+
+        atom = lambda term: {"atom": {"predicate": "R", "args": [term]}}
+        source = {"iff": [atom("a"), atom("a")]}
+        target = {"iff": [atom("b"), atom("b")]}
+        self.assertTrue(
+            _predicate_equality_rewrite_matches(source, target, "a", "b")
+        )
+
+    def test_selective_rewrite_rejects_ternary_implication(self):
+        from examples.evaluate_architect_taskbench import _predicate_equality_rewrite_matches
+
+        atom = lambda term: {"atom": {"predicate": "R", "args": [term]}}
+        source = {"implies": [atom("a"), atom("a"), atom("a")]}
+        target = {"implies": [atom("b"), atom("a"), atom("a")]}
+        self.assertFalse(
+            _predicate_equality_rewrite_matches(source, target, "a", "b")
+        )
+
+    def test_selective_rewrite_rejects_empty_conjunction(self):
+        from examples.evaluate_architect_taskbench import _predicate_equality_rewrite_matches
+
+        self.assertFalse(
+            _predicate_equality_rewrite_matches({"and": []}, {"and": []}, "a", "b")
+        )
