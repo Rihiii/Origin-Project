@@ -671,3 +671,9 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 内側が外側スコープを誤って閉じるケース、外側 witness の漏出、内側 witness の漏出を拒否する負例を追加。合計4件。
 - 実装変更ではなく、既存の `exists_assumption` / `exists_elim` のスコープ境界をより厳密に回帰検査するテスト追加。commit 20389bcc7efaa43289408b4722526df7caec8d5b。CI結果待ち。
 - 既存PR #8はDraftのまま。マージ・デプロイ・本番推論接続は未実施。
+
+## 等号置換のネスト量化子・変数捕獲監査 — CI #434候補
+- 追加で、等号置換 `a -> b` が全称・存在量化子の内側で `b` と同名の束縛変数に遭遇した場合の capture-avoiding alpha-renaming を3件追加。
+- 2重の同名量化子、既存の `_origin_alpha_0` 識別子との衝突、3項関係を含む実際の `equality_elim` 証明トレースを対象とする。
+- 直前の二重存在スコープ監査4件（commit 20389bcc7efaa43289408b4722526df7caec8d5b）と合わせてCIで検証する。
+- 今回の追加commit 31ff844a568f24eb4941d369aff1d4dc61993d94。実装変更はまだ行わず、既存変換の境界条件を検査。
