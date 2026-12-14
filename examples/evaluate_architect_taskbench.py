@@ -38,7 +38,7 @@ def _load_jsonl(path: str | Path) -> list[dict]:
 
 
 
-def _logic_tree(source: str):
+def _logic_tree(source: str, _budget=None, _budget_limit=10000):
     """Parse bounded, non-executable propositional logic syntax."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("logic formula must be a non-empty string")
@@ -49,14 +49,15 @@ def _logic_tree(source: str):
     except RecursionError as error:
         raise ValueError("logic formula exceeds the parser recursion limit") from error
     names = set()
-    visited = [0]
+    if _budget is None:
+        _budget = [0]
 
     def inspect(node, depth=0):
-        visited[0] += 1
+        _budget[0] += 1
         if depth >= 64:
             raise ValueError("logic formula exceeds the 64-level nesting limit")
-        if visited[0] > 10000:
-            raise ValueError("logic formula exceeds the 10000-node budget")
+        if _budget[0] > _budget_limit:
+            raise ValueError(f"logic formula exceeds the {_budget_limit}-node budget")
         if isinstance(node, ast.Expression):
             inspect(node.body, depth + 1)
         elif isinstance(node, ast.Name):
@@ -96,8 +97,14 @@ def _logic_counterexample(spec):
         raise ValueError("logic_entailment requires non-empty premises")
     if not isinstance(spec.get("conclusion"), str):
         raise ValueError("logic_entailment requires a conclusion formula")
-    parsed = [_logic_tree(item) for item in spec["premises"]]
-    conclusion, conclusion_names = _logic_tree(spec["conclusion"])
+    evaluation_budget = [0]
+    parsed = [
+        _logic_tree(item, _budget=evaluation_budget, _budget_limit=100000)
+        for item in spec["premises"]
+    ]
+    conclusion, conclusion_names = _logic_tree(
+        spec["conclusion"], _budget=evaluation_budget, _budget_limit=100000
+    )
     variables = sorted(conclusion_names | set().union(*(names for _, names in parsed)))
     if len(variables) > 12:
         raise ValueError("logic formula exceeds the 12-variable evaluation limit")
@@ -1522,9 +1529,15 @@ def _verify_logic_proof(expected, observed):
         return False, "candidate must provide a non-empty steps array"
     if len(observed["steps"]) > 128:
         return False, "proof exceeds the 128-step limit"
+    proof_formula_budget = [0]
     try:
-        premises = [_logic_tree(item)[0] for item in expected["premises"]]
-        target = _logic_tree(expected["conclusion"])[0]
+        premises = [
+            _logic_tree(item, _budget=proof_formula_budget, _budget_limit=100000)[0]
+            for item in expected["premises"]
+        ]
+        target = _logic_tree(
+            expected["conclusion"], _budget=proof_formula_budget, _budget_limit=100000
+        )[0]
     except (ValueError, SyntaxError, TypeError) as error:
         return False, f"invalid proof specification: {error}"
 
@@ -1546,7 +1559,9 @@ def _verify_logic_proof(expected, observed):
         if not isinstance(step.get("formula"), str):
             return False, f"step {step_id} requires a formula"
         try:
-            formula = _logic_tree(step["formula"])[0]
+            formula = _logic_tree(
+                step["formula"], _budget=proof_formula_budget, _budget_limit=100000
+            )[0]
         except (ValueError, SyntaxError, TypeError) as error:
             return False, f"invalid formula in step {step_id}: {error}"
 
