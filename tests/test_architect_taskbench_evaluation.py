@@ -8635,6 +8635,49 @@ class PropositionalNaryDisjunctionEliminationTests(unittest.TestCase):
         self.assertIn("or_elim", reason)
 
 
+class PredicateNaryConjunctionTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(include_all_sources=True):
+        atom = lambda name: {"atom": {"predicate": name, "args": ["a"]}}
+        p, q, r = atom("P"), atom("Q"), atom("R")
+        conjunction = {"and": [p, q, r]}
+        expected = {
+            "premises": [p, q, r],
+            "conclusion": conjunction,
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"], "R": ["a"]},
+        }
+        steps = [
+            {"id": "prem-p", "formula": p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-q", "formula": q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-r", "formula": r, "rule": "premise",
+             "premise_index": 2, "from": []},
+        ]
+        sources = ["prem-r", "prem-p", "prem-q"] if include_all_sources else ["prem-r", "prem-p"]
+        steps.append({"id": "combine", "formula": conjunction, "rule": "and_intro",
+                      "from": sources})
+        if include_all_sources:
+            steps.extend([
+                {"id": "extract-p", "formula": p, "rule": "and_elim", "from": ["combine"]},
+                {"id": "extract-q", "formula": q, "rule": "and_elim", "from": ["combine"]},
+                {"id": "extract-r", "formula": r, "rule": "and_elim", "from": ["combine"]},
+            ])
+        return expected, {"steps": steps}
+
+    def test_predicate_conjunction_introduction_and_elimination_support_three_parts(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_predicate_conjunction_introduction_rejects_a_missing_part(self):
+        expected, proof = self._fixture(include_all_sources=False)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("and_intro", reason)
+
+
 class PredicateNaryDisjunctionEliminationTests(unittest.TestCase):
     @staticmethod
     def _fixture(include_third_branch=True):
