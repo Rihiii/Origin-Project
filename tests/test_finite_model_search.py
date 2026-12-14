@@ -86,6 +86,24 @@ class FiniteModelSearchTests(unittest.TestCase):
         self.assertFalse(result["complete_enumeration"])
         self.assertEqual(result["models_examined"], 1)
 
+    def test_total_evaluation_budget_bounds_work_across_many_models(self):
+        engine = FiniteModelSearchEngine(
+            max_domain_size=2,
+            max_ground_atoms=4,
+            max_models=16,
+            max_total_evaluation_steps=32,
+        )
+        result = engine.find_model(
+            "forall x. forall y. Related(x, y)",
+            ["a", "b"],
+            predicate_arities={"Related": 2},
+        )
+        self.assertEqual(result["status"], "search_limit_exceeded")
+        self.assertEqual(result["reason"], "total_evaluation_budget_exhausted")
+        self.assertLess(result["models_examined"], result["total_models"])
+        self.assertGreaterEqual(result["total_evaluation_steps"], 32)
+        self.assertTrue(verify_finite_model_search_certificate(result))
+
     def test_ground_atom_budget_is_checked_before_expansion(self):
         engine = FiniteModelSearchEngine(max_ground_atoms=8)
         result = engine.find_model(
