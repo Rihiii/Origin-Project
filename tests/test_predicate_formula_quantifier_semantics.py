@@ -6951,3 +6951,56 @@ class NestedShadowingEqualityRewriteIntegrationTests(unittest.TestCase):
         expected, proof = self._proof(source, target)
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
+
+
+class GeneralizationInputShapeTests(unittest.TestCase):
+    """Universal generalization rejects malformed formula structure."""
+
+    def test_generalize_rejects_atom_extra_fields_and_invalid_terms(self):
+        from examples.evaluate_architect_taskbench import _predicate_generalize
+
+        malformed = [
+            {"atom": {"predicate": "R", "args": ["a"], "extra": True}},
+            {"atom": {"predicate": "R", "args": ["a", 2]}},
+            {"atom": {"predicate": "not-valid!", "args": ["a"]}},
+        ]
+        for formula in malformed:
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_generalize(formula, "a", "x")
+
+    def test_generalize_rejects_empty_boolean_connectives(self):
+        from examples.evaluate_architect_taskbench import _predicate_generalize
+
+        for operator in ("and", "or"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_generalize({operator: []}, "a", "x")
+
+    def test_generalize_rejects_non_binary_implies_and_iff(self):
+        from examples.evaluate_architect_taskbench import _predicate_generalize
+
+        atom = {"atom": {"predicate": "R", "args": ["a"]}}
+        for operator in ("implies", "iff"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_generalize({operator: [atom]}, "a", "x")
+
+    def test_generalize_rejects_invalid_false_payload(self):
+        from examples.evaluate_architect_taskbench import _predicate_generalize
+
+        with self.assertRaises(ValueError):
+            _predicate_generalize({"false": False}, "a", "x")
+
+    def test_generalize_rejects_quantifier_extra_fields_and_bad_variable(self):
+        from examples.evaluate_architect_taskbench import _predicate_generalize
+
+        atom = {"atom": {"predicate": "R", "args": ["a"]}}
+        malformed = [
+            {"forall": {"var": "x", "formula": atom, "extra": "invalid"}},
+            {"exists": {"var": "not-valid!", "formula": atom}},
+        ]
+        for formula in malformed:
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_generalize(formula, "a", "x")
