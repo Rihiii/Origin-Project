@@ -568,7 +568,12 @@ def _predicate_generalize(formula, individual, variable, bound=None):
             raise ValueError(f"{operator} requires a variable")
         binder = value["var"]
         body = value.get("formula")
-        if binder in (variable, individual):
+        # Occurrences of the eigen-individual spelling below this binder are
+        # bound occurrences, not free eigen-individuals to generalize.
+        if binder == individual:
+            return formula
+        # Avoid capturing the target variable introduced by generalization.
+        if binder == variable:
             fresh = _predicate_fresh_variable(formula, bound)
             body = _predicate_rename_bound_variable(body, binder, fresh)
             binder = fresh
