@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
+import tempfile
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -30,8 +33,10 @@ def _script_counts(text: str) -> dict[str, int]:
 
 
 def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
-    """Check split presence, JSONL shape, exact cross-split leakage and basic text stats.
+    """Check split integrity and exact leakage with a disk-backed digest index.
 
+    Document fingerprints are stored in a temporary SQLite database rather than
+    corpus-sized Python sets. Text itself is processed one JSONL row at a time.
     This audit does not assess factuality, copyright, privacy, safety, or meaning.
     """
     root = Path(split_dir)
@@ -39,74 +44,123 @@ def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
         raise FileNotFoundError(f"corpus split directory not found: {root}")
 
     per_split: dict[str, dict[str, Any]] = {}
-    fingerprints: dict[str, set[str]] = {}
     source_counts: dict[str, dict[str, int]] = {}
-    all_fingerprints: dict[str, set[str]] = {}
     errors: list[str] = []
 
-    for split in _SPLITS:
-        path = root / f"{split}.jsonl"
-        if not path.is_file():
-            errors.append(f"missing_{split}_file")
-            per_split[split] = {"documents": 0, "characters": 0, "script_counts": {}}
-            fingerprints[split] = set()
-            source_counts[split] = {}
-            continue
+    with tempfile.TemporaryDirectory(prefix="origin-corpus-audit-") as directory:
+        database_path = Path(directory) / "fingerprints.sqlite3"
+        with closing(sqlite3.connect(database_path)) as database:
+            database.execute("PRAGMA journal_mode = OFF")
+            database.execute("PRAGMA synchronous = OFF")
+            database.execute("PRAGMA temp_store = FILE")
+            database.execute("PRAGMA cache_size = -2048")
+            database.execute(
+                "CREATE TABLE split_fingerprints ("
+                "split TEXT NOT NULL, digest TEXT NOT NULL, "
+                "PRIMARY KEY (split, digest)) WITHOUT ROWID"
+            )
+            database.execute(
+                "CREATE TABLE cross_split_fingerprints ("
+                "left_split TEXT NOT NULL, right_split TEXT NOT NULL, "
+                "digest TEXT NOT NULL, "
+                "PRIMARY KEY (left_split, right_split, digest)) WITHOUT ROWID"
+            )
 
-        docs = 0
-        characters = 0
-        script_counts: Counter = Counter()
-        sources: Counter = Counter()
-        hashes: set[str] = set()
-        try:
-            with path.open("r", encoding="utf-8") as handle:
-                for line_number, line in enumerate(handle, 1):
-                    if not line.strip():
-                        continue
-                    try:
-                        record = json.loads(line)
-                    except json.JSONDecodeError as error:
-                        errors.append(f"invalid_json:{split}:{line_number}")
-                        continue
-                    if not isinstance(record, dict) or not isinstance(record.get("text"), str):
-                        errors.append(f"invalid_record:{split}:{line_number}")
-                        continue
-                    text = record["text"].strip()
-                    if not text:
-                        errors.append(f"empty_text:{split}:{line_number}")
-                        continue
-                    if "\ufffd" in text or "\x00" in text:
-                        errors.append(f"invalid_characters:{split}:{line_number}")
-                    digest = hashlib.sha256(text.casefold().encode("utf-8")).hexdigest()
-                    hashes.add(digest)
-                    docs += 1
-                    characters += len(text)
-                    script_counts.update(_script_counts(text))
-                    source = record.get("source")
-                    if isinstance(source, str) and source:
-                        sources[source] += 1
-        except UnicodeDecodeError:
-            errors.append(f"invalid_utf8:{split}")
-        per_split[split] = {
-            "documents": docs,
-            "characters": characters,
-            "average_characters": characters / docs if docs else 0.0,
-            "script_counts": dict(script_counts),
-            "source_counts": dict(sources),
-            "unique_documents": len(hashes),
-        }
-        fingerprints[split] = hashes
-        source_counts[split] = dict(sources)
+            for split in _SPLITS:
+                path = root / f"{split}.jsonl"
+                if not path.is_file():
+                    errors.append(f"missing_{split}_file")
+                    per_split[split] = {
+                        "documents": 0, "characters": 0, "script_counts": {},
+                        "average_characters": 0.0, "source_counts": {},
+                        "unique_documents": 0,
+                    }
+                    source_counts[split] = {}
+                    continue
 
-    leakage = []
-    for index, left in enumerate(_SPLITS):
-        for right in _SPLITS[index + 1:]:
-            overlap = fingerprints[left] & fingerprints[right]
-            if overlap:
-                leakage.append({
-                    "splits": [left, right],
-                    "duplicate_documents": len(overlap),
-                })
+                docs = 0
+                unique_docs = 0
+                characters = 0
+                script_counts: Counter = Counter()
+                sources: Counter = Counter()
+                try:
+                    with path.open("r", encoding="utf-8") as handle:
+                        for line_number, line in enumerate(handle, 1):
+                            if not line.strip():
+                                continue
+                            try:
+                                record = json.loads(line)
+                            except json.JSONDecodeError:
+                                errors.append(f"invalid_json:{split}:{line_number}")
+                                continue
+                            if not isinstance(record, dict) or not isinstance(record.get("text"), str):
+                                errors.append(f"invalid_record:{split}:{line_number}")
+                                continue
+                            text = record["text"].strip()
+                            if not text:
+                                errors.append(f"empty_text:{split}:{line_number}")
+                                continue
+                            if "\ufffd" in text or "\x00" in text:
+                                errors.append(f"invalid_characters:{split}:{line_number}")
+
+                            digest = hashlib.sha256(
+                                text.casefold().encode("utf-8")
+                            ).hexdigest()
+                            existing_splits = database.execute(
+                                "SELECT split FROM split_fingerprints WHERE digest = ?",
+                                (digest,),
+                            ).fetchall()
+                            for (other_split,) in existing_splits:
+                                if other_split == split:
+                                    continue
+                                left, right = sorted(
+                                    (other_split, split),
+                                    key=_SPLITS.index,
+                                )
+                                database.execute(
+                                    "INSERT OR IGNORE INTO cross_split_fingerprints "
+                                    "(left_split, right_split, digest) VALUES (?, ?, ?)",
+                                    (left, right, digest),
+                                )
+
+                            inserted = database.execute(
+                                "INSERT OR IGNORE INTO split_fingerprints "
+                                "(split, digest) VALUES (?, ?)",
+                                (split, digest),
+                            ).rowcount
+                            unique_docs += int(inserted == 1)
+                            docs += 1
+                            characters += len(text)
+                            script_counts.update(_script_counts(text))
+                            source = record.get("source")
+                            if isinstance(source, str) and source:
+                                sources[source] += 1
+                except UnicodeDecodeError:
+                    errors.append(f"invalid_utf8:{split}")
+
+                per_split[split] = {
+                    "documents": docs,
+                    "characters": characters,
+                    "average_characters": characters / docs if docs else 0.0,
+                    "script_counts": dict(script_counts),
+                    "source_counts": dict(sources),
+                    "unique_documents": unique_docs,
+                }
+                source_counts[split] = dict(sources)
+
+            leakage = []
+            for index, left in enumerate(_SPLITS):
+                for right in _SPLITS[index + 1:]:
+                    overlap = database.execute(
+                        "SELECT COUNT(*) FROM cross_split_fingerprints "
+                        "WHERE left_split = ? AND right_split = ?",
+                        (left, right),
+                    ).fetchone()[0]
+                    if overlap:
+                        leakage.append({
+                            "splits": [left, right],
+                            "duplicate_documents": int(overlap),
+                        })
 
     empty_splits = [name for name in _SPLITS if per_split[name]["documents"] == 0]
     if empty_splits:
@@ -128,5 +182,6 @@ def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
             "Check source licenses, attribution, consent, personal information, factual quality, and safety separately.",
             "Exact duplicate checks do not detect paraphrases or topic/source leakage.",
             "Japanese script counts are descriptive and do not prove that text is well-formed Japanese.",
+            "Digest metadata is held in a temporary disk-backed index, not a corpus-sized in-memory set.",
         ],
     }
