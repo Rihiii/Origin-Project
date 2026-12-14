@@ -26,6 +26,8 @@ def _timestamp() -> str:
 def _validate_turns(turns: Any) -> list[dict[str, str]]:
     if not isinstance(turns, list):
         raise ValueError("conversation history must be a list")
+    if len(turns) % 2:
+        raise ValueError("conversation history must contain complete user/assistant pairs")
     normalized = []
     for index, turn in enumerate(turns):
         expected_role = "user" if index % 2 == 0 else "assistant"
