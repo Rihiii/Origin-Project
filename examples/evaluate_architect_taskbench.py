@@ -1476,20 +1476,22 @@ def _verify_logic_proof(expected, observed):
             if (isinstance(target_parts, ast.BoolOp) and isinstance(target_parts.op, ast.And)
                     and len(target_parts.values) == 2 and all(part is not None for part in source_parts)):
                 target_implications = [_logic_implication_parts(part) for part in target_parts.values]
+                source_keys = {
+                    tuple(_logic_canonical(item) for item in part)
+                    for part in source_parts if part is not None
+                }
+                target_keys = {
+                    tuple(_logic_canonical(item) for item in part)
+                    for part in target_implications if part is not None
+                }
                 valid = (
                     all(part is not None for part in target_implications)
-                    and sorted(tuple(_logic_canonical(item) for item in part) for part in source_parts)
-                    == sorted(tuple(_logic_canonical(item) for item in part) for part in target_implications)
-                    and source_parts[0][0] is not None
-                    and source_parts[0][1] is not None
-                    and source_parts[0][0] is not source_parts[0][1]
-                    and {
-                        (_logic_canonical(source_parts[0][0]), _logic_canonical(source_parts[0][1])),
-                        (_logic_canonical(source_parts[1][0]), _logic_canonical(source_parts[1][1])),
-                    } == {
-                        (_logic_canonical(source_parts[0][0]), _logic_canonical(source_parts[0][1])),
-                        (_logic_canonical(source_parts[0][1]), _logic_canonical(source_parts[0][0])),
-                    }
+                    and len(source_keys) == 2
+                    and source_keys == target_keys
+                    and (
+                        _logic_canonical(source_parts[0][0]) == _logic_canonical(source_parts[1][1])
+                        and _logic_canonical(source_parts[0][1]) == _logic_canonical(source_parts[1][0])
+                    )
                 )
         elif rule == "iff_elim" and len(sources) == 2:
             equivalence_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
