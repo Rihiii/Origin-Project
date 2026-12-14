@@ -44,7 +44,10 @@ def _logic_tree(source: str):
         raise ValueError("logic formula must be a non-empty string")
     if len(source) > 65536:
         raise ValueError("logic formula exceeds the 65536-character limit")
-    tree = ast.parse(source, mode="eval")
+    try:
+        tree = ast.parse(source, mode="eval")
+    except RecursionError as error:
+        raise ValueError("logic formula exceeds the parser recursion limit") from error
     names = set()
     visited = [0]
 
