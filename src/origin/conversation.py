@@ -173,9 +173,10 @@ class ConversationSession:
         selected_history = list(self.turns[-self.max_history_turns * 2:])
         selected_memories = [dict(item) for item in memories]
         selected_knowledge = [dict(item) for item in (knowledge or [])]
+        system_prompt_text = self.system_prompt
 
-        def compose(history, memory_items, knowledge_items):
-            sections = ["### システム指示:\n" + self.system_prompt]
+        def compose(history, memory_items, knowledge_items, *, compact_instruction=False):
+            sections = ["### システム指示:\n" + system_prompt_text]
             if memory_items:
                 sections.append(
                     "### 参考記憶（利用者が保存した情報）:\n"
@@ -196,14 +197,18 @@ class ConversationSession:
                     transcript.append(f"### {label}:\n{turn['content']}")
                 sections.append("### 会話履歴:\n" + "\n".join(transcript))
             context_text = "\n".join(sections)
-            instruction = "会話の流れを踏まえて、ユーザーの最新の発言に返答してください。"
-            if response_mode == "reasoning":
+            instruction = (
+                "最新のユーザー発言に回答してください。"
+                if compact_instruction
+                else "会話の流れを踏まえて、ユーザーの最新の発言に返答してください。"
+            )
+            if not compact_instruction and response_mode == "reasoning":
                 instruction += (
                     "知識検索に依存せず、まず問題を自分で整理して考えてください。"
                     "前提・制約を確認し、複数の仮説や解法を比較し、反例や境界条件で検証してください。"
                     "参考知識を丸写しせず推論の補助材料として扱い、事実・推測・不明点を区別してください。"
                 )
-            elif response_mode == "reference":
+            elif not compact_instruction and response_mode == "reference":
                 instruction += (
                     "参考知識は正しさを保証しない資料です。質問との関連性と整合性を確認し、"
                     "自分の言葉で説明してください。資料にないことをあるかのように述べず、事実・推論・不明点を区別してください。"
@@ -214,15 +219,27 @@ class ConversationSession:
         # A minimal prompt is a hard invariant: the system instruction and newest
         # question must fit together or fail before generation, never be sliced.
         prompt = compose([], [], [])
+        # System instructions may be shortened when a small byte-level context
+        # cannot hold the full persona. The latest user message is never sliced.
+        while len(self.tokenizer.encode(prompt)) > context_budget and system_prompt_text:
+            system_prompt_text = system_prompt_text[:len(system_prompt_text) // 2]
+            prompt = compose([], [], [])
+        compact_instruction = False
+        if len(self.tokenizer.encode(prompt)) > context_budget:
+            compact_instruction = True
+            prompt = compose([], [], [], compact_instruction=True)
         if len(self.tokenizer.encode(prompt)) > context_budget:
             raise ValueError(
-                "system instructions and latest user message exceed available context tokens"
+                "latest user message exceeds available context tokens even with compact instructions"
             )
 
         history_trimmed = False
         memory_trimmed = False
         knowledge_trimmed = False
-        prompt = compose(selected_history, selected_memories, selected_knowledge)
+        prompt = compose(
+            selected_history, selected_memories, selected_knowledge,
+            compact_instruction=compact_instruction,
+        )
 
         def token_count(value: str) -> int:
             return len(self.tokenizer.encode(value))
@@ -230,7 +247,10 @@ class ConversationSession:
         while selected_history and token_count(prompt) > context_budget:
             selected_history = selected_history[2:]
             history_trimmed = True
-            prompt = compose(selected_history, selected_memories, selected_knowledge)
+            prompt = compose(
+                selected_history, selected_memories, selected_knowledge,
+                compact_instruction=compact_instruction,
+            )
 
         while selected_knowledge and token_count(prompt) > context_budget:
             selected_knowledge.pop()
@@ -321,9 +341,7 @@ class ConversationSession:
             knowledge_store.search(user_message, limit=knowledge_limit)
             if retrieve_knowledge and knowledge_store is not None and knowledge_limit else []
         )
-        context_budget = max(
-            1, self.model.context_size - min(max_new_tokens, self.model.context_size - 1)
-        )
+        context_budget = self.model.context_size
         prompt, prompt_was_trimmed, knowledge = self._build_prompt(
             user_message, memories, knowledge,
             response_mode=response_mode, context_budget=context_budget,
