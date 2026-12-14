@@ -222,6 +222,29 @@ class TruthVerificationTests(unittest.TestCase):
             for candidate in result["decision_trace"][0]["candidates"]
         ))
 
+    def test_required_formal_claims_can_pass_when_all_proofs_and_host_checks_pass(self):
+        evaluator = create_formal_verification_evaluator(
+            lambda *args: {"passed": True, "score": 0.95, "evidence": ["host checks passed"]}
+        )
+        engine = ReasoningEngine(
+            valid_plan,
+            lambda *args: {"answer": "candidate omits the required claim"},
+            evaluator,
+            candidate_count=1,
+            max_attempts=1,
+        )
+        result = engine.solve(
+            "Check a required valid arithmetic obligation",
+            required_formal_claims=[
+                {"kind": "arithmetic", "expression": "2 * 3 + 4 == 10"}
+            ],
+        )
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(
+            result["evaluation"]["formal_verification"]["status"],
+            "proved",
+        )
+
     def test_required_formal_claim_input_is_bounded_and_validated(self):
         engine = ReasoningEngine(
             valid_plan,
