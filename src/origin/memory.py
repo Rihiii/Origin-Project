@@ -58,7 +58,7 @@ class MemoryStore:
     def _load(self) -> None:
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError(f"could not read memory file: {self.path}") from exc
         if (not isinstance(payload, dict)
                 or payload.get("schema_version") != _SCHEMA_VERSION
