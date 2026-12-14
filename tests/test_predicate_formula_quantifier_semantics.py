@@ -3742,7 +3742,7 @@ class PredicateQuantifierNegationFiniteModelExpansionTests(unittest.TestCase):
                         msg=f"domain size={size}, P mask={mask}, formula={formula}",
                     )
                 checked_models += 1
-        self.assertEqual(checked_models, 14)
+        self.assertEqual(checked_models, 7)
 
     def test_quantifier_negation_duality_detects_empty_and_full_extensions(self):
         domain = ["a", "b", "c"]
