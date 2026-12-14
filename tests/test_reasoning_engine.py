@@ -183,14 +183,87 @@ class ReasoningEngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             engine.solve("x")
 
-    def test_rejects_invalid_evaluator_score(self):
+    def test_invalid_evaluator_score_fails_closed(self):
         engine = ReasoningEngine(
             valid_plan,
             lambda *args: {"answer": "x"},
             lambda *args: {"passed": True, "score": 2.0},
         )
-        with self.assertRaises(ValueError):
-            engine.solve("x")
+        result = engine.solve("x")
+        self.assertEqual(result["status"], "unverified")
+        self.assertFalse(result["evaluation"]["passed"])
+        self.assertEqual(
+            result["evaluation"]["failure_category"], "evaluator_contract_error"
+        )
+        self.assertEqual(result["stop_reason"], "evaluation_not_retryable")
+
+    def test_trusted_evaluator_exception_fails_closed_without_retry(self):
+        calls = []
+
+        def broken_evaluator(*args):
+            calls.append("called")
+            raise RuntimeError("secret api token must not appear in result")
+
+        result = ReasoningEngine(
+            valid_plan,
+            lambda *args: {"answer": "candidate"},
+            broken_evaluator,
+            candidate_count=3,
+            max_attempts=4,
+        ).solve("Evaluate candidate safely")
+
+        self.assertEqual(result["status"], "unverified")
+        self.assertEqual(result["attempts_used"], 1)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(
+            result["evaluation"]["failure_category"], "evaluator_unavailable"
+        )
+        self.assertEqual(result["evaluation"]["error_type"], "RuntimeError")
+        self.assertFalse(result["evaluation"]["passed"])
+        self.assertFalse(result["evaluation"]["retryable"])
+        self.assertNotIn("secret api token", repr(result))
+        self.assertEqual(
+            result["decision_trace"][0]["candidates"][0]["failure_category"],
+            "evaluator_unavailable",
+        )
+
+    def test_invalid_retryable_flag_is_a_non_retryable_contract_failure(self):
+        result = ReasoningEngine(
+            valid_plan,
+            lambda *args: {"answer": "candidate"},
+            lambda *args: {
+                "passed": True, "score": 1.0, "retryable": "yes"
+            },
+            candidate_count=2,
+            max_attempts=3,
+        ).solve("Reject malformed evaluator output")
+
+        self.assertEqual(result["status"], "unverified")
+        self.assertEqual(result["attempts_used"], 1)
+        self.assertEqual(
+            result["evaluation"]["failure_category"], "evaluator_contract_error"
+        )
+
+    def test_formal_verification_failure_has_a_distinct_category(self):
+        result = ReasoningEngine(
+            valid_plan,
+            lambda *args: {"answer": "candidate"},
+            lambda *args: {
+                "passed": False,
+                "score": 0.0,
+                "status": "formal_verification_blocked",
+                "retryable": True,
+                "formal_verification": {"status": "disproved"},
+                "issues": ["formal claim failed"],
+            },
+            candidate_count=1,
+            max_attempts=1,
+        ).solve("Classify formal verification failure")
+
+        self.assertEqual(
+            result["evaluation"]["failure_category"],
+            "formal_verification_failed",
+        )
 
     def test_enforces_bounded_configuration(self):
         with self.assertRaises(ValueError):
