@@ -79,8 +79,10 @@ def ingest_corpus(
     """Stream documents into deduplicated train/validation/test JSONL files.
 
     Deduplication stores SHA-256 digests (not document bodies). A seeded online
-    split keeps the full corpus out of RAM. Tokenizer fitting must use train.jsonl
-    only; validation/test are held out for evaluation.
+    split keeps the full corpus out of RAM. The first three accepted unique
+    documents seed train, validation, and test respectively, ensuring that a
+    minimally sized corpus has all three splits. Remaining documents use the
+    requested seeded random ratios. Tokenizer fitting must use train.jsonl only.
     """
     if not isinstance(min_characters, int) or isinstance(min_characters, bool) or min_characters < 1:
         raise ValueError("min_characters must be a positive integer")
@@ -99,6 +101,7 @@ def ingest_corpus(
     counters: Counter = Counter()
     seen: set[bytes] = set()
     rng = random.Random(seed)
+    split_order = ("train", "validation", "test")
 
     try:
         with ExitStack() as stack:
@@ -132,13 +135,21 @@ def ingest_corpus(
                             counters["duplicates"] += 1
                             continue
                         seen.add(digest)
-                        pick = rng.random()
-                        split = "train" if pick < train_ratio else (
-                            "validation" if pick < train_ratio + validation_ratio else "test"
-                        )
+
+                        accepted_index = counters["accepted_documents"]
+                        if accepted_index < len(split_order):
+                            # Seed each split once so small corpora do not silently
+                            # produce an unusable empty validation or test set.
+                            split = split_order[accepted_index]
+                        else:
+                            pick = rng.random()
+                            split = "train" if pick < train_ratio else (
+                                "validation" if pick < train_ratio + validation_ratio else "test"
+                            )
                         record = {"text": normalized, "source": source.name}
                         handles[split].write(json.dumps(record, ensure_ascii=False) + "\n")
                         counters[split] += 1
+                        counters["accepted_documents"] += 1
                         counters["characters"] += length
                 except UnicodeDecodeError:
                     counters["unreadable_files"] += 1
@@ -151,18 +162,26 @@ def ingest_corpus(
             path.unlink(missing_ok=True)
         raise
 
+    split_counts = {name: counters[name] for name in split_order}
+    missing_splits = [name for name, count in split_counts.items() if count == 0]
     report = {
         "format": "origin-corpus-report",
-        "version": 1,
+        "version": 2,
         "seed": seed,
         "ratios": {"train": train_ratio, "validation": validation_ratio,
                    "test": 1.0 - train_ratio - validation_ratio},
         "counts": dict(counters),
+        "split_coverage": {
+            "counts": split_counts,
+            "missing_splits": missing_splits,
+            "ready_for_train_validation_test": not missing_splits,
+        },
         "outputs": {name: str(path) for name, path in final_paths.items()},
         "tokenizer_guidance": "Fit the tokenizer using train.jsonl only. Never fit on validation.jsonl or test.jsonl.",
         "limitations": [
             "Heuristic filtering cannot determine factual accuracy, safety, copyright status, or semantic usefulness.",
             "Online random splitting is reproducible for the same ordered inputs and seed, but is not stratified.",
+            "The first three accepted unique documents are assigned one per split to guarantee split coverage; this slightly changes the requested ratios for small corpora.",
             "Deduplication retains one SHA-256 digest per accepted document in memory.",
         ],
     }
