@@ -10667,3 +10667,43 @@ class PredicateRelationOperationDeclarationLimitTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "4096-declaration limit"):
             _predicate_relation_operations({}, [], [{}] * 4097, {}, {})
+
+
+class PredicateUnaryAndRelationPropertyLimitTests(unittest.TestCase):
+    """Unary memberships and relation-law declarations are capped before scanning."""
+
+    def test_unary_extension_accepts_full_finite_domain(self):
+        from examples.evaluate_architect_taskbench import _predicate_interpretation
+
+        predicates, relations, arities = _predicate_interpretation(
+            {"P": ["a", "b"]}, {}, ["a", "b"], {}
+        )
+        self.assertEqual(predicates, {"P": {"a", "b"}})
+        self.assertEqual(relations, {})
+        self.assertEqual(arities, {})
+
+    def test_unary_extension_rejects_membership_list_larger_than_domain(self):
+        from examples.evaluate_architect_taskbench import _predicate_interpretation
+
+        with self.assertRaisesRegex(ValueError, "exceeds the domain size"):
+            _predicate_interpretation(
+                {"P": ["a", "a", "a"]}, {}, ["a", "b"], {}
+            )
+
+    def test_relation_property_list_rejects_more_than_supported_laws(self):
+        from examples.evaluate_architect_taskbench import _predicate_relation_properties
+
+        with self.assertRaisesRegex(ValueError, "relation properties"):
+            _predicate_relation_properties(
+                {"R": ["reflexive"] * 4},
+                {"R": set()},
+                {"R": 2},
+                ["a"],
+            )
+
+    def test_relation_property_map_has_a_declaration_count_limit(self):
+        from examples.evaluate_architect_taskbench import _predicate_relation_properties
+
+        raw = {f"R{index}": ["symmetric"] for index in range(129)}
+        with self.assertRaisesRegex(ValueError, "128-relation limit"):
+            _predicate_relation_properties(raw, {}, {}, ["a"])
