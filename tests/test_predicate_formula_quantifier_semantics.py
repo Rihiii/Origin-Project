@@ -3765,3 +3765,65 @@ class PredicateQuantifierNegationFiniteModelExpansionTests(unittest.TestCase):
                     _predicate_formula_value(exists_p, predicates, domain, {}),
                     expected_exists,
                 )
+
+
+class PredicateNestedQuantifierNegationFiniteModelTests(unittest.TestCase):
+    @staticmethod
+    def _relation(left, right):
+        return {"atom": {"predicate": "R", "args": [left, right]}}
+
+    def test_nested_quantifier_negation_duality_for_all_binary_relations(self):
+        forall_x_forall_y = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": self._relation("x", "y")}
+        }}}
+        exists_x_exists_y_not = {"exists": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "not": self._relation("x", "y")
+            }}
+        }}}
+        exists_x_forall_y = {"exists": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": self._relation("x", "y")}
+        }}}
+        forall_x_exists_y_not = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "not": self._relation("x", "y")
+            }}
+        }}}
+        dualities = [
+            {"iff": [forall_x_forall_y, {"not": exists_x_exists_y_not}]},
+            {"iff": [exists_x_forall_y, {"not": forall_x_exists_y_not}]},
+        ]
+
+        domain = ["a", "b"]
+        pairs = [(left, right) for left in domain for right in domain]
+        checked_models = 0
+        for mask in range(1 << len(pairs)):
+            extension = {
+                pairs[index] for index in range(len(pairs))
+                if mask & (1 << index)
+            }
+            for formula in dualities:
+                self.assertTrue(
+                    _predicate_formula_value(formula, {}, domain, {"R": extension}),
+                    msg=f"R extension={extension}, formula={formula}",
+                )
+            checked_models += 1
+        self.assertEqual(checked_models, 16)
+
+    def test_nested_quantifier_duality_handles_asymmetric_relation(self):
+        domain = ["a", "b"]
+        relation = {("a", "a"), ("a", "b"), ("b", "a")}
+        exists_x_forall_y = {"exists": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": self._relation("x", "y")}
+        }}}
+        forall_x_exists_y_not = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "not": self._relation("x", "y")
+            }}
+        }}}
+        self.assertFalse(
+            _predicate_formula_value(exists_x_forall_y, {}, domain, {"R": relation})
+        )
+        self.assertTrue(
+            _predicate_formula_value(forall_x_exists_y_not, {}, domain, {"R": relation})
+        )
