@@ -10585,6 +10585,32 @@ class PredicateInterpretationSizeLimitTests(unittest.TestCase):
                 name: 2 for name in relations
             })
 
+    def test_interpretation_accepts_the_relation_declaration_limit(self):
+        from examples.evaluate_architect_taskbench import _predicate_interpretation
+
+        relations = {f"R{index}": [] for index in range(128)}
+        parsed, extensions, arities = _predicate_interpretation(
+            {}, relations, ["a", "b"], {name: 2 for name in relations}
+        )
+        self.assertEqual(parsed, {})
+        self.assertEqual(len(extensions), 128)
+        self.assertEqual(len(arities), 128)
+
+    def test_interpretation_accepts_the_aggregate_tuple_limit(self):
+        from itertools import product
+        from examples.evaluate_architect_taskbench import _predicate_interpretation
+
+        domain = [f"d{index}" for index in range(8)]
+        tuples = [list(row) for row in list(product(domain, repeat=4))[:256]]
+        relations = {f"R{index}": tuples for index in range(32)}
+        arities = {name: 4 for name in relations}
+        parsed, extensions, declared = _predicate_interpretation(
+            {}, relations, domain, arities
+        )
+        self.assertEqual(parsed, {})
+        self.assertEqual(len(extensions), 32)
+        self.assertEqual(len(declared), 32)
+
     def test_interpretation_rejects_aggregate_relation_tuple_overflow(self):
         from itertools import product
         from examples.evaluate_architect_taskbench import _predicate_interpretation
