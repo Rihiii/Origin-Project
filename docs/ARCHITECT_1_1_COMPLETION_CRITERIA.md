@@ -24,6 +24,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 2. 正規化、長さ・文字品質フィルター、重複排除と除外理由の集計。
 3. 再現可能なTrain / Validation / Test分割。小規模データでも分割不足を明示し、可能な場合は各splitを確保する。
 4. 文書・会話単位の分割と、重複データ・同一会話ターンによるsplit間リーク防止。
+   - 通常コーパスでも同一出典グループが複数splitへ分散しないことを保証し、監査時にsource-group digestの交差を検出する。
 5. TokenizerをTrainデータだけで学習し、Validation / Testの内容を語彙構築へ混入させない。
 6. 会話のrole境界、assistantのみの教師ターゲット、専用EOSの整合性。
 7. Validationによる品質ゲート、候補不採用時のモデル・Optimizer状態の復元。Testは最終評価専用。
@@ -48,7 +49,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 - コーパス取り込みのSHA-256重複索引をPythonのメモリ内setから一時SQLiteデータベースへ移行し、ページキャッシュを2 MiBに制限。取り込み後は一時DBを削除し、文書件数に比例したハッシュ集合をRAMへ保持しない。
 - 3つのsplitを個別に置換する間は`.corpus_ingestion_in_progress`を保持し、レポートが保存されるまで検証を拒否。置換途中の障害後も古いレポートを誤って有効扱いせず、再実行で復旧できるテストを追加。
 - 1,200件のユニーク文書と重複120件を使うディスク索引の回帰テスト、および大規模入力の時間・Python追跡メモリを測るベンチマークCLIを追加。
-- TXT / JSONLの入力ファイルはUTF-8全体を64 KiB単位で先行検査し、末尾の不正byteによって同一ファイルの前半文書だけが部分採用されることを防ぐ。出力先は絶対パスでレポートへ保存し、作業ディレクトリ変更後も成果物検証を再現できるようにする（PR #21 CI確認待ち）。
+- TXT / JSONLの入力ファイルはUTF-8全体を64 KiB単位で先行検査し、末尾の不正byteによって同一ファイルの前半文書だけが部分採用されることを防ぐ。出力先は絶対パスでレポートへ保存し、作業ディレクトリ変更後も成果物検証を再現できる（PR #21をmainへ統合し、PR CI・統合後CIで確認済み）。
 
 ### A. パイプライン追加検証
 - 準備済みJSONLを1行ずつ読むiteratorを追加し、既存のlist readerは互換APIとして維持。
@@ -58,6 +59,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 - evaluate / evaluate_lossはサンプルを一度だけ消費し、集計値のみ保持。Validation/Testサンプル全件のメモリ展開を回避。
 - 対話SFTも準備済みJSONLを逐次読み込み、Byte-BPEのストリームfit・assistant-only target iterator・bounded shuffle mini-batch・train_streaming・Validation/Test単一パス評価に接続する。会話全件とサンプル全件をPythonメモリへ展開しない。
 - 対話SFTの品質ゲートはValidation factoryをbaseline/candidateごとに再オープンし、拒否時はモデル・Optimizer・RNG状態を復元する。コンテキスト被覆率の正確なpercentileは一時SQLiteに保存して算出。
+- 通常コーパスのTXT / JSONLも出典グループ単位でTrain / Validation / Testへ割り当て、同一グループが複数splitへ混在した場合は監査で拒否する。TXTは同一ファイル単位、JSONLはgroup_id / sourceを優先し、どちらも出典IDそのものではなくSHA-256を成果物へ保存する（PR #28 CI確認待ち）。
 - SFTのTrain / Validation / TestファイルSHA-256を学習前後で再検証し、split改変時は候補の来歴を無効として失敗させる。監査ログはsplit hashesを保持し、個別テキストhash一覧を生成しない。
 - SFT候補checkpointの公開はTrain / Validation / Testの最終SHA-256検証後に限定する。学習中のデータ改変・評価異常があればbaseline checkpointを維持し、未検証候補を保存しない。
 
