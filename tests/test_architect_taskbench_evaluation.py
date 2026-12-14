@@ -9347,3 +9347,49 @@ class ProofTraceReferenceIntegrityTests(unittest.TestCase):
         passed, reason = self._logic_fixture(steps)
         self.assertFalse(passed)
         self.assertIn("unavailable earlier steps", reason)
+
+
+class PropositionalScopeBoundaryTests(unittest.TestCase):
+    """Exercise exact scope-depth and identifier-reuse boundaries."""
+
+    def test_logic_proof_accepts_exactly_eight_nested_scopes(self):
+        steps = [
+            {"id": "premise", "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []}
+        ]
+        consequent = "p"
+        for index in range(8):
+            steps.append({
+                "id": f"assume-{index}", "formula": f"a{index}",
+                "rule": "assumption", "scope": f"scope-{index}", "from": []
+            })
+        for index in reversed(range(8)):
+            consequent = f"(not a{index}) or ({consequent})"
+            steps.append({
+                "id": f"close-{index}", "formula": consequent,
+                "rule": "implication_intro",
+                "discharge": f"assume-{index}",
+                "from": ["premise"] if index == 7 else [f"close-{index + 1}"],
+            })
+        expected = {"premises": ["p"], "conclusion": consequent}
+        passed, reason = _verify_logic_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_logic_proof_cannot_reopen_a_discharged_scope_identifier(self):
+        steps = [
+            {"id": "premise", "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "assume-first", "formula": "a", "rule": "assumption",
+             "scope": "reused", "from": []},
+            {"id": "close-first", "formula": "(not a) or p",
+             "rule": "implication_intro", "discharge": "assume-first",
+             "from": ["premise"]},
+            {"id": "assume-second", "formula": "b", "rule": "assumption",
+             "scope": "reused", "from": []},
+        ]
+        passed, reason = _verify_logic_proof(
+            {"premises": ["p"], "conclusion": "(not a) or p"},
+            {"steps": steps},
+        )
+        self.assertFalse(passed)
+        self.assertIn("invalid application of rule 'assumption'", reason)
