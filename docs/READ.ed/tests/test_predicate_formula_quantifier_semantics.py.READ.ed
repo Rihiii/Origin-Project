@@ -555,3 +555,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**. This is a deterministic reference-answer consistency check, not model accuracy or intelligence.
 - Taskbench structural audit: 21 records, 19 machine-verifiable, 2 not machine-verifiable; all 21 remain synthetic drafts requiring human review. Exact-answer reuse ratio 0.095238 passes only the exact-string reuse threshold.
 - `production_deployment_allowed=false`. This validates the corrected fixture and bounded proof-trace tests only; it does not establish unrestricted first-order logic completeness, semantic quality, or production readiness.
+
+## Existential witness freshness and reuse regression tests — CI #418
+- Added two negative proof-trace tests: (1) an existential witness name cannot be reused in a later existential-assumption scope after its first scope has been discharged; (2) a domain individual cannot be used as a fresh existential witness.
+- The tests exercise the existing `exists_assumption` verifier contract; no verifier implementation code was changed.
+- Workflow #418: https://github.com/Rihiii/Origin-Project/actions/runs/49225250711
+- Code/test head: `cbff3e25dc1cbf1f902a101f8d14ba4851ef4fad`.
+- Result: success; **332 tests passed in 21.203 seconds**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**. This is a deterministic reference-answer consistency check, not model accuracy or intelligence.
+- Taskbench structural audit: 21 records, 19 machine-verifiable, 2 not machine-verifiable; all 21 remain synthetic drafts requiring human review. Exact-answer reuse ratio 0.095238 is only a string-reuse threshold check.
+- `production_deployment_allowed=false`; `human_review_required=true`; `automatic_quality_approval=false`.
+- CI success validates these bounded regression tests and the audit tooling only; it does not establish unrestricted first-order logic completeness, semantic quality, or production readiness.
