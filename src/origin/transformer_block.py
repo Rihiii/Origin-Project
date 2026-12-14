@@ -350,7 +350,7 @@ class TransformerBlock:
             raise ValueError("max_gradient_norm must be a finite positive number or None")
         if not isinstance(apply_updates, bool):
             raise TypeError("apply_updates must be a boolean")
-        if not causal
+        if not causal:
             raise ValueError("train_sequence currently requires causal=True")
 
         cache = self._forward_with_cache(inputs, causal=True)
