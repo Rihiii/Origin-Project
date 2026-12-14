@@ -4188,6 +4188,49 @@ class EqualityQuantifierProofPipelineAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
+    def test_generalization_then_equality_rewrite_under_quantifier_composes(self):
+        expected, proof = self._fixture()
+        generalized_before_rewrite = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["a", "x"]}
+        }}}
+        proof["steps"][3] = {
+            "id": "generalize-before-rewrite",
+            "formula": generalized_before_rewrite,
+            "rule": "forall_intro", "individual": "c", "variable": "x",
+            "from": ["instantiate"],
+        }
+        proof["steps"][4] = {
+            "id": "rewrite-under-universal",
+            "formula": expected["conclusion"],
+            "rule": "equality_elim",
+            "from": ["eq", "generalize-before-rewrite"],
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_generalization_then_equality_rewrite_rejects_wrong_target(self):
+        expected, proof = self._fixture()
+        generalized_before_rewrite = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["a", "x"]}
+        }}}
+        proof["steps"][3] = {
+            "id": "generalize-before-rewrite",
+            "formula": generalized_before_rewrite,
+            "rule": "forall_intro", "individual": "c", "variable": "x",
+            "from": ["instantiate"],
+        }
+        proof["steps"][4] = {
+            "id": "rewrite-under-universal",
+            "formula": {"forall": {"var": "x", "formula": {
+                "atom": {"predicate": "R", "args": ["c", "x"]}
+            }}},
+            "rule": "equality_elim",
+            "from": ["eq", "generalize-before-rewrite"],
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
     def test_pipeline_rejects_equality_rewrite_that_keeps_old_individual(self):
         expected, proof = self._fixture()
         proof["steps"][3]["formula"] = {
