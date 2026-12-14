@@ -84,6 +84,7 @@ class _ReiterableSampleBatches:
         *,
         shuffle_buffer_size: int = 0,
         seed: int = 42,
+        epoch_offset: int = 0,
     ) -> None:
         if not callable(samples_factory):
             raise TypeError("samples_factory must be callable")
@@ -94,10 +95,16 @@ class _ReiterableSampleBatches:
             or shuffle_buffer_size < 0
         ):
             raise ValueError("shuffle_buffer_size must be a non-negative integer")
+        if not isinstance(seed, int) or isinstance(seed, bool):
+            raise ValueError("seed must be an integer")
+        if not isinstance(epoch_offset, int) or isinstance(epoch_offset, bool) or epoch_offset < 0:
+            raise ValueError("epoch_offset must be a non-negative integer")
         self.samples_factory = samples_factory
         self.batch_size = batch_size
         self.shuffle_buffer_size = shuffle_buffer_size
         self.seed = seed
+        self.epoch_offset = epoch_offset
+        self._next_epoch = 0
 
         first = iter(samples_factory())
         second = iter(samples_factory())
@@ -111,13 +118,15 @@ class _ReiterableSampleBatches:
             if callable(close):
                 close()
 
-    def _iter_samples(self) -> Iterable[Sample]:
+    def _iter_samples(self, epoch: int) -> Iterable[Sample]:
         source = iter(self.samples_factory())
         if not self.shuffle_buffer_size:
             yield from source
             return
 
-        rng = random.Random(self.seed)
+        # Each epoch gets a deterministic but distinct bounded shuffle. Using
+        # seed + absolute epoch makes a resumed run continue the same order.
+        rng = random.Random(self.seed + epoch)
         buffer: list[Sample] = []
         for sample in source:
             if len(buffer) < self.shuffle_buffer_size:
@@ -131,8 +140,10 @@ class _ReiterableSampleBatches:
         yield from buffer
 
     def __iter__(self):
+        epoch = self.epoch_offset + self._next_epoch
+        self._next_epoch += 1
         batch: list[Sample] = []
-        for sample in self._iter_samples():
+        for sample in self._iter_samples(epoch):
             batch.append(sample)
             if len(batch) >= self.batch_size:
                 yield batch
@@ -245,8 +256,21 @@ def train_prepared_dialogues(
     tokenizer.add_special_tokens([EOS_TOKEN])
 
     resume_data_fingerprint_verified = False
+    epochs_completed = 0
     if resume_from is not None:
         model, saved_tokenizer = TransformerLanguageModel.load_checkpoint(resume_from)
+        saved_seed = model.training_metadata.get("seed")
+        if saved_seed is not None and saved_seed != seed:
+            raise ValueError(
+                "resume checkpoint seed does not match the requested training seed"
+            )
+        epochs_completed = model.training_metadata.get("epochs_completed", 0)
+        if (
+            not isinstance(epochs_completed, int)
+            or isinstance(epochs_completed, bool)
+            or epochs_completed < 0
+        ):
+            raise ValueError("resume checkpoint epochs_completed metadata is invalid")
         saved_split_hashes = model.training_metadata.get("split_sha256")
         if saved_split_hashes is not None:
             if saved_split_hashes != split_hashes:
@@ -285,6 +309,7 @@ def train_prepared_dialogues(
         "split_sha256": dict(split_hashes),
         "tokenizer_fit_split": "train",
         "seed": seed,
+        "epochs_completed": epochs_completed,
         "training_config": {
             "vocab_size": vocab_size,
             "context_size": context_size,
@@ -315,6 +340,7 @@ def train_prepared_dialogues(
         batch_size,
         shuffle_buffer_size=batch_size * 8,
         seed=seed,
+        epoch_offset=epochs_completed,
     )
 
     checkpoint = Path(checkpoint_path)
@@ -394,6 +420,7 @@ def train_prepared_dialogues(
     # If training was rejected, the baseline checkpoint written before training
     # remains untouched.
     if accepted:
+        model.training_metadata["epochs_completed"] = epochs_completed + epochs
         model.save_checkpoint(checkpoint, tokenizer)
         training["checkpoint_saved"] = True
     else:
