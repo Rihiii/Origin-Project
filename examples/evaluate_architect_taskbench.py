@@ -946,6 +946,8 @@ def _verify_predicate_proof(expected, observed):
         return False, f"invalid predicate proof formula: {error}"
     if not isinstance(observed, dict) or not isinstance(observed.get("steps"), list) or not observed["steps"]:
         return False, "candidate must provide a non-empty steps array"
+    if set(observed) != {"steps"}:
+        return False, "candidate proof contains unsupported top-level fields"
     if len(observed["steps"]) > 128:
         return False, "predicate proof exceeds the 128-step limit"
 
@@ -1607,6 +1609,8 @@ def _verify_logic_proof(expected, observed):
         return False, "proof specification requires a conclusion"
     if not isinstance(observed, dict) or not isinstance(observed.get("steps"), list) or not observed["steps"]:
         return False, "candidate must provide a non-empty steps array"
+    if set(observed) != {"steps"}:
+        return False, "candidate proof contains unsupported top-level fields"
     if len(observed["steps"]) > 128:
         return False, "proof exceeds the 128-step limit"
     proof_formula_budget = [0]
