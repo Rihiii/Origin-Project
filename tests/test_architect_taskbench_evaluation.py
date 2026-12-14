@@ -9097,3 +9097,93 @@ class PredicateEqualityNegationEliminationAliasTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed, "not_elim accepted an inequality for another pair")
         self.assertIn("invalid 'not_elim' derivation", reason)
+
+class PredicateExplicitEqualityRuleTests(unittest.TestCase):
+    def test_equality_symmetry_derives_reversed_pair(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        equality = {"equals": ["a", "b"]}
+        reversed_equality = {"equals": ["b", "a"]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "premises": [equality],
+            "conclusion": reversed_equality,
+        }
+        steps = [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "sym", "formula": reversed_equality,
+             "rule": "equality_symmetry", "from": ["eq"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_equality_symmetry_rejects_unrelated_pair(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        equality = {"equals": ["a", "b"]}
+        unrelated = {"equals": ["a", "c"]}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "premises": [equality],
+            "conclusion": unrelated,
+        }
+        steps = [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "sym", "formula": unrelated,
+             "rule": "equality_symmetry", "from": ["eq"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed, "equality symmetry accepted a different pair")
+        self.assertIn("invalid 'equality_symmetry' derivation", reason)
+
+    def test_equality_transitivity_accepts_reversed_middle_orientation(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        ab = {"equals": ["a", "b"]}
+        cb = {"equals": ["c", "b"]}
+        ac = {"equals": ["a", "c"]}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "premises": [ab, cb],
+            "conclusion": ac,
+        }
+        steps = [
+            {"id": "ab", "formula": ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "cb", "formula": cb, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "ac", "formula": ac, "rule": "equality_transitivity",
+             "from": ["ab", "cb"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_equality_transitivity_rejects_disconnected_pairs(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        ab = {"equals": ["a", "b"]}
+        cd = {"equals": ["c", "d"]}
+        ad = {"equals": ["a", "d"]}
+        expected = {
+            "domain": ["a", "b", "c", "d"],
+            "predicates": {},
+            "premises": [ab, cd],
+            "conclusion": ad,
+        }
+        steps = [
+            {"id": "ab", "formula": ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "cd", "formula": cd, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "ad", "formula": ad, "rule": "equality_transitivity",
+             "from": ["ab", "cd"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed, "equality transitivity accepted disconnected pairs")
+        self.assertIn("invalid 'equality_transitivity' derivation", reason)
+
