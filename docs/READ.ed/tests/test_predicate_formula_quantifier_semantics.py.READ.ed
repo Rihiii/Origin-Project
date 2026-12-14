@@ -745,3 +745,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - These tests pin existing contract boundaries and do not claim to expand the supported logic.
 - Workflow #447 passed for commit `7cf6cde4aec827ed8f4b8368d56e5af53484a8b3`: 384 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
 - CI for the new resource-boundary tests is pending; no completion score change is claimed.
+
+
+## 2026-12-14 — 量化子と関係推論の複合監査
+- Added a positive trace combining a universally quantified premise, universal elimination, and declared relation symmetry.
+- Added a mutation test that changes the final relation orientation and must be rejected.
+- The fixture uses a fully symmetric finite relation so the semantic declaration is independently checkable over the finite domain.
+- The resource-boundary tests were verified by Workflow #448: 388 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
+- The two new cross-family tests are pending CI in the next workflow; no score change is claimed yet.
