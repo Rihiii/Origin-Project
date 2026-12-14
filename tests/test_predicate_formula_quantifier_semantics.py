@@ -6366,3 +6366,36 @@ class ExistentialWitnessNegationIntroductionCompositionTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("invalid 'not_intro' derivation", reason)
+
+
+class PredicateExplosionRuleTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(use_non_contradiction=False):
+        atom=lambda name:{"atom":{"predicate":name,"args":["a"]}}
+        p,q=atom("P"),atom("Q")
+        not_p={"not":p}
+        expected={
+            "domain":["a"],
+            "predicates":{"P":[],"Q":[]},
+            "premises":[p,not_p],
+            "conclusion":q,
+        }
+        steps=[
+            {"id":"premise-p","formula":p,"rule":"premise","premise_index":0,"from":[]},
+            {"id":"premise-not-p","formula":not_p,"rule":"premise","premise_index":1,"from":[]},
+            {"id":"derive-false","formula":{"false":True},"rule":"contradiction","from":["premise-p","premise-not-p"]},
+            {"id":"derive-q","formula":q,"rule":"false_elim",
+             "from":["premise-p" if use_non_contradiction else "derive-false"]},
+        ]
+        return expected,{"steps":steps}
+
+    def test_predicate_false_elimination_derives_arbitrary_formula(self):
+        expected,proof=self._fixture()
+        passed,reason=_verify_predicate_proof(expected,proof)
+        self.assertTrue(passed,reason)
+
+    def test_predicate_false_elimination_rejects_non_false_source(self):
+        expected,proof=self._fixture(use_non_contradiction=True)
+        passed,reason=_verify_predicate_proof(expected,proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'false_elim' derivation",reason)
