@@ -1,0 +1,5 @@
+# READ.ed — .dockerignore
+
+役割: Dockerイメージへ不要な開発環境・Git履歴・キャッシュ・ローカルチェックポイント・実行時SQLiteデータを含めないための除外設定です。
+
+注意: knowledgeやtrusted Architect task catalog等、API実行に必要なリポジトリデータは除外しません。チェックポイントは別途、非公開の永続ディスクへ配置します。
