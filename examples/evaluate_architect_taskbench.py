@@ -912,20 +912,29 @@ def _verify_predicate_proof(expected, observed):
                                 and "implies" in item and isinstance(item["implies"], list)
                                 and len(item["implies"]) == 2 for item in (first, second))):
                     first_parts, second_parts = first["implies"], second["implies"]
+                    first_is_proven = (
+                        first_branch.get("rule") == "premise"
+                        or (first_branch.get("rule") == "implication_intro"
+                            and first_assumption is not None
+                            and first_assumption.get("rule") == "assumption"
+                            and _predicate_formula_key(first_assumption["formula"]) == _predicate_formula_key(first_parts[0]))
+                    )
+                    second_is_proven = (
+                        second_branch.get("rule") == "premise"
+                        or (second_branch.get("rule") == "implication_intro"
+                            and second_assumption is not None
+                            and second_assumption.get("rule") == "assumption"
+                            and _predicate_formula_key(second_assumption["formula"]) == _predicate_formula_key(second_parts[0]))
+                    )
                     valid = (
-                        first_branch.get("rule") == "implication_intro"
-                        and second_branch.get("rule") == "implication_intro"
-                        and first_assumption is not None
-                        and second_assumption is not None
-                        and first_assumption.get("rule") == "assumption"
-                        and second_assumption.get("rule") == "assumption"
-                        and _predicate_formula_key(first_assumption["formula"]) == _predicate_formula_key(first_parts[0])
-                        and _predicate_formula_key(second_assumption["formula"]) == _predicate_formula_key(second_parts[0])
+                        first_is_proven and second_is_proven
                         and _predicate_formula_key(first_parts[0]) == _predicate_formula_key(parts[0])
                         and _predicate_formula_key(first_parts[1]) == _predicate_formula_key(parts[1])
                         and _predicate_formula_key(second_parts[0]) == _predicate_formula_key(parts[1])
                         and _predicate_formula_key(second_parts[1]) == _predicate_formula_key(parts[0])
-                        and first_branch.get("discharged_assumption") != second_branch.get("discharged_assumption")
+                        and (first_branch.get("rule") == "premise"
+                             or second_branch.get("rule") == "premise"
+                             or first_branch.get("discharged_assumption") != second_branch.get("discharged_assumption"))
                     )
         elif rule == "iff_elim" and len(refs) == 2:
             equivalence, source = sources
