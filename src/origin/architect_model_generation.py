@@ -290,7 +290,7 @@ def create_model_backed_revision_generation_pipeline(
         canonical_affected: list[str] = []
         seen_affected: set[str] = set()
         for raw_path in affected_files:
-            if "\\" in raw_path or "\\x00" in raw_path:
+            if "\\" in raw_path or "\x00" in raw_path:
                 raise ValueError("specification affected_files contains an unsafe path")
             path_parts = raw_path.split("/")
             parsed = PurePosixPath(raw_path)
