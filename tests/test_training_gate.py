@@ -137,9 +137,12 @@ class TrainingGateTests(unittest.TestCase):
         self.assertEqual(self.model._adam_state, before_optimizer)
 
     def test_streaming_gate_saves_only_accepted_candidate(self):
+        samples = list(self.samples)
+
         class ReiterableBatches:
             def __iter__(self):
-                yield from (self.samples[index:index + 2] for index in range(0, len(self.samples), 2))
+                for index in range(0, len(samples), 2):
+                    yield samples[index:index + 2]
 
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "streaming.json"
