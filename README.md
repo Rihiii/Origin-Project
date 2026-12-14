@@ -2385,8 +2385,8 @@ unknownの結果は証明として扱わず、探索を再実行して同じ停�
 | 6. 解消法による命題論理の自動証明 | 100% |
 | 7. 解消法証明書の独立検査 | 100% |
 | 8. 限定規則内の自然演繹証明の自動構築 | 100% |
-| 9. 述語論理の単一化・解消法による証明 | 未完了 |
-| 10. 証明の最適化・中断再開・原因分析の統合 | 未完了 |
+| 9. 述語論理の単一化・解消法による証明 | 実装済み・CI確認中 |
+| 10. 証明の最適化・中断再開・原因分析の統合 | 実装済み・CI確認中 |
 
 **現在の証明器v1完成度: 80%（8 / 10項目）**
 
@@ -2440,3 +2440,99 @@ print(result["proof"]["status"])  # independent checker: proved
 - retryableは真偽値として厳密に検査し、不正型は評価契約違反として拒否
 
 評価器が停止しているときにAI自身の判断へフォールバックすることはありません。候補は未検証のままであり、検証済み記憶へ保存されません。
+
+
+## Phase 57 — 一階述語論理の単一化とHorn節SLD解消法
+
+Horn節に対するbounded SLD解消法を追加しました。命題論理の真偽値だけでなく、項を持つ述語の間で変数を単一化し、複数の規則を連鎖させて問い合わせを証明できます。
+
+### 項・原子式の形式
+
+- 変数: `{"var": "x"}`
+- 定数: `{"const": "socrates"}`
+- 関数項: `{"fun": "parent", "args": [{"var": "x"}]}`
+- 原子式: `{"predicate": "Human", "terms": [{"const": "socrates"}]}`
+- Horn節: `{"head": 原子式, "body": [原子式, ...]}`
+
+### 使用例
+
+```python
+from src.origin import FirstOrderHornProver, verify_first_order_horn_certificate
+
+clauses = [
+    {"head": {"predicate": "Parent", "terms": [{"const": "alice"}, {"const": "bob"}]}, "body": []},
+    {"head": {"predicate": "Parent", "terms": [{"const": "bob"}, {"const": "carol"}]}, "body": []},
+    {
+        "head": {"predicate": "Grandparent", "terms": [{"var": "x"}, {"var": "z"}]},
+        "body": [
+            {"predicate": "Parent", "terms": [{"var": "x"}, {"var": "y"}]},
+            {"predicate": "Parent", "terms": [{"var": "y"}, {"var": "z"}]},
+        ],
+    },
+]
+query = {"predicate": "Grandparent", "terms": [{"const": "alice"}, {"var": "who"}]}
+proof = FirstOrderHornProver().prove(clauses, query)
+print(proof["status"])  # proved
+print(proof["answers"])  # who = carol
+print(verify_first_order_horn_certificate(proof))  # True
+```
+
+### 安全性・探索範囲
+
+- 変数・定数・関数項を再帰的に単一化し、無限項を生む循環代入はoccurs checkで拒否
+- 各節を使うたびに変数名を標準化して別名化し、異なる節の変数が誤って衝突しないようにする
+- 関数項の入れ子、節数、探索ステップ、探索深度、回答数に上限を設定
+- 証明が得られた場合のみ `proved`。上限到達や探索範囲内で導出できない場合は `unknown`
+- 証明書は入力・探索条件・導出経路・回答を含み、再実行照合で改ざんを検知
+- `kind: "first_order_horn"` としてTruthVerificationEngineおよびReasoning Engineの形式主張に接続
+
+これはHorn節に限定した一階述語論理のSLD解消法です。任意の一階述語論理式、否定を含む一般節集合、完全な一階論理解決手続きまで実装したものではありません。探索失敗を反証とは扱いません。
+
+
+## Phase 58 — 証明ワークフローの最適化・保存・再開・原因分析
+
+複数の形式的証明義務をまとめて処理し、途中で停止しても安全に続きから再開できるProofWorkflowを追加しました。
+
+### 主な機能
+
+- 命題論理の証明では解消法を先に試し、unknownの場合に真理値検証へフォールバック
+- 一階Horn節の証明ではSLD解消法を選択
+- 各証明義務について使用した戦略、判定、結果、失敗診断を記録
+- claim単位のバッチ処理と中断再開
+- SHA-256で封印したチェックポイントの整合性検査
+- JSON形式のチェックポイント保存・読み込み
+- 一時ファイルへの書き込み後にatomic replaceすることで、保存途中のファイル破損を抑制
+- チェックポイントと再開時の証明義務が一致しない場合は再開を拒否
+- 改ざん・不正なチェックポイントは拒否し、保存時にも検証
+- 診断分類: 成功、反例発見、資源上限、入力・構文エラー、導出未発見、未対応・不完全
+
+### 使用例
+
+```python
+from src.origin import ProofWorkflow
+
+workflow = ProofWorkflow()
+claims = [
+    {"kind": "propositional_entailment",
+     "premises": ["P", "P -> Q"], "conclusion": "Q"},
+    {"kind": "arithmetic", "expression": "6 * 7 == 42"},
+]
+
+# まず1件だけ処理
+partial = workflow.run(claims, max_claims=1)
+workflow.save_checkpoint(partial["checkpoint"], "proof-state.json")
+
+# 保存したチェックポイントから残りを再開
+checkpoint = workflow.load_checkpoint("proof-state.json")
+completed = workflow.resume(claims, checkpoint)
+print(completed["status"])  # completed
+print(completed["proof_status"])  # proved
+```
+
+### 判定上の注意
+
+- `completed` はワークフロー上の全項目を処理した意味であり、全項目が証明された意味ではありません。各結果の `status` と `diagnosis` を必ず確認してください。
+- `unknown` は反証ではなく、探索範囲・構文・資源制限などにより結論できなかった状態です。
+- チェックポイントのハッシュは改ざん検知用であり、暗号学的な署名や外部保存先の真正性を保証しません。
+- 保存・再開は証明義務と処理済み結果を継続する機能です。プロセス内部の再帰スタックそのものを保存する機能ではありません。
+- このワークフローは証明戦略の選択と運用を最適化しますが、未対応の論理体系を証明可能にするものではありません。
