@@ -19,7 +19,9 @@ from src.origin.data_pipeline import (
     split_document_corpus,
 )
 from src.origin.prepared_corpus import (
-    audit_prepared_corpus_splits, iter_cleaned_unique_documents,
+    audit_prepared_corpus_splits,
+    iter_cleaned_unique_documents,
+    verify_prepared_corpus_artifacts,
 )
 from src.origin.tokenizer import EOS_TOKEN
 from src.origin.transformer_language_model import TransformerLanguageModel
@@ -219,6 +221,42 @@ def main() -> None:
         model_dimension=args.model_dimension, num_heads=2,
         learning_rate=args.learning_rate, seed=args.seed, num_layers=args.layers,
     )
+    expected_artifacts = None
+    if data_source == "prepared_jsonl":
+        verification = (audit or {}).get("artifact_verification", {})
+        expected_artifacts = verification.get("artifacts")
+        model.training_metadata = {
+            **model.training_metadata,
+            "data_source": "prepared_corpus_jsonl",
+            "seed": args.seed,
+            "split_sha256": (
+                {
+                    name: expected_artifacts[name]["sha256"]
+                    for name in ("train", "validation", "test")
+                }
+                if isinstance(expected_artifacts, dict) else None
+            ),
+            "split_artifacts": expected_artifacts,
+            "legacy_without_manifest": bool(
+                verification.get("legacy_without_manifest", False)
+            ),
+            "training_config": {
+                "epochs": args.epochs,
+                "batch_size": args.batch_size,
+                "learning_rate": args.learning_rate,
+                "optimizer": "adam",
+                "seed": args.seed,
+                "streaming": True,
+            },
+        }
+
+    def verify_training_snapshot() -> None:
+        if data_source == "prepared_jsonl":
+            verify_prepared_corpus_artifacts(
+                args.split_dir,
+                expected_artifacts=expected_artifacts,
+            )
+
     checkpoint_path = Path(args.checkpoint)
     report_path = Path(args.report)
     best_validation_loss = math.inf
@@ -241,6 +279,7 @@ def main() -> None:
         if improved:
             best_validation_loss = float(validation["loss"])
             best_epoch = epoch
+            verify_training_snapshot()
             checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
             model.save_checkpoint(checkpoint_path, tokenizer)
         row = {
@@ -257,6 +296,7 @@ def main() -> None:
 
     if best_epoch == 0 or not checkpoint_path.is_file():
         raise RuntimeError("training did not produce a valid best checkpoint")
+    verify_training_snapshot()
     best_model, restored_tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint_path)
     if restored_tokenizer.to_dict() != tokenizer.to_dict():
         raise RuntimeError("checkpoint tokenizer round-trip validation failed")
@@ -264,9 +304,13 @@ def main() -> None:
         raise RuntimeError("checkpoint model/tokenizer vocabulary mismatch")
     # Test is evaluated once, after selecting the best validation checkpoint.
     test_metrics = best_model.evaluate(test_factory())
+    verify_training_snapshot()
     report = {
         "format": "origin-training-report", "version": 1,
         "data_source": data_source, "split_counts": split_counts,
+        "artifact_verification": (
+            audit.get("artifact_verification") if audit is not None else None
+        ),
         "corpus_audit_ready_for_training_review": audit["ready_for_training_review"] if audit is not None else None,
         "config": {
             "epochs_requested": args.epochs, "best_epoch": best_epoch,
