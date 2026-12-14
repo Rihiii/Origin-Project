@@ -115,7 +115,7 @@ class TrainingGateTests(unittest.TestCase):
 
         def validation_factory():
             validation_open_count.append("opened")
-            yield from samples
+            return iter(samples)
 
         before_parameters = copy.deepcopy(self.model._trainable_parameter_groups())
         before_rng = self.model._rng.getstate()
