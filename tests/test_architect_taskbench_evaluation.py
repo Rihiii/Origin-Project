@@ -540,6 +540,10 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             {"id": "sub", "formula": conclusion, "rule": "equality_elim", "from": ["eq", "like"]},
         ]}
         self.assertTrue(_verify_predicate_proof(expected, proof)[0])
+        reversed_proof = {"steps": [dict(step) for step in proof["steps"]]}
+        reversed_proof["steps"][-1]["from"] = ["like", "eq"]
+        passed, reason = _verify_predicate_proof(expected, reversed_proof)
+        self.assertTrue(passed, f"reversed equality/source references: {reason}")
         reflexive = {
             "domain": ["A"], "predicates": {}, "relations": {},
             "premises": [{"equals": ["A", "A"]}], "conclusion": {"equals": ["A", "A"]},
