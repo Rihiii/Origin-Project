@@ -399,13 +399,18 @@ def _predicate_entails(spec):
     if not isinstance(conclusion, dict):
         raise ValueError("predicate_entailment requires a formula conclusion")
     # Validate every premise and the conclusion before applying vacuous-truth
-    # semantics. A false early premise must not hide malformed later input.
+    # semantics. Share a bounded work budget across the entire entailment input.
+    evaluation_budget = [0]
     premise_values = [
-        _predicate_formula_value(item, predicates, domain, {}, relations, relation_arities)
+        _predicate_formula_value(
+            item, predicates, domain, {}, relations, relation_arities,
+            _budget=evaluation_budget, _budget_limit=100000
+        )
         for item in premises
     ]
     conclusion_value = _predicate_formula_value(
-        conclusion, predicates, domain, {}, relations, relation_arities
+        conclusion, predicates, domain, {}, relations, relation_arities,
+        _budget=evaluation_budget, _budget_limit=100000
     )
     return not all(premise_values) or conclusion_value
 
