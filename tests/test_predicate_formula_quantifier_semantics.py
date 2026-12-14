@@ -4936,7 +4936,7 @@ class PredicateEqualityQuantifierRelationPipelineAuditTests(unittest.TestCase):
 
     def test_pipeline_rejects_wrong_equality_replacement_target(self):
         spec, steps = self._fixture()
-        steps[3]["formula"] = {"atom": {"predicate": "R", "args": ["a", "c"]}}
+        steps[3]["formula"] = {"atom": {"predicate": "R", "args": ["c", "a"]}}
         passed, reason = _verify_predicate_proof(spec, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("equality_elim", reason)
