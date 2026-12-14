@@ -5182,7 +5182,7 @@ class PredicateRelationCrossRuleCompositionAuditTests(unittest.TestCase):
             {"id": "r_bc", "formula": bc, "rule": "premise",
              "premise_index": 1, "from": []},
             {"id": "r_ac", "formula": ac, "rule": "relation_transitivity",
-             "relation": "R", "from": ["r_bc", "r_ab"]},
+             "relation": "R", "from": ["r_bc", "s_ab"]},
             {"id": "r_ca", "formula": ca, "rule": "relation_symmetry",
              "relation": "R", "from": ["r_ac"]},
         ]
