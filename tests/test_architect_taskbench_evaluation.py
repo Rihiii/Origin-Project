@@ -1439,8 +1439,11 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             {"id": "ac", "formula": atom("a", "c"), "rule": "relation_transitivity",
              "relation": "R", "from": ["ab", "bc"]},
         ]}
+        reversed_premise_order = json.loads(json.dumps(valid))
+        reversed_premise_order["steps"][-1]["from"] = ["bc", "ab"]
         cases = [
             ("relation-laws-valid", expected, valid, 1),
+            ("relation-laws-reversed-premises", expected, reversed_premise_order, 1),
             ("relation-laws-undeclared", {**expected, "relation_properties": {}}, valid, 0),
             ("relation-laws-invalid-extension",
              {**expected, "relations": {"R": [["a", "b"], ["b", "c"]]}}, valid, 0),
