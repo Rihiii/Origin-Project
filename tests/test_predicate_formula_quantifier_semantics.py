@@ -7004,3 +7004,46 @@ class GeneralizationInputShapeTests(unittest.TestCase):
             with self.subTest(formula=formula):
                 with self.assertRaises(ValueError):
                     _predicate_generalize(formula, "a", "x")
+
+
+class QuantifierSubstitutionInputShapeTests(unittest.TestCase):
+    """Universal instantiation and existential instantiation reject malformed trees."""
+
+    def test_substitution_rejects_atom_extra_fields_and_invalid_terms(self):
+        malformed = [
+            {"atom": {"predicate": "R", "args": ["x"], "extra": True}},
+            {"atom": {"predicate": "R", "args": ["x", 2]}},
+            {"atom": {"predicate": "not-valid!", "args": ["x"]}},
+        ]
+        for formula in malformed:
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_substitute(formula, "x", "a")
+
+    def test_substitution_rejects_empty_boolean_connectives(self):
+        for operator in ("and", "or"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_substitute({operator: []}, "x", "a")
+
+    def test_substitution_rejects_invalid_false_payload(self):
+        with self.assertRaises(ValueError):
+            _predicate_substitute({"false": False}, "x", "a")
+
+    def test_substitution_rejects_quantifier_extra_fields_and_bad_variable(self):
+        atom = {"atom": {"predicate": "R", "args": ["x"]}}
+        malformed = [
+            {"forall": {"var": "y", "formula": atom, "extra": True}},
+            {"exists": {"var": "not-valid!", "formula": atom}},
+        ]
+        for formula in malformed:
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_substitute(formula, "x", "a")
+
+    def test_substitution_rejects_non_binary_iff_and_implies(self):
+        atom = {"atom": {"predicate": "R", "args": ["x"]}}
+        for operator in ("iff", "implies"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_substitute({operator: [atom]}, "x", "a")
