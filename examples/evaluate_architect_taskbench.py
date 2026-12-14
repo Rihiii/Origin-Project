@@ -869,7 +869,9 @@ def _verify_predicate_proof(expected, observed):
         closes_scope = None
         opens_scope = None
 
-        if rule == "premise":
+        if rule in {"reiteration", "copy"} and len(refs) == 1:
+            valid = _predicate_formula_key(formula) == _predicate_formula_key(sources[0])
+        elif rule == "premise":
             index = step.get("premise_index")
             valid = (not refs and isinstance(index, int) and not isinstance(index, bool)
                      and 0 <= index < len(expected["premises"])
@@ -1493,7 +1495,9 @@ def _verify_logic_proof(expected, observed):
         sources = [known[item]["formula"] for item in refs]
         valid = False
 
-        if rule == "premise":
+        if rule in {"reiteration", "copy"} and len(refs) == 1:
+            valid = _logic_canonical(formula) == _logic_canonical(sources[0])
+        elif rule == "premise":
             index = step.get("premise_index")
             valid = (not refs and isinstance(index, int) and not isinstance(index, bool)
                      and 0 <= index < len(premises)
