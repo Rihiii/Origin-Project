@@ -330,7 +330,9 @@ def train_prepared_dialogues(
             learning_rate=learning_rate,
             optimizer="adam",
             max_gradient_norm=1.0,
-            checkpoint_path=checkpoint,
+            # Candidate publication is deferred until the final split hashes
+            # have been rechecked after training, validation, test and diagnostics.
+            checkpoint_path=None,
             tokenizer=tokenizer,
             audit_metadata={
                 "split_sha256": split_hashes,
@@ -357,8 +359,7 @@ def train_prepared_dialogues(
             "training_losses": training_losses,
             "checkpoint_saved": False,
         }
-        model.save_checkpoint(checkpoint, tokenizer)
-        training["checkpoint_saved"] = True
+        training["checkpoint_saved"] = False
         accepted = True
 
     test_metrics = model.evaluate(test_factory())
@@ -387,6 +388,15 @@ def train_prepared_dialogues(
         raise RuntimeError(
             "dialogue split files changed during training; candidate provenance is invalid"
         )
+
+    # Publish only after every split remains byte-identical to the audited input.
+    # If training was rejected, the baseline checkpoint written before training
+    # remains untouched.
+    if accepted:
+        model.save_checkpoint(checkpoint, tokenizer)
+        training["checkpoint_saved"] = True
+    else:
+        training["checkpoint_saved"] = False
 
     report = {
         "format": "origin-dialogue-sft-report",
