@@ -58,7 +58,7 @@ class MemoryStore:
     def _load(self) -> None:
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ValueError(f"could not read memory file: {self.path}") from exc
         if (not isinstance(payload, dict)
                 or payload.get("schema_version") != _SCHEMA_VERSION
@@ -174,6 +174,23 @@ class MemoryStore:
                 "metadata must contain finite JSON-serializable values"
             ) from exc
 
+        previous_memories = copy.deepcopy(self._memories)
+        try:
+            return self._add_validated(
+                content, category, clean_tags, importance, metadata
+            )
+        except Exception:
+            self._memories = previous_memories
+            raise
+
+    def _add_validated(
+        self,
+        content: str,
+        category: str,
+        clean_tags: list[str],
+        importance: int,
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
         existing = next((
             item for item in self._memories
             if item["content"].casefold() == content.casefold()
@@ -270,11 +287,18 @@ class MemoryStore:
         """Delete one memory by ID and persist the change."""
         if not isinstance(memory_id, str):
             raise TypeError("memory_id must be a string")
-        original_count = len(self._memories)
-        self._memories = [item for item in self._memories if item["id"] != memory_id]
-        deleted = len(self._memories) != original_count
+        previous_memories = self._memories
+        updated_memories = [
+            item for item in previous_memories if item["id"] != memory_id
+        ]
+        deleted = len(updated_memories) != len(previous_memories)
         if deleted:
-            self._save()
+            self._memories = updated_memories
+            try:
+                self._save()
+            except Exception:
+                self._memories = previous_memories
+                raise
         return deleted
 
     def list_memories(self, *, category: str | None = None) -> list[dict[str, Any]]:
