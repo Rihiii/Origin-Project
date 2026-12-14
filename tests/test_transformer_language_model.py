@@ -179,6 +179,100 @@ class TransformerLanguageModelTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 model.generate(self.samples[0][0], length=0, **kwargs)
 
+    def test_checkpoint_v6_restores_training_history_and_integrity_metadata(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=0.01, seed=419,
+        )
+        history = model.fit(
+            self.samples[:8],
+            self.samples[8:],
+            epochs=3,
+            batch_size=2,
+            optimizer="adam",
+            plateau_patience=None,
+            early_stopping_patience=None,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin_v6.json"
+            model.save_checkpoint(checkpoint, self.tokenizer)
+            payload = json.loads(checkpoint.read_text(encoding="utf-8"))
+            restored, restored_tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint)
+
+        self.assertEqual(payload["version"], 6)
+        self.assertEqual(payload["integrity"]["algorithm"], "sha256")
+        self.assertEqual(restored.training_history, history)
+        self.assertEqual(restored._adam_state, model._adam_state)
+        self.assertEqual(restored_tokenizer.vocabulary, self.tokenizer.vocabulary)
+
+    def test_checkpoint_checksum_rejects_modified_parameters(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, seed=421,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin_tampered.json"
+            model.save_checkpoint(checkpoint, self.tokenizer)
+            payload = json.loads(checkpoint.read_text(encoding="utf-8"))
+            payload["parameters"]["output_biases"][0] += 0.25
+            checkpoint.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "integrity verification failed"):
+                TransformerLanguageModel.load_checkpoint(checkpoint)
+
+    def test_checkpoint_rejects_non_finite_parameter_even_with_recomputed_digest(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, seed=423,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin_non_finite.json"
+            model.save_checkpoint(checkpoint, self.tokenizer)
+            payload = json.loads(checkpoint.read_text(encoding="utf-8"))
+            payload["parameters"]["output_biases"][0] = "nan"
+            unsigned = dict(payload)
+            unsigned.pop("integrity")
+            payload["integrity"]["digest"] = model._checkpoint_digest(unsigned)
+            checkpoint.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "numeric value"):
+                TransformerLanguageModel.load_checkpoint(checkpoint)
+
+    def test_atomic_checkpoint_write_preserves_previous_file_on_replace_failure(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, seed=425,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin.json"
+            checkpoint.write_text("previous valid checkpoint", encoding="utf-8")
+            with patch(
+                "src.origin.transformer_language_model.os.replace",
+                side_effect=OSError("simulated atomic replacement failure"),
+            ):
+                with self.assertRaisesRegex(OSError, "simulated atomic replacement failure"):
+                    model.save_checkpoint(checkpoint, self.tokenizer)
+
+            self.assertEqual(
+                checkpoint.read_text(encoding="utf-8"),
+                "previous valid checkpoint",
+            )
+            self.assertEqual(list(Path(directory).glob(".origin.json.*.tmp")), [])
+
     def test_checkpoint_rejects_unknown_format(self) -> None:
         import tempfile
         from pathlib import Path
