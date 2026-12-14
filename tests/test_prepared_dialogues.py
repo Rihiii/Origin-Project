@@ -295,7 +295,7 @@ class PreparedDialogueTests(unittest.TestCase):
         self.assertEqual(sorted(sample[1] for batch in first for sample in batch),
                          sorted(sample[1] for sample in samples))
         self.assertLessEqual(max(map(len, first)), 4)
-        self.assertGreaterEqual(len(factory_calls), 4)
+        self.assertEqual(len(factory_calls), 2)
 
     def test_dialogue_batch_stream_rejects_reused_one_shot_generator(self):
         samples = [([1, 2, 3], 4)]
