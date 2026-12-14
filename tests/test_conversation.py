@@ -159,6 +159,16 @@ class ConversationSessionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected user"):
             ConversationSession(self.model, self.tokenizer, self.history_path)
 
+    def test_loaded_history_rejects_a_trailing_user_turn(self):
+        self.history_path.parent.mkdir(parents=True, exist_ok=True)
+        self.history_path.write_text(
+            '{"schema_version":1,"turns":['
+            '{"role":"user","content":"未回答の質問","created_at":"t1"}]}',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "complete user/assistant pairs"):
+            ConversationSession(self.model, self.tokenizer, self.history_path)
+
     def test_optional_memory_retrieval_is_included(self):
         store = MemoryStore(Path(self.temp.name) / "memory.json")
         store.add("ORIGINはWindowsで開発する", category="project", tags=["Windows"])
