@@ -9447,3 +9447,79 @@ class PropositionalScopeBoundaryTests(unittest.TestCase):
         )
         self.assertFalse(passed)
         self.assertIn("invalid application of rule 'assumption'", reason)
+
+class PropositionalBiconditionalRuleTests(unittest.TestCase):
+    """Check explicit biconditional introduction and elimination."""
+
+    def test_iff_introduction_requires_both_implication_directions(self):
+        forward = "(not p) or q"
+        backward = "(not q) or p"
+        conclusion = f"({forward}) and ({backward})"
+        steps = [
+            {"id": "forward", "formula": forward, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "backward", "formula": backward, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "equivalence", "formula": conclusion, "rule": "iff_intro",
+             "from": ["forward", "backward"]},
+        ]
+        passed, reason = _verify_logic_proof(
+            {"premises": [forward, backward], "conclusion": conclusion},
+            {"steps": steps},
+        )
+        self.assertTrue(passed, reason)
+
+    def test_iff_introduction_rejects_duplicate_direction(self):
+        forward = "(not p) or q"
+        conclusion = f"({forward}) and ({forward})"
+        steps = [
+            {"id": "one", "formula": forward, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "two", "formula": forward, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "equivalence", "formula": conclusion, "rule": "iff_intro",
+             "from": ["one", "two"]},
+        ]
+        passed, reason = _verify_logic_proof(
+            {"premises": [forward, forward], "conclusion": conclusion},
+            {"steps": steps},
+        )
+        self.assertFalse(passed)
+        self.assertIn("iff_intro", reason)
+
+    def test_iff_elimination_derives_consequent_from_either_direction(self):
+        forward = "(not p) or q"
+        backward = "(not q) or p"
+        equivalence = f"({forward}) and ({backward})"
+        steps = [
+            {"id": "equivalence", "formula": equivalence, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": "p", "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "result", "formula": "q", "rule": "iff_elim",
+             "from": ["equivalence", "source"]},
+        ]
+        passed, reason = _verify_logic_proof(
+            {"premises": [equivalence, "p"], "conclusion": "q"},
+            {"steps": steps},
+        )
+        self.assertTrue(passed, reason)
+
+    def test_iff_elimination_rejects_unrelated_source(self):
+        forward = "(not p) or q"
+        backward = "(not q) or p"
+        equivalence = f"({forward}) and ({backward})"
+        steps = [
+            {"id": "equivalence", "formula": equivalence, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": "r", "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "result", "formula": "q", "rule": "iff_elim",
+             "from": ["equivalence", "source"]},
+        ]
+        passed, reason = _verify_logic_proof(
+            {"premises": [equivalence, "r"], "conclusion": "q"},
+            {"steps": steps},
+        )
+        self.assertFalse(passed)
+        self.assertIn("iff_elim", reason)
