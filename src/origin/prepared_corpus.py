@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .corpus_audit import audit_corpus_splits
-from .corpus_ingestion import verify_corpus_artifacts
+from .corpus_ingestion import _file_integrity, verify_corpus_artifacts
 from .data_pipeline import normalize_text_document
 
 
@@ -104,14 +104,23 @@ def verify_prepared_corpus_artifacts(
 
     report_path = root / "corpus_report.json"
     if not report_path.is_file():
-        if expected_artifacts is not None:
-            raise ValueError("prepared corpus report disappeared during verification")
+        try:
+            legacy_artifacts = {
+                name: _file_integrity(root / f"{name}.jsonl")
+                for name in ("train", "validation", "test")
+            }
+        except OSError as error:
+            raise ValueError(
+                f"legacy prepared corpus is missing a split file: {error}"
+            ) from error
+        if expected_artifacts is not None and legacy_artifacts != expected_artifacts:
+            raise ValueError("legacy prepared corpus files changed during verification")
         return {
             "valid": None,
             "legacy_without_manifest": True,
-            "checked": [],
+            "checked": ["train", "validation", "test"],
             "mismatches": [],
-            "artifacts": None,
+            "artifacts": legacy_artifacts,
             "report_path": None,
         }
 
