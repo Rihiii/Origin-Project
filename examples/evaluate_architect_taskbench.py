@@ -176,6 +176,8 @@ def _predicate_interpretation(raw_predicates, raw_relations, domain, raw_relatio
         raw_relation_arities = {}
     if not isinstance(raw_relation_arities, dict):
         raise ValueError("relation_arities must be an object")
+    if len(raw_relation_arities) > 128:
+        raise ValueError("relation_arities exceeds the 128-relation limit")
     arities = {}
     for name, arity in raw_relation_arities.items():
         if (not isinstance(name, str) or name not in relations
@@ -231,6 +233,8 @@ def _predicate_relation_operations(raw_inverses, raw_compositions, raw_inclusion
         raw_inverses = {}
     if not isinstance(raw_inverses, dict):
         raise ValueError("relation_inverses must be an object mapping inverse names to source names")
+    if len(raw_inverses) > 128:
+        raise ValueError("relation_inverses exceeds the 128-declaration limit")
     inverses = {}
     for inverse, source in raw_inverses.items():
         if (not isinstance(inverse, str) or not isinstance(source, str)
@@ -250,6 +254,7 @@ def _predicate_relation_operations(raw_inverses, raw_compositions, raw_inclusion
         raise ValueError("relation_compositions exceeds the 4096-declaration limit")
     compositions = []
     seen_compositions = set()
+    composition_work = 0
     for item in raw_compositions:
         if (not isinstance(item, dict) or set(item) != {"result", "left", "right"}
                 or any(not isinstance(item.get(key), str) for key in ("result", "left", "right"))):
@@ -263,6 +268,9 @@ def _predicate_relation_operations(raw_inverses, raw_compositions, raw_inclusion
         if key in seen_compositions:
             raise ValueError("duplicate relation composition declaration")
         seen_compositions.add(key)
+        composition_work += len(relations[left]) * len(relations[right])
+        if composition_work > 1_000_000:
+            raise ValueError("relation composition checks exceed the 1000000-pair work budget")
         expected = {
             (a, c)
             for a, b in relations[left]
@@ -281,6 +289,7 @@ def _predicate_relation_operations(raw_inverses, raw_compositions, raw_inclusion
         raise ValueError("relation_inclusions exceeds the 4096-declaration limit")
     inclusions = []
     seen_inclusions = set()
+    inclusion_work = 0
     for item in raw_inclusions:
         if (not isinstance(item, dict) or set(item) != {"subrelation", "superrelation"}
                 or any(not isinstance(item.get(key), str) for key in ("subrelation", "superrelation"))):
@@ -294,6 +303,9 @@ def _predicate_relation_operations(raw_inverses, raw_compositions, raw_inclusion
         if key in seen_inclusions:
             raise ValueError("duplicate relation inclusion declaration")
         seen_inclusions.add(key)
+        inclusion_work += len(relations[sub])
+        if inclusion_work > 1_000_000:
+            raise ValueError("relation inclusion checks exceed the 1000000-member work budget")
         if not relations[sub].issubset(relations[super_relation]):
             raise ValueError("declared subrelation is not contained in its superrelation")
         inclusions.append(key)
