@@ -7183,3 +7183,110 @@ class PredicateProofRuleCoverageGapTests(unittest.TestCase):
         ]}
         passed, _ = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class PredicateRelationRulePermutationAuditTests(unittest.TestCase):
+    """Exercise relation-rule orientation and reference-order permutations."""
+
+    @staticmethod
+    def _atom(relation, left, right):
+        return {"atom": {"predicate": relation, "args": [left, right]}}
+
+    def test_transitivity_accepts_reverse_reference_order(self):
+        ab = self._atom("R", "a", "b")
+        bc = self._atom("R", "b", "c")
+        ac = self._atom("R", "a", "c")
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": {"R": [["a", "b"], ["b", "c"], ["a", "c"]]},
+            "relation_arities": {"R": 2},
+            "relation_properties": {"R": ["transitive"]},
+            "premises": [ab, bc], "conclusion": ac,
+        }
+        proof = {"steps": [
+            {"id": "ab", "formula": ab, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "bc", "formula": bc, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "ac", "formula": ac, "rule": "relation_transitivity",
+             "relation": "R", "from": ["bc", "ab"]},
+        ]}
+        passed, reason = _verify_predicate_proof(spec, proof)
+        self.assertTrue(passed, reason)
+
+    def test_composition_accepts_swapped_reference_order_for_distinct_relations(self):
+        ab = self._atom("L", "a", "b")
+        bc = self._atom("R", "b", "c")
+        ac = self._atom("C", "a", "c")
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": {"L": [["a", "b"]], "R": [["b", "c"]], "C": [["a", "c"]]},
+            "relation_arities": {"L": 2, "R": 2, "C": 2},
+            "relation_compositions": [{"result": "C", "left": "L", "right": "R"}],
+            "premises": [ab, bc], "conclusion": ac,
+        }
+        proof = {"steps": [
+            {"id": "ab", "formula": ab, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "bc", "formula": bc, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "ac", "formula": ac, "rule": "relation_composition",
+             "relation": "C", "left_relation": "L", "right_relation": "R",
+             "from": ["bc", "ab"]},
+        ]}
+        passed, reason = _verify_predicate_proof(spec, proof)
+        self.assertTrue(passed, reason)
+
+    def test_composition_accepts_same_relation_in_both_roles(self):
+        ab = self._atom("R", "a", "b")
+        bc = self._atom("R", "b", "c")
+        ac = self._atom("C", "a", "c")
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": {"R": [["a", "b"], ["b", "c"]], "C": [["a", "c"]]},
+            "relation_arities": {"R": 2, "C": 2},
+            "relation_compositions": [{"result": "C", "left": "R", "right": "R"}],
+            "premises": [ab, bc], "conclusion": ac,
+        }
+        proof = {"steps": [
+            {"id": "ab", "formula": ab, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "bc", "formula": bc, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "ac", "formula": ac, "rule": "relation_composition",
+             "relation": "C", "left_relation": "R", "right_relation": "R",
+             "from": ["bc", "ab"]},
+        ]}
+        passed, reason = _verify_predicate_proof(spec, proof)
+        self.assertTrue(passed, reason)
+
+    def test_inverse_rule_rejects_a_candidate_with_wrong_tuple_order(self):
+        ab = self._atom("R", "a", "b")
+        wrong = self._atom("R_inv", "a", "b")
+        spec = {
+            "domain": ["a", "b"], "predicates": {},
+            "relations": {"R": [["a", "b"]], "R_inv": [["b", "a"]]},
+            "relation_arities": {"R": 2, "R_inv": 2},
+            "relation_inverses": {"R_inv": "R"},
+            "premises": [ab], "conclusion": wrong,
+        }
+        proof = {"steps": [
+            {"id": "ab", "formula": ab, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "wrong", "formula": wrong, "rule": "relation_inverse",
+             "relation": "R", "inverse": "R_inv", "from": ["ab"]},
+        ]}
+        passed, _ = _verify_predicate_proof(spec, proof)
+        self.assertFalse(passed)
+
+    def test_reflexivity_rule_rejects_non_diagonal_pair(self):
+        aa = self._atom("R", "a", "a")
+        ab = self._atom("R", "a", "b")
+        spec = {
+            "domain": ["a", "b"], "predicates": {},
+            "relations": {"R": [["a", "a"], ["b", "b"], ["a", "b"]]},
+            "relation_arities": {"R": 2},
+            "relation_properties": {"R": ["reflexive"]},
+            "premises": [{"equals": ["a", "a"]}], "conclusion": ab,
+        }
+        proof = {"steps": [
+            {"id": "p", "formula": {"equals": ["a", "a"]},
+             "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "bad", "formula": ab, "rule": "relation_reflexivity",
+             "relation": "R", "individual": "a", "from": []},
+        ]}
+        passed, _ = _verify_predicate_proof(spec, proof)
+        self.assertFalse(passed)
