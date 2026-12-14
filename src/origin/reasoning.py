@@ -49,6 +49,14 @@ def _validate_plan(plan: Any) -> dict[str, Any]:
     }
 
 
+def _validate_formal_claims(claims: Any, name: str) -> list[dict[str, Any]]:
+    if not isinstance(claims, list) or len(claims) > 16:
+        raise ValueError(f"{name} must be a list of at most 16 claims")
+    if any(not isinstance(item, Mapping) for item in claims):
+        raise TypeError(f"every {name} item must be a mapping")
+    return [dict(item) for item in claims]
+
+
 def _validate_candidate(candidate: Any, attempt: int, index: int) -> dict[str, Any]:
     if not isinstance(candidate, Mapping):
         raise TypeError("solver must return a mapping")
@@ -64,11 +72,9 @@ def _validate_candidate(candidate: Any, attempt: int, index: int) -> dict[str, A
     }
     formal_claims = candidate.get("formal_claims")
     if formal_claims is not None:
-        if not isinstance(formal_claims, list) or len(formal_claims) > 16:
-            raise ValueError("candidate.formal_claims must be a list of at most 16 claims")
-        if any(not isinstance(item, Mapping) for item in formal_claims):
-            raise TypeError("every candidate.formal_claims item must be a mapping")
-        result["formal_claims"] = [dict(item) for item in formal_claims]
+        result["formal_claims"] = _validate_formal_claims(
+            formal_claims, "candidate.formal_claims"
+        )
     return result
 
 
@@ -182,13 +188,18 @@ class ReasoningEngine:
         problem: str,
         *,
         context: Mapping[str, Any] | None = None,
+        required_formal_claims: list[Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Solve one task and return the selected answer plus an audit trace."""
+        """Solve one task; caller-required formal claims are attached to every candidate."""
         problem = _non_empty_text(problem, "problem")
         if context is None:
             context = {}
         if not isinstance(context, Mapping):
             raise TypeError("context must be a mapping")
+        required_claims = (
+            _validate_formal_claims(required_formal_claims, "required_formal_claims")
+            if required_formal_claims is not None else []
+        )
 
         planning_context = dict(context)
         retrieved_memories = (
@@ -219,6 +230,13 @@ class ReasoningEngine:
                     problem, dict(plan), index, attempt, feedback
                 )
                 candidate = _validate_candidate(raw_candidate, attempt, index)
+                if required_claims:
+                    optional_claims = candidate.get("formal_claims", [])
+                    optional_budget = max(0, 16 - len(required_claims))
+                    candidate["formal_claims"] = [
+                        *optional_claims[:optional_budget],
+                        *required_claims,
+                    ]
                 review: dict[str, Any] = {
                     "strengths": [], "concerns": [], "assumptions": [],
                     "suggested_checks": [], "status": "not_configured",
