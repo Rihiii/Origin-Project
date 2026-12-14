@@ -779,27 +779,32 @@ def _verify_predicate_proof(expected, observed):
                     if valid:
                         opens_scope = (scope_id, witness, refs[0], formula)
         elif rule == "exists_elim" and len(refs) == 2:
-            existential_ref, branch_ref = refs
             scope_id = step.get("discharge")
             scope_id_active = active_scopes[-1] if active_scopes else None
             assumption = scope_assumptions.get(scope_id) if isinstance(scope_id, str) else None
-            branch = known[branch_ref]
             if (scope_id_active is not None and scope_id == scope_id_active
-                    and assumption is not None and assumption["existential_ref"] == existential_ref
-                    and assumption["step_id"] in known
-                    and _predicate_formula_key(sources[0]) == _predicate_formula_key(known[existential_ref]["formula"])
-                    and _predicate_formula_key(sources[1]) == _predicate_formula_key(formula)
-                    and branch["scope_path"] == tuple(active_scopes)
-                    and not witness_occurs_in(formula, assumption["witness"])
-                    and not any(witness_occurs_in(premise, assumption["witness"]) for premise in expected["premises"])
-                    and not any(
-                        witness_occurs_in(scope_assumptions[outer_scope]["formula"], assumption["witness"])
-                        for outer_scope in active_scopes[:-1]
-                        if outer_scope in scope_assumptions
-                    )):
-
-                closes_scope = scope_id
-                valid = True
+                    and assumption is not None and assumption["step_id"] in known):
+                # The existential premise and the witness branch may be cited
+                # in either order; their roles are established by scope metadata.
+                for existential_ref, branch_ref in (refs, refs[::-1]):
+                    branch = known[branch_ref]
+                    if (assumption["existential_ref"] == existential_ref
+                            and _predicate_formula_key(sources[refs.index(existential_ref)]) ==
+                                _predicate_formula_key(known[existential_ref]["formula"])
+                            and _predicate_formula_key(sources[refs.index(branch_ref)]) ==
+                                _predicate_formula_key(formula)
+                            and branch["scope_path"] == tuple(active_scopes)
+                            and not witness_occurs_in(formula, assumption["witness"])
+                            and not any(witness_occurs_in(premise, assumption["witness"])
+                                        for premise in expected["premises"])
+                            and not any(
+                                witness_occurs_in(scope_assumptions[outer_scope]["formula"], assumption["witness"])
+                                for outer_scope in active_scopes[:-1]
+                                if outer_scope in scope_assumptions
+                            )):
+                        closes_scope = scope_id
+                        valid = True
+                        break
         elif rule == "assumption" and not refs:
             scope_id = step.get("scope")
             if (len(active_scopes) < 8 and isinstance(scope_id, str) and scope_id.strip()
@@ -934,17 +939,19 @@ def _verify_predicate_proof(expected, observed):
                     )
                     valid = first_is_forward or first_is_backward
         elif rule == "iff_elim" and len(refs) == 2:
-            equivalence, source = sources
-            if (isinstance(equivalence, dict) and len(equivalence) == 1
-                    and "iff" in equivalence and isinstance(equivalence["iff"], list)
-                    and len(equivalence["iff"]) == 2):
-                left, right = equivalence["iff"]
-                valid = (
-                    (_predicate_formula_key(source) == _predicate_formula_key(left)
-                     and _predicate_formula_key(formula) == _predicate_formula_key(right))
-                    or (_predicate_formula_key(source) == _predicate_formula_key(right)
-                        and _predicate_formula_key(formula) == _predicate_formula_key(left))
-                )
+            for equivalence, source in (sources, sources[::-1]):
+                if (isinstance(equivalence, dict) and len(equivalence) == 1
+                        and "iff" in equivalence and isinstance(equivalence["iff"], list)
+                        and len(equivalence["iff"]) == 2):
+                    left, right = equivalence["iff"]
+                    valid = (
+                        (_predicate_formula_key(source) == _predicate_formula_key(left)
+                         and _predicate_formula_key(formula) == _predicate_formula_key(right))
+                        or (_predicate_formula_key(source) == _predicate_formula_key(right)
+                            and _predicate_formula_key(formula) == _predicate_formula_key(left))
+                    )
+                    if valid:
+                        break
         elif rule == "modus_ponens" and len(refs) == 2:
             # Either source order is valid: one line supplies P -> Q,
             # the other supplies P.
