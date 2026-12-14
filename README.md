@@ -2258,3 +2258,49 @@ print(countermodel["status"])  # countermodel_found
 - 数式トークン・述語引数数にも上限を設定
 
 可能な解釈数はground atom数をnとして2のn乗です。モデル数が上限を超える設定では、見つからなかったことを不可能性の証明とは扱いません。
+
+
+## Phase 53 — 独立した自然演繹証明チェッカー
+
+命題論理の証明を、AIの自己評価ではなく、独立した規則チェッカーで検査できるようにしました。
+
+### 検査できる推論規則
+
+- 前提の導入と、既出行の再掲
+- 論理積の導入（and introduction）
+- 論理積の左・右除去（and elimination）
+- 含意除去（modus ponens）
+- 論理和の左・右導入（or introduction）
+- 仮定をサブ証明内に限定した含意導入（implication introduction）
+
+各行は先に導出された可視の行だけを参照できます。サブ証明の内部行は外側へ持ち出せず、含意導入では指定した仮定だけを解除します。規則と式の不一致、未来行への参照、仮定スコープの漏出、重複ID、未知の規則は受理しません。
+
+### 使用例
+
+```python
+from src.origin import (
+    NaturalDeductionProofChecker,
+    verify_natural_deduction_certificate,
+)
+
+checker = NaturalDeductionProofChecker()
+certificate = checker.verify_proof(
+    premises=["P", "P -> Q"],
+    conclusion="Q",
+    steps=[
+        {"id": "p", "rule": "premise", "formula": "P", "premise_index": 0},
+        {"id": "pq", "rule": "premise", "formula": "P -> Q", "premise_index": 1},
+        {"id": "q", "rule": "implies_elim", "formula": "Q",
+         "references": ["p", "pq"]},
+    ],
+)
+
+print(certificate["status"])  # proved
+print(verify_natural_deduction_certificate(certificate))  # True
+```
+
+証明書には前提・結論・全証明行・検査上限を記録し、SHA-256で封印します。再検査関数は保存済みの判定を信用せず、規則適用を最初からやり直して全項目を照合します。ハッシュは改ざん検知と再現性のためのもので、作成者の電子署名ではありません。
+
+### 完成範囲と制限
+
+この段階で検査できるのは、実装済みの命題論理規則による証明です。述語論理の一般証明、解消法（resolution）、自動証明探索、数学全般の証明を完成したという意味ではありません。上限を超えて確認できない場合は unknown とし、未検査を成功扱いしません。
