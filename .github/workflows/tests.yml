@@ -132,6 +132,13 @@ jobs:
         run: |
           python -m examples.benchmark_training --output /tmp/origin-training-benchmark.json
           python -c "import json, math; report=json.load(open('/tmp/origin-training-benchmark.json', encoding='utf-8')); assert len(report['results']) == 4 and all(math.isfinite(row['initial_loss']) and math.isfinite(row['final_loss']) and row['samples_per_second'] > 0 for row in report['results'])"
+      - name: Archive CPU training benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: origin-training-benchmark-${{ github.run_id }}
+          path: /tmp/origin-training-benchmark.json
+          if-no-files-found: error
+          retention-days: 30
 
   torch-backend:
     runs-on: ubuntu-latest
