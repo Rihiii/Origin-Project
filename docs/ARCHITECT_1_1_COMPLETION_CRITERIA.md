@@ -59,6 +59,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 - 対話SFTも準備済みJSONLを逐次読み込み、Byte-BPEのストリームfit・assistant-only target iterator・bounded shuffle mini-batch・train_streaming・Validation/Test単一パス評価に接続する。会話全件とサンプル全件をPythonメモリへ展開しない。
 - 対話SFTの品質ゲートはValidation factoryをbaseline/candidateごとに再オープンし、拒否時はモデル・Optimizer・RNG状態を復元する。コンテキスト被覆率の正確なpercentileは一時SQLiteに保存して算出。
 - SFTのTrain / Validation / TestファイルSHA-256を学習前後で再検証し、split改変時は候補の来歴を無効として失敗させる。監査ログはsplit hashesを保持し、個別テキストhash一覧を生成しない。
+- SFT候補checkpointの公開はTrain / Validation / Testの最終SHA-256検証後に限定する。学習中のデータ改変・評価異常があればbaseline checkpointを維持し、未検証候補を保存しない。
 
 ## B. ニューラルネットワーク・Transformer基盤 — 100%の条件
 
