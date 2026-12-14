@@ -660,3 +660,6 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 直前のWorkflow #430（run 49228705756）は成功。Taskbenchは 19 scored / 19 passed / 0 failed / 2 skipped。これは固定参照回答の整合性のみで、モデル能力評価ではない。
 - 今回の追加テスト4件は commit e431146a277529cacf329b6549f52d74093a23be に記録。CI結果は実行後に追記する。
 - production_deployment_allowed=false。人手レビュー・本番接続・デプロイは未完了。
+
+- 初回Workflow #431（run 49229019653）は **355 tests / failures 2**。2件ともテストの期待値が誤っていた。等号除去は等号の逆方向も許すため、変更なしの式を「不正」としたケースは誤判定。また固有変数混入テストは、先行する等号除去が先に不正になるfixtureだった。
+- 実装の不具合とは確認されず、負例を「等号で導けない式」へ変更し、固有変数の前提混入は証明パイプラインを壊さない追加前提として分離。修正commit 71fbb7e6fe00e24eaaa0541bd32ca6c8969d894b。再実行CIの結果待ち。
