@@ -278,7 +278,7 @@ class NaturalDeductionProofCheckerTests(unittest.TestCase):
             [{"id": "p", "rule": "premise", "formula": "P", "premise_index": 0}],
         )
         tampered = dict(certificate)
-        tampered["status"] = "proved"
+        tampered["status"] = "disproved"
         self.assertFalse(verify_natural_deduction_certificate(tampered))
 
     def test_certificate_replay_accepts_a_replayable_rejection(self):
