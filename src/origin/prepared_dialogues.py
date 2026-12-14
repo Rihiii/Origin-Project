@@ -343,15 +343,13 @@ def prepare_dialogue_splits(
             "validation": validation_ratio,
             "test": 1.0 - train_ratio - validation_ratio,
         },
-        "split_strategy": audit["split_strategy"] if "split_strategy" in audit else (
-            "disk_backed_seeded_hash_of_exact_dialogue_or_provenance_group"
-        ),
+        "split_strategy": "disk_backed_seeded_hash_of_exact_dialogue_or_provenance_group",
         "artifacts": artifacts,
     }
     manifest_path = destination / "dialogue_split_manifest.json"
     temporary_manifest = destination / ".dialogue_split_manifest.json.tmp"
     temporary_manifest.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     temporary_manifest.replace(manifest_path)
