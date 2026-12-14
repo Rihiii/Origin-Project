@@ -544,3 +544,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
 - Taskbench structural audit: 21 records, 19 machine-verifiable, 2 not machine-verifiable; all 21 remain synthetic drafts requiring human review. Exact-answer reuse ratio 0.095238 passed the string-reuse threshold only.
 - production_deployment_allowed=false. This validates bounded universal-introduction side conditions and assumption discharge only; it does not establish unrestricted first-order logic completeness, semantic quality, or production readiness.
+
+
+## Universal-introduction variable freshness fixture correction — CI #417
+- Corrected the finite interpretation fixtures for the negative free-variable freshness case by adding the free individual `y` to the declared finite domain and the corresponding predicate extensions. This allows formula validation to succeed and the test to reach the intended universal-introduction side condition.
+- No verifier implementation changes were made in this correction.
+- Workflow #417: https://github.com/Rihiii/Origin-Project/actions/runs/49224891524
+- Code/test head: `48fca616303d5b80ebe439d4a6459d315dba4bd2`.
+- Result: success; **330 tests passed in 19.493 seconds**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**. This is a deterministic reference-answer consistency check, not model accuracy or intelligence.
+- Taskbench structural audit: 21 records, 19 machine-verifiable, 2 not machine-verifiable; all 21 remain synthetic drafts requiring human review. Exact-answer reuse ratio 0.095238 passes only the exact-string reuse threshold.
+- `production_deployment_allowed=false`. This validates the corrected fixture and bounded proof-trace tests only; it does not establish unrestricted first-order logic completeness, semantic quality, or production readiness.
