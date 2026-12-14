@@ -1189,6 +1189,45 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(result["failed"], 1 - should_pass)
 
 
+    def test_predicate_or_elimination_accepts_reverse_branch_reference_order(self):
+        atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
+        atom_c = {"atom": {"predicate": "Human", "args": ["c"]}}
+        disjunction = {"or": [atom_a, atom_b]}
+        a_to_c = {"implies": [atom_a, atom_c]}
+        b_to_c = {"implies": [atom_b, atom_c]}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {"Human": ["a", "b", "c"]},
+            "premises": [disjunction, a_to_c, b_to_c],
+            "conclusion": atom_c,
+        }
+        proof = {"steps": [
+            {"id": "d", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "ac", "formula": a_to_c, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "bc", "formula": b_to_c, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "assume-a", "formula": atom_a, "rule": "assumption",
+             "scope": "case-a", "from": []},
+            {"id": "derive-c-a", "formula": atom_c, "rule": "modus_ponens",
+             "from": ["ac", "assume-a"]},
+            {"id": "a-implies-c", "formula": a_to_c, "rule": "implication_intro",
+             "discharge": "case-a", "from": ["assume-a", "derive-c-a"]},
+            {"id": "assume-b", "formula": atom_b, "rule": "assumption",
+             "scope": "case-b", "from": []},
+            {"id": "derive-c-b", "formula": atom_c, "rule": "modus_ponens",
+             "from": ["bc", "assume-b"]},
+            {"id": "b-implies-c", "formula": b_to_c, "rule": "implication_intro",
+             "discharge": "case-b", "from": ["assume-b", "derive-c-b"]},
+            {"id": "result", "formula": atom_c, "rule": "or_elim",
+             "from": ["d", "b-implies-c", "a-implies-c"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+
     def test_predicate_proof_supports_negation_and_contradiction_rules(self):
         atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
         atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
