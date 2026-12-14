@@ -7290,3 +7290,71 @@ class PredicateRelationRulePermutationAuditTests(unittest.TestCase):
         ]}
         passed, _ = _verify_predicate_proof(spec, proof)
         self.assertFalse(passed)
+
+
+class PredicateRelationPipelineIntegrationAuditTests(unittest.TestCase):
+    """Compose relation composition, inversion, inclusion, and symmetry in one trace."""
+
+    @staticmethod
+    def _atom(name, left, right):
+        return {"atom": {"predicate": name, "args": [left, right]}}
+
+    @staticmethod
+    def _fixture(corrupt_inverse=False):
+        ab = PredicateRelationPipelineIntegrationAuditTests._atom("R", "a", "b")
+        bc = PredicateRelationPipelineIntegrationAuditTests._atom("R", "b", "c")
+        ac = PredicateRelationPipelineIntegrationAuditTests._atom("C", "a", "c")
+        ca = PredicateRelationPipelineIntegrationAuditTests._atom("C_inv", "c", "a")
+        da = PredicateRelationPipelineIntegrationAuditTests._atom("D", "c", "a")
+        ad = PredicateRelationPipelineIntegrationAuditTests._atom("D", "a", "c")
+        premises = [ab, bc]
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "relations": {
+                "R": [["a", "b"], ["b", "c"]],
+                "C": [["a", "c"]],
+                "C_inv": [["a", "c"] if corrupt_inverse else ["c", "a"]],
+                "D": [["c", "a"], ["a", "c"]],
+            },
+            "relation_arities": {"R": 2, "C": 2, "C_inv": 2, "D": 2},
+            "relation_compositions": [{"result": "C", "left": "R", "right": "R"}],
+            "relation_inverses": {"C_inv": "C"},
+            "relation_inclusions": [{"subrelation": "C_inv", "superrelation": "D"}],
+            "relation_properties": {"D": ["symmetric"]},
+            "premises": premises,
+            "conclusion": ad,
+        }
+        steps = [
+            {"id": "ab", "formula": ab, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "bc", "formula": bc, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "ac", "formula": ac, "rule": "relation_composition",
+             "relation": "C", "left_relation": "R", "right_relation": "R",
+             "from": ["bc", "ab"]},
+            {"id": "ca", "formula": ca, "rule": "relation_inverse",
+             "relation": "C", "inverse": "C_inv", "from": ["ac"]},
+            {"id": "da", "formula": da, "rule": "relation_inclusion",
+             "subrelation": "C_inv", "superrelation": "D", "from": ["ca"]},
+            {"id": "ad", "formula": ad, "rule": "relation_symmetry",
+             "relation": "D", "from": ["da"]},
+        ]
+        return expected, steps
+
+    def test_composition_inverse_inclusion_and_symmetry_pipeline(self):
+        expected, steps = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_pipeline_rejects_incorrect_inverse_extension_before_proof(self):
+        expected, steps = self._fixture(corrupt_inverse=True)
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("reversed source extension", reason)
+
+    def test_pipeline_rejects_wrong_inverse_formula_even_with_valid_declarations(self):
+        expected, steps = self._fixture()
+        steps[3]["formula"] = self._atom("C_inv", "a", "c")
+        expected["conclusion"] = steps[3]["formula"]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("relation_inverse", reason)
