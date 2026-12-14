@@ -702,26 +702,52 @@ def _predicate_generalize(formula, individual, variable, bound=None):
 
 
 def _predicate_term_occurs(formula, term, bound_variables=frozenset()):
-    """Detect free occurrences of an individual, ignoring shadowed bound variables."""
+    """Detect free occurrences, rejecting malformed syntax instead of hiding it."""
+    if not isinstance(term, str):
+        raise ValueError("term occurrence checks require a string individual")
     if not isinstance(formula, dict) or len(formula) != 1:
-        return False
+        raise ValueError("term occurrence checks require one formula operator")
     operator, value = next(iter(formula.items()))
     if operator == "atom":
-        return (isinstance(value, dict) and term not in bound_variables
-                and term in value.get("args", []))
+        if (not isinstance(value, dict) or set(value) != {"predicate", "args"}
+                or not isinstance(value.get("predicate"), str)
+                or not value["predicate"].isidentifier()
+                or not isinstance(value.get("args"), list)
+                or not 1 <= len(value["args"]) <= 4
+                or any(not isinstance(item, str) for item in value["args"])):
+            raise ValueError("invalid atom during free-term occurrence check")
+        return term not in bound_variables and term in value["args"]
     if operator in ("equals", "not_equals"):
-        return isinstance(value, list) and term not in bound_variables and term in value
+        if (not isinstance(value, list) or len(value) != 2
+                or any(not isinstance(item, str) for item in value)):
+            raise ValueError("invalid equality during free-term occurrence check")
+        return term not in bound_variables and term in value
+    if operator == "false":
+        if value is not True:
+            raise ValueError("invalid false node during free-term occurrence check")
+        return False
     if operator == "not":
         return _predicate_term_occurs(value, term, bound_variables)
-    if operator in ("and", "or", "implies", "iff"):
-        return (isinstance(value, list)
-                and any(_predicate_term_occurs(item, term, bound_variables) for item in value))
+    if operator in ("and", "or"):
+        if not isinstance(value, list) or not value:
+            raise ValueError(f"{operator} requires a non-empty formula list")
+        return any(
+            _predicate_term_occurs(item, term, bound_variables) for item in value
+        )
+    if operator in ("implies", "iff"):
+        if not isinstance(value, list) or len(value) != 2:
+            raise ValueError(f"{operator} requires exactly two formulas")
+        return any(
+            _predicate_term_occurs(item, term, bound_variables) for item in value
+        )
     if operator in ("forall", "exists"):
-        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
-            return False
+        if (not isinstance(value, dict) or set(value) != {"var", "formula"}
+                or not isinstance(value.get("var"), str)
+                or not value["var"].isidentifier()):
+            raise ValueError(f"{operator} requires exactly a valid var and formula")
         nested_bound = bound_variables | {value["var"]}
-        return _predicate_term_occurs(value.get("formula"), term, nested_bound)
-    return False
+        return _predicate_term_occurs(value["formula"], term, nested_bound)
+    raise ValueError(f"unsupported formula operator during free-term occurrence check: {operator!r}")
 
 
 def _predicate_formula_key(formula):
