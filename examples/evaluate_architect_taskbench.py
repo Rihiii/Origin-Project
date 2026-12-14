@@ -131,12 +131,17 @@ def _predicate_interpretation(raw_predicates, raw_relations, domain, raw_relatio
     """Validate backward-compatible unary extensions and bounded n-ary relations."""
     if not isinstance(raw_predicates, dict):
         raise ValueError("predicates must be an object of unary extensions")
+    if len(raw_predicates) > 256:
+        raise ValueError("predicate interpretation exceeds the 256-predicate limit")
     if raw_relations is None:
         raw_relations = {}
     if not isinstance(raw_relations, dict):
         raise ValueError("relations must be an object of tuple extensions")
+    if len(raw_relations) > 128:
+        raise ValueError("relation interpretation exceeds the 128-relation limit")
     predicates = {}
     relations = {}
+    total_relation_tuples = 0
     for name, members in raw_predicates.items():
         if not isinstance(name, str) or not name.isidentifier() or not isinstance(members, list):
             raise ValueError("invalid predicate extension")
@@ -149,6 +154,9 @@ def _predicate_interpretation(raw_predicates, raw_relations, domain, raw_relatio
         if (not isinstance(name, str) or not name.isidentifier()
                 or name in predicates or not isinstance(tuples, list) or len(tuples) > 256):
             raise ValueError("invalid or conflicting relation extension")
+        total_relation_tuples += len(tuples)
+        if total_relation_tuples > 8192:
+            raise ValueError("relation interpretation exceeds the 8192-tuple aggregate limit")
         normalized = set()
         relation_arity = None
         for row in tuples:
