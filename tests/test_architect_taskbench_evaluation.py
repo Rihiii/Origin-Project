@@ -10236,3 +10236,26 @@ class PredicateUniversalIntroductionCaptureTests(unittest.TestCase):
         ]}
         passed, _ = _verify_predicate_proof(invalid_expected, invalid_proof)
         self.assertFalse(passed, "universal introduction accepted a captured inner variable")
+
+    def test_generalization_renames_repeated_shadowing_binders_without_capture(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_formula_key, _predicate_generalize,
+        )
+
+        source = {"forall": {"var": "y", "formula": {
+            "forall": {"var": "y", "formula": {
+                "atom": {"predicate": "R", "args": ["a", "y"]}
+            }}
+        }}}
+        expected_generalized = {"forall": {"var": "outer", "formula": {
+            "forall": {"var": "inner", "formula": {
+                "atom": {"predicate": "R", "args": ["y", "inner"]}
+            }}
+        }}}
+        generalized = _predicate_generalize(source, "a", "y")
+        self.assertEqual(
+            _predicate_formula_key(generalized),
+            _predicate_formula_key(expected_generalized),
+            "generalization captured a free variable under repeated shadowing binders",
+        )
+
