@@ -43,7 +43,7 @@ def sample_structure():
             },
             "EmptyRelation": {
                 "arity": 1,
-                "tuples": [[left, right] for left in range(1, 17) for right in range(1, 17)],
+                "tuples": [],
             },
         },
     }
@@ -231,7 +231,7 @@ class FiniteModelVerificationTests(unittest.TestCase):
         structure = {
             "domain": list(range(1, 17)),
             "predicates": {
-                "Rel": {"arity": 2, "tuples": []},
+                "Rel": {"arity": 2, "tuples": [[left, right] for left in range(1, 17) for right in range(1, 17)]},
             },
         }
         result = engine.verify_formula(
