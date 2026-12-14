@@ -10487,3 +10487,39 @@ class PropositionalAggregateParsingBudgetTests(unittest.TestCase):
                 "premises": [formula] * 100,
                 "conclusion": "p",
             })
+
+
+class PropositionalTruthEvaluationBudgetTests(unittest.TestCase):
+    """Truth-table search shares one work budget across all assignments."""
+
+    @staticmethod
+    def _tautology_clause_count(count):
+        names = [f"p{index % 12}" for index in range(count)]
+        return " and ".join(f"({name} or not {name})" for name in names)
+
+    def test_truth_table_evaluation_within_work_budget_completes(self):
+        from examples.evaluate_architect_taskbench import _logic_counterexample
+
+        formula = self._tautology_clause_count(24)
+        self.assertIsNone(_logic_counterexample({
+            "premises": [formula],
+            "conclusion": "True",
+        }))
+
+    def test_truth_table_evaluation_over_work_budget_is_rejected(self):
+        from examples.evaluate_architect_taskbench import _logic_counterexample
+
+        formula = self._tautology_clause_count(1000)
+        with self.assertRaisesRegex(ValueError, "1000000-node budget"):
+            _logic_counterexample({
+                "premises": [formula],
+                "conclusion": "True",
+            })
+
+    def test_truth_table_budget_is_reset_between_independent_searches(self):
+        from examples.evaluate_architect_taskbench import _logic_counterexample
+
+        formula = self._tautology_clause_count(24)
+        spec = {"premises": [formula], "conclusion": "True"}
+        self.assertIsNone(_logic_counterexample(spec))
+        self.assertIsNone(_logic_counterexample(spec))
