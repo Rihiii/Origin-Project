@@ -6316,3 +6316,53 @@ class ScopedNegationIntroductionTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("invalid 'not_intro' derivation", reason)
+
+
+class ExistentialWitnessNegationIntroductionCompositionTests(unittest.TestCase):
+    """Negation introduction must close an inner assumption before witness elimination."""
+
+    @staticmethod
+    def _fixture(negate_wrong_formula=False):
+        atom = lambda term: {"atom": {"predicate": "P", "args": [term]}}
+        not_atom = lambda term: {"not": atom(term)}
+        exists_not_p = {"exists": {"var": "x", "formula": not_atom("x")}}
+        universal_p = {"forall": {"var": "y", "formula": atom("y")}}
+        conclusion = {"not": universal_p}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": []},
+            "premises": [exists_not_p],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "prem-exists-not-p", "formula": exists_not_p,
+             "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "open-counterexample", "formula": not_atom("w"),
+             "rule": "exists_assumption", "witness": "w",
+             "scope": "witness-scope", "from": ["prem-exists-not-p"]},
+            {"id": "assume-universal-p", "formula": universal_p,
+             "rule": "assumption", "scope": "universal-scope", "from": []},
+            {"id": "instantiate-universal", "formula": atom("w"),
+             "rule": "forall_elim", "individual": "w", "from": ["assume-universal-p"]},
+            {"id": "derive-contradiction", "formula": {"false": True},
+             "rule": "contradiction", "from": ["instantiate-universal", "open-counterexample"]},
+            {"id": "introduce-negation", "formula": (
+                {"not": atom("w")} if negate_wrong_formula else conclusion
+            ), "rule": "not_intro", "discharge": "universal-scope",
+             "from": ["derive-contradiction"]},
+            {"id": "close-existential", "formula": conclusion, "rule": "exists_elim",
+             "discharge": "witness-scope",
+             "from": ["prem-exists-not-p", "introduce-negation"]},
+        ]
+        return expected, {"steps": steps}
+
+    def test_negation_introduction_composes_inside_existential_witness_scope(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_negation_introduction_cannot_export_a_witness_dependent_formula(self):
+        expected, proof = self._fixture(negate_wrong_formula=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'not_intro' derivation", reason)
