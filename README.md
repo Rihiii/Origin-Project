@@ -2307,3 +2307,50 @@ print(verify_natural_deduction_certificate(certificate))  # True
 
 
 今回のチェッカーは `TruthVerificationEngine.verify_claim` にも接続されています。候補の形式主張では、`kind: "natural_deduction_proof"` と前提・結論・証明行を渡すことで検査を要求できます。これにより Reasoning Engine の既存形式検証ゲートからも、規則違反の証明を拒否できます。
+
+
+## Phase 54 — 解消法による命題論理の自動証明
+
+Phase 53で追加した独立チェッカーに加え、ORIGINが命題論理の証明を自動探索する解消法エンジンを追加しました。
+
+### 証明の仕組み
+
+1. 前提と結論を命題論理式として解析
+2. 前提と結論の否定を結合
+3. 否定標準形からCNF（連言標準形）へ変換
+4. 相補リテラルを持つ節を解消し、新しい節を導出
+5. 空節が得られた場合に限り、解消法による反証が成立したと判定
+
+### 使用例
+
+```python
+from src.origin import ResolutionProver, verify_resolution_certificate
+
+prover = ResolutionProver()
+result = prover.prove(
+    premises=["P", "P -> Q"],
+    conclusion="Q",
+)
+
+print(result["status"])  # proved
+print(verify_resolution_certificate(result))  # True
+```
+
+### 判定結果
+
+| 状態 | 意味 |
+|---|---|
+| proved | 前提と結論の否定から空節を導出 |
+| vacuously_proved | 前提自体が矛盾しているため、通常の証明と区別 |
+| disproved | 前提を満たし、結論を偽にする具体的な割当を発見 |
+| unknown | 構文・変換・探索の上限などで判定できない |
+
+### 証明書と上限
+
+証明書には入力節、各解消ステップの親節番号・ピボット・導出節、探索上限を記録します。再検査関数は同じ入力と上限で探索を再実行し、証明書全体を照合します。SHA-256は内容の改ざん検知に使いますが、電子署名や外部機関による認証ではありません。
+
+変数数、CNF節数、節幅、解消ステップ数、節ペア検査数に上限を設けています。上限到達時はunknownとし、途中結果を証明として採用しません。探索対象は命題論理であり、述語論理や数学全般の自動証明を意味するものではありません。
+
+### Reasoning Engineとの接続
+
+形式主張で `kind: "resolution_entailment"` を指定すると、TruthVerificationEngineから自動証明を要求できます。反例が見つかった主張や、前提が矛盾している主張は通常のprovedとして扱いません。
