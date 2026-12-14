@@ -10186,3 +10186,46 @@ class PredicateExistentialIntroductionCaptureTests(unittest.TestCase):
         ]}
         passed, _ = _verify_predicate_proof(invalid_expected, invalid_proof)
         self.assertFalse(passed, "existential introduction accepted a captured free individual")
+
+
+
+class PredicateUniversalIntroductionCaptureTests(unittest.TestCase):
+    def test_forall_intro_alpha_renames_inner_binder_before_generalization(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda left, right: {
+            "atom": {"predicate": "R", "args": [left, right]}
+        }
+        source = {"forall": {"var": "y", "formula": atom("a", "y")}}
+        target = {"forall": {"var": "y", "formula": {
+            "forall": {"var": "z", "formula": atom("y", "z")}
+        }}}
+        captured_target = {"forall": {"var": "y", "formula": {
+            "forall": {"var": "z", "formula": atom("y", "y")}
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
+            "relation_arities": {"R": 2},
+            "premises": [source],
+            "conclusion": target,
+        }
+        valid_proof = {"steps": [
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "generalize", "formula": target, "rule": "forall_intro",
+             "individual": "a", "variable": "y", "from": ["source"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, valid_proof)
+        self.assertTrue(passed, reason)
+
+        invalid_expected = {**expected, "conclusion": captured_target}
+        invalid_proof = {"steps": [
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "generalize", "formula": captured_target, "rule": "forall_intro",
+             "individual": "a", "variable": "y", "from": ["source"]},
+        ]}
+        passed, _ = _verify_predicate_proof(invalid_expected, invalid_proof)
+        self.assertFalse(passed, "universal introduction accepted a captured inner variable")
