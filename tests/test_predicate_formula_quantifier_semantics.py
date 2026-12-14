@@ -3405,3 +3405,63 @@ class PredicateUniversalIntroductionDischargeTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
+
+
+class PredicateUniversalIntroductionVariableFreshnessTests(unittest.TestCase):
+    def setUp(self):
+        self.r_all = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["x"]}
+        }}}
+        self.r_b = {"atom": {"predicate": "R", "args": ["b"]}}
+        self.r_y = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "R", "args": ["y"]}
+        }}}
+
+    def test_universal_intro_rejects_variable_free_in_undischarged_assumption(self):
+        assumption = {"atom": {"predicate": "P", "args": ["y"]}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"R": ["a", "b"], "P": ["a", "b"]},
+            "premises": [self.r_all],
+            "conclusion": self.r_y,
+        }
+        steps = [
+            {"id": "r-all", "formula": self.r_all, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "assume-p-y", "formula": assumption, "rule": "assumption",
+             "scope": "assumption-p-y", "from": []},
+            {"id": "r-b", "formula": self.r_b, "rule": "forall_elim",
+             "individual": "b", "from": ["r-all"]},
+            {"id": "all-y-r", "formula": self.r_y, "rule": "forall_intro",
+             "individual": "b", "variable": "y", "from": ["r-b"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+    def test_universal_intro_ignores_bound_variable_in_undischarged_assumption(self):
+        assumption = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "P", "args": ["y"]}
+        }}}
+        implication = {"implies": [assumption, self.r_y]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"R": ["a", "b"], "P": ["a", "b"]},
+            "premises": [self.r_all],
+            "conclusion": implication,
+        }
+        steps = [
+            {"id": "r-all", "formula": self.r_all, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "assume-all-p", "formula": assumption, "rule": "assumption",
+             "scope": "assumption-all-p", "from": []},
+            {"id": "r-b", "formula": self.r_b, "rule": "forall_elim",
+             "individual": "b", "from": ["r-all"]},
+            {"id": "all-y-r", "formula": self.r_y, "rule": "forall_intro",
+             "individual": "b", "variable": "y", "from": ["r-b"]},
+            {"id": "implication", "formula": implication,
+             "rule": "implication_intro", "discharge": "assumption-all-p",
+             "from": ["assume-all-p", "all-y-r"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
