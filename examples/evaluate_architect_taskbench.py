@@ -934,20 +934,23 @@ def _verify_predicate_proof(expected, observed):
                 opens_scope = (scope_id, None, None, formula)
                 valid = True
         elif rule == "implication_intro" and len(refs) == 2:
-            assumption_ref, branch_ref = refs
+            # The discharge metadata identifies the assumption, so proof
+            # reference order does not determine semantic roles.
             scope_id = step.get("discharge")
             assumption = scope_assumptions.get(scope_id) if isinstance(scope_id, str) else None
-            branch = known[branch_ref]
             if (active_scopes and scope_id == active_scopes[-1]
-                    and assumption is not None and assumption["step_id"] == assumption_ref
-                    and assumption["kind"] == "assumption"
-                    and branch["scope_path"] == tuple(active_scopes)
-                    and isinstance(formula, dict) and len(formula) == 1 and "implies" in formula
-                    and isinstance(formula["implies"], list) and len(formula["implies"]) == 2
-                    and _predicate_formula_key(formula["implies"][0]) == _predicate_formula_key(assumption["formula"])
-                    and _predicate_formula_key(formula["implies"][1]) == _predicate_formula_key(sources[1])):
-                closes_scope = scope_id
-                valid = True
+                    and assumption is not None and assumption["kind"] == "assumption"
+                    and assumption["step_id"] in refs):
+                branch_ref = refs[1] if refs[0] == assumption["step_id"] else refs[0]
+                branch = known[branch_ref]
+                branch_formula = known[branch_ref]["formula"]
+                if (branch["scope_path"] == tuple(active_scopes)
+                        and isinstance(formula, dict) and len(formula) == 1 and "implies" in formula
+                        and isinstance(formula["implies"], list) and len(formula["implies"]) == 2
+                        and _predicate_formula_key(formula["implies"][0]) == _predicate_formula_key(assumption["formula"])
+                        and _predicate_formula_key(formula["implies"][1]) == _predicate_formula_key(branch_formula)):
+                    closes_scope = scope_id
+                    valid = True
         elif rule in {"contradiction", "not_elim"} and len(refs) == 2:
             # not_elim is the explicit natural-deduction name for deriving
             # falsity from A and ¬A; keep contradiction as a backwards-compatible alias.
