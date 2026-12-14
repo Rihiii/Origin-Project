@@ -915,12 +915,21 @@ def _verify_predicate_proof(expected, observed):
                                 and "implies" in item and isinstance(item["implies"], list)
                                 and len(item["implies"]) == 2 for item in (first, second))):
                     first_parts, second_parts = first["implies"], second["implies"]
-                    valid = (
+                    # Proof reference order is not semantically significant:
+                    # accept either implication direction as the first source.
+                    first_is_forward = (
                         _predicate_formula_key(first_parts[0]) == _predicate_formula_key(parts[0])
                         and _predicate_formula_key(first_parts[1]) == _predicate_formula_key(parts[1])
                         and _predicate_formula_key(second_parts[0]) == _predicate_formula_key(parts[1])
                         and _predicate_formula_key(second_parts[1]) == _predicate_formula_key(parts[0])
                     )
+                    first_is_backward = (
+                        _predicate_formula_key(first_parts[0]) == _predicate_formula_key(parts[1])
+                        and _predicate_formula_key(first_parts[1]) == _predicate_formula_key(parts[0])
+                        and _predicate_formula_key(second_parts[0]) == _predicate_formula_key(parts[0])
+                        and _predicate_formula_key(second_parts[1]) == _predicate_formula_key(parts[1])
+                    )
+                    valid = first_is_forward or first_is_backward
         elif rule == "iff_elim" and len(refs) == 2:
             equivalence, source = sources
             if (isinstance(equivalence, dict) and len(equivalence) == 1
