@@ -695,6 +695,7 @@ class PreparedDialogueTests(unittest.TestCase):
                     split_dir, root / "other.json",
                     vocab_size=271, context_size=12, model_dimension=4,
                     num_heads=2, num_layers=1, epochs=1, batch_size=4,
+                    quality_gate=False,
                     resume_from=checkpoint, audit_log_path=None,
                 )
 
