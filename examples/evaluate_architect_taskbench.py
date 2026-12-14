@@ -18,7 +18,7 @@ _MAX_SYMBOL_LENGTH = 128
 _PREDICATE_STEP_FIELDS = {
     "id", "formula", "rule", "from", "premise_index", "scope", "witness",
     "discharge", "individual", "variable", "relation", "inverse",
-    "left_relation", "right_relation", "subrelation", "superrelation", "term",
+    "left_relation", "right_relation", "subrelation", "superrelation", "term", "index",
 }
 _LOGIC_STEP_FIELDS = {
     "id", "formula", "rule", "from", "premise_index", "scope", "discharge",
@@ -1432,9 +1432,20 @@ def _verify_predicate_proof(expected, observed):
             source = sources[0]
             if isinstance(source, dict) and len(source) == 1 and "and" in source:
                 parts = source["and"]
-                valid = (isinstance(parts, list)
-                         and any(_predicate_formula_key(item) == _predicate_formula_key(formula)
-                                 for item in parts))
+                selected_index = step.get("index")
+                if selected_index is None:
+                    valid = (isinstance(parts, list)
+                             and any(_predicate_formula_key(item) == _predicate_formula_key(formula)
+                                     for item in parts))
+                else:
+                    valid = (
+                        isinstance(parts, list)
+                        and isinstance(selected_index, int)
+                        and not isinstance(selected_index, bool)
+                        and 0 <= selected_index < len(parts)
+                        and _predicate_formula_key(parts[selected_index])
+                            == _predicate_formula_key(formula)
+                    )
         elif rule == "or_intro" and len(refs) == 1:
             if isinstance(formula, dict) and len(formula) == 1 and "or" in formula:
                 parts = formula["or"]
