@@ -68,6 +68,55 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertEqual(first["source_dialogues"], len(source_records))
             self.assertEqual(first["duplicates_removed"], 2)
 
+    def test_related_dialogues_with_same_group_id_stay_in_one_split(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dialogues = sample_dialogues(18)
+            for index, dialogue in enumerate(dialogues):
+                dialogue["group_id"] = f"source-document-{index // 2}"
+            source = root / "grouped.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in dialogues),
+                encoding="utf-8",
+            )
+            output = root / "splits"
+            report = prepare_dialogue_splits(source, output, seed=71)
+            self.assertTrue(report["ready_for_training_review"])
+
+            groups_by_split = {}
+            for name in ("train", "validation", "test"):
+                rows = [
+                    json.loads(line)
+                    for line in (output / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                groups_by_split[name] = {row["group_id"] for row in rows}
+            self.assertFalse(groups_by_split["train"] & groups_by_split["validation"])
+            self.assertFalse(groups_by_split["train"] & groups_by_split["test"])
+            self.assertFalse(groups_by_split["validation"] & groups_by_split["test"])
+            self.assertEqual(report["cross_split_group_leakage"], [])
+
+    def test_audit_rejects_cross_split_provenance_group_leakage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, dialogue in (
+                ("train", sample_dialogues(1)[0]),
+                ("validation", sample_dialogues(2)[1]),
+                ("test", sample_dialogues(3)[2]),
+            ):
+                dialogue["group_id"] = "shared-source-document" if name != "test" else "other-source"
+                (root / f"{name}.jsonl").write_text(
+                    json.dumps(dialogue, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+            audit = audit_prepared_dialogues(root)
+            self.assertFalse(audit["ready_for_training_review"])
+            self.assertIn("cross_split_group_leakage", audit["errors"])
+            self.assertEqual(
+                audit["cross_split_group_leakage"],
+                [{"splits": ["train", "validation"], "groups": 1}],
+            )
+
     def test_audit_rejects_cross_split_exact_duplicates(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

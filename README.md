@@ -1125,6 +1125,8 @@ python -m examples.byte_bpe_demo
 - SHA-256ハッシュで重複文書を検出し、本文全体ではなくハッシュを保持
 - seedで再現可能なTrain / Validation / Test分割
 - \`train.jsonl\` / \`validation.jsonl\` / \`test.jsonl\` と \`corpus_report.json\` を出力
+- 先頭の採用済み文書を各splitへ割り当て、3件未満の場合は不足splitをレポートに明示
+- 各splitのSHA-256・バイト数・JSONLレコード数をレポートへ記録し、`verify_corpus_artifacts` で改変・欠損を検証
 - 読み込み処理は逐次実行し、コーパス全体を一括でメモリに読み込まない
 
 ### Windowsでの実行
@@ -1147,13 +1149,16 @@ report = ingest_corpus(
     seed=42,
 )
 print(report["counts"])
+
+from src.origin import verify_corpus_artifacts
+print(verify_corpus_artifacts(report))
 \`\`\`
 
 **重要:** Tokenizerは必ず \`train.jsonl\` の文章だけで構築してください。Validation / Testの文章をTokenizerの学習に混ぜると評価データの情報漏洩になります。
 
 ### 制限
 
-この段階はデータを整理・分割する基盤であり、巨大な文章データを自動で集める機能ではありません。フィルターは単純なルールで、事実性・安全性・著作権・文章の意味的な有用性を判定しません。重複検出は文書数に比例したハッシュ集合をメモリに保持します。分割は文書ごとのランダム分割で、カテゴリ別の層化分割ではありません。
+この段階はデータを整理・分割する基盤であり、巨大な文章データを自動で集める機能ではありません。フィルターは単純なルールで、事実性・安全性・著作権・文章の意味的な有用性を判定しません。重複検出は文書数に比例したハッシュ集合をメモリに保持します。最初の3件の採用済み文書はTrain / Validation / Testへ1件ずつ割り当て、それ以降はseed付きの文書単位ランダム分割を行います。カテゴリ別の層化分割ではありません。3件未満の場合は不足splitをレポートへ明示します。
 
 
 ## ORIGIN お試しチャットアプリ
@@ -1196,6 +1201,8 @@ python -m examples.origin_chat_app --checkpoint checkpoints/origin.json
 ```powershell
 python -m examples.dialogue_workflow_demo
 ```
+
+検証結果の `valid` が `True` なら、Train / Validation / Testの3ファイルがレポート作成時のSHA-256・サイズ・レコード数と一致しています。
 
 実データで使う場合は、各会話を次のJSONL形式で保存してください（1行につき1会話）。
 

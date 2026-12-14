@@ -41,7 +41,18 @@ def validate_dialogues(dialogues: Iterable[Mapping]) -> list[dict]:
             expected = "assistant" if expected == "user" else "user"
         if expected != "user":
             raise ValueError("each dialogue must end with an assistant message")
-        normalized.append({"messages": clean})
+        normalized_record = {"messages": clean}
+        group_id = dialogue.get("group_id")
+        if group_id is not None:
+            if (not isinstance(group_id, str) or not group_id.strip()
+                    or len(group_id.strip()) > 256
+                    or any(ord(character) < 32 for character in group_id)):
+                raise ValueError(
+                    f"group_id at dialogue {dialogue_index} must be a non-empty "
+                    "string of at most 256 characters without control characters"
+                )
+            normalized_record["group_id"] = group_id.strip()
+        normalized.append(normalized_record)
     if not normalized:
         raise ValueError("dialogue dataset must not be empty")
     return normalized

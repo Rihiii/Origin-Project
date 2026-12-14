@@ -1,10 +1,13 @@
 """Tests for streaming corpus ingestion."""
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from src.origin.corpus_ingestion import discover_corpus_files, ingest_corpus
+from src.origin.corpus_ingestion import (
+    discover_corpus_files, ingest_corpus, verify_corpus_artifacts,
+)
 
 
 class CorpusIngestionTests(unittest.TestCase):
@@ -27,8 +30,73 @@ class CorpusIngestionTests(unittest.TestCase):
             self.assertEqual(report["counts"]["duplicates"], 1)
             total = sum(report["counts"].get(key, 0) for key in ("train", "validation", "test"))
             self.assertEqual(total, 3)
+            self.assertTrue(report["split_coverage"]["ready_for_train_validation_test"])
+            self.assertEqual(report["split_coverage"]["missing_splits"], [])
             self.assertTrue((Path(folder) / "out" / "corpus_report.json").exists())
 
+    def test_small_corpus_seeds_each_split_before_random_assignment(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.txt"
+            source.write_text(
+                "一つ目の十分に長い独立した学習文章です。\n\n"
+                "二つ目の十分に長い独立した学習文章です。\n\n"
+                "三つ目の十分に長い独立した学習文章です。\n",
+                encoding="utf-8",
+            )
+            report = ingest_corpus([source], Path(folder) / "out", min_characters=5, seed=19)
+            self.assertEqual(report["split_coverage"]["counts"], {
+                "train": 1, "validation": 1, "test": 1,
+            })
+            self.assertTrue(report["split_coverage"]["ready_for_train_validation_test"])
+
+    def test_reports_missing_splits_when_fewer_than_three_documents_survive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.txt"
+            source.write_text("一つだけの十分に長い学習文章です。", encoding="utf-8")
+            report = ingest_corpus([source], Path(folder) / "out", min_characters=5)
+            self.assertEqual(report["split_coverage"]["missing_splits"], ["validation", "test"])
+            self.assertFalse(report["split_coverage"]["ready_for_train_validation_test"])
+
+    def test_artifact_manifest_hashes_and_verifies_split_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.txt"
+            source.write_text(
+                "最初の検証用コーパス文章です。\n\n"
+                "二番目の検証用コーパス文章です。\n\n"
+                "三番目の検証用コーパス文章です。\n",
+                encoding="utf-8",
+            )
+            output = Path(folder) / "out"
+            report = ingest_corpus([source], output, min_characters=5)
+            saved_report = json.loads((output / "corpus_report.json").read_text(encoding="utf-8"))
+            verification = verify_corpus_artifacts(saved_report)
+            self.assertTrue(verification["valid"])
+            self.assertEqual(verification["checked"], ["train", "validation", "test"])
+            for split in ("train", "validation", "test"):
+                artifact = report["artifacts"][split]
+                path = Path(report["outputs"][split])
+                raw = path.read_bytes()
+                self.assertEqual(artifact["sha256"], hashlib.sha256(raw).hexdigest())
+                self.assertEqual(artifact["bytes"], len(raw))
+                self.assertEqual(artifact["records"], report["split_coverage"]["counts"][split])
+
+            Path(report["outputs"]["validation"]).write_text(
+                "tampered\\n", encoding="utf-8"
+            )
+            tampered = verify_corpus_artifacts(saved_report)
+            self.assertFalse(tampered["valid"])
+            self.assertTrue(any(
+                item["split"] == "validation" and item["field"] == "sha256"
+                for item in tampered["mismatches"]
+            ))
+
+            Path(report["outputs"]["test"]).unlink()
+            missing = verify_corpus_artifacts(saved_report)
+            self.assertFalse(missing["valid"])
+            self.assertIn(
+                {"split": "test", "reason": "missing_file"},
+                missing["mismatches"],
+            )
     def test_rejects_short_and_long_documents(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "source.txt"

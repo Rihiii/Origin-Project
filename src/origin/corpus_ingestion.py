@@ -28,14 +28,32 @@ def discover_corpus_files(paths: Iterable[str | Path]) -> list[Path]:
 
 def _iter_text_paragraphs(path: Path) -> Iterator[str]:
     paragraph: list[str] = []
-    for line in path.open("r", encoding="utf-8-sig"):
-        if line.strip():
-            paragraph.append(line.rstrip("\r\n"))
-        elif paragraph:
-            yield "\n".join(paragraph)
-            paragraph = []
+    with path.open("r", encoding="utf-8-sig") as handle:
+        for line in handle:
+            if line.strip():
+                paragraph.append(line.rstrip("\r\n"))
+            elif paragraph:
+                yield "\n".join(paragraph)
+                paragraph = []
     if paragraph:
         yield "\n".join(paragraph)
+
+
+def _file_integrity(path: Path) -> dict:
+    """Return a streaming SHA-256 digest, byte size, and JSONL record count."""
+    digest = hashlib.sha256()
+    byte_count = 0
+    record_count = 0
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+            byte_count += len(chunk)
+            record_count += chunk.count(b"\n")
+    return {
+        "sha256": digest.hexdigest(),
+        "bytes": byte_count,
+        "records": record_count,
+    }
 
 
 def _iter_jsonl_documents(path: Path, counters: Counter) -> Iterator[str]:
@@ -66,6 +84,44 @@ def _normalize_document(text: str) -> str:
     return "\n".join(line.strip() for line in text.split("\n")).strip()
 
 
+def verify_corpus_artifacts(report: dict) -> dict:
+    """Verify saved split files against their corpus report SHA-256 manifests."""
+    if not isinstance(report, dict) or report.get("format") != "origin-corpus-report":
+        raise ValueError("invalid corpus report")
+    outputs = report.get("outputs")
+    artifacts = report.get("artifacts")
+    if not isinstance(outputs, dict) or not isinstance(artifacts, dict):
+        raise ValueError("corpus report is missing output integrity metadata")
+
+    checked: list[str] = []
+    mismatches: list[dict] = []
+    for split in ("train", "validation", "test"):
+        output = outputs.get(split)
+        expected = artifacts.get(split)
+        if not isinstance(output, str) or not isinstance(expected, dict):
+            raise ValueError(f"corpus report is missing {split} artifact metadata")
+        path = Path(output)
+        if not path.is_file():
+            mismatches.append({"split": split, "reason": "missing_file"})
+            continue
+        actual = _file_integrity(path)
+        checked.append(split)
+        for field in ("sha256", "bytes", "records"):
+            if actual[field] != expected.get(field):
+                mismatches.append({
+                    "split": split,
+                    "reason": "integrity_mismatch",
+                    "field": field,
+                    "expected": expected.get(field),
+                    "actual": actual[field],
+                })
+    return {
+        "valid": not mismatches and len(checked) == 3,
+        "checked": checked,
+        "mismatches": mismatches,
+    }
+
+
 def ingest_corpus(
     input_paths: Iterable[str | Path],
     output_dir: str | Path,
@@ -79,8 +135,10 @@ def ingest_corpus(
     """Stream documents into deduplicated train/validation/test JSONL files.
 
     Deduplication stores SHA-256 digests (not document bodies). A seeded online
-    split keeps the full corpus out of RAM. Tokenizer fitting must use train.jsonl
-    only; validation/test are held out for evaluation.
+    split keeps the full corpus out of RAM. The first three accepted unique
+    documents seed train, validation, and test respectively, ensuring that a
+    minimally sized corpus has all three splits. Remaining documents use the
+    requested seeded random ratios. Tokenizer fitting must use train.jsonl only.
     """
     if not isinstance(min_characters, int) or isinstance(min_characters, bool) or min_characters < 1:
         raise ValueError("min_characters must be a positive integer")
@@ -99,6 +157,7 @@ def ingest_corpus(
     counters: Counter = Counter()
     seen: set[bytes] = set()
     rng = random.Random(seed)
+    split_order = ("train", "validation", "test")
 
     try:
         with ExitStack() as stack:
@@ -132,13 +191,21 @@ def ingest_corpus(
                             counters["duplicates"] += 1
                             continue
                         seen.add(digest)
-                        pick = rng.random()
-                        split = "train" if pick < train_ratio else (
-                            "validation" if pick < train_ratio + validation_ratio else "test"
-                        )
+
+                        accepted_index = counters["accepted_documents"]
+                        if accepted_index < len(split_order):
+                            # Seed each split once so small corpora do not silently
+                            # produce an unusable empty validation or test set.
+                            split = split_order[accepted_index]
+                        else:
+                            pick = rng.random()
+                            split = "train" if pick < train_ratio else (
+                                "validation" if pick < train_ratio + validation_ratio else "test"
+                            )
                         record = {"text": normalized, "source": source.name}
                         handles[split].write(json.dumps(record, ensure_ascii=False) + "\n")
                         counters[split] += 1
+                        counters["accepted_documents"] += 1
                         counters["characters"] += length
                 except UnicodeDecodeError:
                     counters["unreadable_files"] += 1
@@ -151,18 +218,37 @@ def ingest_corpus(
             path.unlink(missing_ok=True)
         raise
 
+    split_counts = {name: counters[name] for name in split_order}
+    missing_splits = [name for name, count in split_counts.items() if count == 0]
+    artifacts = {
+        name: _file_integrity(final_paths[name])
+        for name in split_order
+    }
+    for name in split_order:
+        if artifacts[name]["records"] != split_counts[name]:
+            raise RuntimeError(
+                f"{name} artifact record count mismatch: "
+                f"{artifacts[name]['records']} != {split_counts[name]}"
+            )
     report = {
         "format": "origin-corpus-report",
-        "version": 1,
+        "version": 2,
         "seed": seed,
         "ratios": {"train": train_ratio, "validation": validation_ratio,
                    "test": 1.0 - train_ratio - validation_ratio},
         "counts": dict(counters),
+        "split_coverage": {
+            "counts": split_counts,
+            "missing_splits": missing_splits,
+            "ready_for_train_validation_test": not missing_splits,
+        },
         "outputs": {name: str(path) for name, path in final_paths.items()},
+        "artifacts": artifacts,
         "tokenizer_guidance": "Fit the tokenizer using train.jsonl only. Never fit on validation.jsonl or test.jsonl.",
         "limitations": [
             "Heuristic filtering cannot determine factual accuracy, safety, copyright status, or semantic usefulness.",
             "Online random splitting is reproducible for the same ordered inputs and seed, but is not stratified.",
+            "The first three accepted unique documents are assigned one per split to guarantee split coverage; this slightly changes the requested ratios for small corpora.",
             "Deduplication retains one SHA-256 digest per accepted document in memory.",
         ],
     }
