@@ -179,6 +179,46 @@ class CorpusIngestionTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 ingest_corpus([Path(folder) / "missing.txt"], folder)
 
+    def test_invalid_utf8_file_is_rejected_before_any_documents_are_accepted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "late-invalid-utf8.txt"
+            valid_prefix = (
+                "これは先に読めてしまう可能性がある十分に長い段落です。\\n\\n"
+                + ("後半にも有効な文章が続きます。\\n" * 6000)
+            ).encode("utf-8")
+            source.write_bytes(valid_prefix + b"\\xff")
+            report = ingest_corpus(
+                [source], Path(folder) / "out", min_characters=5,
+            )
+            self.assertEqual(report["counts"].get("accepted_documents", 0), 0)
+            self.assertEqual(report["counts"]["unreadable_files"], 1)
+            self.assertEqual(report["split_coverage"]["missing_splits"], [
+                "train", "validation", "test",
+            ])
+            self.assertTrue(verify_corpus_artifacts(report)["valid"])
+
+    def test_relative_output_paths_are_resolved_for_later_verification(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "source.txt"
+            source.write_text(
+                "一つ目の十分に長い検証用コーパス文章です。\\n\\n"
+                "二つ目の十分に長い検証用コーパス文章です。\\n\\n"
+                "三つ目の十分に長い検証用コーパス文章です。\\n",
+                encoding="utf-8",
+            )
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                report = ingest_corpus([source], "relative-output", min_characters=5)
+                outputs = report["outputs"]
+                self.assertTrue(all(Path(value).is_absolute() for value in outputs.values()))
+            finally:
+                os.chdir(previous)
+            self.assertTrue(verify_corpus_artifacts(report)["valid"])
+
     def test_jsonl_invalid_rows_are_reported(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "source.jsonl"
