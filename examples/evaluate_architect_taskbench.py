@@ -1468,6 +1468,45 @@ def _verify_logic_proof(expected, observed):
             node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
             valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
                      and any(_logic_canonical(item) == _logic_canonical(formula) for item in node.values))
+        elif rule == "iff_intro" and len(sources) == 2:
+            # A biconditional is represented as both implication directions:
+            # (not P or Q) and (not Q or P).
+            target_parts = formula.body if isinstance(formula, ast.Expression) else formula
+            source_parts = [_logic_implication_parts(source) for source in sources]
+            if (isinstance(target_parts, ast.BoolOp) and isinstance(target_parts.op, ast.And)
+                    and len(target_parts.values) == 2 and all(part is not None for part in source_parts)):
+                target_implications = [_logic_implication_parts(part) for part in target_parts.values]
+                valid = (
+                    all(part is not None for part in target_implications)
+                    and sorted(tuple(_logic_canonical(item) for item in part) for part in source_parts)
+                    == sorted(tuple(_logic_canonical(item) for item in part) for part in target_implications)
+                    and source_parts[0][0] is not None
+                    and source_parts[0][1] is not None
+                    and source_parts[0][0] is not source_parts[0][1]
+                    and {
+                        (_logic_canonical(source_parts[0][0]), _logic_canonical(source_parts[0][1])),
+                        (_logic_canonical(source_parts[1][0]), _logic_canonical(source_parts[1][1])),
+                    } == {
+                        (_logic_canonical(source_parts[0][0]), _logic_canonical(source_parts[0][1])),
+                        (_logic_canonical(source_parts[0][1]), _logic_canonical(source_parts[0][0])),
+                    }
+                )
+        elif rule == "iff_elim" and len(sources) == 2:
+            equivalence_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
+            equivalence_parts = (
+                equivalence_node.values
+                if isinstance(equivalence_node, ast.BoolOp) and isinstance(equivalence_node.op, ast.And)
+                and len(equivalence_node.values) == 2 else ()
+            )
+            implications = [_logic_implication_parts(part) for part in equivalence_parts]
+            if len(implications) == 2 and all(part is not None for part in implications):
+                source_key = _logic_canonical(sources[1])
+                formula_key = _logic_canonical(formula)
+                valid = any(
+                    _logic_canonical(antecedent) == source_key
+                    and _logic_canonical(consequent) == formula_key
+                    for antecedent, consequent in implications
+                )
         elif rule == "double_negation_elim" and len(sources) == 1:
             source_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
             formula_node = formula.body if isinstance(formula, ast.Expression) else formula
