@@ -349,6 +349,9 @@ class ConversationSessionTests(unittest.TestCase):
             tokenizer.decode(tokenizer.encode(result["answer"])),
             result["answer"],
         )
+        self.assertIn("こんにちは", result["prompt"])
+        self.assertLessEqual(result["context_tokens"], result["context_capacity"])
+        self.assertTrue(result["prompt_was_truncated"] or result["context_tokens"] < 96)
 
     def test_byte_bpe_reply_emits_incremental_utf8_callbacks(self):
         from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
