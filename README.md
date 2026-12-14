@@ -2616,3 +2616,12 @@ python -m examples.benchmark_corpus_ingestion --documents 10000
 ```
 
 このベンチマークのtracemalloc値はPythonで追跡された割り当て量です。SQLiteのネイティブページキャッシュやOSのファイルキャッシュを含むプロセス全体のRSSではありません。
+
+
+## 対話SFTのepoch単位シャッフルと途中再開
+
+準備済み会話データをストリーミング学習するとき、各epochのbounded shuffleは同じ並びを繰り返さず、固定seedと絶対epoch番号から再現可能な別々の順序を作ります。シャッフル用のsample bufferは `batch_size * 8` 件に制限し、会話・学習サンプル全体はRAMへ展開しません。
+
+学習checkpointの `training_metadata` には完了epoch数 `epochs_completed` と学習seedを保存します。再開時は同じTrain / Validation / TestのSHA-256、Tokenizer、モデル構成に加えてseedも一致させ、保存済みepoch数の次のシャッフル順から学習を続けます。Validation quality gateが候補を却下した場合はモデルとOptimizer状態を元へ戻し、完了epoch数も進めません。
+
+この再開保証は同じデータ・Tokenizer・学習設定・seedを使う範囲の再現性です。異なるコーパスや学習設定へcheckpointを流用するための互換性を意味しません。
