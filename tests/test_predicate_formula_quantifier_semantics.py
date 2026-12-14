@@ -5084,7 +5084,7 @@ class TripleNestedExistentialScopeAuditTests(unittest.TestCase):
 
     def test_three_nested_scopes_reject_inner_witness_in_final_result(self):
         expected, proof = self._fixture()
-        leaked = {"exists": {"var": "v", "formula": atom("R", "inner_w")}}
+        leaked = {"exists": {"var": "v", "formula": self.atom("R", "inner_w")}}
         proof["steps"][9]["formula"] = leaked
         proof["steps"][10]["formula"] = leaked
         proof["steps"][11]["formula"] = leaked
