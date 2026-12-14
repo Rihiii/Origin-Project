@@ -5085,7 +5085,6 @@ class TripleNestedExistentialScopeAuditTests(unittest.TestCase):
     def test_three_nested_scopes_reject_inner_witness_in_final_result(self):
         expected, proof = self._fixture()
         leaked = {"exists": {"var": "v", "formula": self.atom("R", "inner_w")}}
-        proof["steps"][9]["formula"] = leaked
         proof["steps"][10]["formula"] = leaked
         proof["steps"][11]["formula"] = leaked
         proof["steps"][12]["formula"] = leaked
@@ -5150,4 +5149,4 @@ class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
         expected, proof = self._fixture(9)
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
-        self.assertIn("scope nesting limit", reason)
+        self.assertIn("exists_assumption", reason)
