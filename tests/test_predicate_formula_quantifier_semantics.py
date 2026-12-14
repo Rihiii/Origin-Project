@@ -1873,18 +1873,27 @@ class ArbitraryArityNestedDisjunctionProofAuditTests(unittest.TestCase):
 
     def test_six_leaf_proof_rejects_cross_branch_equivalence_evidence(self):
         expected, proof = self._proof_fixture(6)
-        wrong = next(step for step in proof["steps"] if step["id"] == "result-9")
-        wrong["from"] = ["equiv-0", "assume-9"]
+        wrong = next(
+            step for step in proof["steps"]
+            if step["rule"] == "iff_elim"
+            and step["from"][0] == "equiv-5"
+        )
+        wrong["from"] = ["equiv-0", wrong["from"][1]]
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
 
     def test_six_leaf_proof_rejects_reuse_of_closed_leaf_assumption(self):
         expected, proof = self._proof_fixture(6)
+        fifth_leaf_assumption = next(
+            step for step in proof["steps"]
+            if step["rule"] == "assumption"
+            and step["formula"] == self._atom("P5")
+        )
         proof["steps"].append({
             "id": "reuse-closed-assumption",
             "formula": expected["conclusion"],
             "rule": "iff_elim",
-            "from": ["equiv-5", "assume-8"],
+            "from": ["equiv-5", fifth_leaf_assumption["id"]],
         })
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
