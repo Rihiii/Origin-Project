@@ -450,6 +450,10 @@ def _predicate_equality_rewrite_matches(source, target, old_term, new_term, boun
         for source_binder, target_binder in reversed(bound_pairs):
             if left == source_binder:
                 return right == target_binder
+        # A free source term must remain free in the target. Otherwise a
+        # selected replacement could be captured by a renamed target binder.
+        if any(right == target_binder for _, target_binder in bound_pairs):
+            return False
         return right == left or (left == old_term and right == new_term)
 
     if source_op == "atom":
