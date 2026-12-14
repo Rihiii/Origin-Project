@@ -541,6 +541,28 @@ class PreparedDialogueTests(unittest.TestCase):
                     **{**common, "learning_rate": 0.002},
                 )
 
+            original_payload = json.loads(checkpoint.read_text(encoding="utf-8"))
+            for missing_field, error_text in (
+                ("epochs_completed", "epochs_completed metadata"),
+                ("split_sha256", "complete Train / Validation / Test data fingerprints"),
+                ("seed", "valid training seed metadata"),
+            ):
+                broken = json.loads(json.dumps(original_payload))
+                broken["training_metadata"].pop(missing_field, None)
+                unsigned = dict(broken)
+                unsigned.pop("integrity", None)
+                broken["integrity"]["digest"] = TransformerLanguageModel._checkpoint_digest(unsigned)
+                broken_path = root / f"missing-{missing_field}.json"
+                broken_path.write_text(
+                    json.dumps(broken, ensure_ascii=False), encoding="utf-8"
+                )
+                with self.subTest(missing_field=missing_field):
+                    with self.assertRaisesRegex(ValueError, error_text):
+                        train_prepared_dialogues(
+                            split_dir, root / f"resume-{missing_field}.json",
+                            resume_from=broken_path, **common,
+                        )
+
     def test_resumed_dialogue_sft_matches_uninterrupted_epoch_sequence(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
