@@ -6273,3 +6273,46 @@ class ExistentialDisjunctionReductioUniversalIntroductionCompositionTests(unitte
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
 
+
+
+class ScopedNegationIntroductionTests(unittest.TestCase):
+    """Negation introduction must discharge exactly the assumption it negates."""
+
+    @staticmethod
+    def _fixture(wrong_negated_formula=False):
+        atom = lambda name: {"atom": {"predicate": name, "args": ["a"]}}
+        p, q = atom("P"), atom("Q")
+        not_q = {"not": q}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": [], "Q": []},
+            "premises": [{"implies": [p, q]}, not_q],
+            "conclusion": {"not": p},
+        }
+        negated = q if wrong_negated_formula else p
+        steps = [
+            {"id": "premise-implication", "formula": {"implies": [p, q]},
+             "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "premise-not-q", "formula": not_q,
+             "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "assume-p", "formula": p, "rule": "assumption",
+             "scope": "assume-p-scope", "from": []},
+            {"id": "derive-q", "formula": q, "rule": "modus_ponens",
+             "from": ["premise-implication", "assume-p"]},
+            {"id": "derive-false", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["derive-q", "premise-not-q"]},
+            {"id": "introduce-negation", "formula": {"not": negated}, "rule": "not_intro",
+             "discharge": "assume-p-scope", "from": ["derive-false"]},
+        ]
+        return expected, {"steps": steps}
+
+    def test_negation_introduction_discharges_matching_assumption(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_negation_introduction_cannot_discharge_a_different_formula(self):
+        expected, proof = self._fixture(wrong_negated_formula=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'not_intro' derivation", reason)
