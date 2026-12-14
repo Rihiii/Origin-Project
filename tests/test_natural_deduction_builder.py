@@ -5,6 +5,7 @@ from src.origin.natural_deduction_builder import (
     verify_natural_deduction_search_certificate,
 )
 from src.origin.natural_deduction import verify_natural_deduction_certificate
+from src.origin.truth_verification import TruthVerificationEngine
 
 
 class NaturalDeductionProofBuilderTests(unittest.TestCase):
@@ -100,6 +101,25 @@ class NaturalDeductionProofBuilderTests(unittest.TestCase):
         proof = result["proof"]
         proof["status"] = "disproved"
         self.assertFalse(verify_natural_deduction_certificate(proof))
+
+
+    def test_formal_claim_dispatch_builds_and_checks_a_proof(self):
+        result = TruthVerificationEngine().verify_claim({
+            "kind": "natural_deduction_search",
+            "premises": ["P", "P -> Q"],
+            "conclusion": "Q",
+        })
+        self.assertEqual(result["kind"], "natural_deduction_search")
+        self.assertEqual(result["status"], "proved")
+        self.assertEqual(result["proof"]["status"], "proved")
+
+    def test_formal_claim_dispatch_does_not_call_search_failure_a_disproof(self):
+        result = TruthVerificationEngine().verify_claim({
+            "kind": "natural_deduction_search",
+            "premises": [],
+            "conclusion": "P -> Q",
+        })
+        self.assertEqual(result["status"], "unknown")
 
 
 if __name__ == "__main__":
