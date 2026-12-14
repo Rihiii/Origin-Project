@@ -8520,3 +8520,26 @@ class PropositionalExplosionRuleTests(unittest.TestCase):
         passed,reason=_verify_logic_proof(expected,proof)
         self.assertFalse(passed)
         self.assertIn("false_elim",reason)
+
+
+class PropositionalDisjunctionIntroductionTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(include_source=True):
+        expected={"premises":["p"],"conclusion":"p or q"}
+        steps=[
+            {"id":"premise-p","formula":"p","rule":"premise","premise_index":0,"from":[]},
+            {"id":"introduce-or","formula":"p or q" if include_source else "q or r",
+             "rule":"or_intro","from":["premise-p"]},
+        ]
+        return expected,{"steps":steps}
+
+    def test_or_introduction_accepts_a_disjunct_matching_the_source(self):
+        expected,proof=self._fixture()
+        passed,reason=_verify_logic_proof(expected,proof)
+        self.assertTrue(passed,reason)
+
+    def test_or_introduction_rejects_a_disjunction_without_the_source(self):
+        expected,proof=self._fixture(include_source=False)
+        passed,reason=_verify_logic_proof(expected,proof)
+        self.assertFalse(passed)
+        self.assertIn("or_intro",reason)
