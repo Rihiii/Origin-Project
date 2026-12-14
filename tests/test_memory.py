@@ -157,7 +157,7 @@ class MemoryStoreTests(unittest.TestCase):
         self.assertEqual(restored.get(saved["id"])["metadata"], {})
 
     def test_memory_loader_reports_invalid_utf8_file(self):
-        self.path.write_bytes(b"\\xff")
+        self.path.write_bytes(b"\xff")
         with self.assertRaisesRegex(ValueError, "could not read memory"):
             MemoryStore(self.path)
 
