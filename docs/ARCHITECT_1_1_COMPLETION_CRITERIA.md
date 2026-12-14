@@ -58,7 +58,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 5. Embeddingから出力ヘッドまでの全パラメータの誤差逆伝播。
 6. 主要な入力・Attention・FFN・LayerNorm・Embedding勾配の有限差分検証。
 7. 複数Blockのend-to-end学習と勾配伝播。
-8. ミニバッチ、Gradient Clipping、SGD / Adam、学習率スケジュールの再現可能な更新。
+8. ミニバッチ、Gradient Clipping、SGD / Adam、学習率スケジュールの再現可能な更新。学習率・clip norm・scheduler値などの数値設定は有限値と型を検証し、NaN / Infinityを学習開始前に拒否する。
 9. チェックポイントの保存・復元・旧形式互換性・Optimizer状態の継続学習。
 10. 固定seedの学習ベンチマーク、学習前後の損失評価、CPU基準実装と任意PyTorch backendの統合検証。
 
@@ -69,6 +69,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 - チェックポイントは同じディレクトリに一時ファイルを書き、flush・fsync後に原子的に置き換える。置換失敗時に既存ファイルを保持する回帰テストを追加。
 - 学習履歴とTrain / Validation / Testのデータ指紋、Tokenizer学習split、学習設定をcheckpointへ保存・復元。再開時にsplitが差し替えられていた場合、Tokenizer語彙が同じでも学習を拒否する。
 - checkpointの重み・Optimizer数値に対してshapeだけでなく有限値検証を追加。古いversion 1〜5形式の読み込み経路は維持する。
+- モデル構築・Transformer Block・Multi-Head Attention・SGD / Adam・Validation schedulerで、次元・学習率・勾配clip・LayerNorm epsilon・scheduler係数の型と有限値を検証する。NaN / Infinity、boolや非整数の次元を学習開始前に拒否する回帰テストを追加（PR #15のCI確認待ち）。
 
 SHA-256は偶発的な破損や差し替えの検出用であり、署名付きの真正性証明ではない。
 
