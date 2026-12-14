@@ -144,6 +144,54 @@ class CorpusIngestionTests(unittest.TestCase):
             })
             self.assertTrue(report["split_coverage"]["ready_for_train_validation_test"])
 
+    def test_jsonl_source_field_groups_related_rows_without_group_id(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "records.jsonl"
+            rows = (
+                {"text": "同じ出典からの最初の十分な学習用文章です。", "source": "book-A"},
+                {"text": "同じ出典からの二番目の十分な学習用文章です。", "source": "book-A"},
+                {"text": "別の出典に属する三番目の学習用文章です。", "source": "book-B"},
+                {"text": "さらに別の独立した四番目の学習用文章です。", "source": "book-C"},
+            )
+            source.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+                encoding="utf-8",
+            )
+            report = ingest_corpus(
+                [source], root / "out", min_characters=5, seed=31,
+            )
+            self.assertEqual(report["source_group_counts"], {
+                "train": 1, "validation": 1, "test": 1,
+            })
+            split_rows = {
+                name: [
+                    json.loads(line)
+                    for line in Path(report["outputs"][name]).read_text(
+                        encoding="utf-8"
+                    ).splitlines()
+                    if line
+                ]
+                for name in ("train", "validation", "test")
+            }
+            related = [
+                (split, row)
+                for split, records in split_rows.items()
+                for row in records
+                if row["text"] in (rows[0]["text"], rows[1]["text"])
+            ]
+            self.assertEqual(len(related), 2)
+            self.assertEqual({split for split, _ in related}, {"train"})
+            self.assertEqual(
+                len({row["source_group"] for _, row in related}),
+                1,
+            )
+            serialized = json.dumps(split_rows, ensure_ascii=False)
+            self.assertNotIn("book-A", serialized)
+            self.assertNotIn("book-B", serialized)
+            self.assertNotIn("book-C", serialized)
+            self.assertTrue(verify_corpus_artifacts(report)["valid"])
+
     def test_small_corpus_seeds_each_split_by_distinct_source_group(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
