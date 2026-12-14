@@ -9285,3 +9285,65 @@ class PredicateExplicitEqualityRuleTests(unittest.TestCase):
                         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
                         self.assertTrue(passed, reason)
 
+
+
+class ProofTraceReferenceIntegrityTests(unittest.TestCase):
+    """Reject ambiguous identifiers and non-causal references in both verifiers."""
+
+    @staticmethod
+    def _predicate_fixture(steps):
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": atom,
+        }
+        return _verify_predicate_proof(expected, {"steps": steps})
+
+    @staticmethod
+    def _logic_fixture(steps):
+        expected = {"premises": ["p"], "conclusion": "p"}
+        return _verify_logic_proof(expected, {"steps": steps})
+
+    def test_predicate_proof_rejects_duplicate_step_ids(self):
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        passed, reason = self._predicate_fixture([
+            {"id": "same", "formula": atom, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "same", "formula": atom, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ])
+        self.assertFalse(passed)
+        self.assertIn("duplicate predicate proof step id", reason)
+
+    def test_logic_proof_rejects_duplicate_step_ids(self):
+        steps = [
+            {"id": "same", "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "same", "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]
+        passed, reason = self._logic_fixture(steps)
+        self.assertFalse(passed)
+        self.assertIn("duplicate proof step id", reason)
+
+    def test_predicate_proof_rejects_forward_references(self):
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        passed, reason = self._predicate_fixture([
+            {"id": "derive", "formula": atom, "rule": "copy", "from": ["later"]},
+            {"id": "later", "formula": atom, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ])
+        self.assertFalse(passed)
+        self.assertIn("unavailable earlier steps", reason)
+
+    def test_logic_proof_rejects_forward_references(self):
+        steps = [
+            {"id": "derive", "formula": "p", "rule": "copy", "from": ["later"]},
+            {"id": "later", "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]
+        passed, reason = self._logic_fixture(steps)
+        self.assertFalse(passed)
+        self.assertIn("unavailable earlier steps", reason)
