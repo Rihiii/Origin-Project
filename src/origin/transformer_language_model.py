@@ -975,8 +975,7 @@ class TransformerLanguageModel:
         """自己回帰生成。ByteBPEでは任意でUTF-8として有効な出力だけを選択します。"""
         if not isinstance(length, int) or isinstance(length, bool) or length < 0:
             raise ValueError("length must be a non-negative integer")
-        if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
-                or not math.isfinite(temperature) or temperature < 0):
+        if not _is_finite_number(temperature) or temperature < 0:
             raise ValueError("temperature must be a finite non-negative number")
         if top_k is not None and (
             not isinstance(top_k, int) or isinstance(top_k, bool)
@@ -988,10 +987,7 @@ class TransformerLanguageModel:
             or not 0 <= eos_token_id < self.vocabulary_size
         ):
             raise ValueError("eos_token_id must be a valid vocabulary ID")
-        if (not isinstance(repetition_penalty, (int, float))
-                or isinstance(repetition_penalty, bool)
-                or not math.isfinite(repetition_penalty)
-                or repetition_penalty < 1.0):
+        if not _is_finite_number(repetition_penalty) or repetition_penalty < 1.0:
             raise ValueError("repetition_penalty must be a finite number >= 1")
         if (not isinstance(repetition_window, int)
                 or isinstance(repetition_window, bool) or repetition_window < 0):
@@ -1016,6 +1012,8 @@ class TransformerLanguageModel:
                 raise ValueError("utf8_prefix requires utf8_token_bytes")
             decoder = None
 
+        if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
+            raise ValueError("seed must be an integer or None")
         context = list(seed_context)
         self._validate_context(context)
         rng = random.Random(seed)
