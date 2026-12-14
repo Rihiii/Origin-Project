@@ -5004,3 +5004,22 @@ class PredicateExistentialScopeEqualityRewriteAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(spec, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("exists_elim", reason)
+
+    def test_closed_witness_line_is_not_visible_to_later_equality_rewrite(self):
+        spec, steps = self._fixture()
+        steps.append({
+            "id": "post-close-rewrite",
+            "formula": {"atom": {"predicate": "R", "args": ["b", "scope_w"]}},
+            "rule": "equality_elim",
+            "from": ["equality-premise", "open-witness"],
+        })
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
+
+    def test_existential_elimination_cannot_skip_the_innermost_scope(self):
+        spec, steps = self._fixture()
+        steps[-1]["discharge"] = "some-other-scope"
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("exists_elim", reason)
