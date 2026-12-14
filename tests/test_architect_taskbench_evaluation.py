@@ -11125,3 +11125,44 @@ class LogicAndEliminationIndexTests(unittest.TestCase):
         expected, proof = self._fixture(True)
         passed, _ = _verify_logic_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class ProofTraceTopLevelSchemaTests(unittest.TestCase):
+    """Proof traces expose only the steps array; ignored top-level payloads are invalid."""
+
+    def test_predicate_verifier_rejects_unknown_top_level_fields(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": atom,
+        }
+        proof = {
+            "steps": [{
+                "id": "p", "formula": atom, "rule": "premise",
+                "premise_index": 0, "from": [],
+            }],
+            "unused_payload": "x" * 100000,
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("unsupported top-level fields", reason)
+
+    def test_logic_verifier_rejects_unknown_top_level_fields(self):
+        from examples.evaluate_architect_taskbench import _verify_logic_proof
+
+        proof = {
+            "steps": [{
+                "id": "p", "formula": "p", "rule": "premise",
+                "premise_index": 0, "from": [],
+            }],
+            "unused_payload": "x" * 100000,
+        }
+        passed, reason = _verify_logic_proof(
+            {"premises": ["p"], "conclusion": "p"}, proof
+        )
+        self.assertFalse(passed)
+        self.assertIn("unsupported top-level fields", reason)
