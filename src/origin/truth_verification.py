@@ -362,6 +362,13 @@ class TruthVerificationEngine:
         if kind == "arithmetic":
             result = self.verify_arithmetic_statement(claim.get("expression"))
             return {"kind": kind, **result}
+        if kind == "finite_model_formula":
+            from .finite_model_verification import FiniteModelVerificationEngine
+
+            result = FiniteModelVerificationEngine().verify_formula(
+                claim.get("formula"), claim.get("structure")
+            )
+            return {"kind": kind, **result}
         return {
             "kind": str(kind)[:80] if kind is not None else "unknown",
             "status": "unknown",
@@ -389,7 +396,8 @@ class TruthVerificationEngine:
                     "reason": str(error)[:240],
                 })
         statuses = [item["status"] for item in results]
-        if "disproved" in statuses:
+        accepted_scoped_statuses = {"proved", "verified_in_model"}
+        if "disproved" in statuses or "disproved_in_model" in statuses:
             status = "disproved"
         elif "unknown" in statuses:
             status = "unknown"
@@ -397,13 +405,17 @@ class TruthVerificationEngine:
             status = "vacuously_proved"
         elif statuses and all(item == "proved" for item in statuses):
             status = "proved"
+        elif statuses and all(item in accepted_scoped_statuses for item in statuses):
+            status = "verified_with_scoped_claims"
         else:
             status = "unknown"
         return {
             "status": status,
             "claim_count": len(results),
             "proved_count": statuses.count("proved"),
+            "verified_in_model_count": statuses.count("verified_in_model"),
             "disproved_count": statuses.count("disproved"),
+            "disproved_in_model_count": statuses.count("disproved_in_model"),
             "unknown_count": statuses.count("unknown"),
             "vacuously_proved_count": statuses.count("vacuously_proved"),
             "results": results,
@@ -486,13 +498,15 @@ def create_formal_verification_evaluator(
                 "reason": str(error)[:240],
             }
         result["formal_verification"] = report
-        if report["status"] != "proved":
+        accepted_statuses = {"proved", "verified_with_scoped_claims"}
+        accepted_claim_statuses = {"proved", "verified_in_model"}
+        if report["status"] not in accepted_statuses:
             issue = (
                 "Formal verification blocked acceptance: "
                 + str(report.get("reason", report["status"]))
             )
             for item in report.get("results", []):
-                if item.get("status") != "proved":
+                if item.get("status") not in accepted_claim_statuses:
                     issue += f"; {item.get('kind', 'claim')}: {item.get('status')}"
             existing = result.get("issues", [])
             if not isinstance(existing, list):
