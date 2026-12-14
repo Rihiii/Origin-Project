@@ -10828,7 +10828,7 @@ class PredicateRelationMetadataExactBoundaryTests(unittest.TestCase):
         )
 
         names = [f"R{index}" for index in range(128)]
-        relations = {name: set() for name in names}
+        relations = {name: [] for name in names}
         arities = {name: 2 for name in names}
         predicates, normalized, inferred = _predicate_interpretation(
             {}, relations, ["a", "b"], arities
