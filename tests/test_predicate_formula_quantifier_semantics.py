@@ -453,6 +453,100 @@ class EqualityEliminationProofIntegrationTests(unittest.TestCase):
         self.assertTrue(passed, reason)
 
 
+
+class PredicateTripleNestedQuantifierFiniteModelTests(unittest.TestCase):
+    @staticmethod
+    def _relation(first, second, third):
+        return {"atom": {"predicate": "R", "args": [first, second, third]}}
+
+    def test_three_level_quantifier_negation_dualities_for_all_ternary_relations(self):
+        domain = ["a", "b"]
+        triples = [
+            (first, second, third)
+            for first in domain
+            for second in domain
+            for third in domain
+        ]
+        forall_exists_forall = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "z", "formula": self._relation("x", "y", "z")}
+            }}
+        }}}
+        exists_forall_exists_not = {"exists": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "exists": {"var": "z", "formula": {
+                    "not": self._relation("x", "y", "z")
+                }}
+            }}
+        }}}
+        exists_forall_exists = {"exists": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "exists": {"var": "z", "formula": self._relation("x", "y", "z")}
+            }}
+        }}}
+        forall_exists_forall_not = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "z", "formula": {
+                    "not": self._relation("x", "y", "z")
+                }}
+            }}
+        }}}
+        dualities = [
+            {"iff": [forall_exists_forall,
+                     {"not": exists_forall_exists_not}]},
+            {"iff": [exists_forall_exists,
+                     {"not": forall_exists_forall_not}]},
+        ]
+
+        checked_models = 0
+        for mask in range(1 << len(triples)):
+            extension = {
+                triples[index] for index in range(len(triples))
+                if mask & (1 << index)
+            }
+            relations = {"R": extension}
+            for formula in dualities:
+                self.assertTrue(
+                    _predicate_formula_value(
+                        formula, {}, domain, {}, relations, {"R": 3}
+                    ),
+                    msg=f"ternary relation mask={mask}, extension={extension}",
+                )
+            checked_models += 1
+        self.assertEqual(checked_models, 256)
+
+    def test_quantifier_order_change_has_a_three_level_countermodel(self):
+        domain = ["a", "b"]
+        triples = {
+            (first, second, third)
+            for first in domain
+            for second in domain
+            for third in domain
+            if first == second
+        }
+        local_witnesses = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "z", "formula": self._relation("x", "y", "z")}
+            }}
+        }}}
+        common_witness = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "x", "formula": {
+                "forall": {"var": "z", "formula": self._relation("x", "y", "z")}
+            }}
+        }}}
+        relations = {"R": triples}
+        self.assertTrue(
+            _predicate_formula_value(
+                local_witnesses, {}, domain, {}, relations, {"R": 3}
+            )
+        )
+        self.assertFalse(
+            _predicate_formula_value(
+                common_witness, {}, domain, {}, relations, {"R": 3}
+            )
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 
