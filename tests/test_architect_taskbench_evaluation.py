@@ -10553,3 +10553,45 @@ class PredicateEntailmentAggregateEvaluationBudgetTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "100000-node budget"):
             _predicate_entails(spec)
+
+
+class PredicateInterpretationSizeLimitTests(unittest.TestCase):
+    """Finite interpretation metadata has explicit count and aggregate tuple caps."""
+
+    def test_interpretation_accepts_the_predicate_declaration_limit(self):
+        from examples.evaluate_architect_taskbench import _predicate_interpretation
+
+        predicates = {f"P{index}": [] for index in range(256)}
+        parsed, relations, arities = _predicate_interpretation(
+            predicates, {}, ["a"], {}
+        )
+        self.assertEqual(len(parsed), 256)
+        self.assertEqual(relations, {})
+        self.assertEqual(arities, {})
+
+    def test_interpretation_rejects_too_many_predicates(self):
+        from examples.evaluate_architect_taskbench import _predicate_interpretation
+
+        predicates = {f"P{index}": [] for index in range(257)}
+        with self.assertRaisesRegex(ValueError, "256-predicate limit"):
+            _predicate_interpretation(predicates, {}, ["a"], {})
+
+    def test_interpretation_rejects_too_many_relation_declarations(self):
+        from examples.evaluate_architect_taskbench import _predicate_interpretation
+
+        relations = {f"R{index}": [] for index in range(129)}
+        with self.assertRaisesRegex(ValueError, "128-relation limit"):
+            _predicate_interpretation(relations and {}, relations, ["a", "b"], {
+                name: 2 for name in relations
+            })
+
+    def test_interpretation_rejects_aggregate_relation_tuple_overflow(self):
+        from itertools import product
+        from examples.evaluate_architect_taskbench import _predicate_interpretation
+
+        domain = [f"d{index}" for index in range(8)]
+        tuples = [list(row) for row in list(product(domain, repeat=4))[:256]]
+        relations = {f"R{index}": tuples for index in range(33)}
+        arities = {name: 4 for name in relations}
+        with self.assertRaisesRegex(ValueError, "8192-tuple aggregate limit"):
+            _predicate_interpretation({}, relations, domain, arities)
