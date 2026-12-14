@@ -1304,6 +1304,31 @@ def _verify_logic_proof(expected, observed):
                 closed_scopes.add(scope_id)
                 known[step_id] = {"formula": formula, "scope_path": tuple(active_scopes)}
                 continue
+        elif rule == "not_intro":
+            scope_id = active_scopes[-1] if active_scopes else None
+            discharge_id = step.get("discharge")
+            valid = (len(sources) == 1 and isinstance(discharge_id, str)
+                     and scope_id is not None
+                     and scope_assumptions[scope_id]["step_id"] == discharge_id
+                     and isinstance(sources[0], ast.Expression)
+                     and isinstance(sources[0].body, ast.Constant)
+                     and sources[0].body.value is False)
+            if valid:
+                assumed = scope_assumptions[scope_id]["formula"]
+                assumed_node = assumed.body if isinstance(assumed, ast.Expression) else assumed
+                formula_node = formula.body if isinstance(formula, ast.Expression) else formula
+                valid = (isinstance(formula_node, ast.UnaryOp) and isinstance(formula_node.op, ast.Not)
+                         and _logic_canonical(formula_node.operand) == _logic_canonical(assumed))
+            if valid:
+                active_scopes.pop()
+                closed_scopes.add(scope_id)
+                known[step_id] = {
+                    "formula": formula,
+                    "scope_path": tuple(active_scopes),
+                    "rule": "not_intro",
+                    "discharged_formula": scope_assumptions[scope_id]["formula"],
+                }
+                continue
         elif rule == "or_elim" and len(sources) == 3:
             disjuncts = _logic_disjunction_parts(sources[0])
             if disjuncts is not None:
