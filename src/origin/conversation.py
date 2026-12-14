@@ -233,6 +233,7 @@ class ConversationSession:
         while len(self.tokenizer.encode(prompt)) > context_budget and system_prompt_text:
             system_prompt_text = system_prompt_text[:len(system_prompt_text) // 2]
             prompt = compose([], [], [])
+        system_prompt_compacted = system_prompt_text != self.system_prompt
         compact_instruction = False
         if len(self.tokenizer.encode(prompt)) > context_budget:
             compact_instruction = True
@@ -288,10 +289,15 @@ class ConversationSession:
             "history_trimmed": history_trimmed,
             "memory_trimmed": memory_trimmed,
             "knowledge_trimmed": knowledge_trimmed,
+            "system_prompt_compacted": system_prompt_compacted,
+            "instruction_compacted": compact_instruction,
             "prompt_tokens": prompt_tokens,
             "context_budget": context_budget,
         }
-        return prompt, history_trimmed or memory_trimmed or knowledge_trimmed, selected_knowledge
+        return prompt, (
+            history_trimmed or memory_trimmed or knowledge_trimmed
+            or system_prompt_compacted or compact_instruction
+        ), selected_knowledge
 
     def reply(
         self,
@@ -479,6 +485,8 @@ class ConversationSession:
             "memory_was_truncated": prompt_metadata["memory_trimmed"],
             "knowledge_was_truncated": prompt_metadata["knowledge_trimmed"],
             "history_was_truncated": prompt_metadata["history_trimmed"],
+            "system_prompt_was_compacted": prompt_metadata["system_prompt_compacted"],
+            "instruction_was_compacted": prompt_metadata["instruction_compacted"],
             "prompt_was_truncated": prompt_was_trimmed,
             "stopped_by": stopped_by,
             "stop_sequence_note": (
