@@ -368,9 +368,16 @@ def _predicate_entails(spec):
     conclusion = spec.get("conclusion")
     if not isinstance(conclusion, dict):
         raise ValueError("predicate_entailment requires a formula conclusion")
-    if all(_predicate_formula_value(item, predicates, domain, {}, relations, relation_arities) for item in premises):
-        return _predicate_formula_value(conclusion, predicates, domain, {}, relations, relation_arities)
-    return True
+    # Validate every premise and the conclusion before applying vacuous-truth
+    # semantics. A false early premise must not hide malformed later input.
+    premise_values = [
+        _predicate_formula_value(item, predicates, domain, {}, relations, relation_arities)
+        for item in premises
+    ]
+    conclusion_value = _predicate_formula_value(
+        conclusion, predicates, domain, {}, relations, relation_arities
+    )
+    return not all(premise_values) or conclusion_value
 
 
 def _predicate_all_names(formula):
