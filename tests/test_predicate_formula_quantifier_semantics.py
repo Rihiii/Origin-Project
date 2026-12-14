@@ -7421,3 +7421,47 @@ class PredicateEqualityTransitivityOrientationAuditTests(unittest.TestCase):
         expected, proof = self._proof(("a", "b"), ("b", "c"), ("a", "b"))
         passed, _ = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class PredicateImplicationIntroReferenceOrderAuditTests(unittest.TestCase):
+    """The discharged assumption, not array position, determines implication roles."""
+
+    @staticmethod
+    def _fixture(reverse_refs=False, wrong_discharge=False):
+        p = {"atom": {"predicate": "P", "args": ["a"]}}
+        q = {"atom": {"predicate": "Q", "args": ["a"]}}
+        implication = {"implies": [p, q]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [implication],
+            "conclusion": implication,
+        }
+        refs = ["derive-q", "assume-p"] if reverse_refs else ["assume-p", "derive-q"]
+        proof = {"steps": [
+            {"id": "premise", "formula": implication, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "assume-p", "formula": p, "rule": "assumption",
+             "scope": "p-scope", "from": []},
+            {"id": "derive-q", "formula": q, "rule": "modus_ponens",
+             "from": ["premise", "assume-p"]},
+            {"id": "close", "formula": implication, "rule": "implication_intro",
+             "discharge": "wrong-scope" if wrong_discharge else "p-scope",
+             "from": refs},
+        ]}
+        return expected, proof
+
+    def test_implication_intro_accepts_assumption_first(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_implication_intro_accepts_branch_first(self):
+        expected, proof = self._fixture(reverse_refs=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_implication_intro_still_requires_the_active_assumption_discharge(self):
+        expected, proof = self._fixture(reverse_refs=True, wrong_discharge=True)
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
