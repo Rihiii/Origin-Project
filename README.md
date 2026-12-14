@@ -2046,3 +2046,506 @@ result = assistant.handle("Pythonでこの機能を実装してください")
 ## Reasoning checkpoint registry
 
 Windowsでの基準モデル登録、候補チェックポイントの登録、人間による有効化、ロールバック、SHA-256監査の手順は [docs/ORIGIN_REASONING_CHECKPOINTS.md](docs/ORIGIN_REASONING_CHECKPOINTS.md) を参照してください。登録・有効化は管理台帳上の操作であり、APIやデスクトップアプリの実行モデルを自動で切り替えるものではありません。
+
+
+## Phase 50 — 形式的な真理検証と証明書の再検証
+
+Reasoning Engineに、モデルの自己評価や文章上の自信とは独立して、限定された形式言語の主張を機械的に検査する層を追加しました。
+
+### 実装した検証方式
+
+- 命題論理: ! / not、& / and、| / or、-> / implies、<-> / iff、括弧、真偽定数を解析し、前提を満たす全ての真理値割り当てを調べます。
+- 反例提示: 結論が導けない場合、前提がすべて真で結論が偽になる具体的な割り当てを返します。
+- 矛盾前提の区別: 前提が同時に成立しない場合は **vacuously_proved** とし、通常の **proved** と混同しません。
+- 算術: 整数・小数を有理数へ変換し、加減乗除・制限付き整数乗・比較を厳密に計算します。Pythonの eval は使用しません。
+- 証明書: 結果・対象式・検査条件をSHA-256で指紋化し、再検証時には式をもう一度計算して内容全体を照合します。
+- Reasoning Engine連携: 候補に formal_claims を付け、create_formal_verification_evaluator で信頼済み評価器を包むと、形式的主張が未証明・反証・矛盾前提の場合に候補の採用を止めます。
+
+### 使用例
+
+~~~python
+from src.origin import (
+    ReasoningEngine,
+    TruthVerificationEngine,
+    create_formal_verification_evaluator,
+)
+
+verifier = TruthVerificationEngine(max_variables=12)
+proof = verifier.verify_propositional_entailment(
+    ["P", "P -> Q"],
+    "Q",
+)
+print(proof["status"])  # proved
+
+trusted_evaluator = create_formal_verification_evaluator(host_evaluator)
+engine = ReasoningEngine(
+    planner,
+    solver,
+    trusted_evaluator,
+)
+~~~
+
+呼び出し側が必須にしたい証明義務は `ReasoningEngine.solve(..., required_formal_claims=[...])` に渡せます。これらはPlannerのcontextとSolverに渡すplanへ明示され、Solverが返す候補に含まれていなくても、すべての候補へ必ず追加されます。候補側の任意主張よりも必須項目を優先し、合計16件の上限を守ります。必須項目の内容を信頼できるかどうかは呼び出し側が管理してください。
+
+Solverが返す候補に、検査したい形式的主張を明示します。
+
+~~~python
+{
+    "answer": "42",
+    "formal_claims": [
+        {"kind": "arithmetic", "expression": "6 * 7 == 42"},
+        {
+            "kind": "propositional_entailment",
+            "premises": ["P", "P -> Q"],
+            "conclusion": "Q",
+        },
+    ],
+}
+~~~
+
+### 判定の読み方
+
+| 状態 | 意味 |
+|---|---|
+| proved | 対応する形式体系の範囲内で全検査に合格 |
+| disproved | 反例または不成立の算術比較を検出 |
+| vacuously_proved | 前提が矛盾しているため、通常の証明としては採用不可 |
+| unknown | 未対応構文・入力不備・計算上限などで判定できない |
+
+### 重要な限界
+
+- これは命題論理と限定的な有理数算術の証明器です。自然言語の主張、実世界の事実、ソースの信頼性、一般数学全体を証明するものではありません。
+- 命題論理は変数数に上限を設けた全探索です。上限を超えた場合は推測せず unknown を返します。
+- 算術式に変数、関数呼び出し、属性参照、任意コード実行は認めません。
+- SHA-256は証明書内容の改変検出と再計算照合に使うもので、発行者の本人性や外部情報の真正性を保証する電子署名ではありません。
+- 形式的主張が証明されても、候補全体の正しさは保証されません。採用には引き続きホスト側の信頼済みテスト・評価が必要です。形式証明は信頼済み評価の代替ではなく、追加の拒否ゲートです。
+
+
+## Phase 51 — 有限モデル上の述語論理（∀・∃）検証
+
+Phase 50の命題論理・厳密算術に加え、明示された有限領域と述語解釈の上で、全称量化子・存在量化子を含む閉じた論理式を評価できるようにしました。
+
+### 対応する式
+
+- 量化子: **forall x.** / **exists x.** と **∀x.** / **∃x.**
+- 述語: **Human(x)**、**Loves(x, y)** のような1〜8引数の述語
+- 等号・不等号: **x = y**、**x != y**（および **==** / **≠**）
+- 論理演算: **not** / **!**、**and** / **&**、**or** / **|**、**->** / **implies**、**<->** / **iff**
+- 括弧と入れ子の量化子
+
+### 使用例
+
+~~~python
+from src.origin import FiniteModelVerificationEngine
+
+structure = {
+    "domain": ["socrates", "plato"],
+    "constants": {
+        "socrates": "socrates",
+        "plato": "plato",
+    },
+    "predicates": {
+        "Human": {
+            "arity": 1,
+            "tuples": [["socrates"], ["plato"]],
+        },
+        "Mortal": {
+            "arity": 1,
+            "tuples": [["socrates"], ["plato"]],
+        },
+        "Loves": {
+            "arity": 2,
+            "tuples": [["socrates", "plato"]],
+        },
+    },
+}
+
+verifier = FiniteModelVerificationEngine()
+result = verifier.verify_formula(
+    "forall x. Human(x) -> Mortal(x)",
+    structure,
+)
+print(result["status"])  # verified_in_model
+~~~
+
+### 証拠の記録
+
+- forall が成立しない場合、最初に見つかった反例要素を記録
+- exists が成立する場合、成立を示す証人要素を記録
+- 入れ子の量化子はそれぞれの評価結果を追跡
+- 証明書はSHA-256で封印し、式・有限構造・上限値・証拠記録を再計算して照合
+- 未解釈の述語、未定義の定数、自由変数、上限超過は unknown として停止
+
+### 判定と証明範囲
+
+| 状態 | 意味 |
+|---|---|
+| verified_in_model | 指定された有限構造の上で式が真 |
+| disproved_in_model | 指定された有限構造の上で式が偽 |
+| unknown | 構文・解釈・計算上限などの理由で評価できない |
+
+verified_in_model は一般のすべてのモデルでの論理的妥当性を意味しません。指定された有限構造の中だけで成立した結果です。実世界の事実や未指定の対象について主張する場合は、別の信頼できる証拠が必要です。Reasoning Engineへ渡す場合も、この範囲情報を結果に保持します。
+
+### 計算上限
+
+- 領域の要素数: 既定16、最大64
+- 数式トークン数: 既定256、最大512
+- 評価ステップ: 既定50,000、最大250,000
+- 述語の最大引数数: 既定8、最大16
+- 証拠トレースの記録数にも上限を設定
+
+上限に達した場合、途中までの結果を真偽判定として返さず unknown にします。
+
+
+## Phase 52 — 有限モデル・反例モデルの自動探索
+
+Phase 51の有限モデル評価器を使い、指定された有限領域と述語の引数数に対して、可能な述語解釈を列挙し、条件を満たすモデルや反例モデルを探せるようにしました。
+
+### できること
+
+- 式を真にする有限モデルを探索
+- 式を偽にする反例モデルを探索
+- 見つかった構造をそのまま返し、Phase 51の評価器による検証結果を添付
+- 探索したモデル数、全候補数、探索完了の有無を記録
+- SHA-256証明書を再探索して照合
+
+### 使用例
+
+~~~python
+from src.origin import FiniteModelSearchEngine
+
+searcher = FiniteModelSearchEngine()
+model = searcher.find_model(
+    "exists x. Human(x)",
+    ["socrates"],
+    predicate_arities={"Human": 1},
+)
+print(model["status"])  # model_found
+
+countermodel = searcher.find_countermodel(
+    "forall x. Human(x) -> Mortal(x)",
+    ["socrates"],
+    predicate_arities={"Human": 1, "Mortal": 1},
+)
+print(countermodel["status"])  # countermodel_found
+~~~
+
+### 探索結果の意味
+
+| 状態 | 意味 |
+|---|---|
+| model_found | 指定条件を真にする構造を発見 |
+| countermodel_found | 指定条件を偽にする構造を発見 |
+| no_model_for_given_domain | 指定領域・述語署名の全解釈を調べたがモデルなし |
+| no_countermodel_for_given_domain | 指定領域・述語署名の全解釈を調べたが反例なし |
+| search_limit_exceeded | 全候補を調べる前に探索上限へ到達 |
+| unknown | 入力・署名・解釈に不備があり探索できない |
+
+### 重要な限界
+
+- 探索対象は呼び出し側が指定した有限領域と述語署名に限定されます。
+- no_model_for_given_domain は、別の領域サイズや一般のモデルでもモデルが存在しないという証明ではありません。
+- no_countermodel_for_given_domain も、すべての領域における論理的妥当性の証明ではありません。
+- 探索上限を超えた場合は search_limit_exceeded とし、完全探索したように装いません。
+- モデル探索は証拠候補を見つける補助機能です。発見したモデルの意味と用途は、人間または信頼済み上位評価器が確認してください。
+
+### 計算上限
+
+- 有限領域: 既定最大8要素
+- 可能なground atom: 既定最大16
+- 列挙する述語解釈: 既定最大4,096モデル
+- 1モデルごとの評価ステップと全探索を通した累積評価ステップの両方に上限を設定
+- 数式トークン・述語引数数にも上限を設定
+
+可能な解釈数はground atom数をnとして2のn乗です。モデル数が上限を超える設定では、見つからなかったことを不可能性の証明とは扱いません。
+
+
+## Phase 53 — 独立した自然演繹証明チェッカー
+
+命題論理の証明を、AIの自己評価ではなく、独立した規則チェッカーで検査できるようにしました。
+
+### 検査できる推論規則
+
+- 前提の導入と、既出行の再掲
+- 論理積の導入（and introduction）
+- 論理積の左・右除去（and elimination）
+- 含意除去（modus ponens）
+- 論理和の左・右導入（or introduction）
+- 仮定をサブ証明内に限定した含意導入（implication introduction）
+
+各行は先に導出された可視の行だけを参照できます。サブ証明の内部行は外側へ持ち出せず、含意導入では指定した仮定だけを解除します。規則と式の不一致、未来行への参照、仮定スコープの漏出、重複ID、未知の規則は受理しません。
+
+### 使用例
+
+```python
+from src.origin import (
+    NaturalDeductionProofChecker,
+    verify_natural_deduction_certificate,
+)
+
+checker = NaturalDeductionProofChecker()
+certificate = checker.verify_proof(
+    premises=["P", "P -> Q"],
+    conclusion="Q",
+    steps=[
+        {"id": "p", "rule": "premise", "formula": "P", "premise_index": 0},
+        {"id": "pq", "rule": "premise", "formula": "P -> Q", "premise_index": 1},
+        {"id": "q", "rule": "implies_elim", "formula": "Q",
+         "references": ["p", "pq"]},
+    ],
+)
+
+print(certificate["status"])  # proved
+print(verify_natural_deduction_certificate(certificate))  # True
+```
+
+証明書には前提・結論・全証明行・検査上限を記録し、SHA-256で封印します。再検査関数は保存済みの判定を信用せず、規則適用を最初からやり直して全項目を照合します。ハッシュは改ざん検知と再現性のためのもので、作成者の電子署名ではありません。
+
+### 完成範囲と制限
+
+この段階で検査できるのは、実装済みの命題論理規則による証明です。述語論理の一般証明、解消法（resolution）、自動証明探索、数学全般の証明を完成したという意味ではありません。上限を超えて確認できない場合は unknown とし、未検査を成功扱いしません。
+
+
+今回のチェッカーは `TruthVerificationEngine.verify_claim` にも接続されています。候補の形式主張では、`kind: "natural_deduction_proof"` と前提・結論・証明行を渡すことで検査を要求できます。これにより Reasoning Engine の既存形式検証ゲートからも、規則違反の証明を拒否できます。
+
+
+## Phase 54 — 解消法による命題論理の自動証明
+
+Phase 53で追加した独立チェッカーに加え、ORIGINが命題論理の証明を自動探索する解消法エンジンを追加しました。
+
+### 証明の仕組み
+
+1. 前提と結論を命題論理式として解析
+2. 前提と結論の否定を結合
+3. 否定標準形からCNF（連言標準形）へ変換
+4. 相補リテラルを持つ節を解消し、新しい節を導出
+5. 空節が得られた場合に限り、解消法による反証が成立したと判定
+
+### 使用例
+
+```python
+from src.origin import ResolutionProver, verify_resolution_certificate
+
+prover = ResolutionProver()
+result = prover.prove(
+    premises=["P", "P -> Q"],
+    conclusion="Q",
+)
+
+print(result["status"])  # proved
+print(verify_resolution_certificate(result))  # True
+```
+
+### 判定結果
+
+| 状態 | 意味 |
+|---|---|
+| proved | 前提と結論の否定から空節を導出 |
+| vacuously_proved | 前提自体が矛盾しているため、通常の証明と区別 |
+| disproved | 前提を満たし、結論を偽にする具体的な割当を発見 |
+| unknown | 構文・変換・探索の上限などで判定できない |
+
+### 証明書と上限
+
+証明書には入力節、各解消ステップの親節番号・ピボット・導出節、探索上限を記録します。再検査関数は同じ入力と上限で探索を再実行し、証明書全体を照合します。SHA-256は内容の改ざん検知に使いますが、電子署名や外部機関による認証ではありません。
+
+変数数、CNF節数、節幅、解消ステップ数、節ペア検査数に上限を設けています。上限到達時はunknownとし、途中結果を証明として採用しません。探索対象は命題論理であり、述語論理や数学全般の自動証明を意味するものではありません。
+
+### Reasoning Engineとの接続
+
+形式主張で `kind: "resolution_entailment"` を指定すると、TruthVerificationEngineから自動証明を要求できます。反例が見つかった主張や、前提が矛盾している主張は通常のprovedとして扱いません。
+
+
+## Phase 55 — 解消法証明書の独立検査カーネル
+
+Phase 54の証明書検証を強化し、探索を同じ条件で再実行するだけではなく、保存された各推論を個別に検査するようにしました。
+
+- 入力節が元の前提と結論の否定から正しく構成されたことを再計算
+- 入力CNFと元の論理式が、上限内の全真理値割当で同じ意味を持つことを確認
+- 各導出節について、参照先が既に存在すること、親節番号の順序、相補ピボット、導出節の一致を確認
+- 同じ節の重複導出、誤った親参照、不正なピボットを拒否
+- 最後に空節へ到達したこと、前提矛盾による空虚な証明でないかを確認
+- 反例証明書は前提を満たし結論を偽にする割当であることを直接検査
+- SHA-256を付け直した改ざん証明書も検査規則で拒否
+
+unknownの結果は証明として扱わず、探索を再実行して同じ停止理由・上限結果になるかを確認します。独立検査カーネルも命題論理の範囲であり、述語論理の一般証明にはまだ対応していません。
+
+
+## 証明器v1の完成度と計測基準
+
+完成度は、次の10項目を同じ重みで数えます。機能の実装だけでは完了にせず、対応する回帰テストとGitHub Actionsの成功を確認してから完了にします。これは本プロジェクトで定めた証明器v1のロードマップに対する進捗であり、数学の全問題を解ける割合を表すものではありません。
+
+| 項目 | 状態 |
+|---|---:|
+| 1. 命題論理の解析・真理値検証 | 100% |
+| 2. 厳密な有理数算術の検証 | 100% |
+| 3. 有限モデル上の述語論理の検証 | 100% |
+| 4. 有限モデル・反例モデルの探索 | 100% |
+| 5. 自然演繹の独立した証明検査 | 100% |
+| 6. 解消法による命題論理の自動証明 | 100% |
+| 7. 解消法証明書の独立検査 | 100% |
+| 8. 限定規則内の自然演繹証明の自動構築 | 100% |
+| 9. 有界Horn節に対する一階単一化・SLD解消法 | 100% |
+| 10. 証明の最適化・中断再開・原因分析の統合 | 100% |
+
+**現在の証明器v1完成度: 100%（10 / 10項目）**
+
+Phase 56の100%は、実装済みの限定規則（論理積・論理和の導入、含意導入、前提、再掲、論理積除去、モーダスポネンス）で証明構築・独立検査・回帰テストまで完了したことを示します。完全な自然演繹体系や任意の命題論理式を必ず証明できるという意味ではありません。
+
+各Phase内の完成度と全体完成度は分けて表示します。新しい項目を追加しても、完了条件を満たすまでは全体の数字を上げません。
+
+
+## Phase 56 — 自然演繹の自動証明構築
+
+独立チェッカーが受理する証明規則を使い、ORIGIN自身が証明手順を組み立てる機能を追加しました。
+
+- 前提からの前向き推論（論理積の除去・モーダスポネンス）
+- 結論が論理積の場合の部分目標への分解
+- 結論が論理和の場合の左右の分岐探索
+- 結論が含意の場合の仮定導入と入れ子サブ証明
+- 証明ステップ数・サブ証明深度・数式トークン数の上限
+- 構築した証明をNaturalDeductionProofCheckerへ必ず渡し、独立検査を通過した場合だけ proved を返す
+- 証明が見つからない場合は unknown とし、反証と混同しない
+- 探索結果の封印と再構築による証明書照合
+
+この探索は、実装済み規則の範囲で動く bounded search です。否定導入・論理和除去を含む完全な自然演繹探索ではありません。未対応の証明が見つからなくても、命題が偽であるとは結論しません。
+
+### 使用例
+
+```python
+from src.origin import NaturalDeductionProofBuilder
+
+builder = NaturalDeductionProofBuilder()
+result = builder.build_proof(
+    premises=["P", "P -> Q"],
+    conclusion="Q",
+)
+print(result["status"])  # proved
+print(result["proof"]["status"])  # independent checker: proved
+```
+
+形式主張では `kind: "natural_deduction_search"` を指定して同じ自動構築を要求できます。
+
+## Reasoning Engine — 評価器障害時のフェイルクローズ改善
+
+信頼済み評価器が例外を投げた場合や、評価結果が契約に合わない場合に、Reasoning Engine全体が例外終了せず、候補を必ず不合格として記録するようにしました。
+
+- 評価器例外は `evaluator_unavailable` として記録
+- 不正な戻り値は `invalid_evaluator_response` として記録
+- どちらも passed=false、score=0、retryable=false に固定
+- 評価器が利用不能なときに別候補を生成しても検証不能なので、即時停止
+- 評価器とReviewerの例外メッセージを結果へ保存せず、例外型のみを診断情報として記録
+- 失敗分類をdecision_traceへ記録し、次の再試行には失敗カテゴリも伝達
+- 評価器停止時に検証済み記憶へ保存せず、診断記憶へ分離することをテストで確認
+- retryableは真偽値として厳密に検査し、不正型は評価契約違反として拒否
+
+評価器が停止しているときにAI自身の判断へフォールバックすることはありません。候補は未検証のままであり、検証済み記憶へ保存されません。
+
+
+## Phase 57 — 一階述語論理の単一化とHorn節SLD解消法
+
+Horn節に対するbounded SLD解消法を追加しました。命題論理の真偽値だけでなく、項を持つ述語の間で変数を単一化し、複数の規則を連鎖させて問い合わせを証明できます。
+
+### 項・原子式の形式
+
+- 変数: `{"var": "x"}`
+- 定数: `{"const": "socrates"}`
+- 関数項: `{"fun": "parent", "args": [{"var": "x"}]}`
+- 原子式: `{"predicate": "Human", "terms": [{"const": "socrates"}]}`
+- Horn節: `{"head": 原子式, "body": [原子式, ...]}`
+
+### 使用例
+
+```python
+from src.origin import FirstOrderHornProver, verify_first_order_horn_certificate
+
+clauses = [
+    {"head": {"predicate": "Parent", "terms": [{"const": "alice"}, {"const": "bob"}]}, "body": []},
+    {"head": {"predicate": "Parent", "terms": [{"const": "bob"}, {"const": "carol"}]}, "body": []},
+    {
+        "head": {"predicate": "Grandparent", "terms": [{"var": "x"}, {"var": "z"}]},
+        "body": [
+            {"predicate": "Parent", "terms": [{"var": "x"}, {"var": "y"}]},
+            {"predicate": "Parent", "terms": [{"var": "y"}, {"var": "z"}]},
+        ],
+    },
+]
+query = {"predicate": "Grandparent", "terms": [{"const": "alice"}, {"var": "who"}]}
+proof = FirstOrderHornProver().prove(clauses, query)
+print(proof["status"])  # proved
+print(proof["answers"])  # who = carol
+print(verify_first_order_horn_certificate(proof))  # True
+```
+
+### 安全性・探索範囲
+
+- 変数・定数・関数項を再帰的に単一化し、無限項を生む循環代入はoccurs checkで拒否
+- 各節を使うたびに変数名を標準化して別名化し、異なる節の変数が誤って衝突しないようにする
+- 関数項の入れ子、節数、探索ステップ、探索深度、回答数に上限を設定
+- 証明が得られた場合のみ `proved`。上限到達や探索範囲内で導出できない場合は `unknown`
+- 証明書は入力・探索条件・導出経路・回答を含み、再実行照合で改ざんを検知
+- `kind: "first_order_horn"` としてTruthVerificationEngineおよびReasoning Engineの形式主張に接続
+
+これはHorn節に限定した一階述語論理のSLD解消法です。任意の一階述語論理式、否定を含む一般節集合、完全な一階論理解決手続きまで実装したものではありません。探索失敗を反証とは扱いません。
+
+
+## Phase 58 — 証明ワークフローの最適化・保存・再開・原因分析
+
+複数の形式的証明義務をまとめて処理し、途中で停止しても安全に続きから再開できるProofWorkflowを追加しました。
+
+### 主な機能
+
+- 命題論理の証明では解消法を先に試し、unknownの場合に真理値検証へフォールバック
+- 一階Horn節の証明ではSLD解消法を選択
+- 各証明義務について使用した戦略、判定、結果、失敗診断を記録
+- claim単位のバッチ処理と中断再開
+- SHA-256で封印したチェックポイントの整合性検査
+- JSON形式のチェックポイント保存・読み込み
+- 一時ファイルへの書き込み後にatomic replaceすることで、保存途中のファイル破損を抑制
+- チェックポイントと再開時の証明義務が一致しない場合は再開を拒否
+- 改ざん・不正なチェックポイントは拒否し、保存時にも検証
+- 診断分類: 成功、反例発見、資源上限、入力・構文エラー、導出未発見、未対応・不完全
+
+### 使用例
+
+```python
+from src.origin import ProofWorkflow
+
+workflow = ProofWorkflow()
+claims = [
+    {"kind": "propositional_entailment",
+     "premises": ["P", "P -> Q"], "conclusion": "Q"},
+    {"kind": "arithmetic", "expression": "6 * 7 == 42"},
+]
+
+# まず1件だけ処理
+partial = workflow.run(claims, max_claims=1)
+workflow.save_checkpoint(partial["checkpoint"], "proof-state.json")
+
+# 保存したチェックポイントから残りを再開
+checkpoint = workflow.load_checkpoint("proof-state.json")
+completed = workflow.resume(claims, checkpoint)
+print(completed["status"])  # completed
+print(completed["proof_status"])  # proved
+```
+
+### 判定上の注意
+
+- `completed` はワークフロー上の全項目を処理した意味であり、全項目が証明された意味ではありません。各結果の `status` と `diagnosis` を必ず確認してください。
+- `unknown` は反証ではなく、探索範囲・構文・資源制限などにより結論できなかった状態です。
+- チェックポイントのハッシュは改ざん検知用であり、暗号学的な署名や外部保存先の真正性を保証しません。
+- 保存・再開は証明義務と処理済み結果を継続する機能です。プロセス内部の再帰スタックそのものを保存する機能ではありません。
+- このワークフローは証明戦略の選択と運用を最適化しますが、未対応の論理体系を証明可能にするものではありません。
+
+
+### Phase 57・58の完了確認
+
+- Phase 57: 変数の単一化、関数項、occurs check、節変数の標準化、SLD解消法、上限時のunknown判定、形式主張への接続を実装し、回帰テストを追加
+- Phase 58: 解消法優先の戦略選択、真理値検証へのフォールバック、チェックポイントの整合性検査、atomic JSON保存・再開、失敗原因の分類を実装し、回帰テストを追加
+- GitHub Actions Run #1297: **772 tests passed / 19 skipped / 0 failures**
+- PyTorch backend integration: success
+- すべてのCIジョブと実行例: success
+
+**証明器v1の定義済み10項目は、実装・回帰テスト・CI成功まで完了しました。**
+
+ただし100%は、このREADMEに明示した証明器v1の範囲に対する完成度です。特に一階述語論理はHorn節に限定したSLD解消法であり、任意の一階論理式に対する完全な自動定理証明を意味しません。自然演繹も実装済み規則の範囲に限定されます。今後、より広い論理体系を実装する場合は、新しい評価項目と完了基準を追加して計測します。

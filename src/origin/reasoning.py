@@ -49,6 +49,14 @@ def _validate_plan(plan: Any) -> dict[str, Any]:
     }
 
 
+def _validate_formal_claims(claims: Any, name: str) -> list[dict[str, Any]]:
+    if not isinstance(claims, list) or len(claims) > 16:
+        raise ValueError(f"{name} must be a list of at most 16 claims")
+    if any(not isinstance(item, Mapping) for item in claims):
+        raise TypeError(f"every {name} item must be a mapping")
+    return [dict(item) for item in claims]
+
+
 def _validate_candidate(candidate: Any, attempt: int, index: int) -> dict[str, Any]:
     if not isinstance(candidate, Mapping):
         raise TypeError("solver must return a mapping")
@@ -57,11 +65,79 @@ def _validate_candidate(candidate: Any, attempt: int, index: int) -> dict[str, A
         candidate.get("approach", f"approach-{index + 1}"),
         "candidate.approach",
     )
-    return {
+    result = {
         "candidate_id": f"a{attempt}-c{index + 1}",
         "approach": approach,
         "answer": answer,
     }
+    formal_claims = candidate.get("formal_claims")
+    if formal_claims is not None:
+        result["formal_claims"] = _validate_formal_claims(
+            formal_claims, "candidate.formal_claims"
+        )
+    return result
+
+
+def _evaluation_failure_category(evaluation: Mapping[str, Any]) -> str:
+    """Classify evaluation outcomes using structured status, never issue wording."""
+    if evaluation.get("passed") is True:
+        return "none"
+    status = evaluation.get("status")
+    if status == "evaluator_unavailable":
+        return "evaluator_unavailable"
+    if status == "invalid_evaluator_response":
+        return "evaluator_contract_error"
+    formal = evaluation.get("formal_verification")
+    if isinstance(formal, Mapping) and formal.get("status") not in {
+        "proved", "verified_with_scoped_claims", "no_claims"
+    }:
+        return "formal_verification_failed"
+    if evaluation.get("retryable") is False:
+        return "non_retryable_rejection"
+    return "candidate_quality_failure"
+
+
+def _evaluate_candidate_safely(
+    evaluator: Callable[..., Mapping[str, Any]],
+    problem: str,
+    plan: Mapping[str, Any],
+    candidate: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Run the trusted gate without allowing evaluator outages to crash or pass."""
+    try:
+        raw = evaluator(problem, plan, candidate)
+    except Exception as error:
+        result = {
+            "passed": False,
+            "score": 0.0,
+            "evidence": [],
+            "issues": ["Trusted evaluator failed; candidate was blocked."],
+            "feedback": "Evaluation was unavailable. No candidate can be accepted.",
+            "status": "evaluator_unavailable",
+            "retryable": False,
+            "error_type": type(error).__name__,
+        }
+        result["failure_category"] = "evaluator_unavailable"
+        return result
+
+    try:
+        result = _validate_evaluation(raw)
+    except (TypeError, ValueError) as error:
+        result = {
+            "passed": False,
+            "score": 0.0,
+            "evidence": [],
+            "issues": ["Trusted evaluator returned an invalid response; candidate was blocked."],
+            "feedback": "The evaluator response did not satisfy the required contract.",
+            "status": "invalid_evaluator_response",
+            "retryable": False,
+            "error_type": type(error).__name__,
+        }
+        result["failure_category"] = "evaluator_contract_error"
+        return result
+
+    result["failure_category"] = _evaluation_failure_category(result)
+    return result
 
 
 def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
@@ -79,15 +155,27 @@ def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
     feedback = evaluation.get("feedback", "")
     if not isinstance(feedback, str):
         raise ValueError("evaluation.feedback must be text")
-    return {
+    retryable = evaluation.get("retryable", True)
+    if not isinstance(retryable, bool):
+        raise ValueError("evaluation.retryable must be a boolean")
+    status = evaluation.get("status", "unknown")
+    if not isinstance(status, str) or not status.strip():
+        raise ValueError("evaluation.status must be non-empty text")
+    result = {
         "passed": passed,
         "score": float(score),
         "evidence": evidence,
         "issues": issues,
         "feedback": feedback.strip(),
-        "status": str(evaluation.get("status", "unknown")),
-        "retryable": evaluation.get("retryable", True) is True,
+        "status": status.strip(),
+        "retryable": retryable,
     }
+    formal_verification = evaluation.get("formal_verification")
+    if formal_verification is not None:
+        if not isinstance(formal_verification, Mapping):
+            raise ValueError("evaluation.formal_verification must be a mapping")
+        result["formal_verification"] = dict(formal_verification)
+    return result
 
 
 def _validate_review(review: Any) -> dict[str, Any]:
@@ -168,13 +256,18 @@ class ReasoningEngine:
         problem: str,
         *,
         context: Mapping[str, Any] | None = None,
+        required_formal_claims: list[Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Solve one task and return the selected answer plus an audit trace."""
+        """Solve one task; caller-required formal claims are attached to every candidate."""
         problem = _non_empty_text(problem, "problem")
         if context is None:
             context = {}
         if not isinstance(context, Mapping):
             raise TypeError("context must be a mapping")
+        required_claims = (
+            _validate_formal_claims(required_formal_claims, "required_formal_claims")
+            if required_formal_claims is not None else []
+        )
 
         planning_context = dict(context)
         retrieved_memories = (
@@ -192,7 +285,15 @@ class ReasoningEngine:
             }
             for item in retrieved_memories
         ]
+        if required_claims:
+            planning_context["required_formal_claims"] = [
+                dict(item) for item in required_claims
+            ]
         plan = _validate_plan(self.planner(problem, planning_context))
+        if required_claims:
+            # The planner and solver see the caller's obligations, while the
+            # evaluator still independently checks the same immutable inputs.
+            plan["required_formal_claims"] = [dict(item) for item in required_claims]
         rounds: list[dict[str, Any]] = []
         feedback = ""
         best: dict[str, Any] | None = None
@@ -205,6 +306,13 @@ class ReasoningEngine:
                     problem, dict(plan), index, attempt, feedback
                 )
                 candidate = _validate_candidate(raw_candidate, attempt, index)
+                if required_claims:
+                    optional_claims = candidate.get("formal_claims", [])
+                    optional_budget = max(0, 16 - len(required_claims))
+                    candidate["formal_claims"] = [
+                        *optional_claims[:optional_budget],
+                        *required_claims,
+                    ]
                 review: dict[str, Any] = {
                     "strengths": [], "concerns": [], "assumptions": [],
                     "suggested_checks": [], "status": "not_configured",
@@ -221,9 +329,9 @@ class ReasoningEngine:
                         # Critique is advisory. A reviewer outage must not
                         # bypass or replace the trusted evaluator.
                         review["status"] = "unavailable"
-                        review["error"] = f"{type(error).__name__}: {error}"[:500]
-                evaluation = _validate_evaluation(
-                    self.evaluator(problem, dict(plan), dict(candidate))
+                        review["error_type"] = type(error).__name__
+                evaluation = _evaluate_candidate_safely(
+                    self.evaluator, problem, dict(plan), dict(candidate)
                 )
                 row = {**candidate, "review": review, "evaluation": evaluation}
                 evaluated.append(row)
@@ -248,8 +356,15 @@ class ReasoningEngine:
                         "approach": row["approach"],
                         "passed": row["evaluation"]["passed"],
                         "score": row["evaluation"]["score"],
+                        "status": row["evaluation"]["status"],
+                        "retryable": row["evaluation"]["retryable"],
+                        "failure_category": row["evaluation"]["failure_category"],
                         "issues": row["evaluation"]["issues"],
                         "evidence": row["evaluation"]["evidence"],
+                        **(
+                            {"formal_verification": row["evaluation"]["formal_verification"]}
+                            if "formal_verification" in row["evaluation"] else {}
+                        ),
                         "review": row["review"],
                     }
                     for row in evaluated
@@ -274,6 +389,10 @@ class ReasoningEngine:
                     feedback_items.extend(issues)
                 if row["evaluation"]["feedback"]:
                     feedback_items.append(row["evaluation"]["feedback"])
+                if row["evaluation"]["failure_category"] != "none":
+                    feedback_items.append(
+                        "Failure category: " + row["evaluation"]["failure_category"]
+                    )
                 feedback_items.extend(
                     "Reviewer concern: " + item
                     for item in row["review"]["concerns"]
