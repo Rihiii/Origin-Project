@@ -43,7 +43,7 @@ The following top-level weights are the initial project accounting model. They c
 ## Current status
 
 - Previous conversational estimates (**overall 24%, proof engine 80%**) are retained only as historical reference points. They were not computed from a documented weighted inventory and must not be treated as audited scores.
-- The audited milestone baseline is published in `docs/ARCHITECT_COMPLETION_BASELINE_2026-12-14.md`; the current evidence-based estimate is 43.85% overall and 80% for the proof-engine phase.
+- The audited milestone baseline is published in `docs/ARCHITECT_COMPLETION_BASELINE_2026-12-14.md`; the current evidence-based estimate is 45.10% overall and 85% for the proof-engine phase.
 - Current known constraints: the proof-trace evaluator is bounded, Taskbench's 19/19 result is fixed-reference consistency only, synthetic corpus review is incomplete, and the production inference runtime is not connected.
 - No PR merge, deployment, or production integration is authorized by this scorecard.
 
@@ -53,6 +53,6 @@ The following top-level weights are the initial project accounting model. They c
 
 ## Latest verification snapshot
 
-- Workflow #443, run 49230137791, test commit `2995b713e647c242accfb75a451efebe518e0b01`: 367 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
+- Workflow #443, run 49230137791, test commit `2995b713e647c242accfb75a451efebe518e0b01`: 367 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.\n- Workflow #444, run 49230662177, test commit `d7f902bae3f8d8c93f5f0aa29a915df2f1e83288`: 375 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped. Eight tests expanded verified finite-relation rule coverage; the proof-engine score moved from 80% to 85% because the audited adversarial-coverage milestone advanced from 0.5 to 0.75, not because the test count alone increased.
 - This verifies the existential-scope / universal-introduction interaction regressions. The tests do not by themselves increase implementation capability scores.
 - The first weighted milestone inventory is published in `docs/ARCHITECT_COMPLETION_BASELINE_2026-12-14.md`.
