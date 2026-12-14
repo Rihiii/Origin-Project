@@ -214,6 +214,43 @@ class TransformerLanguageModelTests(unittest.TestCase):
         self.assertEqual(restored._adam_state, model._adam_state)
         self.assertEqual(restored_tokenizer.vocabulary, self.tokenizer.vocabulary)
 
+    def test_checkpoint_resume_matches_uninterrupted_adam_training(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        options = {
+            "learning_rate": 0.007,
+            "batch_size": 2,
+            "optimizer": "adam",
+            "max_gradient_norm": 0.8,
+        }
+        uninterrupted = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=options["learning_rate"], seed=433,
+            num_layers=2,
+        )
+        uninterrupted.train(self.samples, epochs=6, **options)
+
+        interrupted = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, learning_rate=options["learning_rate"], seed=433,
+            num_layers=2,
+        )
+        interrupted.train(self.samples, epochs=3, **options)
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "resume_adam.json"
+            interrupted.save_checkpoint(checkpoint, self.tokenizer)
+            resumed, _ = TransformerLanguageModel.load_checkpoint(checkpoint)
+
+        resumed.train(self.samples, epochs=3, **options)
+        self.assertEqual(
+            resumed._trainable_parameter_groups(),
+            uninterrupted._trainable_parameter_groups(),
+        )
+        self.assertEqual(resumed._adam_state, uninterrupted._adam_state)
+        self.assertEqual(resumed._rng.getstate(), uninterrupted._rng.getstate())
+
+
     def test_checkpoint_v5_legacy_payload_remains_loadable(self) -> None:
         import json
         import tempfile
