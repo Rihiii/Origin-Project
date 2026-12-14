@@ -5023,3 +5023,76 @@ class PredicateExistentialScopeEqualityRewriteAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(spec, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("exists_elim", reason)
+
+
+class TripleNestedExistentialScopeAuditTests(unittest.TestCase):
+    """Audit three nested witness scopes and strict inside-out discharge."""
+
+    @staticmethod
+    def _fixture():
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "y", "formula": atom("Q", "y")}}
+        exists_s = {"exists": {"var": "z", "formula": atom("S", "z")}}
+        bridge = {"forall": {"var": "u", "formula": {
+            "implies": [atom("P", "u"), atom("R", "u")]
+        }}}
+        result = {"exists": {"var": "v", "formula": atom("R", "v")}}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {"P": ["a"], "Q": ["b"], "S": ["c"], "R": ["a"]},
+            "premises": [exists_p, exists_q, exists_s, bridge],
+            "conclusion": result,
+        }
+        proof = {"steps": [
+            {"id": "p", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "q", "formula": exists_q, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "s", "formula": exists_s, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "bridge", "formula": bridge, "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "open-p", "formula": atom("P", "outer_w"), "rule": "exists_assumption",
+             "witness": "outer_w", "scope": "outer", "from": ["p"]},
+            {"id": "open-q", "formula": atom("Q", "middle_w"), "rule": "exists_assumption",
+             "witness": "middle_w", "scope": "middle", "from": ["q"]},
+            {"id": "open-s", "formula": atom("S", "inner_w"), "rule": "exists_assumption",
+             "witness": "inner_w", "scope": "inner", "from": ["s"]},
+            {"id": "bridge-inst", "formula": {"implies": [atom("P", "outer_w"), atom("R", "outer_w")]},
+             "rule": "forall_elim", "individual": "outer_w", "from": ["bridge"]},
+            {"id": "derive-r", "formula": atom("R", "outer_w"), "rule": "modus_ponens",
+             "from": ["bridge-inst", "open-p"]},
+            {"id": "pack-r", "formula": result, "rule": "exists_intro",
+             "individual": "outer_w", "from": ["derive-r"]},
+            {"id": "close-inner", "formula": result, "rule": "exists_elim",
+             "discharge": "inner", "from": ["s", "pack-r"]},
+            {"id": "close-middle", "formula": result, "rule": "exists_elim",
+             "discharge": "middle", "from": ["q", "close-inner"]},
+            {"id": "close-outer", "formula": result, "rule": "exists_elim",
+             "discharge": "outer", "from": ["p", "close-middle"]},
+        ]}
+        return expected, proof
+
+    def test_three_nested_witness_scopes_discharge_inside_out(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_three_nested_scopes_reject_middle_discharge_before_inner(self):
+        expected, proof = self._fixture()
+        proof["steps"][10]["discharge"] = "middle"
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("exists_elim", reason)
+
+    def test_three_nested_scopes_reject_inner_witness_in_final_result(self):
+        expected, proof = self._fixture()
+        leaked = {"exists": {"var": "v", "formula": atom("R", "inner_w")}}
+        proof["steps"][9]["formula"] = leaked
+        proof["steps"][10]["formula"] = leaked
+        proof["steps"][11]["formula"] = leaked
+        proof["steps"][12]["formula"] = leaked
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("exists_elim", reason)
+
+    @staticmethod
+    def atom(name, term):
+        return {"atom": {"predicate": name, "args": [term]}}
