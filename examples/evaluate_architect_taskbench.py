@@ -259,8 +259,13 @@ def _predicate_relation_operations(raw_inverses, raw_compositions, raw_inclusion
 
 
 def _predicate_formula_value(formula, predicates, domain, environment, relations=None,
-                            relation_arities=None, _depth=0):
+                            relation_arities=None, _depth=0, _budget=None):
     """Evaluate a finite predicate formula with a strict nesting bound."""
+    if _budget is None:
+        _budget = [0]
+    _budget[0] += 1
+    if _budget[0] > 10000:
+        raise ValueError("predicate formula evaluation exceeds the 10000-node budget")
     if _depth >= 64:
         raise ValueError("predicate formula exceeds the 64-level nesting limit")
     if relations is None:
@@ -312,17 +317,17 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
             raise ValueError("false operator must be true")
         return False
     if operator == "not":
-        return not _predicate_formula_value(value, predicates, domain, environment, relations, relation_arities, _depth + 1)
+        return not _predicate_formula_value(value, predicates, domain, environment, relations, relation_arities, _depth + 1, _budget)
     if operator in ("and", "or"):
         if not isinstance(value, list) or not value:
             raise ValueError(f"{operator} requires a non-empty formula list")
-        results = [_predicate_formula_value(item, predicates, domain, environment, relations, relation_arities, _depth + 1) for item in value]
+        results = [_predicate_formula_value(item, predicates, domain, environment, relations, relation_arities, _depth + 1, _budget) for item in value]
         return all(results) if operator == "and" else any(results)
     if operator in ("implies", "iff"):
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError(f"{operator} requires exactly two formulas")
-        left = _predicate_formula_value(value[0], predicates, domain, environment, relations, relation_arities, _depth + 1)
-        right = _predicate_formula_value(value[1], predicates, domain, environment, relations, relation_arities, _depth + 1)
+        left = _predicate_formula_value(value[0], predicates, domain, environment, relations, relation_arities, _depth + 1, _budget)
+        right = _predicate_formula_value(value[1], predicates, domain, environment, relations, relation_arities, _depth + 1, _budget)
         return ((not left) or right) if operator == "implies" else left == right
     if operator in ("forall", "exists"):
         if (not isinstance(value, dict) or set(value) != {"var", "formula"}
@@ -334,7 +339,7 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
         for individual in domain:
             nested = dict(environment)
             nested[variable] = individual
-            results.append(_predicate_formula_value(body, predicates, domain, nested, relations, relation_arities, _depth + 1))
+            results.append(_predicate_formula_value(body, predicates, domain, nested, relations, relation_arities, _depth + 1, _budget))
         return all(results) if operator == "forall" else any(results)
     raise ValueError("unsupported predicate logic operator")
 
