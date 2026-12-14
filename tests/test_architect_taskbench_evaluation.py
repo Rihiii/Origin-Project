@@ -8908,3 +8908,36 @@ class PredicateNegationIntroductionScopeTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("not_intro", reason)
+
+class PredicateNegationEliminationTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(use_unrelated_negation=False):
+        atom_a = {"atom": {"predicate": "P", "args": ["a"]}}
+        atom_b = {"atom": {"predicate": "Q", "args": ["a"]}}
+        negated = {"not": atom_b if use_unrelated_negation else atom_a}
+        expected = {
+            "premises": [atom_a, negated],
+            "conclusion": {"false": True},
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+        }
+        proof = {"steps": [
+            {"id": "positive", "formula": atom_a, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "negative", "formula": negated, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "false", "formula": {"false": True}, "rule": "not_elim",
+             "from": ["positive", "negative"]},
+        ]}
+        return expected, proof
+
+    def test_not_elim_derives_false_from_matching_complements(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_not_elim_rejects_unrelated_negated_formula(self):
+        expected, proof = self._fixture(use_unrelated_negation=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("not_elim", reason)
