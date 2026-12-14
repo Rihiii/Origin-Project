@@ -3654,7 +3654,6 @@ class PredicateMixedQuantifierCompositionTests(unittest.TestCase):
 
 class PredicateMixedQuantifierFiniteModelTests(unittest.TestCase):
     def test_existential_elimination_chain_is_valid_across_all_unary_models(self):
-        domain = ["a", "b"]
         exists_p = {"exists": {"var": "x", "formula": {
             "atom": {"predicate": "P", "args": ["x"]}
         }}}
@@ -3672,24 +3671,28 @@ class PredicateMixedQuantifierFiniteModelTests(unittest.TestCase):
             exists_q,
         ]}
 
-        # Exhaust every interpretation of unary P and Q on a two-element
-        # domain: 4 x 4 = 16 models. This independently checks the semantic
-        # shape of the witness-elimination / universal-instantiation chain.
-        for p_mask in range(4):
-            p_extension = {
-                domain[index] for index in range(2)
-                if p_mask & (1 << index)
-            }
-            for q_mask in range(4):
-                q_extension = {
-                    domain[index] for index in range(2)
-                    if q_mask & (1 << index)
+        # Exhaust all unary P/Q interpretations on domains of size 1, 2,
+        # and 3 (4 + 16 + 64 = 84 models).
+        checked_models = 0
+        for size in (1, 2, 3):
+            domain = [f"d{index}" for index in range(size)]
+            for p_mask in range(1 << size):
+                p_extension = {
+                    domain[index] for index in range(size)
+                    if p_mask & (1 << index)
                 }
-                predicates = {"P": p_extension, "Q": q_extension}
-                self.assertTrue(
-                    _predicate_formula_value(consequence, predicates, domain, {}),
-                    msg=f"P mask={p_mask}, Q mask={q_mask}",
-                )
+                for q_mask in range(1 << size):
+                    q_extension = {
+                        domain[index] for index in range(size)
+                        if q_mask & (1 << index)
+                    }
+                    predicates = {"P": p_extension, "Q": q_extension}
+                    self.assertTrue(
+                        _predicate_formula_value(consequence, predicates, domain, {}),
+                        msg=f"domain size={size}, P mask={p_mask}, Q mask={q_mask}",
+                    )
+                    checked_models += 1
+        self.assertEqual(checked_models, 84)
 
     def test_existential_conclusion_without_universal_bridge_has_countermodel(self):
         domain = ["a", "b"]
