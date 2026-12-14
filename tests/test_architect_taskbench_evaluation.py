@@ -8543,3 +8543,47 @@ class PropositionalDisjunctionIntroductionTests(unittest.TestCase):
         passed,reason=_verify_logic_proof(expected,proof)
         self.assertFalse(passed)
         self.assertIn("or_intro",reason)
+
+
+    def test_disjunction_introduction_composes_with_both_case_branches(self):
+        expected={"premises":["p","p implies r","q implies r"],"conclusion":"r"}
+        steps=[
+            {"id":"prem-p","formula":"p","rule":"premise","premise_index":0,"from":[]},
+            {"id":"prem-p-r","formula":"p implies r","rule":"premise","premise_index":1,"from":[]},
+            {"id":"prem-q-r","formula":"q implies r","rule":"premise","premise_index":2,"from":[]},
+            {"id":"make-disjunction","formula":"p or q","rule":"or_intro","from":["prem-p"]},
+            {"id":"assume-p","formula":"p","rule":"assumption","scope":"p-case","from":[]},
+            {"id":"derive-r-from-p","formula":"r","rule":"modus_ponens","from":["prem-p-r","assume-p"]},
+            {"id":"close-p-case","formula":"p implies r","rule":"implication_intro",
+             "discharge":"assume-p","from":["derive-r-from-p"]},
+            {"id":"assume-q","formula":"q","rule":"assumption","scope":"q-case","from":[]},
+            {"id":"derive-r-from-q","formula":"r","rule":"modus_ponens","from":["prem-q-r","assume-q"]},
+            {"id":"close-q-case","formula":"q implies r","rule":"implication_intro",
+             "discharge":"assume-q","from":["derive-r-from-q"]},
+            {"id":"merge-cases","formula":"r","rule":"or_elim",
+             "from":["make-disjunction","close-p-case","close-q-case"]},
+        ]
+        passed,reason=_verify_logic_proof(expected,{"steps":steps})
+        self.assertTrue(passed,reason)
+
+    def test_case_elimination_rejects_branch_implication_with_wrong_consequent(self):
+        expected={"premises":["p","p implies r","q implies r"],"conclusion":"r"}
+        steps=[
+            {"id":"prem-p","formula":"p","rule":"premise","premise_index":0,"from":[]},
+            {"id":"prem-p-r","formula":"p implies r","rule":"premise","premise_index":1,"from":[]},
+            {"id":"prem-q-r","formula":"q implies r","rule":"premise","premise_index":2,"from":[]},
+            {"id":"make-disjunction","formula":"p or q","rule":"or_intro","from":["prem-p"]},
+            {"id":"assume-p","formula":"p","rule":"assumption","scope":"p-case","from":[]},
+            {"id":"derive-r-from-p","formula":"r","rule":"modus_ponens","from":["prem-p-r","assume-p"]},
+            {"id":"close-p-case","formula":"p implies r","rule":"implication_intro",
+             "discharge":"assume-p","from":["derive-r-from-p"]},
+            {"id":"assume-q","formula":"q","rule":"assumption","scope":"q-case","from":[]},
+            {"id":"derive-s-from-q","formula":"s","rule":"or_intro","from":["prem-p"]},
+            {"id":"close-q-case","formula":"q implies s","rule":"implication_intro",
+             "discharge":"assume-q","from":["derive-s-from-q"]},
+            {"id":"merge-cases","formula":"r","rule":"or_elim",
+             "from":["make-disjunction","close-p-case","close-q-case"]},
+        ]
+        passed,reason=_verify_logic_proof(expected,{"steps":steps})
+        self.assertFalse(passed)
+        self.assertIn("or_elim",reason)
