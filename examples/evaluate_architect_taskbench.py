@@ -39,25 +39,35 @@ def _load_jsonl(path: str | Path) -> list[dict]:
 
 
 def _logic_tree(source: str):
-    """Parse a deliberately small, non-executable propositional logic language."""
+    """Parse bounded, non-executable propositional logic syntax."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("logic formula must be a non-empty string")
+    if len(source) > 16384:
+        raise ValueError("logic formula exceeds the 16384-character limit")
     tree = ast.parse(source, mode="eval")
     names = set()
-    def inspect(node):
+    visited = [0]
+
+    def inspect(node, depth=0):
+        visited[0] += 1
+        if depth >= 64:
+            raise ValueError("logic formula exceeds the 64-level nesting limit")
+        if visited[0] > 10000:
+            raise ValueError("logic formula exceeds the 10000-node budget")
         if isinstance(node, ast.Expression):
-            inspect(node.body)
+            inspect(node.body, depth + 1)
         elif isinstance(node, ast.Name):
             names.add(node.id)
         elif isinstance(node, ast.Constant) and isinstance(node.value, bool):
             return
         elif isinstance(node, ast.BoolOp) and isinstance(node.op, (ast.And, ast.Or)):
             for value in node.values:
-                inspect(value)
+                inspect(value, depth + 1)
         elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-            inspect(node.operand)
+            inspect(node.operand, depth + 1)
         else:
             raise ValueError("unsupported logic syntax")
+
     inspect(tree)
     return tree, names
 
