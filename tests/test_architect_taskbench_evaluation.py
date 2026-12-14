@@ -1334,6 +1334,17 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         })
         invalid_proofs.append(wrong_consequent)
 
+        cross_branch_leak = json.loads(json.dumps(steps))
+        leaked_step = next(
+            item for item in cross_branch_leak if item["id"] == "derive-branch-1"
+        )
+        leaked_step["from"] = ["premise-1", "assume-branch-0"]
+        cross_branch_leak.append({
+            "id": "merge-cross-branch-leak", "formula": result, "rule": "or_elim",
+            "from": ["cases", *reversed(closed_branches)],
+        })
+        invalid_proofs.append(cross_branch_leak)
+
         for proof in invalid_proofs:
             passed, reason = _verify_predicate_proof(expected, {"steps": proof})
             self.assertFalse(passed, reason)
