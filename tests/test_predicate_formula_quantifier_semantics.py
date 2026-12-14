@@ -596,8 +596,8 @@ class PredicateGeneralizationBoundIndividualRegressionTests(unittest.TestCase):
             {"atom": {"predicate": "R", "args": ["a", "b"]}},
         ]}
         expected = {"and": [
-            {"forall": {"var": "a", "formula": {
-                "atom": {"predicate": "R", "args": ["a", "a"]}
+            {"forall": {"var": "_origin_alpha_0", "formula": {
+                "atom": {"predicate": "R", "args": ["_origin_alpha_0", "_origin_alpha_0"]}
             }}},
             {"atom": {"predicate": "R", "args": ["x", "b"]}},
         ]}
