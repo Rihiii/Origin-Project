@@ -8495,3 +8495,28 @@ class PropositionalNegationIntroductionTests(unittest.TestCase):
         passed, reason = _verify_logic_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("not_intro", reason)
+
+
+class PropositionalExplosionRuleTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(use_non_contradiction=False):
+        expected={"premises":["p","not p"],"conclusion":"q"}
+        steps=[
+            {"id":"p","formula":"p","rule":"premise","premise_index":0,"from":[]},
+            {"id":"not-p","formula":"not p","rule":"premise","premise_index":1,"from":[]},
+            {"id":"false","formula":"False","rule":"contradiction","from":["p","not-p"]},
+            {"id":"explode","formula":"q","rule":"false_elim",
+             "from":["p" if use_non_contradiction else "false"]},
+        ]
+        return expected,{"steps":steps}
+
+    def test_false_elimination_derives_arbitrary_formula_from_contradiction(self):
+        expected,proof=self._fixture()
+        passed,reason=_verify_logic_proof(expected,proof)
+        self.assertTrue(passed,reason)
+
+    def test_false_elimination_rejects_non_false_source(self):
+        expected,proof=self._fixture(use_non_contradiction=True)
+        passed,reason=_verify_logic_proof(expected,proof)
+        self.assertFalse(passed)
+        self.assertIn("false_elim",reason)
