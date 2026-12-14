@@ -753,3 +753,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - The fixture uses a fully symmetric finite relation so the semantic declaration is independently checkable over the finite domain.
 - The resource-boundary tests were verified by Workflow #448: 388 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
 - The two new cross-family tests are pending CI in the next workflow; no score change is claimed yet.
+
+
+## 2026-12-14 — 等号・量化子・関係推論の3系統統合
+- Added a three-rule-family proof trace: universal elimination derives R(a,c), equality elimination rewrites it to R(b,c), and relation symmetry derives R(c,b).
+- Added two adversarial mutations: retaining the old equality term and reversing the final symmetry result incorrectly.
+- The finite interpretation explicitly declares a symmetric binary relation and checks it over the full three-individual domain.
+- Workflow #449 passed: 390 unit tests; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
+- Three new integration tests are pending CI. No capability score change is claimed.
