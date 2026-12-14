@@ -1882,6 +1882,19 @@ class ArbitraryArityNestedDisjunctionProofAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
+    def test_eighteen_leaf_nested_disjunction_stays_within_step_limit(self):
+        expected, proof = self._proof_fixture(18)
+        self.assertEqual(len(proof["steps"]), 122)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_nineteen_leaf_nested_disjunction_exceeds_step_limit(self):
+        expected, proof = self._proof_fixture(19)
+        self.assertEqual(len(proof["steps"]), 129)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("128-step limit", reason)
+
     def test_seven_leaf_proof_rejects_cross_branch_equivalence_evidence(self):
         expected, proof = self._proof_fixture(7)
         wrong = next(
