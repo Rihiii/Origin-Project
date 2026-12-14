@@ -8588,3 +8588,48 @@ class PropositionalDisjunctionIntroductionTests(unittest.TestCase):
         passed,reason=_verify_logic_proof(expected,{"steps":steps})
         self.assertFalse(passed)
         self.assertIn("or_elim",reason)
+
+
+class PropositionalNaryDisjunctionEliminationTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(include_third_branch=True):
+        expected = {
+            "premises": ["p", "p implies s", "q implies s", "r implies s"],
+            "conclusion": "s",
+        }
+        steps = [
+            {"id": "prem-p", "formula": "p", "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "prem-p-s", "formula": "p implies s", "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "prem-q-s", "formula": "q implies s", "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "prem-r-s", "formula": "r implies s", "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "make-three-way", "formula": "p or q or r", "rule": "or_intro", "from": ["prem-p"]},
+        ]
+        for name in ("p", "q", "r"):
+            steps.extend([
+                {"id": f"assume-{name}", "formula": name, "rule": "assumption",
+                 "scope": f"{name}-case", "from": []},
+                {"id": f"derive-s-{name}", "formula": "s", "rule": "modus_ponens",
+                 "from": [f"prem-{name}-s", f"assume-{name}"]},
+                {"id": f"close-{name}", "formula": f"{name} implies s",
+                 "rule": "implication_intro", "discharge": f"assume-{name}",
+                 "from": [f"derive-s-{name}"]},
+            ])
+        branch_refs = ["close-p", "close-q"]
+        if include_third_branch:
+            branch_refs.append("close-r")
+        steps.append({
+            "id": "merge-three-way", "formula": "s", "rule": "or_elim",
+            "from": ["make-three-way", *branch_refs],
+        })
+        return expected, {"steps": steps}
+
+    def test_or_elimination_accepts_one_branch_for_each_of_three_disjuncts(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_or_elimination_rejects_a_missing_disjunct_branch(self):
+        expected, proof = self._fixture(include_third_branch=False)
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("or_elim", reason)
