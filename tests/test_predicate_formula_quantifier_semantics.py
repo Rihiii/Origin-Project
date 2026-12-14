@@ -4891,3 +4891,59 @@ class PredicateQuantifierRelationRulePipelineAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(spec, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("relation_symmetry", reason)
+
+
+class PredicateEqualityQuantifierRelationPipelineAuditTests(unittest.TestCase):
+    """Compose equality replacement, quantifier elimination, and relation symmetry."""
+
+    @staticmethod
+    def _fixture():
+        equality = {"equals": ["a", "b"]}
+        atom = lambda left, right: {
+            "atom": {"predicate": "R", "args": [left, right]}
+        }
+        universal = {"forall": {"var": "x", "formula": atom("a", "x")}}
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": {"R": [
+                ["a", "a"], ["a", "b"], ["a", "c"],
+                ["b", "a"], ["b", "b"], ["b", "c"],
+                ["c", "a"], ["c", "b"], ["c", "c"],
+            ]},
+            "relation_arities": {"R": 2},
+            "relation_properties": {"R": ["symmetric"]},
+            "premises": [equality, universal],
+            "conclusion": atom("c", "b"),
+        }
+        steps = [
+            {"id": "eq-ab", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "all-a", "formula": universal, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "instantiate", "formula": atom("a", "c"), "rule": "forall_elim",
+             "individual": "c", "from": ["all-a"]},
+            {"id": "rewrite", "formula": atom("b", "c"), "rule": "equality_elim",
+             "from": ["eq-ab", "instantiate"]},
+            {"id": "symmetry", "formula": atom("c", "b"), "rule": "relation_symmetry",
+             "relation": "R", "from": ["rewrite"]},
+        ]
+        return spec, steps
+
+    def test_equality_quantifier_and_relation_rules_compose(self):
+        spec, steps = self._fixture()
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_pipeline_rejects_wrong_equality_replacement_target(self):
+        spec, steps = self._fixture()
+        steps[3]["formula"] = {"atom": {"predicate": "R", "args": ["a", "c"]}}
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("equality_elim", reason)
+
+    def test_pipeline_rejects_wrong_final_symmetry_orientation(self):
+        spec, steps = self._fixture()
+        steps[4]["formula"] = {"atom": {"predicate": "R", "args": ["b", "c"]}}
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("relation_symmetry", reason)
