@@ -242,7 +242,7 @@ class ModelBackedRevisionGenerationTests(unittest.TestCase):
                     pipeline(self.candidate, "python")
 
     def test_specification_rejects_unsafe_affected_file_paths(self):
-        for path in ("../escape.py", ".github/workflows/unsafe.py", "src\\unsafe.py", "src\\x00unsafe.py"):
+        for path in ("../escape.py", ".github/workflows/unsafe.py", "src\\unsafe.py", "src/" + chr(0) + "unsafe.py"):
             candidate = dict(self.candidate)
             candidate["validation_cases"] = [dict(item) for item in self.candidate["validation_cases"]]
             candidate["affected_files"] = [path]
