@@ -1,10 +1,13 @@
 """Tests for streaming corpus ingestion."""
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from src.origin.corpus_ingestion import (\n    discover_corpus_files, ingest_corpus, verify_corpus_artifacts,\n)
+from src.origin.corpus_ingestion import (
+    discover_corpus_files, ingest_corpus, verify_corpus_artifacts,
+)
 
 
 class CorpusIngestionTests(unittest.TestCase):
@@ -72,7 +75,7 @@ class CorpusIngestionTests(unittest.TestCase):
                 artifact = report["artifacts"][split]
                 path = Path(report["outputs"][split])
                 raw = path.read_bytes()
-                self.assertEqual(artifact["sha256"], __import__("hashlib").sha256(raw).hexdigest())
+                self.assertEqual(artifact["sha256"], hashlib.sha256(raw).hexdigest())
                 self.assertEqual(artifact["bytes"], len(raw))
                 self.assertEqual(artifact["records"], report["split_coverage"]["counts"][split])
 
