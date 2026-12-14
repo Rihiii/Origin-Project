@@ -8686,3 +8686,61 @@ class PredicateNaryDisjunctionEliminationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("or_elim", reason)
+
+
+class PredicateBiconditionalIntroductionScopeTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(use_unproven_implications=False):
+        atom = lambda name: {"atom": {"predicate": name, "args": ["a"]}}
+        p, q = atom("P"), atom("Q")
+        p_to_q = {"implies": [p, q]}
+        q_to_p = {"implies": [q, p]}
+        equivalence = {"iff": [p, q]}
+        expected = {
+            "premises": [p_to_q, q_to_p],
+            "conclusion": equivalence,
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+        }
+        if use_unproven_implications:
+            steps = [
+                {"id": "premise-pq", "formula": p_to_q, "rule": "premise",
+                 "premise_index": 0, "from": []},
+                {"id": "premise-qp", "formula": q_to_p, "rule": "premise",
+                 "premise_index": 1, "from": []},
+                {"id": "iff", "formula": equivalence, "rule": "iff_intro",
+                 "from": ["premise-pq", "premise-qp"]},
+            ]
+        else:
+            steps = [
+                {"id": "premise-pq", "formula": p_to_q, "rule": "premise",
+                 "premise_index": 0, "from": []},
+                {"id": "premise-qp", "formula": q_to_p, "rule": "premise",
+                 "premise_index": 1, "from": []},
+                {"id": "assume-p", "formula": p, "rule": "assumption",
+                 "scope": "p-case", "from": []},
+                {"id": "derive-q", "formula": q, "rule": "modus_ponens",
+                 "from": ["premise-pq", "assume-p"]},
+                {"id": "close-p", "formula": p_to_q, "rule": "implication_intro",
+                 "discharge": "p-case", "from": ["assume-p", "derive-q"]},
+                {"id": "assume-q", "formula": q, "rule": "assumption",
+                 "scope": "q-case", "from": []},
+                {"id": "derive-p", "formula": p, "rule": "modus_ponens",
+                 "from": ["premise-qp", "assume-q"]},
+                {"id": "close-q", "formula": q_to_p, "rule": "implication_intro",
+                 "discharge": "q-case", "from": ["assume-q", "derive-p"]},
+                {"id": "iff", "formula": equivalence, "rule": "iff_intro",
+                 "from": ["close-p", "close-q"]},
+            ]
+        return expected, {"steps": steps}
+
+    def test_iff_introduction_accepts_two_discharged_implication_branches(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_iff_introduction_rejects_unproven_implication_premises(self):
+        expected, proof = self._fixture(use_unproven_implications=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("iff_intro", reason)
