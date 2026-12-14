@@ -223,8 +223,8 @@ class FirstOrderHornProver:
 
         try:
             search([dict(query)], {}, 0, [])
-        except _SearchLimit:
-            pass
+        except (_SearchLimit, RecursionError):
+            exhausted = True
         if answers:
             status, reason = "proved", "sld_refutation_found"
         elif exhausted:
