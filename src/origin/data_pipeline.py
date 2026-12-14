@@ -133,6 +133,7 @@ class TextBatchLoader:
                     found_document = True
                     if len(document) > context_size:
                         found_long_document = True
+                        break
             finally:
                 for source in (first_iterator, second_iterator):
                     close = getattr(source, "close", None)
