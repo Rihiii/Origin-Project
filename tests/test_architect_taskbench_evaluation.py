@@ -8956,6 +8956,41 @@ class PredicateBiconditionalIntroductionScopeTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
+    def test_iff_introduction_accepts_alpha_equivalent_quantified_directions(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, variable: {
+            "atom": {"predicate": predicate, "args": [variable]}
+        }
+        p = {"forall": {"var": "x", "formula": atom("P", "x")}}
+        q = {"forall": {"var": "y", "formula": atom("Q", "y")}}
+        p_to_q = {"implies": [
+            {"forall": {"var": "a", "formula": atom("P", "a")}},
+            {"forall": {"var": "b", "formula": atom("Q", "b")}},
+        ]}
+        q_to_p = {"implies": [
+            {"forall": {"var": "c", "formula": atom("Q", "c")}},
+            {"forall": {"var": "d", "formula": atom("P", "d")}},
+        ]}
+        equivalence = {"iff": [p, q]}
+        expected = {
+            "premises": [p_to_q, q_to_p],
+            "conclusion": equivalence,
+            "domain": ["individual"],
+            "predicates": {"P": ["individual"], "Q": ["individual"]},
+        }
+        proof = {"steps": [
+            {"id": "pq", "formula": p_to_q, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "qp", "formula": q_to_p, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "iff", "formula": equivalence, "rule": "iff_intro",
+             "from": ["pq", "qp"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+
     def test_iff_introduction_rejects_duplicate_direction(self):
         expected, proof = self._fixture(use_unproven_implications=True)
         expected["premises"][1] = expected["premises"][0]
