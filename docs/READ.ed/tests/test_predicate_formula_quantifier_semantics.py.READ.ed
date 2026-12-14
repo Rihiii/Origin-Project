@@ -860,3 +860,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - No verifier source change was needed; the failure was isolated to the test fixture's expected formula.
 - Added a further rule-order audit: universal generalization first, followed by equality elimination under the resulting universal quantifier. A paired negative test attempts an invalid target term.
 - New tests are queued in the next CI run. No capability milestone or completion percentage is claimed solely from this test addition.
+
+
+## 2026-12-14 — 存在スコープ内の全称導入・等号置換複合監査
+- Workflow #466 / run 49235345680 passed on commit 81aeefcb9549cc0c2868150f1d7e8095ab0e331f.
+- Unit tests: 408 passed. Taskbench: 19 passed, 0 failed, 2 skipped.
+- Added a three-way interaction fixture: open an existential witness scope, instantiate a quantified relation premise, generalize an unrelated domain individual, apply equality elimination under the universal quantifier, and discharge the existential scope.
+- Added negative mutations for witness generalization and an incorrect equality-rewrite target. These tests are queued for CI; no verifier implementation change is included.
