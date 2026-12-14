@@ -10621,3 +10621,49 @@ class PredicateInterpretationSizeLimitTests(unittest.TestCase):
         arities = {name: 4 for name in relations}
         with self.assertRaisesRegex(ValueError, "8192-tuple aggregate limit"):
             _predicate_interpretation({}, relations, domain, arities)
+
+
+class PredicateRelationOperationDeclarationLimitTests(unittest.TestCase):
+    """Composition and inclusion metadata lists are bounded before traversal."""
+
+    def test_composition_declarations_accept_exact_limit(self):
+        from examples.evaluate_architect_taskbench import _predicate_relation_operations
+
+        names = [f"R{index}" for index in range(16)]
+        relations = {name: set() for name in names}
+        arities = {name: 2 for name in names}
+        compositions = [
+            {"result": result, "left": left, "right": right}
+            for result in names for left in names for right in names
+        ]
+        parsed = _predicate_relation_operations(
+            {}, compositions, [], relations, arities
+        )
+        self.assertEqual(len(parsed["compositions"]), 4096)
+
+    def test_composition_declarations_reject_limit_plus_one(self):
+        from examples.evaluate_architect_taskbench import _predicate_relation_operations
+
+        with self.assertRaisesRegex(ValueError, "4096-declaration limit"):
+            _predicate_relation_operations({}, [{}] * 4097, {}, {}, {})
+
+    def test_inclusion_declarations_accept_exact_limit(self):
+        from examples.evaluate_architect_taskbench import _predicate_relation_operations
+
+        names = [f"R{index}" for index in range(64)]
+        relations = {name: set() for name in names}
+        arities = {name: 2 for name in names}
+        inclusions = [
+            {"subrelation": sub, "superrelation": sup}
+            for sub in names for sup in names
+        ]
+        parsed = _predicate_relation_operations(
+            {}, [], inclusions, relations, arities
+        )
+        self.assertEqual(len(parsed["inclusions"]), 4096)
+
+    def test_inclusion_declarations_reject_limit_plus_one(self):
+        from examples.evaluate_architect_taskbench import _predicate_relation_operations
+
+        with self.assertRaisesRegex(ValueError, "4096-declaration limit"):
+            _predicate_relation_operations({}, [], [{}] * 4097, {}, {})
