@@ -72,7 +72,11 @@ def _file_integrity(path: Path) -> dict:
     }
 
 
-def _iter_jsonl_documents(path: Path, counters: Counter) -> Iterator[str]:
+def _iter_jsonl_documents(
+    path: Path, counters: Counter
+) -> Iterator[tuple[str, str]]:
+    """Yield text and a provenance group key without retaining the full file."""
+    fallback_group = f"file:{path.as_posix()}"
     with path.open("r", encoding="utf-8-sig") as handle:
         for line_number, line in enumerate(handle, 1):
             if not line.strip():
@@ -83,13 +87,19 @@ def _iter_jsonl_documents(path: Path, counters: Counter) -> Iterator[str]:
                 counters["invalid_json"] += 1
                 continue
             if isinstance(item, str):
-                yield item
+                yield item, fallback_group
             elif isinstance(item, dict):
                 value = item.get("text", item.get("document"))
-                if isinstance(value, str):
-                    yield value
-                else:
+                if not isinstance(value, str):
                     counters["invalid_record"] += 1
+                    continue
+                group_id = item.get("group_id")
+                if not isinstance(group_id, str) or not group_id:
+                    group_id = item.get("source")
+                if isinstance(group_id, str) and group_id:
+                    yield value, f"external:{group_id}"
+                else:
+                    yield value, fallback_group
             else:
                 counters["invalid_record"] += 1
 
@@ -203,6 +213,13 @@ def ingest_corpus(
                 dedupe_db.execute(
                     "CREATE TABLE seen_digests (digest BLOB PRIMARY KEY) WITHOUT ROWID"
                 )
+                dedupe_db.execute(
+                    "CREATE TABLE source_group_splits ("
+                    "group_digest BLOB PRIMARY KEY, split TEXT NOT NULL"
+                    ") WITHOUT ROWID"
+                )
+                source_groups_assigned = 0
+                source_group_counts: Counter = Counter()
                 with ExitStack() as stack:
                     handles = {
                         name: stack.enter_context(
@@ -219,9 +236,12 @@ def ingest_corpus(
                             rows = (
                                 _iter_jsonl_documents(source, counters)
                                 if source.suffix.lower() == ".jsonl"
-                                else _iter_text_paragraphs(source)
+                                else (
+                                    (paragraph, f"file:{source.as_posix()}")
+                                    for paragraph in _iter_text_paragraphs(source)
+                                )
                             )
-                            for raw in rows:
+                            for raw, source_group_key in rows:
                                 counters["documents_seen"] += 1
                                 normalized = _normalize_document(raw)
                                 length = len(normalized)
@@ -250,19 +270,42 @@ def ingest_corpus(
                                     counters["duplicates"] += 1
                                     continue
 
-                                accepted_index = counters["accepted_documents"]
-                                if accepted_index < len(split_order):
-                                    # Seed each split once so small corpora do not silently
-                                    # produce an unusable empty validation or test set.
-                                    split = split_order[accepted_index]
+                                # Keep every row from one provenance group in one
+                                # split. Only the SHA-256 group key is persisted.
+                                group_digest = hashlib.sha256(
+                                    source_group_key.encode("utf-8")
+                                ).digest()
+                                assigned = dedupe_db.execute(
+                                    "SELECT split FROM source_group_splits "
+                                    "WHERE group_digest = ?",
+                                    (group_digest,),
+                                ).fetchone()
+                                if assigned is not None:
+                                    split = assigned[0]
                                 else:
-                                    pick = rng.random()
-                                    split = "train" if pick < train_ratio else (
-                                        "validation"
-                                        if pick < train_ratio + validation_ratio
-                                        else "test"
+                                    # Seed the first three accepted provenance groups
+                                    # across Train / Validation / Test when available.
+                                    if source_groups_assigned < len(split_order):
+                                        split = split_order[source_groups_assigned]
+                                    else:
+                                        pick = rng.random()
+                                        split = "train" if pick < train_ratio else (
+                                            "validation"
+                                            if pick < train_ratio + validation_ratio
+                                            else "test"
+                                        )
+                                    dedupe_db.execute(
+                                        "INSERT INTO source_group_splits(group_digest, split) "
+                                        "VALUES (?, ?)",
+                                        (group_digest, split),
                                     )
-                                record = {"text": normalized, "source": source.name}
+                                    source_groups_assigned += 1
+                                    source_group_counts[split] += 1
+                                record = {
+                                    "text": normalized,
+                                    "source": source.name,
+                                    "source_group": group_digest.hex(),
+                                }
                                 handles[split].write(
                                     json.dumps(record, ensure_ascii=False) + "\n"
                                 )
@@ -309,13 +352,18 @@ def ingest_corpus(
             "missing_splits": missing_splits,
             "ready_for_train_validation_test": not missing_splits,
         },
+        "source_group_counts": {
+            name: source_group_counts.get(name, 0) for name in split_order
+        },
+        "split_strategy": "provenance_group_assignment",
         "outputs": {name: str(path) for name, path in final_paths.items()},
         "artifacts": artifacts,
         "tokenizer_guidance": "Fit the tokenizer using train.jsonl only. Never fit on validation.jsonl or test.jsonl.",
         "limitations": [
             "Heuristic filtering cannot determine factual accuracy, safety, copyright status, or semantic usefulness.",
-            "Online random splitting is reproducible for the same ordered inputs and seed, but is not stratified.",
-            "The first three accepted unique documents are assigned one per split to guarantee split coverage; this slightly changes the requested ratios for small corpora.",
+            "Source/provenance groups are assigned atomically to one split; independent documents without row-level source metadata are grouped by their input file.",
+            "The first three accepted provenance groups are assigned one per split when available; if fewer than three groups contain accepted documents, missing splits are reported.",
+            "Remaining source groups use seeded random assignment, which is reproducible for the same ordered inputs and seed but is not stratified by document count.",
             "Deduplication hashes are stored in a temporary SQLite index with a bounded 2 MiB page cache; temporary index files are removed after ingestion.",
             "The in-progress marker remains if split replacement or report persistence is interrupted; rerun ingestion to complete a new generation.",
         ],
