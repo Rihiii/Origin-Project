@@ -2586,3 +2586,14 @@ splits, audit = load_prepared_dialogue_splits("data/dialogue_splits")
 ```
 
 マニフェストがない過去のsplitディレクトリは後方互換のため読み込み可能ですが、改変検証は未実施として監査結果に明示します。SHA-256はファイルの不整合検出用であり、データ作成者や出典の真正性を証明する電子署名ではありません。Tokenizerの語彙構築にはTrain splitだけを使用し、Validationはモデル選択、Testは最終評価専用とします。
+
+
+## Transformerチェックポイントの整合性と再開
+
+Transformer checkpoint version 7はモデルパラメータ、Tokenizer、Optimizer状態、学習履歴に加えて学習データのメタデータを保存します。ファイル内容を正規化したJSONからSHA-256を計算し、読み込み時にチェックサムを検証します。version 1〜5の既存checkpointも引き続き読み込み可能です。
+
+保存時は同じディレクトリへ一時ファイルを作成し、flush・fsync後に原子的に置き換えます。途中で保存に失敗した場合、以前のcheckpointを残します。
+
+準備済み会話データからSFTを再開する場合は、Train / Validation / Testの各JSONLのSHA-256をcheckpointへ記録します。次回の再開ではTokenizerの一致だけでなく、3つのsplitすべてのハッシュも一致することを要求します。ValidationやTestだけが変更され、Tokenizerの語彙が同じままでも、異なるデータセットとして再開を拒否します。
+
+SHA-256は偶発的な破損や予期しない変更を検出するためのもので、秘密鍵による署名やデータ提供元の真正性を証明するものではありません。
