@@ -8969,3 +8969,33 @@ class PropositionalNegationEliminationTests(unittest.TestCase):
         passed, reason = _verify_logic_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("not_elim", reason)
+
+class PropositionalNegationPipelineTests(unittest.TestCase):
+    def test_not_elim_and_false_elim_compose_into_explosion(self):
+        expected = {"premises": ["not p", "p"], "conclusion": "q"}
+        proof = {"steps": [
+            {"id": "negative", "formula": "not p", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "positive", "formula": "p", "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "false", "formula": "False", "rule": "not_elim",
+             "from": ["negative", "positive"]},
+            {"id": "explode", "formula": "q", "rule": "false_elim",
+             "from": ["false"]},
+        ]}
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_not_elim_rejects_non_false_conclusion(self):
+        expected = {"premises": ["p", "not p"], "conclusion": "q"}
+        proof = {"steps": [
+            {"id": "positive", "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "negative", "formula": "not p", "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "invalid", "formula": "q", "rule": "not_elim",
+             "from": ["positive", "negative"]},
+        ]}
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("not_elim", reason)
