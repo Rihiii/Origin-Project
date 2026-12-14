@@ -615,3 +615,27 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: success; **342 tests passed**; failures 0, errors 0.
 - This checks the stated binary signature over one two-element domain only; it does not establish unrestricted first-order logic soundness/completeness.
 - Human review remains required; automatic quality approval and production deployment remain disabled.
+
+## Three-level quantifier duality and order countermodel — CI #429
+- Added finite-model checks for two three-level quantifier-negation dualities over a ternary relation R.
+- Exhausted all 256 interpretations of the 3-ary relation on a two-element domain for both duality formulas.
+- Added a concrete countermodel distinguishing per-individual existential witnesses from a single common witness when quantifier order changes.
+- No proof-checker implementation code changed; the tests exercise the finite semantic evaluator.
+- Workflow #429: https://github.com/Rihiii/Origin-Project/actions/runs/49227603769
+- Code/test head: `5297c0640f69f923bffac85d34bd65e67e261ff6`.
+- Result: success; **344 tests passed in 15.256s**, failures 0, errors 0.
+- The finite check is limited to a two-element domain and one ternary relation signature; it does not establish unrestricted first-order soundness or completeness.
+- Human review remains required; automatic quality approval and production deployment remain disabled.
+
+
+## Three-level quantified proof-trace instantiation — CI #430
+- Added a proof-trace regression test whose premise has the form `forall x exists y forall z R(x,y,z)`, with a ternary relation declaration.
+- Verified that universal elimination at the individual `a` produces the expected nested existential/universal formula without losing the inner binder scopes.
+- The fixture supplies a finite interpretation with a common witness, so the premise is true in the declared two-element domain.
+- No proof-checker implementation code changed.
+- Workflow #430: https://github.com/Rihiii/Origin-Project/actions/runs/49227732353
+- Code/test head: `4aa959b3fca53ad96322c464f3582222e3b5f07a`.
+- Result: success; **345 tests passed in 15.490s**, failures 0, errors 0.
+- This validates one bounded proof-trace shape and one finite interpretation; it is not a proof of general quantifier-rule soundness, completeness, or production readiness.
+- Human review remains required; automatic quality approval and production deployment remain disabled.
+
