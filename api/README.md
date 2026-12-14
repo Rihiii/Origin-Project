@@ -1,19 +1,19 @@
 # ORIGIN API
 
-This service exposes the independently developed ORIGIN checkpoint through an authenticated HTTP API. It does not call OpenAI or another hosted model provider.
+このサービスは、ORIGINが独自に開発したチェックポイントを、認証付きHTTP APIとして公開します。OpenAIなどの外部ホスト型モデル提供元は呼び出しません。
 
-## Requirements
+## 必要な環境
 
-- Python 3.11+
-- A trained ORIGIN checkpoint in the existing `origin-transformer-checkpoint` JSON format. Byte BPE checkpoints are supported.
+- Python 3.11以上
+- 既存の `origin-transformer-checkpoint` JSON形式で保存された学習済みORIGINチェックポイント（Byte BPE形式にも対応）
 
-Install dependencies:
+依存パッケージをインストールします。
 
 ```powershell
 python -m pip install -r requirements-api.txt
 ```
 
-## Configure and run (Windows PowerShell)
+## 設定と起動（Windows PowerShell）
 
 ```powershell
 $env:ORIGIN_CHECKPOINT_PATH = "checkpoints/origin.json"
@@ -22,11 +22,11 @@ $env:ORIGIN_ADMIN_KEY = "replace-with-a-long-random-admin-secret"
 python -m uvicorn api.app:app --host 127.0.0.1 --port 8000
 ```
 
-Use a real checkpoint path produced by the ORIGIN training workflow. The API starts without loading a model; chat requests return HTTP 503 until the configured checkpoint exists and can be loaded.
+ORIGINの学習ワークフローで生成した実際のチェックポイントのパスを指定してください。APIはモデルを読み込まずに起動します。設定したチェックポイントが存在し、読み込み可能になるまでは、チャット要求にHTTP 503を返します。
 
-## Select the PyTorch SFT backend
+## PyTorch SFTバックエンドの選択
 
-After training a ByteBPE dialogue model with `examples.train_origin_torch_sft`, point the API at its `.pt` checkpoint:
+`examples.train_origin_torch_sft` でByteBPE対話モデルを学習した後、その `.pt` チェックポイントをAPIに指定します。
 
 ```powershell
 $env:ORIGIN_CHECKPOINT_PATH = "checkpoints/origin-torch-sft.pt"
@@ -35,29 +35,29 @@ $env:ORIGIN_TORCH_DEVICE = "auto"
 python -m uvicorn api.app:app --host 127.0.0.1 --port 8000
 ```
 
-With `ORIGIN_BACKEND=auto` (the default), `.pt` and `.pth` files select the PyTorch backend; other checkpoint paths use the original native ORIGIN backend. Set `ORIGIN_BACKEND=pytorch` to explicitly select PyTorch regardless of the file extension, or `ORIGIN_BACKEND=native` to force the original backend. `ORIGIN_TORCH_DEVICE` accepts `auto`, `cpu`, `cuda`, or a device such as `cuda:0`. The optional `torch` package must be installed in the same Python environment as the API.
+`ORIGIN_BACKEND=auto`（既定値）の場合、拡張子が `.pt` または `.pth` のファイルにはPyTorchバックエンドを、それ以外のチェックポイントには従来のネイティブORIGINバックエンドを選択します。拡張子に関係なくPyTorchを明示するには `ORIGIN_BACKEND=pytorch`、従来のバックエンドを強制するには `ORIGIN_BACKEND=native` を設定します。`ORIGIN_TORCH_DEVICE` には `auto`、`cpu`、`cuda`、`cuda:0` のようなデバイスを指定できます。任意依存パッケージの `torch` は、APIと同じPython環境にインストールしてください。
 
-The API loads the selected model lazily on the first chat request and serializes inference through a per-model lock. The PyTorch checkpoint must be a trusted local file created by ORIGIN; loading a PyTorch checkpoint can execute deserialization code, so never point this setting at an untrusted upload. A missing PyTorch installation or invalid checkpoint returns HTTP 503 rather than silently falling back to a different model.
+APIは最初のチャット要求時に選択したモデルを遅延読み込みし、モデルごとのロックで推論を直列化します。PyTorchチェックポイントには、ORIGINが作成した信頼できるローカルファイルだけを指定してください。PyTorchチェックポイントの読み込みでは逆シリアル化コードが実行される可能性があるため、信頼できないアップロードファイルを指定してはいけません。PyTorchが未インストールの場合やチェックポイントが不正な場合、別モデルへ黙って切り替えずHTTP 503を返します。
 
-For deployment, bind to the private/container interface expected by the host, terminate HTTPS at a trusted reverse proxy or platform ingress, keep both environment secrets private, and never expose the admin key to the iOS app.
+デプロイ時は、ホストが要求するプライベート／コンテナ用インターフェースにバインドし、信頼できるリバースプロキシまたはプラットフォームの入口でHTTPSを終端してください。環境変数の秘密情報を非公開に保ち、管理者キーをiOSアプリへ含めないでください。
 
-## Admin dashboard
+## 管理ダッシュボード
 
-Open `http://127.0.0.1:8000/admin` after starting the API. Enter the `ORIGIN_ADMIN_KEY` value in the private console to list keys, issue a key, view request counts, and revoke a key. The admin secret remains in the current page session only; the raw client key is shown once. Do not expose this console over an untrusted network. Use HTTPS and add stronger administrator identity controls before any public deployment.
+API起動後に `http://127.0.0.1:8000/admin` を開きます。非公開コンソールで `ORIGIN_ADMIN_KEY` を入力すると、キーの一覧表示・発行、要求数の確認、キーの失効を行えます。管理者秘密鍵は現在のページセッション内だけに保持され、クライアントの生キーは一度だけ表示されます。信頼できないネットワーク上にこのコンソールを公開しないでください。一般公開する前にHTTPSと、より強固な管理者本人確認を追加してください。
 
-## Train ORIGIN from your own text
+## 自分のテキストからORIGINを学習する
 
-Place at least three distinct UTF-8 `.txt` or `.md` documents (16 or more characters each) in `data/corpus/`. Then run:
+`data/corpus/` に、UTF-8形式で16文字以上の異なる文書を3つ以上（拡張子 `.txt` または `.md`）配置し、次を実行します。
 
 ```powershell
 python -m examples.train_origin --corpus-dir data/corpus --epochs 5 --checkpoint checkpoints/origin.json
 ```
 
-The trainer builds a byte-level BPE vocabulary from training documents only, separates validation and held-out test documents, trains the native Transformer, saves a checkpoint, and reloads it to verify the checkpoint format. The small default settings are intended for CPU experimentation, not production-scale model quality. Increase model size and training data only after checking available hardware and training time.
+学習プログラムは学習用文書だけからバイトレベルBPE語彙を構築し、検証用文書と学習に使わないテスト文書を分離して、ネイティブTransformerを学習します。チェックポイントを保存した後、再読み込みして形式を検証します。既定の小さな設定はCPUでの実験用であり、本番規模のモデル品質を想定したものではありません。モデル規模や学習データを増やす前に、利用可能なハードウェアと学習時間を確認してください。
 
-## Create an API key
+## APIキーの作成
 
-The admin endpoint is disabled unless `ORIGIN_ADMIN_KEY` is configured. Create a client key:
+`ORIGIN_ADMIN_KEY` が設定されていない場合、管理者用エンドポイントは無効です。クライアントキーを作成します。
 
 ```powershell
 $headers = @{ "X-ORIGIN-Admin-Key" = $env:ORIGIN_ADMIN_KEY }
@@ -66,11 +66,11 @@ $key = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/admin/v1/api-ke
 $key.api_key
 ```
 
-The raw client key is returned once. Only its SHA-256 hash is stored in SQLite. Store the returned key securely; do not commit it to GitHub or embed a shared production key in the app binary.
+クライアントの生キーは一度だけ返されます。SQLiteにはSHA-256ハッシュだけが保存されます。返されたキーを安全に保管し、GitHubへコミットしたり、アプリのバイナリへ共有の本番キーを埋め込んだりしないでください。
 
-## Chat API
+## チャットAPI
 
-The endpoint follows the common OpenAI Chat Completions request/response shape, with model name `origin`:
+このエンドポイントは、モデル名を `origin` とする一般的なOpenAI Chat Completions形式のリクエスト／レスポンスに準拠します。
 
 ```powershell
 $headers = @{ Authorization = "Bearer $($key.api_key)" }
@@ -83,72 +83,50 @@ $body = @{
 Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/v1/chat/completions -Headers $headers -ContentType "application/json" -Body $body
 ```
 
-Endpoints:
+### エンドポイント一覧
 
-- `GET /health` — public service health and checkpoint configuration status.
-- `GET /admin` — private browser console for API key administration (requires the admin secret for actions).
-- `GET /v1/models` — authenticated list of checkpoint-backed inference models (`origin-architect` / `origin-oracle` when configured).
-- `GET /v1/model-profiles` — authenticated specialist roadmap (Architect, Oracle, etc.). This is descriptive metadata only; it does not make untrained specialists selectable or claim their checkpoints exist.
-- `GET /v1/usage` — request count and last-request time for the calling key.
-- `POST /v1/chat/completions` is rate-limited per API key. Configure `ORIGIN_RATE_LIMIT_PER_MINUTE` (default: 60); a rejected request returns HTTP 429 and a `Retry-After` header. The counter resets at the next UTC minute boundary.
-- `POST /v1/chat/completions` — authenticated text generation.
-- `POST /admin/v1/api-keys` — admin-only API key creation (raw key shown once).
-- `GET /admin/v1/api-keys` — admin-only key inventory and request counts.
-- `POST /admin/v1/api-keys/revoke` — admin-only revocation by key prefix.
+- `GET /health` — サービスの公開ヘルス状態とチェックポイント設定状態を返します。
+- `GET /admin` — APIキー管理用の非公開ブラウザーコンソールです（操作には管理者秘密鍵が必要です）。
+- `GET /v1/models` — チェックポイントが設定されている推論モデル（設定済みの場合は `origin-architect` / `origin-oracle`）の認証付き一覧を返します。
+- `GET /v1/model-profiles` — Architect、Oracleなどの専門モデルのロードマップを認証付きで返します。これは説明用メタデータにすぎず、未学習の専門モデルを選択可能にしたり、チェックポイントの存在を保証したりするものではありません。
+- `GET /v1/usage` — 呼び出し元キーの要求数と最終要求時刻を返します。
+- `POST /v1/chat/completions` — APIキーごとのレート制限対象です。`ORIGIN_RATE_LIMIT_PER_MINUTE` で上限を設定できます（既定値60）。拒否された要求にはHTTP 429と `Retry-After` ヘッダーを返します。カウンターは次のUTC分境界でリセットされます。認証付きテキスト生成を行います。
+- `POST /admin/v1/api-keys` — 管理者専用のAPIキー作成（生キーは一度だけ表示）。
+- `GET /admin/v1/api-keys` — 管理者専用のキー一覧と要求数。
+- `POST /admin/v1/api-keys/revoke` — キーの接頭辞を指定して管理者専用の失効処理を行います。
 
-## Persistent API conversations and explicit memories
+## API会話履歴と明示的なMemoryの永続化
 
-The native Transformer backend now maintains server-side conversation history and
-memory separately for each API key. Data is stored below
-`ORIGIN_API_USER_DATA_DIR` (default: `data/api_users`). Each client directory
-uses a SHA-256 digest of its API key; the raw key is not used as a path.
+ネイティブTransformerバックエンドは、APIキーごとにサーバー側の会話履歴とMemoryを分離して保持します。データは `ORIGIN_API_USER_DATA_DIR`（既定値 `data/api_users`）以下に保存されます。各クライアントのディレクトリ名にはAPIキーのSHA-256ダイジェストを使用し、生キーをパスとして使用しません。
 
 ```powershell
 $env:ORIGIN_API_USER_DATA_DIR = "data/api_users"
 ```
 
-The API provides authenticated memory-management endpoints:
+APIには認証付きMemory管理エンドポイントがあります。
 
-- `GET /v1/memories` — list the calling key's saved memories.
-- `POST /v1/memories` — explicitly save a memory. The JSON body accepts
-  `content`, optional `category`, `tags`, and `importance`.
-- `DELETE /v1/memories/{memory_id}` — delete one of the calling key's memories.
+- `GET /v1/memories` — 呼び出し元キーに保存されたMemoryを一覧表示します。
+- `POST /v1/memories` — Memoryを明示的に保存します。JSON本文は `content` と、任意の `category`、`tags`、`importance` を受け付けます。
+- `DELETE /v1/memories/{memory_id}` — 呼び出し元キーのMemoryを1件削除します。
 
-Memories are never automatically extracted from chat. They are written only
-through an explicit authenticated memory-creation request. Conversation history
-and memory are isolated per API key. Back up this data directory securely and
-restrict filesystem access to the API service account.
+チャットからMemoryが自動抽出されることはありません。認証済みのMemory作成要求を明示的に送った場合にだけ保存されます。会話履歴とMemoryはAPIキーごとに分離されます。このデータディレクトリを安全にバックアップし、APIサービスアカウント以外からのファイルアクセスを制限してください。
 
-The first persistent conversation integration applies to the native
-`ORIGINEngine` backend. The PyTorch SFT engine continues to use the messages
-provided in each request and does not yet persist server-side conversation
-history or retrieve API memory. The API still does not automatically route
-programming requests through the trusted-test Architect reasoning pipeline;
-that requires a host-supplied task provider and language-specific test harness.
+最初の永続会話機能が適用されるのは、ネイティブの `ORIGINEngine` バックエンドです。PyTorch SFTエンジンは各要求で渡されたメッセージを引き続き使用し、サーバー側の会話履歴を永続化したり、API Memoryを取得したりする機能はまだありません。また、APIはプログラミング要求を信頼済みテスト付きArchitect推論パイプラインへ自動転送しません。そのためには、ホスト側が提供するタスクプロバイダーと言語別テストハーネスが必要です。
 
-## Current limitations
+## 現在の制限事項
 
-- This is the first API foundation, not a public production launch.
-- The API is synchronous and serializes inference through one model lock; one model instance is loaded per process.
-- API keys can be created, listed, and revoked. Request counts are tracked per key; token-accurate billing, daily/monthly quotas, distributed multi-host rate limiting, and user accounts are not implemented yet. The current fixed-minute request limit is coordinated by the shared SQLite database and is suitable for a single-host deployment, not a multi-region service. Streaming uses Server-Sent Events (SSE) for chat completion responses.
-- Native-backend conversation history is persisted per API key. The PyTorch SFT backend still relies on request-supplied history.
-- The API requires a trained ORIGIN checkpoint. An untrained model will not produce useful conversations.
-- Add HTTPS, deployment secrets, monitoring, backups, and abuse controls before public exposure.
+- これはAPIの最初の基盤であり、一般公開向けの本番リリースではありません。
+- APIは同期処理で、モデルロックを使って推論を直列化します。1プロセスにつき1つのモデルインスタンスを読み込みます。
+- APIキーの作成・一覧表示・失効に対応しています。要求数はキーごとに記録されますが、トークン単位の正確な課金、日次／月次クォータ、複数ホストにまたがる分散レート制限、ユーザーアカウントは未実装です。現在の分単位の固定要求上限は共有SQLiteデータベースで調整され、単一ホスト向けです。マルチリージョン構成には適していません。チャット応答のストリーミングにはServer-Sent Events（SSE）を使用します。
+- ネイティブバックエンドの会話履歴はAPIキーごとに永続化されます。PyTorch SFTバックエンドは、引き続き要求で渡された履歴に依存します。
+- APIには学習済みORIGINチェックポイントが必要です。未学習モデルでは有用な会話を生成できません。
+- 外部公開前にHTTPS、デプロイ用秘密情報、監視、バックアップ、不正利用対策を追加してください。
 
+## 検証済みArchitect API（ホストが信頼するタスク）
 
-## Verified Architect API (host-trusted tasks)
+ネイティブTransformer APIは、ホスト管理のタスクカタログを使って、推論ベースのArchitectを実行できます。カタログは `ORIGIN_ARCHITECT_TASKS_PATH`（既定値 `data/architect_tasks.jsonl`）で指定するUTF-8 JSONLファイルです。各行には、`src.origin.code_tasks.validate_code_tasks` ですでに検証される次のスキーマに従った完全なタスクレコードを1件記述します：`id`、`language`、`category`、`difficulty`、`task_type`、`prompt`、`starter_code`、ホスト所有の `tests`。
 
-The native Transformer API can run the reasoning-based Architect against a
-host-managed task catalog. The catalog is a UTF-8 JSONL file configured with
-`ORIGIN_ARCHITECT_TASKS_PATH` (default: `data/architect_tasks.jsonl`). Each
-line must contain one complete task record using the schema already validated
-by `src.origin.code_tasks.validate_code_tasks`: `id`, `language`,
-`category`, `difficulty`, `task_type`, `prompt`, `starter_code`, and
-host-owned `tests`.
-
-Do not accept this catalog from an API client or commit private tests/secrets.
-The API only lists task metadata; it never returns test harness source.
-Example task record structure:
+このカタログをAPIクライアントから受け取ったり、非公開テストや秘密情報をコミットしたりしないでください。APIが一覧表示するのはタスクのメタデータだけであり、テストハーネスのソースは返しません。タスクレコードの構造例：
 
 ```json
 {
@@ -163,61 +141,25 @@ Example task record structure:
 }
 ```
 
-Authenticated endpoints:
+### 認証が必要なエンドポイント
 
-- `GET /v1/architect/tasks` — list available trusted task metadata, without tests.
-- `POST /v1/architect/solve` — execute reasoning Architect for a catalog task.
-  Request fields: `task_id`, optional `message`, `max_attempts` (1–4),
-  and `candidate_count` (1–4). The optional message adds user context but
-  cannot replace the host-owned test harness.
+- `GET /v1/architect/tasks` — テストを含めず、利用可能な信頼済みタスクのメタデータを一覧表示します。
+- `POST /v1/architect/solve` — カタログ内のタスクについて、推論ベースのArchitectを実行します。要求フィールドは `task_id`、任意の `message`、`max_attempts`（1～4）、`candidate_count`（1～4）です。任意のメッセージはユーザーの文脈を追加できますが、ホスト所有のテストハーネスを置き換えることはできません。
 
-The endpoint uses the existing reasoning planner, multiple candidate generation,
-adversarial review, trusted evaluator, verified repair lessons, and per-key
-verified memory. Per-key lesson files are stored alongside that key's runtime
-data. The Docker evaluator must be available on the API host; if it is not,
-the result reports `sandbox_unavailable` rather than claiming verification.
-Only the native Transformer backend is currently wired to this endpoint.
-PyTorch SFT Architect routing remains unsupported and returns HTTP 501.
+このエンドポイントは、既存の推論プランナー、複数候補の生成、敵対的レビュー、信頼済み評価器、検証済み修正知識、APIキーごとの検証済みMemoryを使用します。キーごとの修正知識ファイルは、そのキーの実行時データと同じ場所に保存されます。Docker評価器はAPIホスト上で利用可能でなければなりません。利用できない場合は、検証済みと偽らず `sandbox_unavailable` を返します。現在このエンドポイントに接続されているのはネイティブTransformerバックエンドだけです。PyTorch SFTからArchitectへの振り分けは未対応で、HTTP 501を返します。
 
-The API limits the catalog to 1,000 tasks and 32 MiB by default. Treat catalog
-files and Docker images as host-controlled trusted inputs. This API does not
-make arbitrary user-provided tests authoritative and does not prove correctness
-outside the supplied test harness.
+既定ではカタログの上限は1,000タスク、32 MiBです。カタログファイルとDockerイメージはホストが管理する信頼済み入力として扱ってください。このAPIは、任意のユーザー提供テストを権威あるものにしたり、提供されたテストハーネスの範囲外まで正しさを証明したりするものではありません。
 
+### 自由形式のArchitect依頼受付
 
-### Free-form Architect intake
+計画エンドポイントは、既存のベンチマークタスクを必要とせず、任意のユーザー説明を受け付けます。ここで生成するのは構造化された開発計画だけです。モデル出力はスキーマ検証され、提案されるパスは相対パスでなければならず、パストラバーサル要素やGitメタデータを対象にしてはいけません。計画プロンプト内では、ユーザー要求文を信頼できない入力として扱います。
 
-The planning endpoint accepts arbitrary user descriptions without requiring a
-pre-existing benchmark task. It produces a structured engineering plan only.
-The model output is schema-checked, and proposed paths must be relative and
-must not contain traversal segments or target Git metadata. User request text
-is marked as untrusted input in the planning prompt.
+この段階では、モデルが作成したテスト計画を信頼済みテストとは扱いません。次の実装段階ではコード候補を作成し、その後、独立したホスト管理の受け入れテスト、または明示的な人間によるレビューを得てから、結果を「検証済み」と表示する必要があります。このエンドポイントはリポジトリ内のファイルを書き換えません。
 
-This stage deliberately does not treat model-authored test plans as trusted
-tests. The next implementation stage must create code candidates, then obtain
-independent host-controlled acceptance tests or explicit human review before
-any result can be labelled verified. No repository files are written by this
-endpoint.
+## 共有知識の検索
 
+ネイティブTransformerエンジンは、既定で `knowledge/base_ja.jsonl` から共有・読み取り専用の知識パックを読み込みます。別のJSONLパックを使う場合は `ORIGIN_KNOWLEDGE_PATH` を設定してください。検索された知識はネイティブチャットのプロンプトへ参考文脈として追加されます（1要求あたり最大3件の語句一致）。知識はすべてのAPIキー間で共有されますが、個人の会話履歴と明示的なMemoryはキーごとに分離されます。
 
-## Shared knowledge retrieval
+初期パックには、日本語の会話ガイダンス、プログラミング基礎、Python／Java／C#／C++のメモ、独自作成の小さなコード例が含まれます。レコードはバージョン管理され、`CC0-1.0` として示されています。これは初期スターターセットであり、百科事典のように網羅されたものでも、各言語やフレームワークの最新公式ドキュメントの代替でもありません。
 
-The native Transformer engine loads a shared, read-only knowledge pack from
-`knowledge/base_ja.jsonl` by default. Set `ORIGIN_KNOWLEDGE_PATH` to use a
-different JSONL pack. Retrieved knowledge is added as reference context to
-native chat prompts (up to three lexical matches per request). Knowledge is
-shared across API keys; personal conversation history and explicit memories
-remain isolated per key.
-
-The initial pack contains original Japanese conversation guidance, programming
-fundamentals, Python/Java/C#/C++ notes and small original code examples. Its
-records are versioned and marked `CC0-1.0`. It is an initial starter set, not
-an exhaustive encyclopedia or a substitute for current official language and
-framework documentation.
-
-Knowledge retrieval currently uses deterministic lexical matching (English
-tokens and Japanese character bigrams). It does not require a GPU, does not
-update model weights, and is not semantic vector search. A retrieved record
-is reference context, not proof that the model has learned or correctly
-understood it. The PyTorch SFT API path is not yet connected to this knowledge
-retriever.
+現在の知識検索は、決定的な語句照合（英語トークンと日本語文字bigram）を使用します。GPUは不要で、モデル重みも更新せず、意味ベクトル検索でもありません。検索されたレコードは参考文脈であり、モデルがその内容を学習した、または正しく理解した証拠ではありません。PyTorch SFT API経路は、まだこの知識検索機能に接続されていません。
