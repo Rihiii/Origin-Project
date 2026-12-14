@@ -11045,3 +11045,45 @@ class ProofStepSchemaStrictnessTests(unittest.TestCase):
             {"premises": ["p"], "conclusion": "p"}, logic_proof
         )
         self.assertTrue(passed, reason)
+
+
+class ProofMetadataSymbolLengthTests(unittest.TestCase):
+    """Optional proof metadata strings are bounded as well as core identifiers."""
+
+    def test_predicate_witness_scope_and_relation_metadata_are_bounded(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": atom,
+        }
+        for field in ("scope", "witness", "individual", "variable", "relation",
+                      "inverse", "left_relation", "right_relation",
+                      "subrelation", "superrelation", "term", "discharge"):
+            with self.subTest(field=field):
+                step = {
+                    "id": "p", "formula": atom, "rule": "premise",
+                    "premise_index": 0, "from": [],
+                    field: "x" * 129,
+                }
+                passed, reason = _verify_predicate_proof(expected, {"steps": [step]})
+                self.assertFalse(passed)
+                self.assertIn("metadata strings over 128 characters", reason)
+
+    def test_logic_scope_and_discharge_metadata_are_bounded(self):
+        from examples.evaluate_architect_taskbench import _verify_logic_proof
+
+        expected = {"premises": ["p"], "conclusion": "p"}
+        for field in ("scope", "discharge"):
+            with self.subTest(field=field):
+                step = {
+                    "id": "p", "formula": "p", "rule": "premise",
+                    "premise_index": 0, "from": [],
+                    field: "x" * 129,
+                }
+                passed, reason = _verify_logic_proof(expected, {"steps": [step]})
+                self.assertFalse(passed)
+                self.assertIn("metadata strings over 128 characters", reason)
