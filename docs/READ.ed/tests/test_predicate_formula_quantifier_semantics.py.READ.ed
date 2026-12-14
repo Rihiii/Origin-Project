@@ -736,3 +736,12 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Added an adversarial trace that swaps the transitivity inputs so the middle terms do not join; the invalid intermediate step must be rejected.
 - Added seven declaration-boundary checks in the same development batch: false symmetric/transitive laws, valid combined laws, malformed inverse extension/arity, and duplicate composition/inclusion declarations.
 - CI verification is pending for the latest test commit; completion percentage remains unchanged until exact-commit CI is successful and milestone evidence is reviewed.
+
+
+## 2026-12-14 — 証明器リソース境界監査
+- Added four boundary tests for the verifier's explicit resource limits.
+- Exactly 128 proof steps are accepted; 129 steps are rejected with the documented 128-step-limit diagnostic.
+- A finite domain of exactly eight individuals is accepted; nine individuals are rejected.
+- These tests pin existing contract boundaries and do not claim to expand the supported logic.
+- Workflow #447 passed for commit `7cf6cde4aec827ed8f4b8368d56e5af53484a8b3`: 384 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
+- CI for the new resource-boundary tests is pending; no completion score change is claimed.
