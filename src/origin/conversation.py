@@ -225,8 +225,12 @@ class ConversationSession:
             prompt_text = format_instruction_prompt(instruction, context_text)
             return prompt_text + f"### ユーザー:\n{user_message.strip()}\n### ORIGIN:\n"
 
-        # A minimal prompt is a hard invariant: the system instruction and newest
-        # question must fit together or fail before generation, never be sliced.
+        # A minimal prompt is a hard invariant: preserve the newest user message
+        # even when no instruction/template wrapper can fit in a tiny context.
+        history_trimmed = False
+        memory_trimmed = False
+        knowledge_trimmed = False
+        minimal_prompt_used = False
         prompt = compose([], [], [])
         # System instructions may be shortened when a small byte-level context
         # cannot hold the full persona. The latest user message is never sliced.
@@ -239,17 +243,29 @@ class ConversationSession:
             compact_instruction = True
             prompt = compose([], [], [], compact_instruction=True)
         if len(self.tokenizer.encode(prompt)) > context_budget:
+            # For very small models even the prompt template can cost more than
+            # the user message. Fall back to the exact question alone, never a
+            # truncated suffix of the question.
+            history_trimmed = bool(selected_history)
+            memory_trimmed = bool(selected_memories)
+            knowledge_trimmed = bool(selected_knowledge)
+            selected_history = []
+            selected_memories = []
+            selected_knowledge = []
+            system_prompt_compacted = True
+            compact_instruction = True
+            minimal_prompt_used = True
+            prompt = user_message.strip()
+        if len(self.tokenizer.encode(prompt)) > context_budget:
             raise ValueError(
-                "latest user message exceeds available context tokens even with compact instructions"
+                "latest user message exceeds available context tokens"
             )
 
-        history_trimmed = False
-        memory_trimmed = False
-        knowledge_trimmed = False
-        prompt = compose(
-            selected_history, selected_memories, selected_knowledge,
-            compact_instruction=compact_instruction,
-        )
+        if not minimal_prompt_used:
+            prompt = compose(
+                selected_history, selected_memories, selected_knowledge,
+                compact_instruction=compact_instruction,
+            )
 
         def token_count(value: str) -> int:
             return len(self.tokenizer.encode(value))
@@ -291,12 +307,13 @@ class ConversationSession:
             "knowledge_trimmed": knowledge_trimmed,
             "system_prompt_compacted": system_prompt_compacted,
             "instruction_compacted": compact_instruction,
+            "minimal_prompt_used": minimal_prompt_used,
             "prompt_tokens": prompt_tokens,
             "context_budget": context_budget,
         }
         return prompt, (
             history_trimmed or memory_trimmed or knowledge_trimmed
-            or system_prompt_compacted or compact_instruction
+            or system_prompt_compacted or compact_instruction or minimal_prompt_used
         ), selected_knowledge
 
     def reply(
@@ -487,6 +504,7 @@ class ConversationSession:
             "history_was_truncated": prompt_metadata["history_trimmed"],
             "system_prompt_was_compacted": prompt_metadata["system_prompt_compacted"],
             "instruction_was_compacted": prompt_metadata["instruction_compacted"],
+            "minimal_prompt_used": prompt_metadata["minimal_prompt_used"],
             "prompt_was_truncated": prompt_was_trimmed,
             "stopped_by": stopped_by,
             "stop_sequence_note": (
