@@ -151,6 +151,24 @@ def audit_prepared_corpus_splits(directory: str | Path) -> dict[str, Any]:
     if not audit["ready_for_training_review"]:
         details = ", ".join(audit["errors"])
         raise ValueError(f"prepared corpus audit failed: {details}")
+    if report_path.exists():
+        # Recheck after the semantic audit so a concurrent file change during
+        # the audit cannot produce a successful result from mixed snapshots.
+        try:
+            artifact_verification = verify_corpus_artifacts(report)
+        except (TypeError, ValueError, OSError) as error:
+            raise ValueError(
+                f"prepared corpus report integrity metadata is invalid: {error}"
+            ) from error
+        if not artifact_verification.get("valid"):
+            raise ValueError(
+                "prepared corpus artifacts changed during audit: "
+                + json.dumps(
+                    artifact_verification.get("mismatches", []),
+                    ensure_ascii=False,
+                )
+            )
+        artifact_verification["legacy_without_manifest"] = False
     audit["artifact_verification"] = artifact_verification
     return audit
 
