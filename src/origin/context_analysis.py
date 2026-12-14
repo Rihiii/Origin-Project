@@ -188,14 +188,18 @@ def analyze_dialogue_context_coverage_streaming(
                 ).fetchone()
                 return int(result[0])
 
+            p50 = percentile(0.50)
+            p90 = percentile(0.90)
+            p95 = percentile(0.95)
+
     return {
         "context_size": context_size,
         "assistant_turns": assistant_turns,
         "latest_user_prompt_tokens": {
             "mean": total_length / assistant_turns,
-            "p50": percentile(0.50),
-            "p90": percentile(0.90),
-            "p95": percentile(0.95),
+            "p50": p50,
+            "p90": p90,
+            "p95": p95,
             "max": int(maximum),
         },
         "latest_user_prompt_coverage": {
