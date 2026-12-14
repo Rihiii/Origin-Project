@@ -260,9 +260,16 @@ def train_prepared_dialogues(
     if resume_from is not None:
         model, saved_tokenizer = TransformerLanguageModel.load_checkpoint(resume_from)
         saved_seed = model.training_metadata.get("seed")
-        if saved_seed is not None and saved_seed != seed:
+        if not isinstance(saved_seed, int) or isinstance(saved_seed, bool):
+            raise ValueError("resume checkpoint is missing valid training seed metadata")
+        if saved_seed != seed:
             raise ValueError(
                 "resume checkpoint seed does not match the requested training seed"
+            )
+        if "epochs_completed" not in model.training_metadata:
+            raise ValueError(
+                "resume checkpoint is missing epochs_completed metadata; "
+                "start a new SFT run to establish a resumable baseline"
             )
         saved_config = model.training_metadata.get("training_config", {})
         if not isinstance(saved_config, dict):
@@ -273,9 +280,15 @@ def train_prepared_dialogues(
             "quality_gate": quality_gate,
             "shuffle_buffer_size": batch_size * 8,
         }
+        missing_config = sorted(set(requested_resume_config) - set(saved_config))
+        if missing_config:
+            raise ValueError(
+                "resume checkpoint training_config is missing required fields: "
+                + ", ".join(missing_config)
+            )
         for name, requested_value in requested_resume_config.items():
-            saved_value = saved_config.get(name)
-            if saved_value is not None and saved_value != requested_value:
+            saved_value = saved_config[name]
+            if saved_value != requested_value:
                 raise ValueError(
                     f"resume checkpoint {name} does not match the requested training configuration"
                 )
@@ -287,13 +300,25 @@ def train_prepared_dialogues(
         ):
             raise ValueError("resume checkpoint epochs_completed metadata is invalid")
         saved_split_hashes = model.training_metadata.get("split_sha256")
-        if saved_split_hashes is not None:
-            if saved_split_hashes != split_hashes:
-                raise ValueError(
-                    "resume checkpoint data fingerprints do not match the current "
-                    "Train / Validation / Test splits"
-                )
-            resume_data_fingerprint_verified = True
+        if (
+            not isinstance(saved_split_hashes, dict)
+            or set(saved_split_hashes) != {"train", "validation", "test"}
+            or any(
+                not isinstance(value, str)
+                or len(value) != 64
+                or any(character not in "0123456789abcdef" for character in value)
+                for value in saved_split_hashes.values()
+            )
+        ):
+            raise ValueError(
+                "resume checkpoint is missing complete Train / Validation / Test data fingerprints"
+            )
+        if saved_split_hashes != split_hashes:
+            raise ValueError(
+                "resume checkpoint data fingerprints do not match the current "
+                "Train / Validation / Test splits"
+            )
+        resume_data_fingerprint_verified = True
         if saved_tokenizer.to_dict() != tokenizer.to_dict():
             raise ValueError(
                 "resume checkpoint tokenizer does not match the current training split; "
