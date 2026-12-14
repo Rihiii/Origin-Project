@@ -143,8 +143,9 @@ def _predicate_interpretation(raw_predicates, raw_relations, domain, raw_relatio
     relations = {}
     total_relation_tuples = 0
     for name, members in raw_predicates.items():
-        if not isinstance(name, str) or not name.isidentifier() or not isinstance(members, list):
-            raise ValueError("invalid predicate extension")
+        if (not isinstance(name, str) or not name.isidentifier()
+                or not isinstance(members, list) or len(members) > len(domain)):
+            raise ValueError("invalid predicate extension or unary extension exceeds the domain size")
         if any(not isinstance(member, str) or member not in domain for member in members):
             raise ValueError("predicate extension contains an unknown individual")
         if len(set(members)) != len(members):
@@ -203,9 +204,11 @@ def _predicate_relation_properties(raw_properties, relations, relation_arities, 
         raise ValueError("relation_properties must be an object")
     allowed = {"reflexive", "symmetric", "transitive"}
     properties = {}
+    if len(raw_properties) > 128:
+        raise ValueError("relation_properties exceeds the 128-relation limit")
     for name, declared in raw_properties.items():
         if (not isinstance(name, str) or name not in relations
-                or not isinstance(declared, list) or not declared
+                or not isinstance(declared, list) or not declared or len(declared) > len(allowed)
                 or any(not isinstance(item, str) or item not in allowed for item in declared)
                 or len(set(declared)) != len(declared)):
             raise ValueError("relation properties must name declared relations and unique supported laws")
