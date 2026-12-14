@@ -7465,3 +7465,84 @@ class PredicateImplicationIntroReferenceOrderAuditTests(unittest.TestCase):
         expected, proof = self._fixture(reverse_refs=True, wrong_discharge=True)
         passed, _ = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class PredicateFreeTermOccurrenceInputValidationTests(unittest.TestCase):
+    """Witness side-condition scans must not silently ignore malformed nodes."""
+
+    def test_occurrence_scan_rejects_non_formula_nodes(self):
+        for formula in (None, [], {"and": [], "or": []}):
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_term_occurs(formula, "a")
+
+    def test_occurrence_scan_rejects_malformed_atoms(self):
+        malformed = [
+            {"atom": {"predicate": "R", "args": ["a"], "extra": True}},
+            {"atom": {"predicate": "R", "args": ["a", 3]}},
+            {"atom": {"predicate": "bad-name!", "args": ["a"]}},
+            {"atom": {"predicate": "R", "args": []}},
+            {"atom": {"predicate": "R", "args": ["a"] * 5}},
+        ]
+        for formula in malformed:
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_term_occurs(formula, "a")
+
+    def test_occurrence_scan_rejects_malformed_equality(self):
+        for operator in ("equals", "not_equals"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_term_occurs({operator: ["a"]}, "a")
+
+    def test_occurrence_scan_rejects_invalid_false_payload(self):
+        with self.assertRaises(ValueError):
+            _predicate_term_occurs({"false": False}, "a")
+        self.assertFalse(_predicate_term_occurs({"false": True}, "a"))
+
+    def test_occurrence_scan_rejects_empty_and_or(self):
+        for operator in ("and", "or"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_term_occurs({operator: []}, "a")
+
+    def test_occurrence_scan_rejects_non_binary_implies_iff(self):
+        atom = {"atom": {"predicate": "R", "args": ["a"]}}
+        for operator in ("implies", "iff"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_term_occurs({operator: [atom]}, "a")
+
+    def test_occurrence_scan_rejects_invalid_quantifier_schema(self):
+        atom = {"atom": {"predicate": "R", "args": ["a"]}}
+        malformed = [
+            {"forall": {"var": "x", "formula": atom, "extra": True}},
+            {"exists": {"var": "bad-name!", "formula": atom}},
+            {"forall": {"var": "x"}},
+        ]
+        for formula in malformed:
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_term_occurs(formula, "a")
+
+    def test_occurrence_scan_rejects_unknown_operators(self):
+        with self.assertRaises(ValueError):
+            _predicate_term_occurs({"xor": []}, "a")
+
+    def test_occurrence_scan_requires_string_term(self):
+        atom = {"atom": {"predicate": "R", "args": ["a"]}}
+        with self.assertRaises(ValueError):
+            _predicate_term_occurs(atom, 3)
+
+    def test_occurrence_scan_preserves_bound_variable_shadowing(self):
+        formula = {"forall": {"var": "a", "formula": {
+            "exists": {"var": "b", "formula": {
+                "and": [
+                    {"atom": {"predicate": "R", "args": ["a", "b"]}},
+                    {"atom": {"predicate": "S", "args": ["c"]}},
+                ]
+            }}
+        }}}
+        self.assertFalse(_predicate_term_occurs(formula, "a"))
+        self.assertFalse(_predicate_term_occurs(formula, "b"))
+        self.assertTrue(_predicate_term_occurs(formula, "c"))
