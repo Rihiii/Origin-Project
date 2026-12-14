@@ -1271,6 +1271,73 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
 
+    def test_predicate_nary_or_elimination_rejects_incomplete_or_invalid_branches(self):
+        atoms = [
+            {"atom": {"predicate": "Member", "args": [name]}}
+            for name in ("a", "b", "c")
+        ]
+        result = {"atom": {"predicate": "Ready", "args": ["d"]}}
+        disjunction = {"or": atoms}
+        implications = [{"implies": [atom, result]} for atom in atoms]
+        expected = {
+            "domain": ["a", "b", "c", "d"],
+            "predicates": {"Member": ["a", "b", "c"], "Ready": ["d"]},
+            "premises": [disjunction, *implications],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "cases", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]
+        for index, implication in enumerate(implications):
+            steps.append({
+                "id": f"premise-{index}", "formula": implication, "rule": "premise",
+                "premise_index": index + 1, "from": [],
+            })
+        closed_branches = []
+        for index, atom in enumerate(atoms):
+            prefix = f"branch-{index}"
+            steps.extend([
+                {"id": f"assume-{prefix}", "formula": atom, "rule": "assumption",
+                 "scope": prefix, "from": []},
+                {"id": f"derive-{prefix}", "formula": result, "rule": "modus_ponens",
+                 "from": [f"premise-{index}", f"assume-{prefix}"]},
+                {"id": f"close-{prefix}", "formula": implications[index],
+                 "rule": "implication_intro", "discharge": prefix,
+                 "from": [f"assume-{prefix}", f"derive-{prefix}"]},
+            ])
+            closed_branches.append(f"close-{prefix}")
+
+        invalid_proofs = []
+        duplicate_branch = json.loads(json.dumps(steps))
+        duplicate_branch.append({
+            "id": "merge-duplicate", "formula": result, "rule": "or_elim",
+            "from": ["cases", closed_branches[0], closed_branches[0], closed_branches[2]],
+        })
+        invalid_proofs.append(duplicate_branch)
+
+        missing_branch = json.loads(json.dumps(steps))
+        missing_branch.append({
+            "id": "merge-missing", "formula": result, "rule": "or_elim",
+            "from": ["cases", closed_branches[0], closed_branches[1]],
+        })
+        invalid_proofs.append(missing_branch)
+
+        wrong_consequent = json.loads(json.dumps(steps))
+        wrong_result = {"atom": {"predicate": "Ready", "args": ["c"]}}
+        wrong_consequent[-1]["formula"] = {
+            "implies": [atoms[2], wrong_result]
+        }
+        wrong_consequent.append({
+            "id": "merge-wrong-consequent", "formula": result, "rule": "or_elim",
+            "from": ["cases", *reversed(closed_branches)],
+        })
+        invalid_proofs.append(wrong_consequent)
+
+        for proof in invalid_proofs:
+            passed, reason = _verify_predicate_proof(expected, {"steps": proof})
+            self.assertFalse(passed, reason)
+
     def test_predicate_proof_supports_negation_and_contradiction_rules(self):
         atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
         atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
