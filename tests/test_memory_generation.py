@@ -67,6 +67,52 @@ class MemoryGenerationTests(unittest.TestCase):
         self.assertIn("answer", result["without_memory"])
         self.assertIn("reference_comparison", result)
 
+    def test_byte_bpe_generation_uses_utf8_constraints_and_eos(self):
+        from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
+        from src.origin.dialogue_data import EOS_TOKEN
+
+        tokenizer = ByteBPETokenizer(
+            ["長期記憶を使った回答を生成する。日本語の文章です。"],
+            vocab_size=280,
+        )
+        tokenizer.add_special_tokens([EOS_TOKEN])
+        model = TransformerLanguageModel(
+            tokenizer.vocabulary_size, context_size=16,
+            model_dimension=4, num_heads=2, seed=20,
+        )
+        observed = {}
+
+        def fake_generate(context, **kwargs):
+            observed.update(kwargs)
+            return [tokenizer.eos_token_id]
+
+        model.generate = fake_generate
+        result = generate_memory_augmented_response(
+            model, tokenizer, self.store, "ORIGINの開発環境",
+            max_new_tokens=4, temperature=0, seed=7,
+            repetition_penalty=1.15, repetition_window=6,
+        )
+        self.assertEqual(result["answer"], "")
+        self.assertEqual(observed["eos_token_id"], tokenizer.eos_token_id)
+        self.assertIsNotNone(observed["utf8_token_bytes"])
+        self.assertTrue(observed["utf8_final"])
+        self.assertEqual(observed["repetition_penalty"], 1.15)
+        self.assertEqual(observed["repetition_window"], 6)
+
+    def test_memory_generation_rejects_non_finite_and_invalid_sampling_settings(self):
+        for kwargs in (
+            {"temperature": float("nan")},
+            {"temperature": float("inf")},
+            {"repetition_penalty": float("nan")},
+            {"repetition_penalty": 0.9},
+            {"repetition_window": -1},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                generate_memory_augmented_response(
+                    self.model, self.tokenizer, self.store, "質問",
+                    max_new_tokens=1, **kwargs,
+                )
+
     def test_invalid_inputs_are_rejected(self):
         with self.assertRaises(ValueError):
             generate_memory_augmented_response(
