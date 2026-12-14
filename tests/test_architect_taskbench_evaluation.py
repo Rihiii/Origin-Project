@@ -10973,3 +10973,75 @@ class FormulaAndProofSymbolLengthLimitTests(unittest.TestCase):
         }]}
         passed, reason = _verify_logic_proof(expected, proof)
         self.assertTrue(passed, reason)
+
+
+class ProofStepSchemaStrictnessTests(unittest.TestCase):
+    """Proof rows reject ignored metadata so every accepted field has defined semantics."""
+
+    def test_predicate_proof_rejects_unknown_step_metadata(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": atom,
+        }
+        proof = {"steps": [{
+            "id": "p",
+            "formula": atom,
+            "rule": "premise",
+            "premise_index": 0,
+            "from": [],
+            "unused_payload": ["x" * 100000],
+        }]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("unsupported metadata fields", reason)
+
+    def test_logic_proof_rejects_unknown_step_metadata(self):
+        from examples.evaluate_architect_taskbench import _verify_logic_proof
+
+        proof = {"steps": [{
+            "id": "p",
+            "formula": "p",
+            "rule": "premise",
+            "premise_index": 0,
+            "from": [],
+            "unused_payload": ["x" * 100000],
+        }]}
+        passed, reason = _verify_logic_proof(
+            {"premises": ["p"], "conclusion": "p"}, proof
+        )
+        self.assertFalse(passed)
+        self.assertIn("unsupported metadata fields", reason)
+
+    def test_predicate_and_logic_verifiers_accept_all_defined_metadata_fields(self):
+        from examples.evaluate_architect_taskbench import (
+            _verify_logic_proof,
+            _verify_predicate_proof,
+        )
+
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        predicate_expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": atom,
+        }
+        predicate_proof = {"steps": [{
+            "id": "p", "formula": atom, "rule": "premise",
+            "premise_index": 0, "from": [],
+        }]}
+        passed, reason = _verify_predicate_proof(predicate_expected, predicate_proof)
+        self.assertTrue(passed, reason)
+
+        logic_proof = {"steps": [{
+            "id": "p", "formula": "p", "rule": "premise",
+            "premise_index": 0, "from": [],
+        }]}
+        passed, reason = _verify_logic_proof(
+            {"premises": ["p"], "conclusion": "p"}, logic_proof
+        )
+        self.assertTrue(passed, reason)
