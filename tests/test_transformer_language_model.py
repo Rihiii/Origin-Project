@@ -214,6 +214,32 @@ class TransformerLanguageModelTests(unittest.TestCase):
         self.assertEqual(restored._adam_state, model._adam_state)
         self.assertEqual(restored_tokenizer.vocabulary, self.tokenizer.vocabulary)
 
+    def test_checkpoint_v5_legacy_payload_remains_loadable(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
+            num_heads=2, seed=427,
+        )
+        expected = model.predict_proba(self.samples[0][0])
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin_v5_legacy.json"
+            model.save_checkpoint(checkpoint, self.tokenizer)
+            payload = json.loads(checkpoint.read_text(encoding="utf-8"))
+            payload["version"] = 5
+            payload.pop("integrity")
+            payload.pop("training_history")
+            payload.pop("training_metadata")
+            checkpoint.write_text(json.dumps(payload), encoding="utf-8")
+            restored, _ = TransformerLanguageModel.load_checkpoint(checkpoint)
+
+        self.assertEqual(restored.training_history, [])
+        self.assertEqual(restored.training_metadata, {})
+        for left, right in zip(expected, restored.predict_proba(self.samples[0][0])):
+            self.assertAlmostEqual(left, right, places=12)
+
     def test_checkpoint_checksum_rejects_modified_parameters(self) -> None:
         import json
         import tempfile
