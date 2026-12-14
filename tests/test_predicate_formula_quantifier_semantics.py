@@ -3572,7 +3572,7 @@ class PredicateExistentialWitnessShadowingTests(unittest.TestCase):
         expected = {
             "domain": ["a", "b"],
             "predicates": {"S": [], "R": ["a"]},
-            "relations": {"S": [], "R": []},
+            "relations": {"S": []},
             "relation_arities": {"S": 2},
             "premises": [exists_source, r_a],
             "conclusion": r_a,
