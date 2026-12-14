@@ -75,6 +75,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 8. ミニバッチ、Gradient Clipping、SGD / Adam、学習率スケジュールの再現可能な更新。
 9. チェックポイントの保存・復元・旧形式互換性・Optimizer状態の継続学習。
 10. 固定seedの学習ベンチマーク、学習前後の損失評価、CPU基準実装と任意PyTorch backendの統合検証。
+   - benchmark_trainingは固定seed・batch size別に学習前loss、最終epoch loss、学習後評価loss、経過時間、samples/secをJSON出力し、同一設定でloss metricsが再現する単体テストを実行する。
 
 ### 今回の検証・強化
 
