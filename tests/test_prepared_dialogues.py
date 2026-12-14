@@ -290,12 +290,47 @@ class PreparedDialogueTests(unittest.TestCase):
         )
         first = list(batches)
         second = list(batches)
-        self.assertEqual(first, second)
+        replay = list(_ReiterableSampleBatches(
+            sample_factory,
+            batch_size=4,
+            shuffle_buffer_size=7,
+            seed=53,
+        ))
+        self.assertEqual(first, replay)
+        self.assertNotEqual(first, second)
         self.assertEqual([len(batch) for batch in first], [4, 4, 4, 4, 4, 4, 1])
         self.assertEqual(sorted(sample[1] for batch in first for sample in batch),
                          sorted(sample[1] for sample in samples))
+        self.assertEqual(sorted(sample[1] for batch in second for sample in batch),
+                         sorted(sample[1] for sample in samples))
         self.assertLessEqual(max(map(len, first)), 4)
-        self.assertEqual(len(factory_calls), 2)
+        self.assertLessEqual(max(map(len, second)), 4)
+        self.assertEqual(len(factory_calls), 3)
+
+    def test_dialogue_batch_stream_epoch_offset_reproduces_resume_order(self):
+        samples = [([index, index + 1, index + 2], index + 3) for index in range(40)]
+
+        def factory():
+            yield from samples
+
+        uninterrupted = _ReiterableSampleBatches(
+            factory, batch_size=5, shuffle_buffer_size=11, seed=71,
+        )
+        epochs = [list(uninterrupted) for _ in range(4)]
+        resumed = _ReiterableSampleBatches(
+            factory, batch_size=5, shuffle_buffer_size=11,
+            seed=71, epoch_offset=2,
+        )
+        self.assertEqual(list(resumed), epochs[2])
+        self.assertEqual(list(resumed), epochs[3])
+        expected_targets = sorted(sample[1] for sample in samples)
+        for epoch in epochs:
+            self.assertEqual(
+                sorted(sample[1] for batch in epoch for sample in batch),
+                expected_targets,
+            )
+        self.assertNotEqual(epochs[0], epochs[1])
+        self.assertNotEqual(epochs[1], epochs[2])
 
     def test_dialogue_batch_stream_rejects_reused_one_shot_generator(self):
         samples = [([1, 2, 3], 4)]
@@ -471,6 +506,8 @@ class PreparedDialogueTests(unittest.TestCase):
             )
             first = train_prepared_dialogues(split_dir, checkpoint, **common)
             self.assertTrue(checkpoint.is_file())
+            first_model, _ = TransformerLanguageModel.load_checkpoint(checkpoint)
+            self.assertEqual(first_model.training_metadata["epochs_completed"], 1)
             self.assertIn("adam_state", json.loads(checkpoint.read_text(encoding="utf-8"))["training_state"])
             second = train_prepared_dialogues(
                 split_dir, checkpoint, resume_from=checkpoint, **common
@@ -483,6 +520,103 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertIn("document_fingerprints", rows[1])
             self.assertIn("split_sha256", rows[1]["metadata"])
             self.assertEqual(first["split_sha256"], second["split_sha256"])
+            second_model, _ = TransformerLanguageModel.load_checkpoint(checkpoint)
+            self.assertEqual(second_model.training_metadata["epochs_completed"], 2)
+            with self.assertRaisesRegex(ValueError, "seed does not match"):
+                train_prepared_dialogues(
+                    split_dir, root / "wrong-seed.json",
+                    resume_from=checkpoint,
+                    **{**common, "seed": 24},
+                )
+            with self.assertRaisesRegex(ValueError, "batch_size does not match"):
+                train_prepared_dialogues(
+                    split_dir, root / "wrong-batch.json",
+                    resume_from=checkpoint,
+                    **{**common, "batch_size": 8},
+                )
+            with self.assertRaisesRegex(ValueError, "learning_rate does not match"):
+                train_prepared_dialogues(
+                    split_dir, root / "wrong-rate.json",
+                    resume_from=checkpoint,
+                    **{**common, "learning_rate": 0.002},
+                )
+
+            original_payload = json.loads(checkpoint.read_text(encoding="utf-8"))
+            for missing_field, error_text in (
+                ("epochs_completed", "epochs_completed metadata"),
+                ("split_sha256", "complete Train / Validation / Test data fingerprints"),
+                ("seed", "valid training seed metadata"),
+            ):
+                broken = json.loads(json.dumps(original_payload))
+                broken["training_metadata"].pop(missing_field, None)
+                unsigned = dict(broken)
+                unsigned.pop("integrity", None)
+                broken["integrity"]["digest"] = TransformerLanguageModel._checkpoint_digest(unsigned)
+                broken_path = root / f"missing-{missing_field}.json"
+                broken_path.write_text(
+                    json.dumps(broken, ensure_ascii=False), encoding="utf-8"
+                )
+                with self.subTest(missing_field=missing_field):
+                    with self.assertRaisesRegex(ValueError, error_text):
+                        train_prepared_dialogues(
+                            split_dir, root / f"resume-{missing_field}.json",
+                            resume_from=broken_path, **common,
+                        )
+
+    def test_resumed_dialogue_sft_matches_uninterrupted_epoch_sequence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(
+                    json.dumps(item, ensure_ascii=False) + "\n"
+                    for item in sample_dialogues(12)
+                ),
+                encoding="utf-8",
+            )
+            split_dir = root / "splits"
+            prepare_dialogue_splits(source, split_dir, seed=37)
+            common = dict(
+                report_path=root / "run.json",
+                seed=37,
+                vocab_size=270,
+                context_size=12,
+                model_dimension=4,
+                num_heads=2,
+                num_layers=1,
+                batch_size=4,
+                learning_rate=0.001,
+                quality_gate=False,
+                audit_log_path=None,
+            )
+
+            resumed_checkpoint = root / "resumed.json"
+            train_prepared_dialogues(
+                split_dir, resumed_checkpoint, epochs=1, **common
+            )
+            train_prepared_dialogues(
+                split_dir, resumed_checkpoint,
+                resume_from=resumed_checkpoint, epochs=1, **common
+            )
+
+            uninterrupted_checkpoint = root / "uninterrupted.json"
+            train_prepared_dialogues(
+                split_dir, uninterrupted_checkpoint, epochs=2, **common
+            )
+
+            resumed, _ = TransformerLanguageModel.load_checkpoint(resumed_checkpoint)
+            uninterrupted, _ = TransformerLanguageModel.load_checkpoint(
+                uninterrupted_checkpoint
+            )
+            self.assertEqual(
+                resumed._trainable_parameter_groups(),
+                uninterrupted._trainable_parameter_groups(),
+            )
+            self.assertEqual(resumed._adam_state, uninterrupted._adam_state)
+            self.assertEqual(resumed._rng.getstate(), uninterrupted._rng.getstate())
+            self.assertEqual(resumed.training_metadata["epochs_completed"], 2)
+            self.assertEqual(uninterrupted.training_metadata["epochs_completed"], 2)
+
 
     def test_sft_resume_rejects_split_fingerprint_mismatch(self):
         import hashlib
@@ -561,6 +695,7 @@ class PreparedDialogueTests(unittest.TestCase):
                     split_dir, root / "other.json",
                     vocab_size=271, context_size=12, model_dimension=4,
                     num_heads=2, num_layers=1, epochs=1, batch_size=4,
+                    quality_gate=False,
                     resume_from=checkpoint, audit_log_path=None,
                 )
 

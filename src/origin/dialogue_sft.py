@@ -84,6 +84,7 @@ class _ReiterableSampleBatches:
         *,
         shuffle_buffer_size: int = 0,
         seed: int = 42,
+        epoch_offset: int = 0,
     ) -> None:
         if not callable(samples_factory):
             raise TypeError("samples_factory must be callable")
@@ -94,10 +95,16 @@ class _ReiterableSampleBatches:
             or shuffle_buffer_size < 0
         ):
             raise ValueError("shuffle_buffer_size must be a non-negative integer")
+        if not isinstance(seed, int) or isinstance(seed, bool):
+            raise ValueError("seed must be an integer")
+        if not isinstance(epoch_offset, int) or isinstance(epoch_offset, bool) or epoch_offset < 0:
+            raise ValueError("epoch_offset must be a non-negative integer")
         self.samples_factory = samples_factory
         self.batch_size = batch_size
         self.shuffle_buffer_size = shuffle_buffer_size
         self.seed = seed
+        self.epoch_offset = epoch_offset
+        self._next_epoch = 0
 
         first = iter(samples_factory())
         second = iter(samples_factory())
@@ -111,13 +118,15 @@ class _ReiterableSampleBatches:
             if callable(close):
                 close()
 
-    def _iter_samples(self) -> Iterable[Sample]:
+    def _iter_samples(self, epoch: int) -> Iterable[Sample]:
         source = iter(self.samples_factory())
         if not self.shuffle_buffer_size:
             yield from source
             return
 
-        rng = random.Random(self.seed)
+        # Each epoch gets a deterministic but distinct bounded shuffle. Using
+        # seed + absolute epoch makes a resumed run continue the same order.
+        rng = random.Random(self.seed + epoch)
         buffer: list[Sample] = []
         for sample in source:
             if len(buffer) < self.shuffle_buffer_size:
@@ -131,8 +140,10 @@ class _ReiterableSampleBatches:
         yield from buffer
 
     def __iter__(self):
+        epoch = self.epoch_offset + self._next_epoch
+        self._next_epoch += 1
         batch: list[Sample] = []
-        for sample in self._iter_samples():
+        for sample in self._iter_samples(epoch):
             batch.append(sample)
             if len(batch) >= self.batch_size:
                 yield batch
@@ -245,16 +256,69 @@ def train_prepared_dialogues(
     tokenizer.add_special_tokens([EOS_TOKEN])
 
     resume_data_fingerprint_verified = False
+    epochs_completed = 0
     if resume_from is not None:
         model, saved_tokenizer = TransformerLanguageModel.load_checkpoint(resume_from)
-        saved_split_hashes = model.training_metadata.get("split_sha256")
-        if saved_split_hashes is not None:
-            if saved_split_hashes != split_hashes:
+        saved_seed = model.training_metadata.get("seed")
+        if not isinstance(saved_seed, int) or isinstance(saved_seed, bool):
+            raise ValueError("resume checkpoint is missing valid training seed metadata")
+        if saved_seed != seed:
+            raise ValueError(
+                "resume checkpoint seed does not match the requested training seed"
+            )
+        if "epochs_completed" not in model.training_metadata:
+            raise ValueError(
+                "resume checkpoint is missing epochs_completed metadata; "
+                "start a new SFT run to establish a resumable baseline"
+            )
+        saved_config = model.training_metadata.get("training_config", {})
+        if not isinstance(saved_config, dict):
+            raise ValueError("resume checkpoint training_config metadata is invalid")
+        requested_resume_config = {
+            "batch_size": batch_size,
+            "learning_rate": learning_rate,
+            "quality_gate": quality_gate,
+            "shuffle_buffer_size": batch_size * 8,
+        }
+        missing_config = sorted(set(requested_resume_config) - set(saved_config))
+        if missing_config:
+            raise ValueError(
+                "resume checkpoint training_config is missing required fields: "
+                + ", ".join(missing_config)
+            )
+        for name, requested_value in requested_resume_config.items():
+            saved_value = saved_config[name]
+            if saved_value != requested_value:
                 raise ValueError(
-                    "resume checkpoint data fingerprints do not match the current "
-                    "Train / Validation / Test splits"
+                    f"resume checkpoint {name} does not match the requested training configuration"
                 )
-            resume_data_fingerprint_verified = True
+        epochs_completed = model.training_metadata.get("epochs_completed", 0)
+        if (
+            not isinstance(epochs_completed, int)
+            or isinstance(epochs_completed, bool)
+            or epochs_completed < 0
+        ):
+            raise ValueError("resume checkpoint epochs_completed metadata is invalid")
+        saved_split_hashes = model.training_metadata.get("split_sha256")
+        if (
+            not isinstance(saved_split_hashes, dict)
+            or set(saved_split_hashes) != {"train", "validation", "test"}
+            or any(
+                not isinstance(value, str)
+                or len(value) != 64
+                or any(character not in "0123456789abcdef" for character in value)
+                for value in saved_split_hashes.values()
+            )
+        ):
+            raise ValueError(
+                "resume checkpoint is missing complete Train / Validation / Test data fingerprints"
+            )
+        if saved_split_hashes != split_hashes:
+            raise ValueError(
+                "resume checkpoint data fingerprints do not match the current "
+                "Train / Validation / Test splits"
+            )
+        resume_data_fingerprint_verified = True
         if saved_tokenizer.to_dict() != tokenizer.to_dict():
             raise ValueError(
                 "resume checkpoint tokenizer does not match the current training split; "
@@ -285,6 +349,7 @@ def train_prepared_dialogues(
         "split_sha256": dict(split_hashes),
         "tokenizer_fit_split": "train",
         "seed": seed,
+        "epochs_completed": epochs_completed,
         "training_config": {
             "vocab_size": vocab_size,
             "context_size": context_size,
@@ -295,6 +360,7 @@ def train_prepared_dialogues(
             "batch_size": batch_size,
             "learning_rate": learning_rate,
             "quality_gate": quality_gate,
+            "shuffle_buffer_size": batch_size * 8,
             "streaming": True,
         },
     }
@@ -315,6 +381,7 @@ def train_prepared_dialogues(
         batch_size,
         shuffle_buffer_size=batch_size * 8,
         seed=seed,
+        epoch_offset=epochs_completed,
     )
 
     checkpoint = Path(checkpoint_path)
@@ -394,6 +461,7 @@ def train_prepared_dialogues(
     # If training was rejected, the baseline checkpoint written before training
     # remains untouched.
     if accepted:
+        model.training_metadata["epochs_completed"] = epochs_completed + epochs
         model.save_checkpoint(checkpoint, tokenizer)
         training["checkpoint_saved"] = True
     else:
