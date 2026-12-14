@@ -9,6 +9,7 @@ from src.origin.prepared_dialogues import (
     audit_prepared_dialogues,
     load_prepared_dialogue_splits,
     prepare_dialogue_splits,
+    verify_prepared_dialogue_artifacts,
 )
 
 
@@ -67,6 +68,38 @@ class PreparedDialogueTests(unittest.TestCase):
             )
             self.assertEqual(first["source_dialogues"], len(source_records))
             self.assertEqual(first["duplicates_removed"], 2)
+
+    def test_split_manifest_verifies_artifacts_and_detects_tampering(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\\n" for item in sample_dialogues()),
+                encoding="utf-8",
+            )
+            output = root / "splits"
+            report = prepare_dialogue_splits(source, output, seed=101)
+            manifest_path = output / "dialogue_split_manifest.json"
+            self.assertTrue(manifest_path.is_file())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(set(manifest["artifacts"]), {"train", "validation", "test"})
+            self.assertTrue(report["artifact_verification"]["valid"])
+
+            verification = verify_prepared_dialogue_artifacts(output)
+            self.assertTrue(verification["valid"])
+            self.assertEqual(verification["checked"], ["train", "validation", "test"])
+
+            validation = output / "validation.jsonl"
+            with validation.open("a", encoding="utf-8", newline="\\n") as handle:
+                handle.write(json.dumps(sample_dialogues(13)[12], ensure_ascii=False) + "\\n")
+            tampered = verify_prepared_dialogue_artifacts(output)
+            self.assertFalse(tampered["valid"])
+            self.assertTrue(any(
+                item.get("split") == "validation" and item.get("field") == "sha256"
+                for item in tampered["mismatches"]
+            ))
+            with self.assertRaisesRegex(ValueError, "artifact verification failed"):
+                load_prepared_dialogue_splits(output)
 
     def test_related_dialogues_with_same_group_id_stay_in_one_split(self):
         with tempfile.TemporaryDirectory() as directory:
