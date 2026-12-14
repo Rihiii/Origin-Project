@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any, Iterator
 
-from .corpus_audit import audit_corpus_splits
+from .corpus_audit import audit_corpus_splits, normalize_prepared_document
 
 
 def iter_jsonl_documents(path: str | Path) -> Iterator[str]:
@@ -70,14 +70,7 @@ def iter_cleaned_unique_documents(
                 "CREATE TABLE seen_documents (digest BLOB PRIMARY KEY) WITHOUT ROWID"
             )
             for raw_text in iter_jsonl_documents(path):
-                normalized = raw_text.replace("\r\n", "\n").replace("\r", "\n")
-                normalized = "".join(
-                    character for character in normalized
-                    if character in "\n\t" or ord(character) >= 32
-                )
-                normalized = "\n".join(
-                    line.strip() for line in normalized.split("\n")
-                ).strip()
+                normalized = normalize_prepared_document(raw_text)
                 if len(normalized) < min_characters:
                     continue
                 digest = hashlib.sha256(
