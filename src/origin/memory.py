@@ -5,6 +5,7 @@ lexical and deterministic; it does not claim semantic understanding.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -64,27 +65,52 @@ class MemoryStore:
                 or not isinstance(payload.get("memories"), list)):
             raise ValueError("unsupported or invalid memory file")
         memories = payload["memories"]
-        if any(not self._valid_record(item) for item in memories):
-            raise ValueError("memory file contains an invalid record")
-        self._memories = [dict(item) for item in memories]
+        normalized = []
+        seen_ids = set()
+        for item in memories:
+            if isinstance(item, dict):
+                # Schema v1 files written before metadata was introduced remain readable.
+                item = dict(item)
+                item.setdefault("metadata", {})
+            if not self._valid_record(item):
+                raise ValueError("memory file contains an invalid record")
+            if item["id"] in seen_ids:
+                raise ValueError("memory file contains duplicate memory IDs")
+            seen_ids.add(item["id"])
+            normalized.append(copy.deepcopy(item))
+        self._memories = normalized
+        original_count = len(self._memories)
         self._trim()
+        if len(self._memories) != original_count:
+            self._save()
 
     @staticmethod
     def _valid_record(item: Any) -> bool:
-        return (
+        if not (
             isinstance(item, dict)
             and isinstance(item.get("id"), str)
+            and bool(item["id"].strip())
             and isinstance(item.get("content"), str)
             and bool(item["content"].strip())
             and isinstance(item.get("category"), str)
+            and bool(item["category"].strip())
             and isinstance(item.get("tags"), list)
-            and all(isinstance(tag, str) for tag in item["tags"])
+            and all(isinstance(tag, str) and tag.strip() for tag in item["tags"])
             and isinstance(item.get("importance"), int)
             and not isinstance(item.get("importance"), bool)
             and 1 <= item["importance"] <= 5
+            and isinstance(item.get("metadata"), dict)
             and isinstance(item.get("created_at"), str)
+            and bool(item["created_at"].strip())
             and isinstance(item.get("updated_at"), str)
-        )
+            and bool(item["updated_at"].strip())
+        ):
+            return False
+        try:
+            json.dumps(item["metadata"], ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError):
+            return False
+        return True
 
     def _save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -96,8 +122,10 @@ class MemoryStore:
                 prefix=self.path.name + ".", suffix=".tmp", delete=False,
             ) as handle:
                 temporary_name = handle.name
-                json.dump(payload, handle, ensure_ascii=False, indent=2)
+                json.dump(payload, handle, ensure_ascii=False, indent=2, allow_nan=False)
                 handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(temporary_name, self.path)
         finally:
             if temporary_name and os.path.exists(temporary_name):
@@ -138,9 +166,13 @@ class MemoryStore:
         if not isinstance(metadata, dict):
             raise TypeError("metadata must be a dictionary")
         try:
-            json.dumps(metadata, ensure_ascii=False)
+            metadata = json.loads(json.dumps(
+                metadata, ensure_ascii=False, allow_nan=False
+            ))
         except (TypeError, ValueError) as exc:
-            raise TypeError("metadata must contain JSON-serializable values") from exc
+            raise TypeError(
+                "metadata must contain finite JSON-serializable values"
+            ) from exc
 
         existing = next((
             item for item in self._memories
@@ -153,7 +185,7 @@ class MemoryStore:
             existing["importance"] = max(existing["importance"], importance)
             existing["metadata"].update(metadata)
             existing["updated_at"] = timestamp
-            result = dict(existing)
+            result = copy.deepcopy(existing)
         else:
             digest = hashlib.sha256(
                 (category + "\0" + content.casefold()).encode("utf-8")
@@ -171,7 +203,7 @@ class MemoryStore:
             self._memories.append(result)
         self._trim()
         self._save()
-        return dict(result)
+        return copy.deepcopy(result)
 
     def _trim(self) -> None:
         if len(self._memories) > self.max_entries:
@@ -221,7 +253,7 @@ class MemoryStore:
             )
         )
         return [
-            {**item, "score": round(score, 6)}
+            {**copy.deepcopy(item), "score": round(score, 6)}
             for score, item in matches[:limit]
         ]
 
@@ -231,7 +263,7 @@ class MemoryStore:
             raise TypeError("memory_id must be a string")
         for item in self._memories:
             if item["id"] == memory_id:
-                return dict(item)
+                return copy.deepcopy(item)
         return None
 
     def delete(self, memory_id: str) -> bool:
@@ -254,7 +286,7 @@ class MemoryStore:
             if category is None or item["category"] == category
         ]
         items.sort(key=lambda item: (item["created_at"], item["id"]), reverse=True)
-        return [dict(item) for item in items]
+        return [copy.deepcopy(item) for item in items]
 
     def __len__(self) -> int:
         return len(self._memories)
