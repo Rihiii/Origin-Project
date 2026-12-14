@@ -5996,7 +5996,7 @@ class DisjunctionEqualityRewriteBranchCompositionAuditTests(unittest.TestCase):
         rewritten = {"atom": {"predicate": "R", "args": ["b"]}}
         expected = {
             "domain": ["a", "b"],
-            "predicates": {"P": ["a"], "Q": ["a"]},
+            "predicates": {"P": ["a"], "Q": ["a"], "R": ["a", "b"]},
             "premises": [disjunction, equality, source],
             "conclusion": rewritten,
         }
