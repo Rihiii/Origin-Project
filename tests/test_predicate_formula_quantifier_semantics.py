@@ -547,6 +547,45 @@ class PredicateTripleNestedQuantifierFiniteModelTests(unittest.TestCase):
         )
 
 
+
+class PredicateTripleQuantifierProofTraceTests(unittest.TestCase):
+    def test_universal_elimination_preserves_nested_existential_and_universal_scope(self):
+        atom = {"atom": {"predicate": "R", "args": ["x", "y", "z"]}}
+        premise = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "y", "formula": {
+                "forall": {"var": "z", "formula": atom}
+            }}
+        }}}
+        conclusion = {"exists": {"var": "y", "formula": {
+            "forall": {"var": "z", "formula": {
+                "atom": {"predicate": "R", "args": ["a", "y", "z"]}
+            }}
+        }}}
+        # A single common witness y=a makes the premise true for every x,z.
+        relation = [
+            [first, "a", third]
+            for first in ("a", "b")
+            for third in ("a", "b")
+        ]
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": relation},
+            "relation_arities": {"R": 3},
+            "premises": [premise],
+            "conclusion": conclusion,
+        }
+        proof = {"steps": [
+            {"id": "premise-nested", "formula": premise, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "instantiate-x-a", "formula": conclusion,
+             "rule": "forall_elim", "individual": "a",
+             "from": ["premise-nested"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+
 if __name__ == "__main__":
     unittest.main()
 
