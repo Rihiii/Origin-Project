@@ -97,7 +97,10 @@ def verify_corpus_artifacts(report: dict) -> dict:
 
     checked: list[str] = []
     mismatches: list[dict] = []
-    marker = Path(outputs["train"]).parent / ".corpus_ingestion_in_progress"
+    train_output = outputs.get("train")
+    if not isinstance(train_output, str):
+        raise ValueError("corpus report is missing train output metadata")
+    marker = Path(train_output).parent / ".corpus_ingestion_in_progress"
     if marker.exists():
         return {
             "valid": False,
@@ -165,7 +168,7 @@ def ingest_corpus(
     temporary_paths = {name: destination / (name + ".jsonl.tmp") for name in ("train", "validation", "test")}
     final_paths = {name: destination / (name + ".jsonl") for name in ("train", "validation", "test")}
     marker_path = destination / ".corpus_ingestion_in_progress"
-    marker_path.write_text("corpus generation started\\n", encoding="utf-8")
+    marker_path.write_text("corpus generation started\n", encoding="utf-8")
     counters: Counter = Counter()
     rng = random.Random(seed)
     split_order = ("train", "validation", "test")
@@ -187,7 +190,7 @@ def ingest_corpus(
                 with ExitStack() as stack:
                     handles = {
                         name: stack.enter_context(
-                            path.open("w", encoding="utf-8", newline="\\n")
+                            path.open("w", encoding="utf-8", newline="\n")
                         )
                         for name, path in temporary_paths.items()
                     }
@@ -209,10 +212,10 @@ def ingest_corpus(
                                 if length > max_characters:
                                     counters["too_long"] += 1
                                     continue
-                                if "\\ufffd" in normalized or "\\x00" in normalized:
+                                if "\ufffd" in normalized or "\x00" in normalized:
                                     counters["invalid_characters"] += 1
                                     continue
-                                compact = re.sub(r"\\s+", "", normalized)
+                                compact = re.sub(r"\s+", "", normalized)
                                 if compact and len(set(compact)) / len(compact) < 0.02:
                                     counters["low_diversity"] += 1
                                     continue
@@ -242,7 +245,7 @@ def ingest_corpus(
                                     )
                                 record = {"text": normalized, "source": source.name}
                                 handles[split].write(
-                                    json.dumps(record, ensure_ascii=False) + "\\n"
+                                    json.dumps(record, ensure_ascii=False) + "\n"
                                 )
                                 counters[split] += 1
                                 counters["accepted_documents"] += 1
