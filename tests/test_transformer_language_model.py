@@ -804,6 +804,21 @@ class TransformerLanguageModelTests(unittest.TestCase):
         self.assertEqual("".join(chunks), tokenizer.decode(generated))
         self.assertNotIn(chr(0xFFFD), "".join(chunks))
 
+    def test_generation_stops_when_token_callback_returns_false(self) -> None:
+        model = TransformerLanguageModel(
+            vocabulary_size=3, context_size=2, model_dimension=4,
+            num_heads=2, seed=431,
+        )
+        model.predict_proba = lambda context: [0.0, 1.0, 0.0]
+        emitted = []
+        generated = model.generate(
+            [1, 1], length=10, temperature=0,
+            utf8_token_bytes=(None, b"A", b"B"),
+            on_token=lambda piece: emitted.append(piece) or False,
+        )
+        self.assertEqual(generated, [1])
+        self.assertEqual(emitted, ["A"])
+
     def test_generate_returns_requested_number_of_tokens(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
