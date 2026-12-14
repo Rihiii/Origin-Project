@@ -9714,3 +9714,27 @@ class PropositionalBiconditionalIntegrityTests(unittest.TestCase):
         )
         self.assertFalse(passed)
         self.assertIn("iff_elim", reason)
+
+
+
+class PropositionalDisjunctionOrderRegressionTests(unittest.TestCase):
+    def test_or_elimination_accepts_case_branches_in_reverse_reference_order(self):
+        expected = {"premises": ["p", "not p or r", "not q or r"], "conclusion": "r"}
+        steps = [
+            {"id": "prem-p", "formula": "p", "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "prem-p-r", "formula": "not p or r", "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "prem-q-r", "formula": "not q or r", "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "make-disjunction", "formula": "p or q", "rule": "or_intro", "from": ["prem-p"]},
+            {"id": "assume-p", "formula": "p", "rule": "assumption", "scope": "p-case", "from": []},
+            {"id": "derive-p", "formula": "r", "rule": "modus_ponens", "from": ["prem-p-r", "assume-p"]},
+            {"id": "close-p", "formula": "not p or r", "rule": "implication_intro",
+             "discharge": "assume-p", "from": ["derive-p"]},
+            {"id": "assume-q", "formula": "q", "rule": "assumption", "scope": "q-case", "from": []},
+            {"id": "derive-q", "formula": "r", "rule": "modus_ponens", "from": ["prem-q-r", "assume-q"]},
+            {"id": "close-q", "formula": "not q or r", "rule": "implication_intro",
+             "discharge": "assume-q", "from": ["derive-q"]},
+            {"id": "merge", "formula": "r", "rule": "or_elim",
+             "from": ["make-disjunction", "close-q", "close-p"]},
+        ]
+        passed, reason = _verify_logic_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
