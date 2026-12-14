@@ -4947,3 +4947,60 @@ class PredicateEqualityQuantifierRelationPipelineAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(spec, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("relation_symmetry", reason)
+
+
+class PredicateExistentialScopeEqualityRewriteAuditTests(unittest.TestCase):
+    """Exercise equality substitution inside a discharged existential witness scope."""
+
+    @staticmethod
+    def _fixture():
+        exists_r = {"exists": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["a", "x"]}
+        }}}
+        equality = {"equals": ["a", "b"]}
+        witness_r = {"atom": {"predicate": "R", "args": ["a", "scope_w"]}}
+        rewritten_r = {"atom": {"predicate": "R", "args": ["b", "scope_w"]}}
+        result = {"exists": {"var": "y", "formula": {
+            "atom": {"predicate": "R", "args": ["b", "y"]}
+        }}}
+        spec = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
+            "relation_arities": {"R": 2},
+            "premises": [exists_r, equality],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "exists-premise", "formula": exists_r, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "equality-premise", "formula": equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "open-witness", "formula": witness_r, "rule": "exists_assumption",
+             "witness": "scope_w", "scope": "rewrite-scope",
+             "from": ["exists-premise"]},
+            {"id": "rewrite-in-scope", "formula": rewritten_r,
+             "rule": "equality_elim", "from": ["equality-premise", "open-witness"]},
+            {"id": "introduce-result", "formula": result, "rule": "exists_intro",
+             "individual": "scope_w", "from": ["rewrite-in-scope"]},
+            {"id": "close-scope", "formula": result, "rule": "exists_elim",
+             "discharge": "rewrite-scope",
+             "from": ["exists-premise", "introduce-result"]},
+        ]
+        return spec, steps
+
+    def test_equality_rewrite_inside_witness_scope_is_discharged(self):
+        spec, steps = self._fixture()
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_witness_cannot_escape_through_existential_result(self):
+        spec, steps = self._fixture()
+        leaked = {"exists": {"var": "y", "formula": {
+            "atom": {"predicate": "R", "args": ["b", "scope_w"]}
+        }}}
+        steps[4]["formula"] = leaked
+        steps[5]["formula"] = leaked
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("exists_elim", reason)
