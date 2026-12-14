@@ -30,6 +30,7 @@ from .reasoning import ReasoningEngine
 from .truth_verification import (TruthVerificationEngine, create_formal_verification_evaluator, verify_arithmetic_certificate, verify_propositional_certificate)
 from .finite_model_verification import FiniteModelVerificationEngine, verify_finite_model_certificate
 from .finite_model_search import FiniteModelSearchEngine, verify_finite_model_search_certificate
+from .natural_deduction import NaturalDeductionProofChecker, verify_natural_deduction_certificate
 from .reasoning_benchmark import (validate_reasoning_tasks, load_reasoning_tasks, run_reasoning_benchmark, compare_reasoning_benchmarks, write_reasoning_report)
 from .reasoning_promotion import evaluate_reasoning_checkpoint_promotion
 from .reasoning_self_improvement import run_reasoning_improvement_cycle
@@ -70,3 +71,5 @@ from .architect_benchmark import (extract_python_code, generate_architect_soluti
 from .architect_benchmark import promote_architect_checkpoint
 
 from .architect_training import train_architect_from_reviewed_tasks
+
+__all__ += ["NaturalDeductionProofChecker", "verify_natural_deduction_certificate"]
