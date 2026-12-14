@@ -2,7 +2,10 @@
 import unittest
 
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
-from src.origin.context_analysis import analyze_dialogue_context_coverage
+from src.origin.context_analysis import (
+    analyze_dialogue_context_coverage,
+    analyze_dialogue_context_coverage_streaming,
+)
 from src.origin.dialogue_data import END_TURN_TEXT, ROLE_PREFIX
 
 
@@ -41,6 +44,32 @@ class ContextAnalysisTests(unittest.TestCase):
         self.assertLess(coverage["token_weighted_rate"], 1.0)
         self.assertEqual(coverage["truncated_turns"], 2)
         self.assertGreater(report["latest_user_prompt_tokens"]["p95"], 4)
+
+    def test_streaming_report_matches_list_report_exactly(self):
+        for context_size in (4, 1000):
+            expected = analyze_dialogue_context_coverage(
+                self.tokenizer, self.dialogues, context_size
+            )
+            actual = analyze_dialogue_context_coverage_streaming(
+                self.tokenizer, iter(self.dialogues), context_size
+            )
+            self.assertEqual(actual, expected)
+
+    def test_streaming_report_uses_disk_percentiles_for_many_turns(self):
+        dialogues = [
+            {"messages": [
+                {"role": "user", "content": "prompt " * (index + 1)},
+                {"role": "assistant", "content": "answer"},
+            ]}
+            for index in range(250)
+        ]
+        expected = analyze_dialogue_context_coverage(
+            self.tokenizer, dialogues, context_size=64
+        )
+        actual = analyze_dialogue_context_coverage_streaming(
+            self.tokenizer, iter(dialogues), context_size=64
+        )
+        self.assertEqual(actual, expected)
 
     def test_rejects_invalid_context_size(self):
         with self.assertRaises(ValueError):
