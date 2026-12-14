@@ -487,8 +487,14 @@ def _predicate_equality_rewrite_matches(source, target, old_term, new_term, boun
             source_value, target_value, old_term, new_term, bound_pairs
         )
     if source_op in ("and", "or", "implies", "iff"):
-        return (isinstance(source_value, list) and isinstance(target_value, list)
-                and len(source_value) == len(target_value)
+        if not isinstance(source_value, list) or not isinstance(target_value, list):
+            return False
+        if source_op in ("and", "or"):
+            if not source_value or not target_value:
+                return False
+        elif len(source_value) != 2 or len(target_value) != 2:
+            return False
+        return (len(source_value) == len(target_value)
                 and all(_predicate_equality_rewrite_matches(
                     left, right, old_term, new_term, bound_pairs
                 ) for left, right in zip(source_value, target_value)))
