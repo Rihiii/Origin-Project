@@ -851,3 +851,12 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Workflow #462 / run 49232814917 passed on commit f6137980d4606d274b44335e12f570f63ff53ec5. The corrected domain-valid probe is now located inside each selected witness scope before attempting post-discharge reuse; this isolates reference visibility from finite-domain validation and earlier rule validation.
 - Added a further positive interaction test: while all eight existential scopes are active, derive a reflexive equality, apply equality elimination using a separate equality premise, then discharge all eight scopes inside-out with a witness-independent result.
 - The new positive cross-rule test is included in commit b1fc9ca30076a7371a99a34bf3d2d425ed8f7ba3. CI pending. This is test coverage, not a verifier source change or automatic completion-score increase.
+
+
+## 2026-12-14 — 8段階スコープ内の等式変形・複合テスト成功
+- Workflow #465 / run 49234230339 passed on commit 77f882704f498ea63212f1e1fd6b57682b5bb779.
+- Unit tests: 406 passed. Taskbench: 19 passed, 0 failed, 2 skipped.
+- The corrected eight-scope interaction test now uses the actual result of replacing both occurrences of `a` in `a=a` with `b`, namely `b=b`. The earlier `b=a` target was not a valid result of the implemented term substitution.
+- No verifier source change was needed; the failure was isolated to the test fixture's expected formula.
+- Added a further rule-order audit: universal generalization first, followed by equality elimination under the resulting universal quantifier. A paired negative test attempts an invalid target term.
+- New tests are queued in the next CI run. No capability milestone or completion percentage is claimed solely from this test addition.
