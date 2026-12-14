@@ -156,6 +156,11 @@ class MemoryStoreTests(unittest.TestCase):
         restored = MemoryStore(self.path)
         self.assertEqual(restored.get(saved["id"])["metadata"], {})
 
+    def test_memory_loader_reports_invalid_utf8_file(self):
+        self.path.write_bytes(b"\\xff")
+        with self.assertRaisesRegex(ValueError, "could not read memory"):
+            MemoryStore(self.path)
+
     def test_metadata_rejects_non_finite_json_numbers(self):
         with self.assertRaisesRegex(TypeError, "finite JSON"):
             self.store.add("non finite", metadata={"score": float("nan")})
