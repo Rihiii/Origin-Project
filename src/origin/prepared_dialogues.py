@@ -33,6 +33,85 @@ def _group_key(dialogue: Mapping, fingerprint: str) -> str:
     return f"group:{digest}"
 
 
+def _dialogue_artifact_metadata(path: Path) -> dict:
+    """Return a streaming integrity record for one UTF-8 JSONL split."""
+    digest = hashlib.sha256()
+    byte_count = 0
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+            byte_count += len(chunk)
+    record_count = 0
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                record_count += 1
+    return {
+        "sha256": digest.hexdigest(),
+        "bytes": byte_count,
+        "records": record_count,
+    }
+
+
+def verify_prepared_dialogue_artifacts(directory: str | Path) -> dict:
+    """Verify persisted dialogue split files against their atomic manifest."""
+    root = Path(directory)
+    manifest_path = root / "dialogue_split_manifest.json"
+    if not manifest_path.is_file():
+        return {
+            "valid": False,
+            "checked": [],
+            "mismatches": [{"reason": "missing_manifest"}],
+        }
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {
+            "valid": False,
+            "checked": [],
+            "mismatches": [{"reason": "invalid_manifest"}],
+        }
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("format") != "origin-prepared-dialogue-manifest"
+        or manifest.get("version") != 1
+        or not isinstance(manifest.get("artifacts"), dict)
+    ):
+        return {
+            "valid": False,
+            "checked": [],
+            "mismatches": [{"reason": "unsupported_manifest"}],
+        }
+
+    checked = []
+    mismatches = []
+    artifacts = manifest["artifacts"]
+    for name in _SPLITS:
+        expected = artifacts.get(name)
+        if not isinstance(expected, dict):
+            mismatches.append({"split": name, "reason": "missing_manifest_entry"})
+            continue
+        path = root / f"{name}.jsonl"
+        if not path.is_file():
+            mismatches.append({"split": name, "reason": "missing_file"})
+            continue
+        try:
+            actual = _dialogue_artifact_metadata(path)
+        except (OSError, UnicodeDecodeError):
+            mismatches.append({"split": name, "reason": "unreadable_file"})
+            continue
+        checked.append(name)
+        for field in ("sha256", "bytes", "records"):
+            if actual[field] != expected.get(field):
+                mismatches.append({
+                    "split": name,
+                    "field": field,
+                    "expected": expected.get(field),
+                    "actual": actual[field],
+                })
+    return {"valid": not mismatches, "checked": checked, "mismatches": mismatches}
+
+
 def audit_prepared_dialogues(directory: str | Path) -> dict:
     """Audit prepared splits with disk-backed fingerprints and bounded RAM."""
     root = Path(directory)
@@ -251,6 +330,40 @@ def prepare_dialogue_splits(
     audit = audit_prepared_dialogues(destination)
     if not audit["ready_for_training_review"]:
         raise ValueError("prepared dialogue split audit failed: " + ", ".join(audit["errors"]))
+    artifacts = {
+        name: _dialogue_artifact_metadata(destination / f"{name}.jsonl")
+        for name in _SPLITS
+    }
+    manifest = {
+        "format": "origin-prepared-dialogue-manifest",
+        "version": 1,
+        "seed": seed,
+        "ratios": {
+            "train": train_ratio,
+            "validation": validation_ratio,
+            "test": 1.0 - train_ratio - validation_ratio,
+        },
+        "split_strategy": audit["split_strategy"] if "split_strategy" in audit else (
+            "disk_backed_seeded_hash_of_exact_dialogue_or_provenance_group"
+        ),
+        "artifacts": artifacts,
+    }
+    manifest_path = destination / "dialogue_split_manifest.json"
+    temporary_manifest = destination / ".dialogue_split_manifest.json.tmp"
+    temporary_manifest.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n",
+        encoding="utf-8",
+    )
+    temporary_manifest.replace(manifest_path)
+    artifact_verification = verify_prepared_dialogue_artifacts(destination)
+    if not artifact_verification["valid"]:
+        raise RuntimeError(
+            "prepared dialogue artifact verification failed: "
+            + json.dumps(artifact_verification["mismatches"], ensure_ascii=False)
+        )
+    audit["artifact_manifest"] = manifest
+    audit["artifact_verification"] = artifact_verification
+    audit["manifest_path"] = str(manifest_path)
     audit["seed"] = seed
     audit["requested_ratios"] = {
         "train": train_ratio,
@@ -269,5 +382,21 @@ def load_prepared_dialogue_splits(directory: str | Path) -> tuple[dict[str, list
     if not audit["ready_for_training_review"]:
         raise ValueError("prepared dialogue split audit failed: " + ", ".join(audit["errors"]))
     root = Path(directory)
+    manifest_path = root / "dialogue_split_manifest.json"
+    if manifest_path.is_file():
+        verification = verify_prepared_dialogue_artifacts(root)
+        if not verification["valid"]:
+            raise ValueError(
+                "prepared dialogue artifact verification failed: "
+                + json.dumps(verification["mismatches"], ensure_ascii=False)
+            )
+        audit["artifact_verification"] = verification
+    else:
+        # Retain compatibility with split directories produced before manifests existed.
+        audit["artifact_verification"] = {
+            "valid": None,
+            "legacy_without_manifest": True,
+            "mismatches": [],
+        }
     splits = {name: load_dialogue_dataset(root / f"{name}.jsonl") for name in _SPLITS}
     return splits, audit
