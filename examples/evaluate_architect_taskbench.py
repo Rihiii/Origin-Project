@@ -15,6 +15,14 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 _MAX_SYMBOL_LENGTH = 128
+_PREDICATE_STEP_FIELDS = {
+    "id", "formula", "rule", "from", "premise_index", "scope", "witness",
+    "discharge", "individual", "variable", "relation", "inverse",
+    "left_relation", "right_relation", "subrelation", "superrelation", "term",
+}
+_LOGIC_STEP_FIELDS = {
+    "id", "formula", "rule", "from", "premise_index", "scope", "discharge",
+}
 
 
 def _reject_duplicate_json_keys(pairs):
@@ -955,7 +963,11 @@ def _verify_predicate_proof(expected, observed):
         return _predicate_term_occurs(formula, witness)
 
     for position, step in enumerate(observed["steps"]):
-        if (not isinstance(step, dict) or not isinstance(step.get("id"), str)
+        if not isinstance(step, dict):
+            return False, f"step {position} must be an object"
+        if set(step) - _PREDICATE_STEP_FIELDS:
+            return False, f"step {position} contains unsupported metadata fields"
+        if (not isinstance(step.get("id"), str)
                 or not step["id"].strip() or len(step["id"]) > _MAX_SYMBOL_LENGTH):
             return False, f"step {position} requires a non-empty id"
         step_id = step["id"]
@@ -1602,7 +1614,11 @@ def _verify_logic_proof(expected, observed):
         return len(path) <= len(active_scopes) and active_scopes[:len(path)] == list(path)
 
     for position, step in enumerate(observed["steps"]):
-        if (not isinstance(step, dict) or not isinstance(step.get("id"), str)
+        if not isinstance(step, dict):
+            return False, f"step {position} must be an object"
+        if set(step) - _LOGIC_STEP_FIELDS:
+            return False, f"step {position} contains unsupported metadata fields"
+        if (not isinstance(step.get("id"), str)
                 or not step["id"].strip() or len(step["id"]) > _MAX_SYMBOL_LENGTH):
             return False, f"step {position} requires a non-empty id of at most 128 characters"
         step_id = step["id"]
