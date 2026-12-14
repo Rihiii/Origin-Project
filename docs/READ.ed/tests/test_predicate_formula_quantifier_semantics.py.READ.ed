@@ -867,3 +867,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Unit tests: 408 passed. Taskbench: 19 passed, 0 failed, 2 skipped.
 - Added a three-way interaction fixture: open an existential witness scope, instantiate a quantified relation premise, generalize an unrelated domain individual, apply equality elimination under the universal quantifier, and discharge the existential scope.
 - Added negative mutations for witness generalization and an incorrect equality-rewrite target. These tests are queued for CI; no verifier implementation change is included.
+
+
+## 2026-12-14 — 存在スコープ内の全称導入・等号置換複合監査成功
+- Workflow #467 / run 49236025713 passed on commit 20f1bc56281101d46baffaefe1800845b9eb0201.
+- Unit tests: 411 passed. Taskbench: 19 passed, 0 failed, 2 skipped.
+- The three-way interaction trace now verifies existential witness scope opening, quantified premise instantiation, universal generalization of an unrelated domain individual, equality elimination under the universal quantifier, and final existential discharge.
+- Negative mutations confirm that the active witness cannot be generalized and that an incorrect equality target is rejected.
+- Added a follow-up boundary suite that pads this mixed trace to exactly 128 steps, checks rejection at 129, and confirms semantic rejection remains active at the 128-step boundary. CI pending; no verifier implementation change.
