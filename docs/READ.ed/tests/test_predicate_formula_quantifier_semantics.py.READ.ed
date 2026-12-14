@@ -793,3 +793,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Corrected the test formula to use only base-domain terms while retaining a reference to the closed witness-scope line. This isolates the intended visibility invariant instead of testing the earlier domain guard.
 - The second new test (rejecting discharge of a non-innermost/nonexistent scope identifier) did not cause the reported failure.
 - Correction commit: `f6358c317bf19f3c75e2492f88889f59b3cfda3e`; CI pending. This remains a test-fixture refinement, not a verifier source fix.
+
+
+## 2026-12-14 — 3重存在証人スコープ監査
+- Workflow #454 passed: 397 unit tests; Taskbench scored 19/19, passed 19, failed 0, skipped 2.
+- Added a three-level nested existential witness proof, discharging inner → middle → outer scopes while deriving a conclusion independent of all three witnesses.
+- Added adversarial mutations for discharging the middle scope before the inner scope and leaking the innermost witness into the final existential result.
+- These are additional scope-depth and discharge-order checks; no verifier implementation change and no completion-score increase are claimed yet.
+- New tests are queued in Workflow #455.
