@@ -23,17 +23,27 @@ from .transformer_block import TransformerBlock
 
 
 def _is_finite_number(value: object) -> bool:
-    """Reject bools and non-numeric values while accepting finite ints/floats."""
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    """Reject bools, non-numbers, and integers too large for finite float math."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        return False
 
 
 def _require_finite_positive(value: object, name: str) -> None:
     if not _is_finite_number(value) or value <= 0:
         raise ValueError(f"{name} must be a finite positive number")
+
+
+def _require_positive_integer(value: object, name: str, minimum: int = 1) -> None:
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or value < minimum
+    ):
+        raise ValueError(f"{name} must be an integer >= {minimum}")
 
 
 class TransformerLanguageModel:
@@ -50,15 +60,16 @@ class TransformerLanguageModel:
         seed: int = 42,
         num_layers: int = 1,
     ) -> None:
-        if vocabulary_size < 2:
-            raise ValueError("vocabulary_size must be at least 2")
-        if context_size <= 0 or model_dimension <= 0:
-            raise ValueError("context_size and model_dimension must be positive")
+        _require_positive_integer(vocabulary_size, "vocabulary_size", minimum=2)
+        _require_positive_integer(context_size, "context_size")
+        _require_positive_integer(model_dimension, "model_dimension")
+        _require_positive_integer(num_heads, "num_heads")
+        if feed_forward_dimension is not None:
+            _require_positive_integer(feed_forward_dimension, "feed_forward_dimension")
         if model_dimension % num_heads:
             raise ValueError("model_dimension must be divisible by num_heads")
         _require_finite_positive(learning_rate, "learning_rate")
-        if num_layers <= 0:
-            raise ValueError("num_layers must be positive")
+        _require_positive_integer(num_layers, "num_layers")
 
         self.vocabulary_size = vocabulary_size
         self.context_size = context_size
@@ -286,8 +297,7 @@ class TransformerLanguageModel:
         warmup_steps: int = 0,
     ) -> list[float]:
         """Gradient Bufferを使ったSGDまたはAdamによるミニバッチ学習。"""
-        if epochs <= 0:
-            raise ValueError("epochs must be positive")
+        _require_positive_integer(epochs, "epochs")
         rate = self.learning_rate if learning_rate is None else learning_rate
         _require_finite_positive(rate, "learning_rate")
         if max_gradient_norm is not None:
@@ -491,8 +501,7 @@ class TransformerLanguageModel:
         history_path: str | Path | None = None,
     ) -> list[dict]:
         """Validation Lossを監視しながら学習し、必要に応じてLR低下・早期終了する。"""
-        if epochs <= 0:
-            raise ValueError("epochs must be positive")
+        _require_positive_integer(epochs, "epochs")
         rate = self.learning_rate if learning_rate is None else learning_rate
         _require_finite_positive(rate, "learning_rate")
         if max_gradient_norm is not None:
