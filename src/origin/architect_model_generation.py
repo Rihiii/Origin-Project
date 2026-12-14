@@ -238,8 +238,8 @@ def create_model_backed_revision_generation_pipeline(
             raise ValueError("automatic execution must remain disabled")
         if candidate.get("automatic_knowledge_promotion") is not False:
             raise ValueError("automatic knowledge promotion must remain disabled")
-        if candidate.get("proposal_status", "proposed_unverified") != "proposed_unverified":
-            raise ValueError("candidate is not a proposed_unverified revision")
+        if candidate.get("proposal_status") != "proposed_unverified":
+            raise ValueError("candidate must explicitly be a proposed_unverified revision")
         cases = candidate.get("validation_cases")
         if not isinstance(cases, list) or not cases:
             raise ValueError("candidate must declare validation cases")
