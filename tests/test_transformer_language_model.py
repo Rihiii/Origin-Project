@@ -804,6 +804,19 @@ class TransformerLanguageModelTests(unittest.TestCase):
         self.assertEqual("".join(chunks), tokenizer.decode(generated))
         self.assertNotIn(chr(0xFFFD), "".join(chunks))
 
+    def test_generate_rejects_huge_integer_sampling_parameters(self) -> None:
+        model = TransformerLanguageModel(
+            vocabulary_size=4, context_size=2, model_dimension=4, num_heads=2,
+        )
+        for options in (
+            {"temperature": 10 ** 500},
+            {"repetition_penalty": 10 ** 500},
+            {"seed": True},
+        ):
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    model.generate([1, 1], length=1, **options)
+
     def test_generation_stops_when_token_callback_returns_false(self) -> None:
         model = TransformerLanguageModel(
             vocabulary_size=3, context_size=2, model_dimension=4,
