@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from examples.evaluate_architect_taskbench import (evaluate, _compare, _predicate_entails, _verify_predicate_proof, _predicate_formula_value, _predicate_rename_bound_variable, _predicate_formula_key)
+from examples.evaluate_architect_taskbench import (evaluate, _compare, _predicate_entails, _verify_predicate_proof, _verify_logic_proof, _predicate_formula_value, _predicate_rename_bound_variable, _predicate_formula_key)
 
 
 def record(task_id, method, expected, answer):
@@ -8466,3 +8466,32 @@ class PredicateFormulaSemanticCrossChecks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PropositionalNegationIntroductionTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(negate_wrong_formula=False):
+        expected = {"premises": ["not p"], "conclusion": "not p"}
+        steps = [
+            {"id": "premise-not-p", "formula": "not p", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "assume-p", "formula": "p", "rule": "assumption",
+             "scope": "assume-p-scope", "from": []},
+            {"id": "derive-false", "formula": "False", "rule": "contradiction",
+             "from": ["assume-p", "premise-not-p"]},
+            {"id": "introduce-negation", "formula": (
+                "not q" if negate_wrong_formula else "not p"
+            ), "rule": "not_intro", "discharge": "assume-p", "from": ["derive-false"]},
+        ]
+        return expected, {"steps": steps}
+
+    def test_logic_proof_negation_introduction_discharges_matching_assumption(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_logic_proof_negation_introduction_rejects_mismatched_formula(self):
+        expected, proof = self._fixture(negate_wrong_formula=True)
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("not_intro", reason)
