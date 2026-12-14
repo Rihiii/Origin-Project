@@ -255,12 +255,18 @@ class ConversationSession:
         while selected_knowledge and token_count(prompt) > context_budget:
             selected_knowledge.pop()
             knowledge_trimmed = True
-            prompt = compose(selected_history, selected_memories, selected_knowledge)
+            prompt = compose(
+                selected_history, selected_memories, selected_knowledge,
+                compact_instruction=compact_instruction,
+            )
 
         while selected_memories and token_count(prompt) > context_budget:
             selected_memories.pop()
             memory_trimmed = True
-            prompt = compose(selected_history, selected_memories, selected_knowledge)
+            prompt = compose(
+                selected_history, selected_memories, selected_knowledge,
+                compact_instruction=compact_instruction,
+            )
 
         prompt_tokens = token_count(prompt)
         if prompt_tokens > context_budget:
@@ -459,7 +465,8 @@ class ConversationSession:
             "prompt_was_truncated": prompt_was_trimmed,
             "stopped_by": stopped_by,
             "stop_sequence_note": (
-                "専用EOS IDが登録されていればEOSで即時終了します。未登録の場合は従来の文字列停止のみです。"
+                "ByteBPEの増分UTF-8出力ではEOSまたは文字列停止位置で生成を終了します。"
+                "それ以外のTokenizerでは最終テキストから停止文字列以降を除去します。"
             ),
         }
 
