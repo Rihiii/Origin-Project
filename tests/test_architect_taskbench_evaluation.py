@@ -8958,7 +8958,8 @@ class PredicateBiconditionalIntroductionScopeTests(unittest.TestCase):
 
     def test_iff_introduction_rejects_duplicate_direction(self):
         expected, proof = self._fixture(use_unproven_implications=True)
-        proof["steps"][1]["premise_index"] = 0
+        expected["premises"][1] = expected["premises"][0]
+        proof["steps"][1]["formula"] = expected["premises"][1]
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("iff_intro", reason)
