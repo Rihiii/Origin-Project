@@ -6627,3 +6627,44 @@ class EqualityRewriteConnectiveShapeTests(unittest.TestCase):
         self.assertFalse(
             _predicate_equality_rewrite_matches({"and": []}, {"and": []}, "a", "b")
         )
+
+
+class EqualityReplacementInputShapeTests(unittest.TestCase):
+    """The replacement routine must reject malformed syntax, not normalize it."""
+
+    def test_replacement_rejects_malformed_atom_schema(self):
+        from examples.evaluate_architect_taskbench import _predicate_replace_term
+
+        with self.assertRaises(ValueError):
+            _predicate_replace_term(
+                {"atom": {"predicate": "R", "args": ["a"], "extra": True}},
+                "a", "b",
+            )
+
+    def test_replacement_rejects_empty_boolean_connectives(self):
+        from examples.evaluate_architect_taskbench import _predicate_replace_term
+
+        for operator in ("and", "or"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_replace_term({operator: []}, "a", "b")
+
+    def test_replacement_rejects_non_binary_implication_and_iff(self):
+        from examples.evaluate_architect_taskbench import _predicate_replace_term
+
+        atom = {"atom": {"predicate": "R", "args": ["a"]}}
+        for operator in ("implies", "iff"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_replace_term({operator: [atom]}, "a", "b")
+
+    def test_replacement_rejects_quantifier_extra_fields(self):
+        from examples.evaluate_architect_taskbench import _predicate_replace_term
+
+        formula = {"forall": {
+            "var": "x",
+            "formula": {"atom": {"predicate": "R", "args": ["a"]}},
+            "metadata": "unexpected",
+        }}
+        with self.assertRaises(ValueError):
+            _predicate_replace_term(formula, "a", "b")
