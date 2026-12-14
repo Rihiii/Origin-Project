@@ -1325,7 +1325,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         ]
         target_atom = {"atom": {"predicate": "Valid", "args": ["z"]}}
         not_target = {"not": target_atom}
-        result = {"not": not_target}
+        result = not_target
         disjunction = {"or": atoms}
         expected = {
             "domain": ["a", "b", "z"],
