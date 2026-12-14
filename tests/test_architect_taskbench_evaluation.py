@@ -10046,3 +10046,49 @@ class PropositionalDisjunctionOrderRegressionTests(unittest.TestCase):
         ]
         passed, reason = _verify_logic_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
+
+class PredicateNaryDisjunctionAlphaNormalizationTests(unittest.TestCase):
+    def test_nary_or_elimination_matches_alpha_renamed_quantified_disjuncts(self):
+        def universal(variable, predicate):
+            return {"forall": {"var": variable, "formula": {
+                "atom": {"predicate": predicate, "args": [variable]}
+            }}}
+
+        p, q, s = universal("x", "P"), universal("y", "Q"), universal("z", "S")
+        result = {"atom": {"predicate": "R", "args": ["a"]}}
+        disjunction = {"or": [p, q, s]}
+        implications = [
+            {"implies": [universal("u", "P"), result]},
+            {"implies": [universal("v", "Q"), result]},
+            {"implies": [universal("w", "S"), result]},
+        ]
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"], "S": ["a"], "R": ["a"]},
+            "premises": [disjunction, *implications],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "disjunction", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]
+        for index, (formula, implication, name) in enumerate(
+            zip((p, q, s), implications, ("p", "q", "s")), start=1
+        ):
+            steps.extend([
+                {"id": f"implication-{name}", "formula": implication,
+                 "rule": "premise", "premise_index": index, "from": []},
+                {"id": f"assume-{name}", "formula": formula,
+                 "rule": "assumption", "scope": f"case-{name}", "from": []},
+                {"id": f"derive-{name}", "formula": result, "rule": "modus_ponens",
+                 "from": [f"implication-{name}", f"assume-{name}"]},
+                {"id": f"close-{name}", "formula": implication,
+                 "rule": "implication_intro", "discharge": f"case-{name}",
+                 "from": [f"assume-{name}", f"derive-{name}"]},
+            ])
+        steps.append({
+            "id": "merge", "formula": result, "rule": "or_elim",
+            "from": ["disjunction", "close-s", "close-p", "close-q"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
