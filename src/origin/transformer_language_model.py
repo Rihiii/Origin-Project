@@ -698,7 +698,7 @@ class TransformerLanguageModel:
             ) as handle:
                 temporary_path = Path(handle.name)
                 handle.write(serialized)
-                handle.write("\\n")
+                handle.write("\n")
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(temporary_path, destination)
@@ -709,7 +709,7 @@ class TransformerLanguageModel:
 
     @classmethod
     def load_checkpoint(cls, path: str | Path) -> tuple["TransformerLanguageModel", TokenizerProtocol]:
-        """旧形式も読み込み、v6ではチェックサムと学習履歴を検証して復元します。"""
+        """旧形式も読み込み、v6以降ではチェックサムを検証して復元します。"""
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
         if not isinstance(payload, dict):
             raise ValueError("checkpoint payload must be a JSON object")
