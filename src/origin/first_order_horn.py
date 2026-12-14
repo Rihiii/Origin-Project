@@ -132,8 +132,14 @@ def _variables(value: Any) -> set[str]:
     return found
 
 
-def _freshen(clause: dict[str, Any], serial: int) -> dict[str, Any]:
-    mapping = {name: f"{name}__clause{serial}" for name in _variables(clause)}
+def _freshen(clause: dict[str, Any], serial: int, reserved: set[str]) -> dict[str, Any]:
+    mapping: dict[str, str] = {}
+    for name in sorted(_variables(clause)):
+        candidate = f"__origin_clause{serial}_{name}"
+        while candidate in reserved:
+            candidate += "_"
+        mapping[name] = candidate
+        reserved.add(candidate)
     def replace(value: Any) -> Any:
         if isinstance(value, Mapping):
             if set(value) == {"var"}:
@@ -185,6 +191,9 @@ class FirstOrderHornProver:
         proof: list[dict[str, Any]] = []
         answers: list[dict[str, Any]] = []
         query_variables = sorted(_variables(query))
+        reserved_variables = set(query_variables)
+        for source_clause in clauses:
+            reserved_variables.update(_variables(source_clause))
         exhausted = False
 
         def search(goals: list[dict[str, Any]], subst: dict[str, Any],
@@ -208,7 +217,7 @@ class FirstOrderHornProver:
                 if steps > self.limits["max_steps"]:
                     exhausted = True
                     raise _SearchLimit()
-                fresh = _freshen(dict(original), steps)
+                fresh = _freshen(dict(original), steps, reserved_variables)
                 local = dict(subst)
                 if not _unify_atoms(selected, fresh["head"], local):
                     continue
