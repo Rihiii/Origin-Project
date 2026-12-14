@@ -1,6 +1,7 @@
 """Conversation-level dataset splitting and CPU-friendly dialogue training."""
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 from collections.abc import Iterable, Mapping
@@ -18,11 +19,11 @@ def split_dialogues(
     *,
     seed: int = 42,
 ) -> dict[str, list[dict]]:
-    """Split conversations without allowing exact duplicate dialogues across sets.
+    """Split conversations without exact-content or provenance-group leakage.
 
-    Exact duplicates are kept together as a group. Ratios are applied to the
-    number of unique dialogue groups, so returned record counts can differ from
-    the requested ratios when duplicates are present.
+    Exact duplicate content can join otherwise distinct source groups. Connected
+    groups are assigned together. Ratios apply to unique connected groups, so
+    returned record counts can differ from the requested ratios.
     """
     records = validate_dialogues(dialogues)
     if len(records) < 3:
