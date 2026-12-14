@@ -1563,6 +1563,24 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, reversed_composition)
         self.assertTrue(passed, reason)
 
+        # Reject a composition that names the right rule but derives the
+        # wrong endpoints, result relation, or disconnected chain.
+        wrong_endpoints = json.loads(json.dumps(composition_proof))
+        wrong_endpoints["steps"][-1]["formula"] = atom("T", "a", "b")
+        passed, _ = _verify_predicate_proof(expected, wrong_endpoints)
+        self.assertFalse(passed)
+
+        wrong_result = json.loads(json.dumps(composition_proof))
+        wrong_result["steps"][-1]["relation"] = "U"
+        wrong_result["steps"][-1]["formula"] = atom("U", "a", "c")
+        passed, _ = _verify_predicate_proof(expected, wrong_result)
+        self.assertFalse(passed)
+
+        disconnected = json.loads(json.dumps(composition_proof))
+        disconnected["steps"][-1]["from"] = ["p1", "p1"]
+        passed, _ = _verify_predicate_proof(expected, disconnected)
+        self.assertFalse(passed)
+
         # A declaration with distinct relation roles must still reject a
         # reference pair that does not match those roles.
         distinct_expected = {
