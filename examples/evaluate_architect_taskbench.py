@@ -1068,24 +1068,34 @@ def _verify_predicate_proof(expected, observed):
             source = sources[0]
             if (isinstance(source, dict) and len(source) == 1
                     and "equals" in source and isinstance(source["equals"], list)
-                    and len(source["equals"]) == 2):
+                    and len(source["equals"]) == 2
+                    and all(isinstance(term, str) and term in current_domain
+                            for term in source["equals"])
+                    and isinstance(formula, dict) and len(formula) == 1
+                    and "equals" in formula and isinstance(formula["equals"], list)
+                    and len(formula["equals"]) == 2
+                    and all(isinstance(term, str) and term in current_domain
+                            for term in formula["equals"])):
                 left, right = source["equals"]
-                valid = (
-                    isinstance(formula, dict) and len(formula) == 1
-                    and "equals" in formula and formula["equals"] == [right, left]
-                )
+                valid = formula["equals"] == [right, left]
         elif rule == "equality_transitivity" and len(refs) == 2:
             first, second = sources
             if (all(isinstance(item, dict) and len(item) == 1
                     and "equals" in item and isinstance(item["equals"], list)
-                    and len(item["equals"]) == 2 for item in (first, second))
+                    and len(item["equals"]) == 2
+                    and all(isinstance(term, str) and term in current_domain
+                            for term in item["equals"])
+                    for item in (first, second))
                     and isinstance(formula, dict) and len(formula) == 1
                     and "equals" in formula and isinstance(formula["equals"], list)
-                    and len(formula["equals"]) == 2):
+                    and len(formula["equals"]) == 2
+                    and all(isinstance(term, str) and term in current_domain
+                            for term in formula["equals"])):
                 a, b = first["equals"]
                 c, d = second["equals"]
                 # Equality is symmetric, so any matching endpoint can be
-                # oriented as the shared middle term.
+                # oriented as the shared middle term. All endpoints are
+                # validated domain identifiers before canonicalization.
                 derived_pairs = {
                     tuple(sorted((a, d))) if b == c else None,
                     tuple(sorted((a, c))) if b == d else None,
