@@ -822,7 +822,9 @@ def _verify_predicate_proof(expected, observed):
                     and _predicate_formula_key(formula["implies"][1]) == _predicate_formula_key(sources[1])):
                 closes_scope = scope_id
                 valid = True
-        elif rule == "contradiction" and len(refs) == 2:
+        elif rule in {"contradiction", "not_elim"} and len(refs) == 2:
+            # not_elim is the explicit natural-deduction name for deriving
+            # falsity from A and ¬A; keep contradiction as a backwards-compatible alias.
             left, right = sources
             left_is_not = isinstance(left, dict) and len(left) == 1 and "not" in left
             right_is_not = isinstance(right, dict) and len(right) == 1 and "not" in right
