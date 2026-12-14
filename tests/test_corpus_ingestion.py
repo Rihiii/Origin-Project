@@ -183,10 +183,10 @@ class CorpusIngestionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "late-invalid-utf8.txt"
             valid_prefix = (
-                "これは先に読めてしまう可能性がある十分に長い段落です。\\n\\n"
-                + ("後半にも有効な文章が続きます。\\n" * 6000)
+                "これは先に読めてしまう可能性がある十分に長い段落です。\n\n"
+                + ("後半にも有効な文章が続きます。\n" * 6000)
             ).encode("utf-8")
-            source.write_bytes(valid_prefix + b"\\xff")
+            source.write_bytes(valid_prefix + b"\xff")
             report = ingest_corpus(
                 [source], Path(folder) / "out", min_characters=5,
             )
@@ -204,9 +204,9 @@ class CorpusIngestionTests(unittest.TestCase):
             root = Path(folder)
             source = root / "source.txt"
             source.write_text(
-                "一つ目の十分に長い検証用コーパス文章です。\\n\\n"
-                "二つ目の十分に長い検証用コーパス文章です。\\n\\n"
-                "三つ目の十分に長い検証用コーパス文章です。\\n",
+                "一つ目の十分に長い検証用コーパス文章です。\n\n"
+                "二つ目の十分に長い検証用コーパス文章です。\n\n"
+                "三つ目の十分に長い検証用コーパス文章です。\n",
                 encoding="utf-8",
             )
             previous = Path.cwd()
