@@ -6136,27 +6136,25 @@ class ExistentialDisjunctionReductioCompositionTests(unittest.TestCase):
              "individual": "w", "from": ["prem-p-rule"]},
             {"id": "derive-p-target", "formula": target, "rule": "iff_elim",
              "from": ["instantiate-p", "assume-p-case"]},
+            {"id": "assume-not-target", "formula": not_target, "rule": "assumption",
+             "scope": "not-target-scope", "from": []},
+            {"id": "derive-contradiction", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["derive-p-target", "assume-not-target"]},
         ]
         if close_branch_early:
             steps.append({
                 "id": "close-p-too-early", "formula": {"implies": [p_w, target]},
                 "rule": "implication_intro", "discharge": "p-case",
-                "from": ["assume-p-case", "derive-p-target"],
+                "from": ["assume-p-case", "derive-contradiction"],
             })
-        steps.extend([
-            {"id": "assume-not-target", "formula": not_target, "rule": "assumption",
-             "scope": "not-target-scope", "from": []},
-            {"id": "derive-contradiction", "formula": {"false": True}, "rule": "contradiction",
-             "from": ["derive-p-target", "assume-not-target"]},
-            {"id": "left-by-contradiction", "formula": target, "rule": "proof_by_contradiction",
-             "discharge": "not-target-scope", "from": ["derive-contradiction"]},
-        ])
-        if not close_branch_early:
-            steps.append({
-                "id": "close-p-case", "formula": {"implies": [p_w, target]},
-                "rule": "implication_intro", "discharge": "p-case",
-                "from": ["assume-p-case", "left-by-contradiction"],
-            })
+        else:
+            steps.extend([
+                {"id": "left-by-contradiction", "formula": target, "rule": "proof_by_contradiction",
+                 "discharge": "not-target-scope", "from": ["derive-contradiction"]},
+                {"id": "close-p-case", "formula": {"implies": [p_w, target]},
+                 "rule": "implication_intro", "discharge": "p-case",
+                 "from": ["assume-p-case", "left-by-contradiction"]},
+            ])
         steps.extend([
             {"id": "assume-q-case", "formula": q_w, "rule": "assumption", "scope": "q-case", "from": []},
             {"id": "instantiate-q", "formula": {"iff": [q_w, target]}, "rule": "forall_elim",
@@ -6185,4 +6183,5 @@ class ExistentialDisjunctionReductioCompositionTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("invalid 'implication_intro' derivation", reason)
+
 
