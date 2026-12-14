@@ -1725,6 +1725,7 @@ class NestedExistentialFiveWayDisjunctionCompositionTests(unittest.TestCase):
         })
 
         merge_uv = next(step for step in steps if step["id"] == "merge-uv")
+        merge_uv["from"] = ["assume-subright", "close-u", "close-v"]
         close_subright_index = steps.index(merge_uv) + 1
         steps.insert(close_subright_index, {
             "id": "close-subright",
