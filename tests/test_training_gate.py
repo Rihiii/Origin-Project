@@ -73,6 +73,33 @@ class TrainingGateTests(unittest.TestCase):
         self.assertEqual(self.model._trainable_parameter_groups(), before_parameters)
         self.assertEqual(self.model._rng.getstate(), before_rng)
 
+    def test_non_streaming_gate_rejects_non_finite_threshold_before_evaluation(self):
+        invalid_thresholds = (float("nan"), float("inf"), float("-inf"), 10 ** 500)
+        for threshold in invalid_thresholds:
+            with self.subTest(min_improvement=repr(threshold)):
+                with patch.object(self.model, "evaluate") as evaluate:
+                    with patch.object(self.model, "train") as train:
+                        with self.assertRaisesRegex(ValueError, "finite non-negative"):
+                            train_with_quality_gate(
+                                self.model, self.samples, self.samples,
+                                min_improvement=threshold,
+                            )
+                evaluate.assert_not_called()
+                train.assert_not_called()
+
+    def test_streaming_and_non_streaming_gates_share_threshold_contract(self):
+        invalid_thresholds = (float("nan"), float("inf"), float("-inf"), 10 ** 500)
+        for threshold in invalid_thresholds:
+            with self.subTest(min_improvement=repr(threshold)):
+                with self.assertRaisesRegex(ValueError, "finite non-negative"):
+                    train_with_streaming_quality_gate(
+                        self.model,
+                        (),
+                        lambda: iter(self.samples),
+                        min_improvement=threshold,
+                    )
+
+
     def test_rejects_empty_data_and_missing_tokenizer(self):
         with self.assertRaises(ValueError):
             train_with_quality_gate(self.model, [], self.samples)

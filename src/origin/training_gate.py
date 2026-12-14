@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
@@ -31,9 +32,14 @@ def train_with_quality_gate(
     accepted update. This is a loss-based safeguard, not a guarantee of factual
     quality or generalization beyond the supplied validation set.
     """
-    if (not isinstance(min_improvement, (int, float))
-            or isinstance(min_improvement, bool) or min_improvement < 0):
-        raise ValueError("min_improvement must be a non-negative number")
+    if not isinstance(min_improvement, (int, float)) or isinstance(min_improvement, bool):
+        raise ValueError("min_improvement must be a finite non-negative number")
+    try:
+        finite_min_improvement = math.isfinite(min_improvement)
+    except (OverflowError, TypeError):
+        finite_min_improvement = False
+    if not finite_min_improvement or min_improvement < 0:
+        raise ValueError("min_improvement must be a finite non-negative number")
     training_data = [(list(context), target) for context, target in train_samples]
     validation_data = [(list(context), target) for context, target in validation_samples]
     if not training_data:
@@ -108,14 +114,13 @@ def train_with_streaming_quality_gate(
     reopened for the baseline and candidate passes. On rejection or any error,
     model parameters, optimizer state, history, and RNG state are restored.
     """
-    import math
-
-    if (
-        not isinstance(min_improvement, (int, float))
-        or isinstance(min_improvement, bool)
-        or not math.isfinite(min_improvement)
-        or min_improvement < 0
-    ):
+    if not isinstance(min_improvement, (int, float)) or isinstance(min_improvement, bool):
+        raise ValueError("min_improvement must be a finite non-negative number")
+    try:
+        finite_min_improvement = math.isfinite(min_improvement)
+    except (OverflowError, TypeError):
+        finite_min_improvement = False
+    if not finite_min_improvement or min_improvement < 0:
         raise ValueError("min_improvement must be a finite non-negative number")
     if not callable(validation_samples_factory):
         raise TypeError("validation_samples_factory must be callable")
