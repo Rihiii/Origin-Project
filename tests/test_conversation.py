@@ -351,6 +351,7 @@ class ConversationSessionTests(unittest.TestCase):
             result["answer"],
         )
         self.assertIn("こんにちは", result["prompt"])
+        self.assertTrue(result["minimal_prompt_used"])
         self.assertLessEqual(result["context_tokens"], result["context_capacity"])
         self.assertTrue(result["prompt_was_truncated"] or result["context_tokens"] < 96)
 
