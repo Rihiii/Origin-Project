@@ -845,6 +845,8 @@ def _verify_predicate_proof(expected, observed):
                 and equality_pair(right, "equals") == equality_pair(left, "not_equals")
             )
             valid = formula == {"false": True} and complementary
+        elif rule == "false_elim" and len(refs) == 1:
+            valid = sources[0] == {"false": True}
         elif rule == "proof_by_contradiction" and len(refs) == 1:
             scope_id = step.get("discharge")
             assumption = scope_assumptions.get(scope_id) if isinstance(scope_id, str) else None
@@ -1285,6 +1287,9 @@ def _verify_logic_proof(expected, observed):
             )
             valid = (isinstance(formula, ast.Expression) and isinstance(formula.body, ast.Constant)
                      and formula.body.value is False and complementary)
+        elif rule == "false_elim" and len(sources) == 1:
+            source_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
+            valid = isinstance(source_node, ast.Constant) and source_node.value is False
         elif rule == "proof_by_contradiction":
             scope_id = active_scopes[-1] if active_scopes else None
             discharge_id = step.get("discharge")
