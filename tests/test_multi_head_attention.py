@@ -61,47 +61,58 @@ class MultiHeadAttentionTests(unittest.TestCase):
 
         epsilon = 1e-5
         learning_rate = 0.02
-        parameter_groups = (
-            ("query_weights", model.query_weights),
-            ("key_weights", model.key_weights),
-            ("value_weights", model.value_weights),
-            ("output_weights", model.output_weights),
-        )
 
-        # Check every trainable projection element, not only whether weights move.
-        for group_name, group in parameter_groups:
-            for head_or_row, matrix in enumerate(group):
+        def check_parameter(group_name, head, row_index, column_index, parameters):
+            original = parameters[row_index][column_index]
+            parameters[row_index][column_index] = original + epsilon
+            plus = loss(model)
+            parameters[row_index][column_index] = original - epsilon
+            minus = loss(model)
+            parameters[row_index][column_index] = original
+            numeric_gradient = (plus - minus) / (2.0 * epsilon)
+
+            updated = copy.deepcopy(model)
+            updated.train_step(
+                inputs,
+                targets,
+                learning_rate=learning_rate,
+                causal=True,
+            )
+            if group_name == "output_weights":
+                updated_value = updated.output_weights[row_index][column_index]
+            else:
+                updated_value = getattr(updated, group_name)[head][row_index][column_index]
+            observed_gradient = (original - updated_value) / learning_rate
+            self.assertAlmostEqual(
+                observed_gradient,
+                numeric_gradient,
+                delta=2e-5,
+                msg=f"{group_name}[{head}][{row_index}][{column_index}]",
+            )
+
+        # Check every element in all per-head Q/K/V projection matrices.
+        for group_name in ("query_weights", "key_weights", "value_weights"):
+            for head, matrix in enumerate(getattr(model, group_name)):
                 for row_index, row in enumerate(matrix):
-                    for column_index, original in enumerate(row):
+                    for column_index in range(len(row)):
                         with self.subTest(
-                            group=group_name,
-                            head_or_row=head_or_row,
-                            row=row_index,
-                            column=column_index,
+                            group=group_name, head=head,
+                            row=row_index, column=column_index,
                         ):
-                            row[column_index] = original + epsilon
-                            plus = loss(model)
-                            row[column_index] = original - epsilon
-                            minus = loss(model)
-                            row[column_index] = original
-                            numeric_gradient = (plus - minus) / (2.0 * epsilon)
+                            check_parameter(
+                                group_name, head, row_index, column_index, matrix
+                            )
 
-                            updated = copy.deepcopy(model)
-                            updated.train_step(
-                                inputs,
-                                targets,
-                                learning_rate=learning_rate,
-                                causal=True,
-                            )
-                            updated_group = getattr(updated, group_name)
-                            updated_value = updated_group[head_or_row][row_index][column_index]
-                            observed_gradient = (original - updated_value) / learning_rate
-                            self.assertAlmostEqual(
-                                observed_gradient,
-                                numeric_gradient,
-                                delta=2e-5,
-                                msg=f"{group_name}[{head_or_row}][{row_index}][{column_index}]",
-                            )
+        # The output projection is a single two-dimensional matrix.
+        for row_index, row in enumerate(model.output_weights):
+            for column_index in range(len(row)):
+                with self.subTest(
+                    group="output_weights", row=row_index, column=column_index,
+                ):
+                    check_parameter(
+                        "output_weights", 0, row_index, column_index,
+                        model.output_weights,
+                    )
 
     def test_train_step_rejects_non_finite_or_non_numeric_learning_rate(self) -> None:
         model = MultiHeadSelfAttention(model_dimension=4, num_heads=2)
