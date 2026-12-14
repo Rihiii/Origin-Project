@@ -615,5 +615,73 @@ class TransformerLanguageModelTests(unittest.TestCase):
             model.train([], epochs=1)
 
 
+    def test_constructor_rejects_invalid_dimensions_and_non_finite_learning_rate(self):
+        invalid_options = (
+            {"num_heads": 0},
+            {"num_heads": 1.5},
+            {"model_dimension": 4.5},
+            {"context_size": True},
+            {"num_layers": 1.5},
+            {"feed_forward_dimension": float("inf")},
+            {"learning_rate": float("nan")},
+            {"learning_rate": float("inf")},
+            {"learning_rate": float("-inf")},
+        )
+        for options in invalid_options:
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                TransformerLanguageModel(
+                    self.tokenizer.vocabulary_size,
+                    context_size=3,
+                    model_dimension=4,
+                    num_heads=2,
+                    **options,
+                )
+
+    def test_train_rejects_non_finite_learning_rate_and_clip_before_updates(self):
+        import copy
+
+        for options in (
+            {"learning_rate": float("nan")},
+            {"learning_rate": float("inf")},
+            {"max_gradient_norm": float("nan")},
+            {"max_gradient_norm": float("inf")},
+            {"max_gradient_norm": float("-inf")},
+            {"epochs": 1.5},
+            {"epochs": True},
+        ):
+            model = TransformerLanguageModel(
+                self.tokenizer.vocabulary_size, context_size=3,
+                model_dimension=4, num_heads=2, seed=503,
+            )
+            before = copy.deepcopy(model._trainable_parameter_groups())
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                model.train(self.samples[:3], **({"epochs": 1} | options))
+            self.assertEqual(model._trainable_parameter_groups(), before)
+
+    def test_fit_rejects_non_finite_scheduler_values_before_learning(self):
+        import copy
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3,
+            model_dimension=4, num_heads=2, seed=509,
+        )
+        invalid = (
+            {"learning_rate": float("nan")},
+            {"max_gradient_norm": float("inf")},
+            {"plateau_factor": float("nan")},
+            {"min_learning_rate": float("inf")},
+            {"min_delta": float("nan")},
+            {"epochs": True},
+        )
+        before = copy.deepcopy(model._trainable_parameter_groups())
+        for options in invalid:
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                model.fit(
+                    self.samples[:8], self.samples[8:], epochs=2,
+                    plateau_patience=None, early_stopping_patience=None,
+                    **options,
+                )
+            self.assertEqual(model._trainable_parameter_groups(), before)
+
 if __name__ == "__main__":
     unittest.main()
