@@ -4379,9 +4379,7 @@ class ExistentialToImplicationDischargePipelineAuditTests(unittest.TestCase):
 
     def test_outer_condition_cannot_be_discharged_while_witness_scope_is_open(self):
         expected, proof = self._fixture()
-        premature = dict(proof["steps"][-1])
-        premature["from"] = ["assume-s", "pack-q"]
-        proof["steps"].insert(-1, premature)
+        proof["steps"][-1]["from"] = ["assume-s", "pack-q"]
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
 
