@@ -131,6 +131,30 @@ class TrainOriginTests(unittest.TestCase):
             self.assertTrue(list(validation_factory()))
             self.assertTrue(list(test_factory()))
 
+    def test_prepared_iterator_rejects_replacement_and_nul_characters(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "invalid.jsonl"
+            for invalid_text in ("replacement\ufffdcharacter", "nul\x00character"):
+                path.write_text(
+                    json.dumps({"text": invalid_text}, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+                with self.subTest(invalid_text=repr(invalid_text)):
+                    with self.assertRaisesRegex(ValueError, "invalid replacement/NUL"):
+                        list(iter_jsonl_documents(path))
+
+    def test_prepared_cleaning_normalizes_real_line_endings_and_preserves_tabs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "normalization.jsonl"
+            path.write_text(
+                json.dumps({"text": "First line\r\nSecond line\twith tab"}) + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                list(iter_cleaned_unique_documents(path)),
+                ["First line\nSecond line\twith tab"],
+            )
+
     def test_prepared_streaming_deduplicates_within_split(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "train.jsonl"
