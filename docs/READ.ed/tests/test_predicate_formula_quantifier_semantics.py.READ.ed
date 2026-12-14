@@ -815,3 +815,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Corrected the mutation to call the test class's static atom helper.
 - The eight/nine nested-scope boundary pair was added after #455's commit and is included in the next run.
 - Correction commit: `be6e57a758d20266bfd7bfdd76cf1e94cabc3156`; CI pending.
+
+
+## 2026-12-14 — 3重スコープ・深度境界テストの期待値修正
+- Workflow #457 ran 402 tests; two newly added assertions failed, while the other 400 tests passed.
+- Failure A: the ninth-scope guard rejects the ninth `exists_assumption` as an invalid derivation, but does not expose the internal phrase "scope nesting limit". The test now checks the stable public rejection category instead of an implementation-specific message.
+- Failure B: the witness-leak mutation changed the `exists_intro` step itself, so rejection correctly occurred before `exists_elim`. The mutation now preserves the valid introduction and injects the leak at the first discharge step, isolating the intended existential-scope check.
+- Correction commit: `14f59e7346b9e59c2555fcfd9a33cb47e4d64736`; CI pending.
