@@ -53,6 +53,8 @@ The following top-level weights are the initial project accounting model. They c
 
 ## Latest verification snapshot
 
+- 2026-12-14: Added a nested existential-witness audit combining two ordered witness scopes, universal elimination/introduction, equality replacement, and post-discharge visibility checks. Workflow #474, run `49237174033`, commit `7024279a5427406a68649c73d21e85c6aa008ca4`: 419 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped. This expands verified cross-rule composition coverage but does not change the implementation milestone or phase score by itself.
+
 - Workflow #443, run 49230137791, test commit `2995b713e647c242accfb75a451efebe518e0b01`: 367 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
 - Workflow #444, run 49230662177, test commit `d7f902bae3f8d8c93f5f0aa29a915df2f1e83288`: 375 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped. Eight tests expanded verified finite-relation rule coverage; the proof-engine score moved from 80% to 85% because the audited adversarial-coverage milestone advanced from 0.5 to 0.75, not because the test count alone increased.
 - This verifies the existential-scope / universal-introduction interaction regressions. The tests do not by themselves increase implementation capability scores.
