@@ -187,6 +187,15 @@ class PreparedDialogueTests(unittest.TestCase):
             prepare_dialogue_splits(source, output, seed=131)
             marker = output / ".dialogue_split_in_progress"
             marker.write_text("incomplete\n", encoding="utf-8")
+            audit = audit_prepared_dialogues(output)
+            self.assertFalse(audit["ready_for_training_review"])
+            self.assertIn("split_generation_incomplete", audit["errors"])
+            verification = verify_prepared_dialogue_artifacts(output)
+            self.assertFalse(verification["valid"])
+            self.assertEqual(
+                verification["mismatches"],
+                [{"reason": "generation_in_progress"}],
+            )
             with self.assertRaisesRegex(ValueError, "generation is incomplete"):
                 load_prepared_dialogue_splits(output)
 
