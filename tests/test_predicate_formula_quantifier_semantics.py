@@ -5186,18 +5186,18 @@ class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
         })
         # All eight witness scopes are active at this point. Derive a
         # witness-independent equality rewrite before closing them inside-out.
-        proof["steps"][16]["formula"] = {"equals": ["b", "a"]}
-        proof["steps"][16]["id"] = "reflexivity-inside-scopes"
-        proof["steps"][16]["rule"] = "equality_intro"
-        proof["steps"][16]["term"] = "a"
-        proof["steps"][16]["from"] = []
-        proof["steps"].insert(17, {
+        proof["steps"][17]["id"] = "reflexivity-inside-scopes"
+        proof["steps"][17]["formula"] = {"equals": ["a", "a"]}
+        proof["steps"][17]["rule"] = "equality_intro"
+        proof["steps"][17]["term"] = "a"
+        proof["steps"][17]["from"] = []
+        proof["steps"].insert(18, {
             "id": "rewrite-inside-eight-scopes",
             "formula": {"equals": ["b", "a"]},
             "rule": "equality_elim",
             "from": ["equality-premise", "reflexivity-inside-scopes"],
         })
-        proof["steps"][18]["from"] = [
+        proof["steps"][19]["from"] = [
             "premise-7", "rewrite-inside-eight-scopes"
         ]
         # Existential elimination's result must be identical at each close.
