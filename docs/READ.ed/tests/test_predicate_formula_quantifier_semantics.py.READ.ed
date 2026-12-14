@@ -652,3 +652,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - This audit confirms scoped renaming behavior for the tested shape; it does not establish unrestricted substitution correctness or general first-order proof soundness.
 - Human review remains required; automatic quality approval and production deployment remain disabled.
 
+
+
+## 等号置換から全称導入までの証明パイプライン監査 — CI #431候補
+- 全称除去で R(a,c) を導出し、等号 a=b による等号除去で R(b,c) に書き換え、最後に個体 c を全称導入して forall x R(b,x) を得る複合証明トレースを追加。
+- 肯定ケースに加え、等号置換を行わず旧項を残すケース、別の個体を全称導入するケース、全称導入の固有変数が前提の等号に出現するケースを拒否する負例を追加。
+- 直前のWorkflow #430（run 49228705756）は成功。Taskbenchは 19 scored / 19 passed / 0 failed / 2 skipped。これは固定参照回答の整合性のみで、モデル能力評価ではない。
+- 今回の追加テスト4件は commit e431146a277529cacf329b6549f52d74093a23be に記録。CI結果は実行後に追記する。
+- production_deployment_allowed=false。人手レビュー・本番接続・デプロイは未完了。
