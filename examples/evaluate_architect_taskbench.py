@@ -447,9 +447,18 @@ def _predicate_equality_rewrite_matches(source, target, old_term, new_term, boun
     def terms_match(left, right):
         if not isinstance(left, str) or not isinstance(right, str):
             return False
-        for source_binder, target_binder in reversed(bound_pairs):
+        for index in range(len(bound_pairs) - 1, -1, -1):
+            source_binder, target_binder = bound_pairs[index]
             if left == source_binder:
-                return right == target_binder
+                # The target name must resolve to this exact binder depth;
+                # a same-named inner binder would shadow the intended binder.
+                return (
+                    right == target_binder
+                    and all(
+                        inner_target != target_binder
+                        for _, inner_target in bound_pairs[index + 1:]
+                    )
+                )
         # A free source term must remain free in the target. Otherwise a
         # selected replacement could be captured by a renamed target binder.
         if any(right == target_binder for _, target_binder in bound_pairs):
