@@ -1246,22 +1246,23 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             {"id": "cases", "formula": disjunction, "rule": "premise",
              "premise_index": 0, "from": []},
         ]
+        for index, implication in enumerate(implications):
+            steps.append({
+                "id": f"premise-{index}", "formula": implication, "rule": "premise",
+                "premise_index": index + 1, "from": [],
+            })
         closed_branches = []
-        for index, (atom, implication) in enumerate(zip(atoms, implications)):
+        for index, atom in enumerate(atoms):
             prefix = f"branch-{index}"
             steps.extend([
                 {"id": f"assume-{prefix}", "formula": atom, "rule": "assumption",
                  "scope": prefix, "from": []},
                 {"id": f"derive-{prefix}", "formula": result, "rule": "modus_ponens",
                  "from": [f"premise-{index}", f"assume-{prefix}"]},
-                {"id": f"close-{prefix}", "formula": implication, "rule": "implication_intro",
-                 "discharge": prefix,
+                {"id": f"close-{prefix}", "formula": implications[index],
+                 "rule": "implication_intro", "discharge": prefix,
                  "from": [f"assume-{prefix}", f"derive-{prefix}"]},
             ])
-            steps.insert(1 + index * 3, {
-                "id": f"premise-{index}", "formula": implication, "rule": "premise",
-                "premise_index": index + 1, "from": [],
-            })
             closed_branches.append(f"close-{prefix}")
         steps.append({
             "id": "merge-three-cases", "formula": result, "rule": "or_elim",
@@ -1269,7 +1270,6 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         })
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
-
 
     def test_predicate_proof_supports_negation_and_contradiction_rules(self):
         atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
