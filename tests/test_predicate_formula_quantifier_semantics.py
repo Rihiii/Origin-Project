@@ -7629,7 +7629,7 @@ class PredicateFormulaEvaluationBudgetTests(unittest.TestCase):
         ]}
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
-        self.assertIn("10000-node budget", reason)
+        self.assertIn("100000-node budget", reason)
 
     def test_evaluation_budget_is_reset_for_each_top_level_formula(self):
         formula = {"equals": ["a", "a"]}
