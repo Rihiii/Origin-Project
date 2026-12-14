@@ -21,7 +21,7 @@
 - `id`：パック内で一意の識別子
 - `title`：知識の見出し
 - `category`：`conversation` / `programming` / `programming-language` / `code-example` / `software-engineering` など
-- `language`：`ja` / `all` / `python` / `java` / `csharp` / `cpp`
+- `language`：対象言語（`ja`＝日本語、`all`＝全言語、`python`＝Python、`java`＝Java、`csharp`＝C#、`cpp`＝C++）
 - `tags`：検索用キーワード
 - `content`：解説または独自コード例
 - `source`：出典・作成者の説明
