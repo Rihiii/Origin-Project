@@ -1558,6 +1558,36 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, composition_proof)
         self.assertTrue(passed, reason)
 
+        reversed_composition = json.loads(json.dumps(composition_proof))
+        reversed_composition["steps"][-1]["from"] = ["p2", "p1"]
+        passed, reason = _verify_predicate_proof(expected, reversed_composition)
+        self.assertTrue(passed, reason)
+
+        # A declaration with distinct relation roles must still reject a
+        # reference pair that does not match those roles.
+        distinct_expected = {
+            **expected,
+            "relations": {
+                "R": [["a", "b"]], "R_inv": [["b", "a"]],
+                "T": [["a", "c"]], "U": [["a", "c"], ["b", "a"]],
+                "S": [["b", "c"]],
+            },
+            "relation_arities": {"R": 2, "R_inv": 2, "T": 2, "U": 2, "S": 2},
+            "relation_compositions": [{"result": "T", "left": "R", "right": "S"}],
+            "premises": [atom("R", "a", "b"), atom("S", "b", "c")],
+        }
+        wrong_roles = {"steps": [
+            {"id": "p1", "formula": atom("S", "b", "c"), "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "p2", "formula": atom("R", "a", "b"), "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "bad", "formula": atom("T", "a", "c"), "rule": "relation_composition",
+             "relation": "T", "left_relation": "S", "right_relation": "R",
+             "from": ["p1", "p2"]},
+        ]}
+        passed, reason = _verify_predicate_proof(distinct_expected, wrong_roles)
+        self.assertFalse(passed)
+
         inclusion_proof = {"steps": [
             {"id": "p", "formula": atom("T", "a", "c"), "rule": "premise",
              "premise_index": 0, "from": []},
