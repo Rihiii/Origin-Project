@@ -10581,7 +10581,7 @@ class PredicateInterpretationSizeLimitTests(unittest.TestCase):
 
         relations = {f"R{index}": [] for index in range(129)}
         with self.assertRaisesRegex(ValueError, "128-relation limit"):
-            _predicate_interpretation(relations and {}, relations, ["a", "b"], {
+            _predicate_interpretation({}, relations, ["a", "b"], {
                 name: 2 for name in relations
             })
 
