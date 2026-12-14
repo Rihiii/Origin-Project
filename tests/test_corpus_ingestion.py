@@ -27,7 +27,32 @@ class CorpusIngestionTests(unittest.TestCase):
             self.assertEqual(report["counts"]["duplicates"], 1)
             total = sum(report["counts"].get(key, 0) for key in ("train", "validation", "test"))
             self.assertEqual(total, 3)
+            self.assertTrue(report["split_coverage"]["ready_for_train_validation_test"])
+            self.assertEqual(report["split_coverage"]["missing_splits"], [])
             self.assertTrue((Path(folder) / "out" / "corpus_report.json").exists())
+
+    def test_small_corpus_seeds_each_split_before_random_assignment(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.txt"
+            source.write_text(
+                "一つ目の十分に長い独立した学習文章です。\n\n"
+                "二つ目の十分に長い独立した学習文章です。\n\n"
+                "三つ目の十分に長い独立した学習文章です。\n",
+                encoding="utf-8",
+            )
+            report = ingest_corpus([source], Path(folder) / "out", min_characters=5, seed=19)
+            self.assertEqual(report["split_coverage"]["counts"], {
+                "train": 1, "validation": 1, "test": 1,
+            })
+            self.assertTrue(report["split_coverage"]["ready_for_train_validation_test"])
+
+    def test_reports_missing_splits_when_fewer_than_three_documents_survive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.txt"
+            source.write_text("一つだけの十分に長い学習文章です。", encoding="utf-8")
+            report = ingest_corpus([source], Path(folder) / "out", min_characters=5)
+            self.assertEqual(report["split_coverage"]["missing_splits"], ["validation", "test"])
+            self.assertFalse(report["split_coverage"]["ready_for_train_validation_test"])
 
     def test_rejects_short_and_long_documents(self):
         with tempfile.TemporaryDirectory() as folder:
