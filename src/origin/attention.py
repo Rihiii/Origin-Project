@@ -14,10 +14,18 @@ Matrix = Sequence[Vector]
 
 def positional_encoding(sequence_length: int, model_dimension: int) -> list[list[float]]:
     """Sin/Cos位置エンコーディングを [sequence, dimension] で返す。"""
-    if sequence_length < 0:
-        raise ValueError("sequence_length must not be negative")
-    if model_dimension <= 0:
-        raise ValueError("model_dimension must be positive")
+    if (
+        not isinstance(sequence_length, int)
+        or isinstance(sequence_length, bool)
+        or sequence_length < 0
+    ):
+        raise ValueError("sequence_length must be a non-negative integer")
+    if (
+        not isinstance(model_dimension, int)
+        or isinstance(model_dimension, bool)
+        or model_dimension <= 0
+    ):
+        raise ValueError("model_dimension must be a positive integer")
 
     encoding: list[list[float]] = []
     for position in range(sequence_length):
@@ -30,6 +38,17 @@ def positional_encoding(sequence_length: int, model_dimension: int) -> list[list
     return encoding
 
 
+def _is_finite_number(value: object) -> bool:
+    """Accept real Python numbers only; bools and coercible strings are not data."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        # Huge integers cannot be represented by the float arithmetic below.
+        return False
+
+
 def _validate_matrix(name: str, matrix: Matrix) -> tuple[int, int]:
     if not matrix:
         raise ValueError(f"{name} must not be empty")
@@ -38,8 +57,8 @@ def _validate_matrix(name: str, matrix: Matrix) -> tuple[int, int]:
         raise ValueError(f"{name} vectors must not be empty")
     if any(len(row) != width for row in matrix):
         raise ValueError(f"{name} must be rectangular")
-    if any(not math.isfinite(float(value)) for row in matrix for value in row):
-        raise ValueError(f"{name} values must be finite")
+    if any(not _is_finite_number(value) for row in matrix for value in row):
+        raise ValueError(f"{name} values must be finite real numbers")
     return len(matrix), width
 
 
@@ -54,6 +73,9 @@ def scaled_dot_product_attention(
     causal=True の場合、各位置は自分より未来のkeyを参照できません。
     causal maskはqueryとkeyが同じ長さの自己Attentionに適用します。
     """
+    if not isinstance(causal, bool):
+        raise ValueError("causal must be a boolean")
+
     query_length, key_dimension = _validate_matrix("query", query)
     key_length, actual_key_dimension = _validate_matrix("key", key)
     value_length, value_dimension = _validate_matrix("value", value)
@@ -75,10 +97,13 @@ def scaled_dot_product_attention(
             if causal and key_index > query_index:
                 scores.append(float("-inf"))
             else:
-                scores.append(
+                score = (
                     sum(float(q) * float(k) for q, k in zip(query_vector, key_vector))
                     / scale
                 )
+                if not math.isfinite(score):
+                    raise ValueError("attention score overflowed to a non-finite value")
+                scores.append(score)
 
         maximum = max(scores)
         exponentials = [math.exp(score - maximum) for score in scores]
@@ -88,6 +113,8 @@ def scaled_dot_product_attention(
             sum(weights[index] * float(value[index][dimension]) for index in range(key_length))
             for dimension in range(value_dimension)
         ]
+        if any(not math.isfinite(component) for component in output):
+            raise ValueError("attention output contains a non-finite value")
         all_weights.append(weights)
         outputs.append(output)
 
