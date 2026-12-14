@@ -2,8 +2,8 @@
 
 ## Result
 
-**Overall: 43.85% (display as 44%)**  
-**Proof engine and deterministic reasoning: 80%**
+**Overall: 45.10% (display as 45%)**  
+**Proof engine and deterministic reasoning: 85%**
 
 This is the first baseline calculated from the weighted phase inventory in `ARCHITECT_COMPLETION_SCORECARD.md`. It is a scope-completion estimate, not a model-quality score. The previous 24% overall estimate was not calculated from a documented inventory and is not directly comparable.
 
@@ -23,7 +23,7 @@ A passing unit-test count does not directly increase a capability score. Model-f
 
 ## Audited milestone inventory
 
-### 1. Proof engine and deterministic reasoning — weight 25; phase score 80%; contribution 20.00 points
+### 1. Proof engine and deterministic reasoning — weight 25; phase score 85%; contribution 21.25 points
 
 | Milestone | Score | Evidence and limitation |
 |---|---:|---|
@@ -31,7 +31,7 @@ A passing unit-test count does not directly increase a capability score. Model-f
 | Inference-rule implementation | 0.5 | Multiple propositional, equality, relation, and quantifier rules exist; this is not a general-purpose theorem prover. |
 | Assumption and existential-witness scope lifecycle | 1.0 | Nested scope composition, ordered discharge, visibility, and witness-leak rejection have regression coverage. |
 | Quantifier freshness and capture-avoiding equality substitution | 1.0 | Alpha-renaming and eigenvariable constraints have targeted tests, including nested binders. |
-| Broad adversarial and semantic coverage | 0.5 | Exhaustive finite checks and invalid-trace tests exist, but the rule-interaction matrix and larger proof-trace coverage remain incomplete. |
+| Broad adversarial and semantic coverage | 0.75 | Exhaustive finite-model checks, nested scope and equality-capture mutations, plus positive/negative audits for reflexivity, symmetry, transitivity, inverse, composition, and inclusion rules. Broader cross-rule matrix and larger proof traces remain incomplete. |
 
 ### 2. Architect model and training pipeline — weight 25; phase score 30%; contribution 7.50 points
 
@@ -97,14 +97,14 @@ A passing unit-test count does not directly increase a capability score. Model-f
 
 | Phase | Weight | Phase score | Weighted contribution |
 |---|---:|---:|---:|
-| Proof engine | 25 | 80% | 20.00 |
+| Proof engine | 25 | 85% | 21.25 |
 | Model and training | 25 | 30% | 7.50 |
 | Inference/runtime | 15 | 30% | 4.50 |
 | Conversation/tool orchestration | 15 | 35% | 5.25 |
 | Memory/persistence | 8 | 40% | 3.20 |
 | Evaluation/operations | 7 | 45% | 3.15 |
 | Integration/release | 5 | 5% | 0.25 |
-| **Total** | **100** | | **43.85%** |
+| **Total** | **100** | | **45.10%** |
 
 ## Confidence and change control
 
