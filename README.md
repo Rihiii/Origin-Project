@@ -2606,6 +2606,13 @@ splits, audit = load_prepared_dialogue_splits("data/dialogue_splits")
 マニフェストがない過去のsplitディレクトリは後方互換のため読み込み可能ですが、改変検証は未実施として監査結果に明示します。SHA-256はファイルの不整合検出用であり、データ作成者や出典の真正性を証明する電子署名ではありません。Tokenizerの語彙構築にはTrain splitだけを使用し、Validationはモデル選択、Testは最終評価専用とします。
 
 
+## 通常コーパス学習の成果物整合性
+
+`train_origin.py --data-mode prepared` は、学習前に `corpus_report.json` の存在・分割ファイルの配置・SHA-256・バイト数・レコード数を検証します。`.corpus_ingestion_in_progress` マーカーが残っている場合、マニフェストが古いsplitを指している場合、別ディレクトリのファイルを指している場合、分割ファイルが変更されている場合は学習を開始しません。監査による読み込みの前後でも同じファイル指紋を再検証します。
+
+学習中も、Validation lossが改善して候補checkpointを保存する直前、学習完了後、Test評価の後に元のファイル指紋を照合します。これにより、学習の途中で分割データやマニフェストが置き換えられた候補を公開しません。checkpointの `training_metadata` にデータソース、seed、各splitのSHA-256とファイル指紋を保存します。
+
+マニフェストを持たない旧形式のprepared splitも互換性のため利用できます。この場合は現在のファイル指紋を計算して実行中の変更を検出しますが、マニフェストによる過去の取り込み成果物の検証済みとは扱わず、レポートとcheckpointに未導入状態を明示します。
 ## Transformerチェックポイントの整合性と再開
 
 Transformer checkpoint version 7はモデルパラメータ、Tokenizer、Optimizer状態、学習履歴に加えて学習データのメタデータを保存します。ファイル内容を正規化したJSONからSHA-256を計算し、読み込み時にチェックサムを検証します。version 1〜5の既存checkpointも引き続き読み込み可能です。
