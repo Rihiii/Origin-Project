@@ -196,22 +196,33 @@ class TruthVerificationTests(unittest.TestCase):
         self.assertFalse(result["evaluation"]["passed"])
 
     def test_caller_required_formal_claims_cannot_be_omitted_by_the_solver(self):
+        required = [{"kind": "arithmetic", "expression": "6 * 7 == 41"}]
+        observed = {"planner": None, "solver": None}
+
+        def planner(problem, context):
+            observed["planner"] = context.get("required_formal_claims")
+            return valid_plan(problem, context)
+
+        def solver(problem, plan, index, attempt, feedback):
+            observed["solver"] = plan.get("required_formal_claims")
+            return {"answer": "candidate without any claims"}
+
         evaluator = create_formal_verification_evaluator(
             lambda *args: {"passed": True, "score": 1.0, "evidence": ["host tests passed"]}
         )
         engine = ReasoningEngine(
-            valid_plan,
-            lambda *args: {"answer": "candidate without any claims"},
+            planner,
+            solver,
             evaluator,
             candidate_count=2,
             max_attempts=1,
         )
         result = engine.solve(
             "Check a required arithmetic obligation",
-            required_formal_claims=[
-                {"kind": "arithmetic", "expression": "6 * 7 == 41"}
-            ],
+            required_formal_claims=required,
         )
+        self.assertEqual(observed["planner"], required)
+        self.assertEqual(observed["solver"], required)
         self.assertEqual(result["status"], "unverified")
         self.assertEqual(
             result["evaluation"]["formal_verification"]["status"],
