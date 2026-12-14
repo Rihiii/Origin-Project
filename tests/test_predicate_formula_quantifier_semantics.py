@@ -5176,6 +5176,38 @@ class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("128-step limit", reason)
 
+    def test_equality_rewrite_inside_all_eight_nested_scopes_then_discharge(self):
+        expected, proof = self._fixture(8)
+        equality = {"equals": ["a", "b"]}
+        expected["premises"].append(equality)
+        proof["steps"].insert(8, {
+            "id": "equality-premise", "formula": equality,
+            "rule": "premise", "premise_index": 8, "from": [],
+        })
+        # All eight witness scopes are active at this point. Derive a
+        # witness-independent equality rewrite before closing them inside-out.
+        proof["steps"][16]["formula"] = {"equals": ["b", "a"]}
+        proof["steps"][16]["id"] = "reflexivity-inside-scopes"
+        proof["steps"][16]["rule"] = "equality_intro"
+        proof["steps"][16]["term"] = "a"
+        proof["steps"][16]["from"] = []
+        proof["steps"].insert(17, {
+            "id": "rewrite-inside-eight-scopes",
+            "formula": {"equals": ["b", "a"]},
+            "rule": "equality_elim",
+            "from": ["equality-premise", "reflexivity-inside-scopes"],
+        })
+        proof["steps"][18]["from"] = [
+            "premise-7", "rewrite-inside-eight-scopes"
+        ]
+        # Existential elimination's result must be identical at each close.
+        for step in proof["steps"][19:]:
+            if step["rule"] == "exists_elim":
+                step["formula"] = {"equals": ["b", "a"]}
+        expected["conclusion"] = {"equals": ["b", "a"]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
     def test_closed_eight_level_witnesses_cannot_be_reused_by_equality_rule(self):
         for target_index in range(8):
             with self.subTest(closed_scope=target_index):
