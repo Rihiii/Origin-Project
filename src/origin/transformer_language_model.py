@@ -735,8 +735,10 @@ class TransformerLanguageModel:
                 not isinstance(entry, dict) for entry in history
             ):
                 raise ValueError("checkpoint training history is invalid")
-        config = payload["config"]
-        vocabulary = payload["vocabulary"]
+        config = payload.get("config")
+        if not isinstance(config, dict):
+            raise ValueError("checkpoint configuration is invalid")
+        vocabulary = payload.get("vocabulary")
         if not isinstance(vocabulary, list) or len(vocabulary) != config["vocabulary_size"]:
             raise ValueError("checkpoint vocabulary does not match its configuration")
         if not vocabulary or vocabulary[0] != "<UNK>":
@@ -776,18 +778,30 @@ class TransformerLanguageModel:
         )
         params = payload["parameters"]
 
+        def checked_number(value, name):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+            ):
+                raise ValueError(f"invalid checkpoint numeric value: {name}")
+            return float(value)
+
         def matrix(name, rows, columns, source=params):
             value = source[name]
             if (not isinstance(value, list) or len(value) != rows
                     or any(not isinstance(row, list) or len(row) != columns for row in value)):
                 raise ValueError(f"invalid checkpoint parameter shape: {name}")
-            return [[float(item) for item in row] for row in value]
+            return [
+                [checked_number(item, name) for item in row]
+                for row in value
+            ]
 
         def vector(name, size, source=params):
             value = source[name]
             if not isinstance(value, list) or len(value) != size:
                 raise ValueError(f"invalid checkpoint parameter shape: {name}")
-            return [float(item) for item in value]
+            return [checked_number(item, name) for item in value]
 
         dimension = model.model_dimension
         model.embeddings = matrix("embeddings", model.vocabulary_size, dimension)
@@ -844,6 +858,8 @@ class TransformerLanguageModel:
 
         if version >= 3 and "training_state" in payload:
             training_state = payload["training_state"]
+            if not isinstance(training_state, dict):
+                raise ValueError("checkpoint training state is invalid")
             optimizer_name = training_state.get("optimizer_name")
             if optimizer_name not in (None, "sgd", "adam"):
                 raise ValueError("invalid checkpoint optimizer name")
@@ -852,7 +868,11 @@ class TransformerLanguageModel:
             if adam_state is not None:
                 if optimizer_name != "adam" or not isinstance(adam_state, dict):
                     raise ValueError("invalid checkpoint Adam state")
-                if not isinstance(adam_state.get("step"), int) or adam_state["step"] < 0:
+                if (
+                    not isinstance(adam_state.get("step"), int)
+                    or isinstance(adam_state.get("step"), bool)
+                    or adam_state["step"] < 0
+                ):
                     raise ValueError("invalid checkpoint Adam step")
                 parameter_groups = model._trainable_parameter_groups()
 
@@ -861,7 +881,11 @@ class TransformerLanguageModel:
                         if not isinstance(value, list) or len(value) != len(template):
                             raise ValueError("invalid checkpoint optimizer state shape")
                         return [checked_tree(a, b) for a, b in zip(template, value)]
-                    if not isinstance(value, (int, float)):
+                    if (
+                        isinstance(value, bool)
+                        or not isinstance(value, (int, float))
+                        or not math.isfinite(value)
+                    ):
                         raise ValueError("invalid checkpoint optimizer state value")
                     return float(value)
 
@@ -869,6 +893,11 @@ class TransformerLanguageModel:
                     raise ValueError("invalid checkpoint Adam first moments")
                 if len(adam_state.get("second_moments", [])) != len(parameter_groups):
                     raise ValueError("invalid checkpoint Adam second moments")
+                beta1 = checked_number(adam_state.get("beta1", 0.9), "Adam beta1")
+                beta2 = checked_number(adam_state.get("beta2", 0.999), "Adam beta2")
+                adam_epsilon = checked_number(adam_state.get("epsilon", 1e-8), "Adam epsilon")
+                if not 0.0 <= beta1 < 1.0 or not 0.0 <= beta2 < 1.0 or adam_epsilon <= 0.0:
+                    raise ValueError("invalid checkpoint Adam hyperparameters")
                 model._adam_state = {
                     "step": adam_state["step"],
                     "first_moments": [
@@ -879,9 +908,9 @@ class TransformerLanguageModel:
                         checked_tree(group, state)
                         for group, state in zip(parameter_groups, adam_state["second_moments"])
                     ],
-                    "beta1": float(adam_state.get("beta1", 0.9)),
-                    "beta2": float(adam_state.get("beta2", 0.999)),
-                    "epsilon": float(adam_state.get("epsilon", 1e-8)),
+                    "beta1": beta1,
+                    "beta2": beta2,
+                    "epsilon": adam_epsilon,
                 }
 
         if "rng_state" in payload:
@@ -1028,7 +1057,19 @@ def matrix_from_payload(value, index, rows, columns, name):
             or not isinstance(value[index], list) or len(value[index]) != rows
             or any(not isinstance(row, list) or len(row) != columns for row in value[index])):
         raise ValueError(f"invalid checkpoint parameter shape: {name}")
-    return [[float(item) for item in row] for row in value[index]]
+    result = []
+    for row in value[index]:
+        converted = []
+        for item in row:
+            if (
+                isinstance(item, bool)
+                or not isinstance(item, (int, float))
+                or not math.isfinite(item)
+            ):
+                raise ValueError(f"invalid checkpoint numeric value: {name}")
+            converted.append(float(item))
+        result.append(converted)
+    return result
 
 
 def encode_contexts(
