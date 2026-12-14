@@ -171,10 +171,15 @@ def audit_prepared_corpus_splits(directory: str | Path) -> dict[str, Any]:
         details = ", ".join(audit["errors"])
         raise ValueError(f"prepared corpus audit failed: {details}")
 
-    final_verification = verify_prepared_corpus_artifacts(
-        root,
-        expected_artifacts=initial_verification["artifacts"],
-    )
+    try:
+        final_verification = verify_prepared_corpus_artifacts(
+            root,
+            expected_artifacts=initial_verification["artifacts"],
+        )
+    except ValueError as error:
+        raise ValueError(
+            f"prepared corpus artifacts changed during audit: {error}"
+        ) from error
     if (
         initial_verification["legacy_without_manifest"]
         and not final_verification["legacy_without_manifest"]
