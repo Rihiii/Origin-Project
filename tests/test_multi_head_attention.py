@@ -130,5 +130,13 @@ class MultiHeadAttentionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.forward([[1.0, 2.0]])
 
+    def test_constructor_rejects_non_integer_or_non_positive_dimensions(self) -> None:
+        for model_dimension, num_heads in (
+            (0, 2), (4.5, 2), (4, 0), (4, 1.5), (4, True),
+        ):
+            with self.subTest(model_dimension=model_dimension, num_heads=num_heads):
+                with self.assertRaises(ValueError):
+                    MultiHeadSelfAttention(model_dimension, num_heads)
+
 if __name__ == "__main__":
     unittest.main()
