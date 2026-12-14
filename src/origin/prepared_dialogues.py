@@ -250,30 +250,103 @@ def prepare_dialogue_splits(
                 "CREATE TABLE dialogues (id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, group_key TEXT NOT NULL, payload TEXT NOT NULL)"
             )
             connection.execute(
-                "CREATE TABLE groups (group_key TEXT PRIMARY KEY, order_key TEXT NOT NULL)"
+                "CREATE TABLE group_roots (group_key TEXT PRIMARY KEY, parent_key TEXT NOT NULL)"
             )
+
+            def find_group_root(group_key: str) -> str:
+                connection.execute(
+                    "INSERT OR IGNORE INTO group_roots(group_key, parent_key) VALUES (?, ?)",
+                    (group_key, group_key),
+                )
+                trail = []
+                current_key = group_key
+                while True:
+                    row = connection.execute(
+                        "SELECT parent_key FROM group_roots WHERE group_key=?",
+                        (current_key,),
+                    ).fetchone()
+                    if row is None:
+                        raise RuntimeError("dialogue split group index is inconsistent")
+                    parent_key = row[0]
+                    if parent_key == current_key:
+                        break
+                    trail.append(current_key)
+                    current_key = parent_key
+                for item in trail:
+                    connection.execute(
+                        "UPDATE group_roots SET parent_key=? WHERE group_key=?",
+                        (current_key, item),
+                    )
+                return current_key
+
+            def merge_group_roots(left_key: str, right_key: str) -> str:
+                left_root = find_group_root(left_key)
+                right_root = find_group_root(right_key)
+                if left_root == right_root:
+                    return left_root
+                # Lexicographic root selection makes unions independent of input order.
+                root_key, child_key = sorted((left_root, right_root))
+                connection.execute(
+                    "UPDATE group_roots SET parent_key=? WHERE parent_key=?",
+                    (root_key, child_key),
+                )
+                connection.execute(
+                    "UPDATE group_roots SET parent_key=? WHERE group_key=?",
+                    (root_key, child_key),
+                )
+                return root_key
+
             for record in iter_dialogue_dataset(input_path):
                 source_dialogues += 1
                 fingerprint = _fingerprint(record)
                 group_key = _group_key(record, fingerprint)
-                order_key = hashlib.sha256(
-                    f"{seed}:{group_key}".encode("utf-8")
-                ).hexdigest()
-                inserted = connection.execute(
-                    "INSERT OR IGNORE INTO dialogues(fingerprint, group_key, payload) VALUES (?, ?, ?)",
-                    (
-                        fingerprint,
-                        group_key,
-                        json.dumps(record, ensure_ascii=False, separators=(",", ":")),
-                    ),
-                ).rowcount
-                if not inserted:
+                connection.execute(
+                    "INSERT OR IGNORE INTO group_roots(group_key, parent_key) VALUES (?, ?)",
+                    (group_key, group_key),
+                )
+                existing = connection.execute(
+                    "SELECT group_key FROM dialogues WHERE fingerprint=?",
+                    (fingerprint,),
+                ).fetchone()
+                if existing is not None:
+                    # Exact duplicate content links its provenance groups. This is
+                    # important when one identical dialogue bridges two source IDs.
+                    merge_group_roots(group_key, existing[0])
                     duplicates_removed += 1
                     continue
+                payload = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+                connection.execute(
+                    "INSERT INTO dialogues(fingerprint, group_key, payload) VALUES (?, ?, ?)",
+                    (fingerprint, group_key, payload),
+                )
+            connection.commit()
+
+            connection.execute(
+                "CREATE TABLE dialogue_groups (fingerprint TEXT PRIMARY KEY, group_key TEXT NOT NULL)"
+            )
+            connection.execute(
+                "CREATE TABLE groups (group_key TEXT PRIMARY KEY, order_key TEXT NOT NULL)"
+            )
+            for (original_group_key,) in connection.execute(
+                "SELECT DISTINCT group_key FROM dialogues ORDER BY group_key"
+            ):
+                root_key = find_group_root(original_group_key)
+                order_key = hashlib.sha256(
+                    f"{seed}:{root_key}".encode("utf-8")
+                ).hexdigest()
                 connection.execute(
                     "INSERT OR IGNORE INTO groups(group_key, order_key) VALUES (?, ?)",
-                    (group_key, order_key),
+                    (root_key, order_key),
                 )
+            for fingerprint, original_group_key in connection.execute(
+                "SELECT fingerprint, group_key FROM dialogues ORDER BY id"
+            ):
+                root_key = find_group_root(original_group_key)
+                connection.execute(
+                    "INSERT INTO dialogue_groups(fingerprint, group_key) VALUES (?, ?)",
+                    (fingerprint, root_key),
+                )
+            connection.commit()
             connection.commit()
             group_count = connection.execute("SELECT COUNT(*) FROM groups").fetchone()[0]
             if group_count < 3:
@@ -311,9 +384,10 @@ def prepare_dialogue_splits(
                 temporary_files.append(temporary_path)
                 with temporary_path.open("w", encoding="utf-8", newline="\n") as handle:
                     rows = connection.execute(
-                        "SELECT d.payload FROM dialogues d JOIN assignments a "
-                        "ON a.group_key=d.group_key WHERE a.split=? "
-                        "ORDER BY a.order_key, d.id",
+                        "SELECT d.payload FROM dialogues d "
+                        "JOIN dialogue_groups dg ON dg.fingerprint=d.fingerprint "
+                        "JOIN assignments a ON a.group_key=dg.group_key "
+                        "WHERE a.split=? ORDER BY a.order_key, d.id",
                         (name,),
                     )
                     for (payload,) in rows:
