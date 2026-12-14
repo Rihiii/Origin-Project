@@ -6399,3 +6399,59 @@ class PredicateExplosionRuleTests(unittest.TestCase):
         passed,reason=_verify_predicate_proof(expected,proof)
         self.assertFalse(passed)
         self.assertIn("invalid 'false_elim' derivation",reason)
+
+
+class EqualityReplacementNestedCaptureAuditTests(unittest.TestCase):
+    """Equality rewriting must preserve free terms across repeated shadowing binders."""
+
+    @staticmethod
+    def _fixture(captured=False, reverse_refs=False):
+        equality = {"equals": ["a", "y"]}
+        atom = lambda left, right: {
+            "atom": {"predicate": "R", "args": [left, right]}
+        }
+        source = {"forall": {"var": "y", "formula": {
+            "exists": {"var": "y", "formula": atom("a", "y")}
+        }}}
+        conclusion = {"forall": {"var": "z", "formula": {
+            "exists": {"var": "w", "formula": (
+                atom("y", "y") if captured else atom("y", "w")
+            )}
+        }}}
+        expected = {
+            "domain": ["a", "y", "z"],
+            "predicates": {},
+            "relations": {"R": [
+                [left, right]
+                for left in ("a", "y", "z")
+                for right in ("a", "y", "z")
+            ]},
+            "relation_arities": {"R": 2},
+            "premises": [equality, source],
+            "conclusion": conclusion,
+        }
+        refs = ["source", "equality"] if reverse_refs else ["equality", "source"]
+        proof = {"steps": [
+            {"id": "equality", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": conclusion, "rule": "equality_elim",
+             "from": refs},
+        ]}
+        return expected, proof
+
+    def test_equality_rewrite_alpha_renames_repeated_shadowing_binders(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_equality_rewrite_accepts_reversed_reference_order(self):
+        expected, proof = self._fixture(reverse_refs=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_equality_rewrite_rejects_free_term_capture_under_nested_binders(self):
+        expected, proof = self._fixture(captured=True)
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed, "equality rewriting captured a free individual")
