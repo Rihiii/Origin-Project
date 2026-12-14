@@ -684,3 +684,16 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Workflow #434（run 49229449370）：成功。ユニットテスト **362件成功**。Taskbench **19 scored / 19 passed / 0 failed / 2 skipped**。
 - #433では二重存在 witness のスコープ入れ子4件、#434では等号置換のネスト量化子・変数捕獲3件を含めて成功。
 - Taskbench 19/19は固定参照回答との一致であり、モデルの一般的な正確性・日本語品質・実用性を示すものではない。
+
+
+## 存在証人から条件命題へのスコープ引き渡し監査 — 2026-12-14
+- Added a cross-rule proof trace: assume an outer condition, open an existential witness, instantiate a universal implication at that witness, derive its consequent, introduce a witness-independent existential result, close the existential scope, and only then discharge the outer condition with implication introduction.
+- Added negative mutations for discharging the outer condition while the existential witness remains active and for leaking the witness into the implication consequent.
+- Three regression tests were added. The verifier implementation was not changed; this targets ordered discharge across two different scope kinds rather than adding a new proof rule.
+- Commits: `0f1e002ca2b4677f9974509608a0c406ac9a12d6`, fixture refinement `2dfd4a263660178bb59ce170e1889c652c848148`.
+- CI result: pending; do not count these tests as validated until the workflow for the final commit completes successfully.
+
+## Completion accounting correction — 2026-12-14
+- Added `docs/ARCHITECT_COMPLETION_SCORECARD.md` to replace informal percentage carry-forward with weighted, evidence-gated phase scoring.
+- Unit-test counts and fixed-reference Taskbench consistency are reported as verification evidence only; they do not directly raise feature implementation or model-quality scores.
+- Historical 24% overall / 80% proof-engine values are explicitly marked unaudited until a full milestone inventory is scored. No new completion percentage is claimed in this change.
