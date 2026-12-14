@@ -4,6 +4,7 @@ from src.origin.natural_deduction import (
     NaturalDeductionProofChecker,
     verify_natural_deduction_certificate,
 )
+from src.origin.truth_verification import TruthVerificationEngine
 
 
 class NaturalDeductionProofCheckerTests(unittest.TestCase):
@@ -287,6 +288,36 @@ class NaturalDeductionProofCheckerTests(unittest.TestCase):
         )
         self.assertEqual(certificate["status"], "disproved")
         self.assertTrue(verify_natural_deduction_certificate(certificate))
+
+
+    def test_formal_claim_dispatch_uses_the_independent_checker(self):
+        result = TruthVerificationEngine().verify_claim({
+            "kind": "natural_deduction_proof",
+            "premises": ["P", "P -> Q"],
+            "conclusion": "Q",
+            "steps": [
+                {"id": "p", "rule": "premise", "formula": "P", "premise_index": 0},
+                {"id": "pq", "rule": "premise", "formula": "P -> Q", "premise_index": 1},
+                {"id": "q", "rule": "implies_elim", "formula": "Q",
+                 "references": ["p", "pq"]},
+            ],
+        })
+        self.assertEqual(result["kind"], "natural_deduction_proof")
+        self.assertEqual(result["status"], "proved")
+
+    def test_formal_claim_dispatch_rejects_an_invalid_proof(self):
+        result = TruthVerificationEngine().verify_claim({
+            "kind": "natural_deduction_proof",
+            "premises": ["R", "P -> Q"],
+            "conclusion": "Q",
+            "steps": [
+                {"id": "r", "rule": "premise", "formula": "R", "premise_index": 0},
+                {"id": "pq", "rule": "premise", "formula": "P -> Q", "premise_index": 1},
+                {"id": "q", "rule": "implies_elim", "formula": "Q",
+                 "references": ["r", "pq"]},
+            ],
+        })
+        self.assertEqual(result["status"], "disproved")
 
 
 if __name__ == "__main__":
