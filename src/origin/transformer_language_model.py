@@ -22,6 +22,20 @@ from .tokenizer import CharacterTokenizer, TokenizerProtocol
 from .transformer_block import TransformerBlock
 
 
+def _is_finite_number(value: object) -> bool:
+    """Reject bools and non-numeric values while accepting finite ints/floats."""
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _require_finite_positive(value: object, name: str) -> None:
+    if not _is_finite_number(value) or value <= 0:
+        raise ValueError(f"{name} must be a finite positive number")
+
+
 class TransformerLanguageModel:
     """固定長コンテキストから次の文字を予測する小型Transformerモデル。"""
 
@@ -42,8 +56,7 @@ class TransformerLanguageModel:
             raise ValueError("context_size and model_dimension must be positive")
         if model_dimension % num_heads:
             raise ValueError("model_dimension must be divisible by num_heads")
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
+        _require_finite_positive(learning_rate, "learning_rate")
         if num_layers <= 0:
             raise ValueError("num_layers must be positive")
 
@@ -274,10 +287,9 @@ class TransformerLanguageModel:
         if epochs <= 0:
             raise ValueError("epochs must be positive")
         rate = self.learning_rate if learning_rate is None else learning_rate
-        if rate <= 0:
-            raise ValueError("learning_rate must be positive")
-        if max_gradient_norm is not None and max_gradient_norm <= 0:
-            raise ValueError("max_gradient_norm must be positive or None")
+        _require_finite_positive(rate, "learning_rate")
+        if max_gradient_norm is not None:
+            _require_finite_positive(max_gradient_norm, "max_gradient_norm")
         if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size <= 0:
             raise ValueError("batch_size must be a positive integer")
         if optimizer not in ("sgd", "adam"):
@@ -480,8 +492,9 @@ class TransformerLanguageModel:
         if epochs <= 0:
             raise ValueError("epochs must be positive")
         rate = self.learning_rate if learning_rate is None else learning_rate
-        if rate <= 0:
-            raise ValueError("learning_rate must be positive")
+        _require_finite_positive(rate, "learning_rate")
+        if max_gradient_norm is not None:
+            _require_finite_positive(max_gradient_norm, "max_gradient_norm")
         if plateau_patience is not None and (
             not isinstance(plateau_patience, int) or isinstance(plateau_patience, bool)
             or plateau_patience <= 0
@@ -493,12 +506,16 @@ class TransformerLanguageModel:
             or early_stopping_patience <= 0
         ):
             raise ValueError("early_stopping_patience must be a positive integer or None")
-        if not 0.0 < plateau_factor < 1.0:
-            raise ValueError("plateau_factor must be between 0 and 1")
-        if min_learning_rate <= 0 or min_learning_rate > rate:
-            raise ValueError("min_learning_rate must be positive and no greater than learning_rate")
-        if min_delta < 0:
-            raise ValueError("min_delta must not be negative")
+        if (
+            not _is_finite_number(plateau_factor)
+            or not 0.0 < plateau_factor < 1.0
+        ):
+            raise ValueError("plateau_factor must be a finite number between 0 and 1")
+        _require_finite_positive(min_learning_rate, "min_learning_rate")
+        if min_learning_rate > rate:
+            raise ValueError("min_learning_rate must not exceed learning_rate")
+        if not _is_finite_number(min_delta) or min_delta < 0:
+            raise ValueError("min_delta must be a finite non-negative number")
         if not isinstance(restore_best, bool):
             raise TypeError("restore_best must be a boolean")
 

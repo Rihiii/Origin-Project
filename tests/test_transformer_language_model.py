@@ -523,6 +523,64 @@ class TransformerLanguageModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.fit(self.samples, self.samples, epochs=1, early_stopping_patience=0)
 
+    def test_constructor_and_train_reject_non_finite_learning_rates(self) -> None:
+        invalid_rates = (
+            float("nan"), float("inf"), float("-inf"), 0.0, -0.1, True, "0.01"
+        )
+        for rate in invalid_rates:
+            with self.subTest(constructor_learning_rate=rate):
+                with self.assertRaises(ValueError):
+                    TransformerLanguageModel(
+                        self.tokenizer.vocabulary_size,
+                        context_size=3,
+                        model_dimension=4,
+                        num_heads=2,
+                        learning_rate=rate,
+                    )
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3,
+            model_dimension=4, num_heads=2,
+        )
+        for rate in invalid_rates:
+            with self.subTest(train_learning_rate=rate):
+                with self.assertRaises(ValueError):
+                    model.train(self.samples[:2], epochs=1, learning_rate=rate)
+
+    def test_train_rejects_non_finite_gradient_clip_norm(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3,
+            model_dimension=4, num_heads=2,
+        )
+        for clip_norm in (float("nan"), float("inf"), float("-inf"), 0.0, -1.0, True):
+            with self.subTest(max_gradient_norm=clip_norm):
+                with self.assertRaises(ValueError):
+                    model.train(
+                        self.samples[:2], epochs=1,
+                        max_gradient_norm=clip_norm,
+                    )
+
+    def test_fit_rejects_non_finite_scheduler_values(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3,
+            model_dimension=4, num_heads=2,
+        )
+        invalid_options = (
+            {"min_learning_rate": float("nan")},
+            {"min_learning_rate": float("inf")},
+            {"min_delta": float("nan")},
+            {"min_delta": float("inf")},
+            {"plateau_factor": float("nan")},
+            {"max_gradient_norm": float("inf")},
+        )
+        for options in invalid_options:
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    model.fit(
+                        self.samples[:4], self.samples[4:],
+                        epochs=1, **options,
+                    )
+
     def test_training_rejects_invalid_optimizer_and_schedule(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,

@@ -70,6 +70,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 - チェックポイントは同じディレクトリに一時ファイルを書き、flush・fsync後に原子的に置き換える。置換失敗時に既存ファイルを保持する回帰テストを追加。
 - 学習履歴とTrain / Validation / Testのデータ指紋、Tokenizer学習split、学習設定をcheckpointへ保存・復元。再開時にsplitが差し替えられていた場合、Tokenizer語彙が同じでも学習を拒否する。
 - checkpointの重み・Optimizer数値に対してshapeだけでなく有限値検証を追加。古いversion 1〜5形式の読み込み経路は維持する。
+- Transformer本体のコンストラクタ・train・fitで、学習率、Gradient Clipping、学習率スケジューラの値が有限な数値かを検証する。NaN / Infinityによる重み破損を防ぎ、異常設定を更新開始前に拒否する。
 
 SHA-256は偶発的な破損や差し替えの検出用であり、署名付きの真正性証明ではない。
 
