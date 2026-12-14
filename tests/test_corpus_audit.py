@@ -79,6 +79,25 @@ class CorpusAuditTests(unittest.TestCase):
             self.assertEqual(report["cross_split_exact_duplicates"], [])
             self.assertTrue(report["ready_for_training_review"])
 
+    def test_detects_cross_split_provenance_group_leakage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self._write_splits(
+                root,
+                [{"text": "Train content is distinct.", "source_group": "same-source-hash"}],
+                [{"text": "Validation content is distinct.", "source_group": "same-source-hash"}],
+                [{"text": "Test content is distinct.", "source_group": "test-source-hash"}],
+            )
+            report = audit_corpus_splits(root)
+            self.assertFalse(report["ready_for_training_review"])
+            self.assertEqual(
+                report["cross_split_source_leakage"],
+                [{"splits": ["train", "validation"], "source_groups": 1}],
+            )
+            self.assertIn("cross_split_source_leakage", report["errors"])
+            self.assertEqual(report["splits"]["train"]["source_groups"], 1)
+            self.assertEqual(report["splits"]["validation"]["source_groups"], 1)
+
     def test_reports_missing_or_empty_split(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
