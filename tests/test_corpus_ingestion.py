@@ -12,40 +12,128 @@ from src.origin.corpus_ingestion import (
 
 
 class CorpusIngestionTests(unittest.TestCase):
-    def test_ingests_text_and_jsonl_deduplicates_and_splits(self):
+    def test_ingests_text_and_jsonl_deduplicates_and_keeps_source_groups_together(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / "input"
             root.mkdir()
+            first = "これは十分に長い日本語の文章です。"
+            second = "別の文章として学習に使います。"
+            third = "三つ目となる別の日本語文章です。"
+            fourth = "四つ目の独立した日本語学習文章です。"
             (root / "a.txt").write_text(
-                "これは十分に長い日本語の文章です。\n\n別の文章として学習に使います。\n",
+                first + "\n\n" + second + "\n",
                 encoding="utf-8",
             )
             (root / "b.jsonl").write_text(
-                json.dumps({"text": "これは十分に長い日本語の文章です。"}, ensure_ascii=False)
-                + "\n" + json.dumps({"text": "三つ目となる別の日本語文章です。"}, ensure_ascii=False) + "\n",
+                "".join(
+                    json.dumps(row, ensure_ascii=False) + "\n"
+                    for row in (
+                        {"text": first, "source": "duplicate-source"},
+                        {"text": third, "group_id": "source-c"},
+                        {"text": fourth, "group_id": "source-c"},
+                    )
+                ),
                 encoding="utf-8",
             )
-            self.assertEqual(len(discover_corpus_files([root])), 2)
-            report = ingest_corpus([root], Path(folder) / "out", min_characters=5, seed=7)
-            self.assertEqual(report["counts"]["documents_seen"], 4)
+            (root / "c.txt").write_text(
+                "五つ目となる別の独立文章です。\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(len(discover_corpus_files([root])), 3)
+            output = Path(folder) / "out"
+            report = ingest_corpus([root], output, min_characters=5, seed=7)
+            self.assertEqual(report["counts"]["documents_seen"], 6)
             self.assertEqual(report["counts"]["duplicates"], 1)
-            total = sum(report["counts"].get(key, 0) for key in ("train", "validation", "test"))
-            self.assertEqual(total, 3)
+            self.assertEqual(report["counts"]["accepted_documents"], 5)
+            total = sum(report["split_coverage"]["counts"].values())
+            self.assertEqual(total, 5)
+            self.assertEqual(report["source_group_counts"], {
+                "train": 1, "validation": 1, "test": 1,
+            })
             self.assertTrue(report["split_coverage"]["ready_for_train_validation_test"])
-            self.assertEqual(report["split_coverage"]["missing_splits"], [])
-            self.assertTrue((Path(folder) / "out" / "corpus_report.json").exists())
+            self.assertTrue(verify_corpus_artifacts(report)["valid"])
+            split_rows = {
+                name: [
+                    json.loads(line)
+                    for line in Path(report["outputs"][name]).read_text(
+                        encoding="utf-8"
+                    ).splitlines()
+                    if line
+                ]
+                for name in ("train", "validation", "test")
+            }
+            a_rows = [
+                row for rows in split_rows.values() for row in rows
+                if row["source"] == "a.txt"
+            ]
+            self.assertEqual({row["source_group"] for row in a_rows}.__len__(), 1)
+            self.assertTrue(all(
+                row["source"] == "a.txt" for row in split_rows["train"]
+            ))
+            c_group_rows = [
+                row for rows in split_rows.values() for row in rows
+                if row["text"] in (third, fourth)
+            ]
+            self.assertEqual({row["source_group"] for row in c_group_rows}.__len__(), 1)
+            self.assertEqual(
+                next(name for name, rows in split_rows.items()
+                     if any(row in c_group_rows for row in rows)),
+                "validation",
+            )
+            self.assertNotIn("source-c", json.dumps(split_rows, ensure_ascii=False))
+            self.assertTrue((output / "corpus_report.json").exists())
 
-    def test_small_corpus_seeds_each_split_before_random_assignment(self):
+    def test_all_paragraphs_from_one_text_file_stay_in_a_single_split(self):
         with tempfile.TemporaryDirectory() as folder:
-            source = Path(folder) / "source.txt"
+            root = Path(folder)
+            source = root / "single-source.txt"
             source.write_text(
-                "一つ目の十分に長い独立した学習文章です。\n\n"
-                "二つ目の十分に長い独立した学習文章です。\n\n"
-                "三つ目の十分に長い独立した学習文章です。\n",
+                "一つ目の長い独立した学習文章がここにあります。\n\n"
+                "二つ目の長い独立した学習文章がここにあります。\n\n"
+                "三つ目の長い独立した学習文章がここにあります。\n",
                 encoding="utf-8",
             )
-            report = ingest_corpus([source], Path(folder) / "out", min_characters=5, seed=19)
+            report = ingest_corpus(
+                [source], root / "out", min_characters=5, seed=23,
+            )
+            non_empty = [
+                name for name, count in report["split_coverage"]["counts"].items()
+                if count
+            ]
+            self.assertEqual(non_empty, ["train"])
+            self.assertEqual(report["source_group_counts"], {
+                "train": 1, "validation": 0, "test": 0,
+            })
+            self.assertEqual(
+                report["split_coverage"]["missing_splits"],
+                ["validation", "test"],
+            )
+            records = [
+                json.loads(line)
+                for line in Path(report["outputs"]["train"]).read_text(
+                    encoding="utf-8"
+                ).splitlines()
+                if line
+            ]
+            self.assertEqual(len(records), 3)
+            self.assertEqual(len({row["source_group"] for row in records}), 1)
+
+    def test_small_corpus_seeds_each_split_by_distinct_source_group(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, text in (
+                ("a.txt", "一つ目の十分に長い独立した学習文章です。"),
+                ("b.txt", "二つ目の十分に長い独立した学習文章です。"),
+                ("c.txt", "三つ目の十分に長い独立した学習文章です。"),
+            ):
+                (root / name).write_text(text, encoding="utf-8")
+            report = ingest_corpus(
+                [root], root / "out", min_characters=5, seed=19,
+            )
             self.assertEqual(report["split_coverage"]["counts"], {
+                "train": 1, "validation": 1, "test": 1,
+            })
+            self.assertEqual(report["source_group_counts"], {
                 "train": 1, "validation": 1, "test": 1,
             })
             self.assertTrue(report["split_coverage"]["ready_for_train_validation_test"])
