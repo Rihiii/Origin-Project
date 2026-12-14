@@ -5282,3 +5282,75 @@ class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
                 self.assertFalse(passed)
                 self.assertIn("outside the active assumption scopes", reason)
 
+
+class ExistentialQuantifierEqualityCompositionAuditTests(unittest.TestCase):
+    """Compose witness discharge, universal introduction, and equality rewrite."""
+
+    @staticmethod
+    def _fixture():
+        atom = lambda name, *terms: {
+            "atom": {"predicate": name, "args": list(terms)}
+        }
+        exists_p = {"exists": {"var": "z", "formula": atom("P", "z")}}
+        equality = {"equals": ["a", "b"]}
+        universal = {"forall": {"var": "z", "formula": atom("R", "a", "z")}}
+        instantiated = atom("R", "a", "c")
+        generalized = {"forall": {"var": "x", "formula": atom("R", "a", "x")}}
+        rewritten = {"forall": {"var": "x", "formula": atom("R", "b", "x")}}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {"P": ["a"]},
+            "relations": {"R": [
+                ["a", "a"], ["a", "b"], ["a", "c"],
+                ["b", "a"], ["b", "b"], ["b", "c"],
+            ]},
+            "relation_arities": {"R": 2},
+            "premises": [exists_p, equality, universal],
+            "conclusion": rewritten,
+        }
+        steps = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "eq-ab", "formula": equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "all-r-a", "formula": universal, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": atom("P", "scope_w"),
+             "rule": "exists_assumption", "witness": "scope_w",
+             "scope": "existential-scope", "from": ["exists-p"]},
+            {"id": "instantiate-r", "formula": instantiated,
+             "rule": "forall_elim", "individual": "c", "from": ["all-r-a"]},
+            {"id": "generalize-c", "formula": generalized,
+             "rule": "forall_intro", "individual": "c", "variable": "x",
+             "from": ["instantiate-r"]},
+            {"id": "rewrite-under-forall", "formula": rewritten,
+             "rule": "equality_elim", "from": ["eq-ab", "generalize-c"]},
+            {"id": "close-existential", "formula": rewritten,
+             "rule": "exists_elim", "discharge": "existential-scope",
+             "from": ["exists-p", "rewrite-under-forall"]},
+        ]
+        return expected, steps
+
+    def test_universal_generalization_and_equality_rewrite_inside_witness_scope(self):
+        expected, steps = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_witness_cannot_be_used_as_universal_generalization_individual(self):
+        expected, steps = self._fixture()
+        steps[5]["individual"] = "scope_w"
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("forall_intro", reason)
+
+    def test_scope_discharge_rejects_a_rewritten_formula_with_wrong_constant(self):
+        expected, steps = self._fixture()
+        wrong = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["c", "x"]}
+        }}}
+        steps[6]["formula"] = wrong
+        steps[7]["formula"] = wrong
+        expected["conclusion"] = wrong
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("equality_elim", reason)
