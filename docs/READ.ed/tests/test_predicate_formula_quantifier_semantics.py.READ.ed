@@ -808,3 +808,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - The accepted trace closes all scopes in reverse order and derives a conclusion independent of every witness.
 - This supplements the three-level semantic composition tests with an explicit resource-limit boundary.
 - Workflow #455 is still running for the triple-nested tests; Workflow #456 will include this new boundary pair.
+
+
+## 2026-12-14 — 3重スコープ監査テストの修正
+- Workflow #455 ran 400 tests and found one test-code error: the mutation test called a fixture-local helper outside its scope, causing a Python NameError. This was a test harness issue, not a verifier rejection or proof-rule defect.
+- Corrected the mutation to call the test class's static atom helper.
+- The eight/nine nested-scope boundary pair was added after #455's commit and is included in the next run.
+- Correction commit: `be6e57a758d20266bfd7bfdd76cf1e94cabc3156`; CI pending.
