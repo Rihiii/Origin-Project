@@ -36,13 +36,55 @@ def split_dialogues(
     if train_ratio + validation_ratio >= 1:
         raise ValueError("train_ratio + validation_ratio must be less than 1")
 
-    grouped: dict[str, list[dict]] = {}
+    parents: dict[str, str] = {}
+    fingerprint_groups: dict[str, str] = {}
+
+    def find_root(group_key: str) -> str:
+        parents.setdefault(group_key, group_key)
+        path = []
+        current = group_key
+        while parents[current] != current:
+            path.append(current)
+            current = parents[current]
+        for item in path:
+            parents[item] = current
+        return current
+
+    def merge_groups(left: str, right: str) -> str:
+        left_root, right_root = find_root(left), find_root(right)
+        if left_root == right_root:
+            return left_root
+        root, child = sorted((left_root, right_root))
+        parents[child] = root
+        return root
+
+    fingerprints = []
     for record in records:
         fingerprint = json.dumps(
-            record, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            {"messages": record["messages"]},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
         )
-        grouped.setdefault(fingerprint, []).append(record)
+        source_id = record.get("group_id")
+        group_key = (
+            "source:" + hashlib.sha256(source_id.encode("utf-8")).hexdigest()
+            if source_id is not None else "dialogue:" + fingerprint
+        )
+        find_root(group_key)
+        previous_group = fingerprint_groups.get(fingerprint)
+        if previous_group is not None:
+            # A repeated conversation can connect otherwise separate provenance
+            # groups. Merge them before calculating split assignments.
+            merge_groups(group_key, previous_group)
+        else:
+            fingerprint_groups[fingerprint] = group_key
+        fingerprints.append(fingerprint)
 
+    grouped: dict[str, list[dict]] = {}
+    for record, fingerprint in zip(records, fingerprints):
+        root = find_root(fingerprint_groups[fingerprint])
+        grouped.setdefault(root, []).append(record)
     groups = list(grouped.values())
     if len(groups) < 3:
         raise ValueError(
