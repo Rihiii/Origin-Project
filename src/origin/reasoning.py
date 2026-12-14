@@ -218,6 +218,10 @@ class ReasoningEngine:
             for item in retrieved_memories
         ]
         plan = _validate_plan(self.planner(problem, planning_context))
+        if required_claims:
+            # The planner and solver see the caller's obligations, while the
+            # evaluator still independently checks the same immutable inputs.
+            plan["required_formal_claims"] = [dict(item) for item in required_claims]
         rounds: list[dict[str, Any]] = []
         feedback = ""
         best: dict[str, Any] | None = None
