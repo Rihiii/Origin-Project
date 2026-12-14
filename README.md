@@ -2046,3 +2046,74 @@ result = assistant.handle("Pythonでこの機能を実装してください")
 ## Reasoning checkpoint registry
 
 Windowsでの基準モデル登録、候補チェックポイントの登録、人間による有効化、ロールバック、SHA-256監査の手順は [docs/ORIGIN_REASONING_CHECKPOINTS.md](docs/ORIGIN_REASONING_CHECKPOINTS.md) を参照してください。登録・有効化は管理台帳上の操作であり、APIやデスクトップアプリの実行モデルを自動で切り替えるものではありません。
+
+
+## Phase 50 — 形式的な真理検証と証明書の再検証
+
+Reasoning Engineに、モデルの自己評価や文章上の自信とは独立して、限定された形式言語の主張を機械的に検査する層を追加しました。
+
+### 実装した検証方式
+
+- 命題論理: ! / not、& / and、| / or、-> / implies、<-> / iff、括弧、真偽定数を解析し、前提を満たす全ての真理値割り当てを調べます。
+- 反例提示: 結論が導けない場合、前提がすべて真で結論が偽になる具体的な割り当てを返します。
+- 矛盾前提の区別: 前提が同時に成立しない場合は **vacuously_proved** とし、通常の **proved** と混同しません。
+- 算術: 整数・小数を有理数へ変換し、加減乗除・制限付き整数乗・比較を厳密に計算します。Pythonの eval は使用しません。
+- 証明書: 結果・対象式・検査条件をSHA-256で指紋化し、再検証時には式をもう一度計算して内容全体を照合します。
+- Reasoning Engine連携: 候補に formal_claims を付け、create_formal_verification_evaluator で信頼済み評価器を包むと、形式的主張が未証明・反証・矛盾前提の場合に候補の採用を止めます。
+
+### 使用例
+
+~~~python
+from src.origin import (
+    ReasoningEngine,
+    TruthVerificationEngine,
+    create_formal_verification_evaluator,
+)
+
+verifier = TruthVerificationEngine(max_variables=12)
+proof = verifier.verify_propositional_entailment(
+    ["P", "P -> Q"],
+    "Q",
+)
+print(proof["status"])  # proved
+
+trusted_evaluator = create_formal_verification_evaluator(host_evaluator)
+engine = ReasoningEngine(
+    planner,
+    solver,
+    trusted_evaluator,
+)
+~~~
+
+Solverが返す候補に、検査したい形式的主張を明示します。
+
+~~~python
+{
+    "answer": "42",
+    "formal_claims": [
+        {"kind": "arithmetic", "expression": "6 * 7 == 42"},
+        {
+            "kind": "propositional_entailment",
+            "premises": ["P", "P -> Q"],
+            "conclusion": "Q",
+        },
+    ],
+}
+~~~
+
+### 判定の読み方
+
+| 状態 | 意味 |
+|---|---|
+| proved | 対応する形式体系の範囲内で全検査に合格 |
+| disproved | 反例または不成立の算術比較を検出 |
+| vacuously_proved | 前提が矛盾しているため、通常の証明としては採用不可 |
+| unknown | 未対応構文・入力不備・計算上限などで判定できない |
+
+### 重要な限界
+
+- これは命題論理と限定的な有理数算術の証明器です。自然言語の主張、実世界の事実、ソースの信頼性、一般数学全体を証明するものではありません。
+- 命題論理は変数数に上限を設けた全探索です。上限を超えた場合は推測せず unknown を返します。
+- 算術式に変数、関数呼び出し、属性参照、任意コード実行は認めません。
+- SHA-256は証明書内容の改変検出と再計算照合に使うもので、発行者の本人性や外部情報の真正性を保証する電子署名ではありません。
+- 形式的主張が証明されても、候補全体の正しさは保証されません。採用には引き続きホスト側の信頼済みテスト・評価が必要です。形式証明は信頼済み評価の代替ではなく、追加の拒否ゲートです。
