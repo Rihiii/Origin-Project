@@ -57,11 +57,19 @@ def _validate_candidate(candidate: Any, attempt: int, index: int) -> dict[str, A
         candidate.get("approach", f"approach-{index + 1}"),
         "candidate.approach",
     )
-    return {
+    result = {
         "candidate_id": f"a{attempt}-c{index + 1}",
         "approach": approach,
         "answer": answer,
     }
+    formal_claims = candidate.get("formal_claims")
+    if formal_claims is not None:
+        if not isinstance(formal_claims, list) or len(formal_claims) > 16:
+            raise ValueError("candidate.formal_claims must be a list of at most 16 claims")
+        if any(not isinstance(item, Mapping) for item in formal_claims):
+            raise TypeError("every candidate.formal_claims item must be a mapping")
+        result["formal_claims"] = [dict(item) for item in formal_claims]
+    return result
 
 
 def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
@@ -79,7 +87,7 @@ def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
     feedback = evaluation.get("feedback", "")
     if not isinstance(feedback, str):
         raise ValueError("evaluation.feedback must be text")
-    return {
+    result = {
         "passed": passed,
         "score": float(score),
         "evidence": evidence,
@@ -88,6 +96,12 @@ def _validate_evaluation(evaluation: Any) -> dict[str, Any]:
         "status": str(evaluation.get("status", "unknown")),
         "retryable": evaluation.get("retryable", True) is True,
     }
+    formal_verification = evaluation.get("formal_verification")
+    if formal_verification is not None:
+        if not isinstance(formal_verification, Mapping):
+            raise ValueError("evaluation.formal_verification must be a mapping")
+        result["formal_verification"] = dict(formal_verification)
+    return result
 
 
 def _validate_review(review: Any) -> dict[str, Any]:
@@ -250,6 +264,10 @@ class ReasoningEngine:
                         "score": row["evaluation"]["score"],
                         "issues": row["evaluation"]["issues"],
                         "evidence": row["evaluation"]["evidence"],
+                        **(
+                            {"formal_verification": row["evaluation"]["formal_verification"]}
+                            if "formal_verification" in row["evaluation"] else {}
+                        ),
                         "review": row["review"],
                     }
                     for row in evaluated
