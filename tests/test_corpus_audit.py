@@ -41,6 +41,22 @@ class CorpusAuditTests(unittest.TestCase):
             self.assertIn("cross_split_exact_duplicates", report["errors"])
             self.assertEqual(report["cross_split_exact_duplicates"][0]["duplicate_documents"], 1)
 
+    def test_detects_cross_split_duplicates_after_training_normalization(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self._write_splits(
+                root,
+                [{"text": "First line\r\n    repeated passage."}],
+                [{"text": "First line\nrepeated passage."}],
+                [{"text": "A separate held-out document."}],
+            )
+            report = audit_corpus_splits(root)
+            self.assertEqual(
+                report["cross_split_exact_duplicates"],
+                [{"splits": ["train", "validation"], "duplicate_documents": 1}],
+            )
+            self.assertIn("cross_split_exact_duplicates", report["errors"])
+
     def test_reports_missing_or_empty_split(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -52,6 +68,39 @@ class CorpusAuditTests(unittest.TestCase):
             self.assertFalse(report["ready_for_training_review"])
             self.assertTrue(any(item.startswith("missing_validation_file") for item in report["errors"]))
             self.assertTrue(any(item.startswith("missing_test_file") for item in report["errors"]))
+
+    def test_large_corpus_audit_counts_unique_leaks_with_disk_index(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shared = {"text": "shared cross-split audit fixture", "source": "shared.txt"}
+            for split in ("train", "validation", "test"):
+                path = root / f"{split}.jsonl"
+                with path.open("w", encoding="utf-8") as handle:
+                    for index in range(2500):
+                        record = {"text": f"{split} document number {index:05d} unique"}
+                        handle.write(json.dumps(record) + "\n")
+                    if split in ("train", "validation", "test"):
+                        handle.write(json.dumps(shared) + "\n")
+                    if split == "test":
+                        # A repeated copy inside one split must not inflate the
+                        # number of unique documents shared with other splits.
+                        handle.write(json.dumps(shared) + "\n")
+
+            report = audit_corpus_splits(root)
+            self.assertFalse(report["ready_for_training_review"])
+            self.assertEqual(report["splits"]["train"]["documents"], 2501)
+            self.assertEqual(report["splits"]["train"]["unique_documents"], 2501)
+            self.assertEqual(report["splits"]["test"]["documents"], 2502)
+            self.assertEqual(report["splits"]["test"]["unique_documents"], 2501)
+            self.assertEqual(
+                report["cross_split_exact_duplicates"],
+                [
+                    {"splits": ["train", "validation"], "duplicate_documents": 1},
+                    {"splits": ["train", "test"], "duplicate_documents": 1},
+                    {"splits": ["validation", "test"], "duplicate_documents": 1},
+                ],
+            )
+            self.assertIn("cross_split_exact_duplicates", report["errors"])
 
     def test_reports_invalid_json_and_invalid_text(self):
         with tempfile.TemporaryDirectory() as folder:
