@@ -1117,28 +1117,32 @@ python -m examples.byte_bpe_demo
 
 ## Phase 41 — 日本語コーパス取り込み基盤
 
-\`src/origin/corpus_ingestion.py\` に、文章ファイルを学習用データへ整理するストリーミング取り込み機能を追加しました。
+`src/origin/corpus_ingestion.py` に、文章ファイルを学習用データへ整理するストリーミング取り込み機能を追加しました。
 
-- フォルダ内の \`.txt\` / \`.jsonl\` を再帰的に検索
-- TXTは空行区切りの段落、JSONLは文字列または \`text\` / \`document\` フィールドを文書として読み込み
+- フォルダ内の `.txt` / `.jsonl` を再帰的に検索
+- TXTは空行区切りの段落、JSONLは文字列または `text` / `document` フィールドを文書として読み込み
 - UTF-8で読み込み、制御文字の整理、短すぎる文書・長すぎる文書・置換文字・極端に単調な文書を除外
 - SHA-256ハッシュで重複文書を検出し、本文全体ではなくハッシュを保持
 - seedで再現可能なTrain / Validation / Test分割
-- \`train.jsonl\` / \`validation.jsonl\` / \`test.jsonl\` と \`corpus_report.json\` を出力
-- 先頭の採用済み文書を各splitへ割り当て、3件未満の場合は不足splitをレポートに明示
+- `train.jsonl` / `validation.jsonl` / `test.jsonl` と `corpus_report.json` を出力
+- TXTの段落は同一ファイルを一つの出典グループとして扱い、JSONLは `group_id` / `source` がある場合はその値で関連レコードをまとめる
+- JSONLに出典情報がない行は独立文書として扱い、データセットを一つのファイルに格納した場合も行単位で分割可能
+- 最初の3つの採用済み出典グループをTrain / Validation / Testへ1つずつ割り当て、グループ数が不足する場合は不足splitを明示
+- 出典グループはSHA-256で記録し、元のgroup_idなどの値を成果物へ直接保存しない
+- 監査では文書の完全一致に加え、同じ出典グループが複数splitに混在していないかを検証
 - 各splitのSHA-256・バイト数・JSONLレコード数をレポートへ記録し、`verify_corpus_artifacts` で改変・欠損を検証
-- 読み込み処理は逐次実行し、コーパス全体を一括でメモリに読み込まない
+- 重複索引・出典グループ索引は一時SQLiteへ保存し、コーパス全体を一括でメモリに読み込まない
 
 ### Windowsでの実行
 
-\`\`\`powershell
+```powershell
 python -m unittest discover -s tests -v
 python -m examples.corpus_ingestion_demo
-\`\`\`
+```
 
 データ準備の例：
 
-\`\`\`python
+```python
 from src.origin import ingest_corpus
 
 report = ingest_corpus(
@@ -1149,17 +1153,17 @@ report = ingest_corpus(
     seed=42,
 )
 print(report["counts"])
+print(report["source_group_counts"])
 
 from src.origin import verify_corpus_artifacts
 print(verify_corpus_artifacts(report))
-\`\`\`
+```
 
-**重要:** Tokenizerは必ず \`train.jsonl\` の文章だけで構築してください。Validation / Testの文章をTokenizerの学習に混ぜると評価データの情報漏洩になります。
+**重要:** Tokenizerは必ず `train.jsonl` の文章だけで構築してください。Validation / Testの文章をTokenizerの学習に混ぜると評価データの情報漏洩になります。
 
 ### 制限
 
-この段階はデータを整理・分割する基盤であり、巨大な文章データを自動で集める機能ではありません。フィルターは単純なルールで、事実性・安全性・著作権・文章の意味的な有用性を判定しません。重複検出は文書数に比例したハッシュ集合をメモリに保持します。最初の3件の採用済み文書はTrain / Validation / Testへ1件ずつ割り当て、それ以降はseed付きの文書単位ランダム分割を行います。カテゴリ別の層化分割ではありません。3件未満の場合は不足splitをレポートへ明示します。
-
+この段階はデータを整理・分割する基盤であり、巨大な文章データを自動で集める機能ではありません。フィルターは単純なルールで、事実性・安全性・著作権・文章の意味的な有用性を判定しません。出典メタデータがないJSONL行は独立文書として扱うため、実際には同じ元文書から派生した行であれば `group_id` または `source` を設定してください。正規化後の完全一致と明示された出典IDは検出しますが、言い換え・意味的重複・関連トピックのリークまでは検出しません。split割当ては出典グループ単位でseedにより再現可能ですが、文書件数やカテゴリで層化されません。独立した出典グループが3つ未満の場合はValidation / Testが不足し、レポートに示されます。
 
 ## ORIGIN お試しチャットアプリ
 
