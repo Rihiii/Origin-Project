@@ -12,9 +12,17 @@ from pathlib import PurePosixPath
 from typing import Any, Mapping
 
 from .polyglot_runner import TEST_PREFIX, normalize_language
+from .polyglot_symbol_analysis import analyze_polyglot_symbols
 
 MAX_FILES = 64
 MAX_SOURCE_BYTES = 48_000
+
+
+def _identifier_tokens(value: str) -> set[str]:
+    """Split snake_case, kebab-case, dotted and CamelCase identifiers safely."""
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", value)
+    spaced = re.sub(r"([A-Z])([A-Z][a-z])", r"\1 \2", spaced)
+    return {token.lower() for token in re.findall(r"[A-Za-z]+|[0-9]+", spaced)}
 
 
 def _module_path(module: str) -> tuple[str, ...]:
@@ -172,14 +180,7 @@ def analyze_architect_project(language: str, files: Mapping[str, str]) -> dict:
     symbol_analysis = (
         _python_symbol_analysis(sources)
         if language == "python"
-        else {
-            "language": language,
-            "status": "not_supported",
-            "definitions": [],
-            "dependencies": [],
-            "unresolved": [],
-            "analysis_method": "AST-based symbol analysis is currently implemented for Python only.",
-        }
+        else analyze_polyglot_symbols(language, sources)
     )
     dependents: dict[str, set[str]] = defaultdict(set)
     for source, targets in graph.items():
@@ -193,7 +194,7 @@ def analyze_architect_project(language: str, files: Mapping[str, str]) -> dict:
         "unresolved_external_references": {path: sorted(values) for path, values in sorted(unresolved.items()) if values},
         "dependency_cycles": _cycles(graph),
         "symbol_analysis": symbol_analysis,
-        "analysis_limits": "File dependencies use static heuristics; Python symbol analysis uses AST and explicit imports. Dynamic imports, reflection, macros, generated code and semantic references may be missed.",
+        "analysis_limits": "File dependencies use static heuristics; Python symbols use AST and explicit imports; Java/C#/C++ symbols use lexical declaration and identifier matching, not compiler semantic analysis. Dynamic imports, reflection, macros, generated code and semantic references may be missed.",
     }
 
 
@@ -414,27 +415,176 @@ def _python_symbol_analysis(files: Mapping[str, str]) -> dict:
     }
 
 
+
+def _transitive_symbol_impact(
+    changed_keys: set[tuple[str, str, str]],
+    reports: tuple[dict, ...],
+    *,
+    max_depth: int = 12,
+    max_nodes: int = 500,
+) -> dict:
+    """Trace reverse symbol-reference edges with bounded, cycle-safe BFS.
+
+    Edges are heuristic references. The returned chains explain why a symbol
+    may be affected; they do not prove runtime execution or semantic binding.
+    """
+    reverse: dict[tuple[str, str], set[tuple[str, str]]] = defaultdict(set)
+    for report in reports:
+        for dependency in report.get("dependencies", []):
+            source = (
+                dependency.get("source_file", ""),
+                dependency.get("source_symbol", "<file_scope>"),
+            )
+            target = (
+                dependency.get("target_file", ""),
+                dependency.get("target_symbol", ""),
+            )
+            if all(source) and all(target) and source != target:
+                reverse[target].add(source)
+
+    seeds = sorted({(file, name) for file, name, _kind in changed_keys})
+    best_depth: dict[tuple[str, str], int] = {}
+    chains: dict[tuple[tuple[str, str], ...], dict] = {}
+    truncated = False
+    for seed in seeds:
+        queue = deque([(seed, (seed,))])
+        visited_depth = {seed: 0}
+        visited_nodes = 0
+        while queue:
+            target, path = queue.popleft()
+            depth = len(path) - 1
+            if depth >= max_depth:
+                if reverse.get(target):
+                    truncated = True
+                continue
+            for source in sorted(reverse.get(target, ())):
+                if source in path:
+                    continue
+                next_path = (*path, source)
+                next_depth = depth + 1
+                visited_nodes += 1
+                if visited_nodes > max_nodes:
+                    truncated = True
+                    queue.clear()
+                    break
+                previous = visited_depth.get(source)
+                if previous is not None and previous <= next_depth:
+                    continue
+                visited_depth[source] = next_depth
+                best_depth[source] = min(best_depth.get(source, next_depth), next_depth)
+                chains[next_path] = {
+                    "changed_symbol": {"file": seed[0], "symbol": seed[1]},
+                    "affected_symbol": {"file": source[0], "symbol": source[1]},
+                    "depth": next_depth,
+                    "chain": [
+                        {"file": file, "symbol": symbol}
+                        for file, symbol in next_path
+                    ],
+                }
+                queue.append((source, next_path))
+
+    ordered_chains = sorted(
+        chains.values(),
+        key=lambda item: (
+            item["depth"], item["changed_symbol"]["file"],
+            item["changed_symbol"]["symbol"],
+            item["affected_symbol"]["file"], item["affected_symbol"]["symbol"],
+            tuple((node["file"], node["symbol"]) for node in item["chain"]),
+        ),
+    )
+    affected = sorted(best_depth)
+    return {
+        "transitive_affected_symbols": [
+            {"file": file, "symbol": symbol, "minimum_depth": best_depth[(file, symbol)]}
+            for file, symbol in affected
+        ],
+        "transitive_affected_files": sorted({file for file, _symbol in affected}),
+        "impact_chains": ordered_chains,
+        "impact_analysis_limits": {
+            "max_depth": max_depth,
+            "max_nodes_per_changed_symbol": max_nodes,
+            "truncated": truncated,
+            "method": "bounded reverse-reference BFS; lexical/import references are candidates, not semantic proof",
+        },
+    }
+
 def analyze_architect_symbol_impact(
     language: str,
     before: Mapping[str, str],
     after: Mapping[str, str],
 ) -> dict:
-    """Compare symbol definitions and report import-linked dependents of changed symbols.
+    """Compare symbol definitions and report likely dependents of changed symbols.
 
-    Python uses AST and explicit imports. Other languages currently return a clear
-    unsupported status rather than pretending regex matches are semantic analysis.
+    Python uses AST and explicit imports. Java, C# and C++ use bounded lexical
+    declarations and identifier occurrences; these are candidates, not semantic proof.
     """
     language = normalize_language(language)
     old_project = analyze_architect_project(language, before)
     new_project = analyze_architect_project(language, after)
     if language != "python":
+        old_sources = {path: before[path] for path in old_project["files"]}
+        new_sources = {path: after[path] for path in new_project["files"]}
+        old_report = analyze_polyglot_symbols(language, old_sources)
+        new_report = analyze_polyglot_symbols(language, new_sources)
+        if old_report["status"] != "analyzed" or new_report["status"] != "analyzed":
+            return {
+                "language": language, "status": "not_supported",
+                "changed_symbols": [], "affected_symbols": [],
+                "affected_files": [],
+                "analysis_method": new_report.get("analysis_method", "解析未対応"),
+            }
+        def poly_index(report):
+            return {
+                (item["file"], item["name"], item["kind"]): item["fingerprint"]
+                for item in report["definitions"]
+            }
+        old_index, new_index = poly_index(old_report), poly_index(new_report)
+        changed_keys = {
+            key for key in set(old_index) | set(new_index)
+            if old_index.get(key) != new_index.get(key)
+        }
+        changed = [
+            {"file": file, "name": name, "kind": kind,
+             "change": "added" if key not in old_index else
+                       "removed" if key not in new_index else "modified"}
+            for key in sorted(changed_keys)
+            for file, name, kind in [key]
+        ]
+        affected = set()
+        for report in (old_report, new_report):
+            for dependency in report["dependencies"]:
+                target = (dependency["target_file"], dependency["target_symbol"])
+                if any((file, name) == target for file, name, _kind in changed_keys):
+                    affected.add((
+                        dependency["source_file"], dependency["source_symbol"],
+                        dependency.get("source_symbol_kind", "unknown"),
+                        dependency["target_file"], dependency["target_symbol"],
+                        dependency["kind"], dependency["line"],
+                        dependency.get("column", 0),
+                    ))
+        affected_symbols = [
+            {
+                "file": source_file, "symbol": source_symbol,
+                "symbol_kind": source_symbol_kind,
+                "depends_on_file": target_file, "depends_on_symbol": target_symbol,
+                "reference_kind": reference_kind, "line": line, "column": column,
+            }
+            for (
+                source_file, source_symbol, source_symbol_kind,
+                target_file, target_symbol, reference_kind, line, column,
+            ) in sorted(affected)
+        ]
+        transitive = _transitive_symbol_impact(
+            changed_keys, (old_report, new_report)
+        )
         return {
-            "language": language,
-            "status": "not_supported",
-            "changed_symbols": [],
-            "affected_symbols": [],
-            "affected_files": [],
-            "analysis_method": "Symbol-level semantic analysis is currently implemented for Python only.",
+            "language": language, "status": "analyzed",
+            "changed_symbols": changed,
+            "affected_symbols": affected_symbols,
+            "affected_files": sorted({item["file"] for item in affected_symbols}),
+            **transitive,
+            "analysis_method": new_report["analysis_method"],
+            "unresolved_imports": new_report["unresolved"],
         }
     old_sources = {path: before[path] for path in old_project["files"]}
     new_sources = {path: after[path] for path in new_project["files"]}
@@ -483,12 +633,16 @@ def analyze_architect_symbol_impact(
          "depends_on_file": target_file, "depends_on_symbol": target_symbol}
         for source_file, source_symbol, target_file, target_symbol in sorted(affected)
     ]
+    transitive = _transitive_symbol_impact(
+        changed_keys, (old_report, new_report)
+    )
     return {
         "language": language,
         "status": "analyzed",
         "changed_symbols": changed,
         "affected_symbols": affected_symbols,
         "affected_files": sorted({item["file"] for item in affected_symbols}),
+        **transitive,
         "analysis_method": new_report["analysis_method"],
         "unresolved_imports": new_report["unresolved"],
     }
@@ -497,14 +651,13 @@ def analyze_architect_symbols(language: str, files: Mapping[str, str]) -> dict:
     """Return bounded symbol definitions and explicit cross-file references."""
     language = normalize_language(language)
     if language != "python":
-        return {
-            "language": language,
-            "status": "not_supported",
-            "definitions": [],
-            "dependencies": [],
-            "unresolved": [],
-            "analysis_method": "Symbol-level semantic analysis is currently implemented for Python only.",
-        }
+        project = analyze_architect_project(language, files)
+        report = analyze_polyglot_symbols(
+            language, {path: source for path, source in files.items()
+                       if not path.startswith(TEST_PREFIX)}
+        )
+        report["project_file_count"] = len(project["files"])
+        return report
     project = analyze_architect_project(language, files)
     source_files = {
         path: source for path, source in files.items()
@@ -572,15 +725,12 @@ def select_architect_regression_tests(
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
             # Test function names are useful labels too (e.g. test_calculate_boundary).
             # Treat their suffix tokens as weak hints, never as execution evidence.
-            names = {
-                token for token in re.split(r"[^A-Za-z0-9]+", node.name.removeprefix("test_"))
-                if token
-            }
+            names = _identifier_tokens(node.name.removeprefix("test_"))
             for child in ast.walk(node):
                 if isinstance(child, ast.Name):
-                    names.add(child.id)
+                    names.update(_identifier_tokens(child.id))
                 elif isinstance(child, ast.Attribute):
-                    names.add(child.attr)
+                    names.update(_identifier_tokens(child.attr))
             aliases = dict(module_aliases)
             for child in ast.walk(node):
                 if isinstance(child, ast.ImportFrom):
@@ -591,7 +741,7 @@ def select_architect_regression_tests(
                         aliases[alias.asname or alias.name.split(".")[0]] = alias.name
             for local_name, imported_name in aliases.items():
                 if local_name in names:
-                    names.update(part for part in imported_name.split(".") if part)
+                    names.update(_identifier_tokens(imported_name))
             tests.append({
                 "name": node.name,
                 "line": node.lineno,
@@ -615,18 +765,18 @@ def select_architect_regression_tests(
     impact = symbol_impact or {}
     for item in impact.get("changed_symbols", []):
         if isinstance(item, Mapping) and isinstance(item.get("name"), str):
-            relevant.update(part for part in item["name"].split(".") if part)
+            relevant.update(_identifier_tokens(item["name"]))
     for item in impact.get("affected_symbols", []):
         if isinstance(item, Mapping) and isinstance(item.get("symbol"), str):
-            relevant.update(part for part in item["symbol"].split(".") if part)
+            relevant.update(_identifier_tokens(item["symbol"]))
         if isinstance(item, Mapping) and isinstance(item.get("depends_on_symbol"), str):
-            relevant.update(part for part in item["depends_on_symbol"].split(".") if part)
+            relevant.update(_identifier_tokens(item["depends_on_symbol"]))
     file_tokens = set()
     for path in changed_files or []:
         if isinstance(path, str):
             stem = PurePosixPath(path).stem
             if stem and stem != "__init__":
-                file_tokens.add(stem)
+                file_tokens.update(_identifier_tokens(stem))
     relevant.update(file_tokens)
 
     ranked = []
