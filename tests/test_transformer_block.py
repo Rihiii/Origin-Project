@@ -206,5 +206,46 @@ class TransformerBlockTests(unittest.TestCase):
             block.train_sequence(self.inputs, [[0.0] * 4], learning_rate=0.01)
 
 
+    def test_layer_normalize_rejects_non_finite_epsilon_and_affine_values(self):
+        for epsilon in (float("nan"), float("inf"), float("-inf"), True):
+            with self.subTest(epsilon=epsilon), self.assertRaises(ValueError):
+                layer_normalize(self.inputs, epsilon=epsilon)
+        with self.assertRaises(ValueError):
+            layer_normalize(self.inputs, gamma=[1.0, 1.0, float("nan"), 1.0])
+        with self.assertRaises(ValueError):
+            layer_normalize(self.inputs, beta=[0.0, 0.0, 0.0, float("inf")])
+
+    def test_block_constructor_rejects_invalid_dimension_types(self):
+        base = {"model_dimension": 4}
+        for options in (
+            {"model_dimension": 0},
+            {"model_dimension": 4.5},
+            {"num_heads": 0},
+            {"num_heads": 1.5},
+            {"feed_forward_dimension": 2.5},
+            {"feed_forward_dimension": True},
+            {"epsilon": float("nan")},
+        ):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                TransformerBlock(**(base | options))
+
+    def test_train_sequence_rejects_non_finite_rates_without_mutating_weights(self):
+        for options in (
+            {"learning_rate": float("nan")},
+            {"learning_rate": float("inf")},
+            {"learning_rate": True},
+            {"max_gradient_norm": float("nan")},
+            {"max_gradient_norm": float("inf")},
+        ):
+            block = TransformerBlock(model_dimension=4, num_heads=2, seed=619)
+            before = copy.deepcopy(block.feed_forward_in)
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                block.train_sequence(
+                    self.inputs,
+                    [[0.1, -0.2, 0.3, -0.1] for _ in self.inputs],
+                    **options,
+                )
+            self.assertEqual(block.feed_forward_in, before)
+
 if __name__ == "__main__":
     unittest.main()
