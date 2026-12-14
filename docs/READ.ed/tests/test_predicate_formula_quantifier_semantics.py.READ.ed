@@ -769,3 +769,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Corrected the mutation to R(c,a), which is neither permitted replacement of the source R(a,c) nor R(b,c).
 - Correction commit: `923452cb5febc4b219600aad0ce6b22b4b87d995`; CI is pending.
 - This is a test correction, not a verifier implementation change. No completion score change is claimed.
+
+
+## 2026-12-14 — 存在証人スコープ内の等号置換監査
+- Added a positive proof that opens an existential witness scope, applies equality elimination to a relation containing the witness, introduces a new existential conclusion, and safely discharges the original witness.
+- Added an adversarial mutation attempting to leak the witness into the discharged conclusion.
+- The first three-family pipeline CI exposed a flawed mutation expectation: equality substitution is symmetric, so the original mutation was actually a valid reverse substitution. The mutation was corrected to a term arrangement that is neither valid direction.
+- Workflow #450: 392 tests passed and one test assertion failed because of that fixture issue; no verifier defect was indicated.
+- Workflow #451 validates the corrected mutation. The new existential-scope tests are queued on the latest branch commit; no completion score change is claimed.
