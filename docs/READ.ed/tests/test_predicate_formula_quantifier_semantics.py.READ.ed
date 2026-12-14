@@ -729,3 +729,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Inverse declarations reject incorrect reversed extensions and arity mismatches.
 - Duplicate composition and inclusion declarations are rejected.
 - These are parser/specification boundary checks, not additional inference-rule breadth. Completion scoring remains unchanged until CI confirms this exact commit and the wider proof-rule interaction matrix advances.
+
+
+## 2026-12-14 — 関係推論規則の複合トレース
+- Added a positive five-step proof trace combining subrelation inclusion, transitivity, and symmetry.
+- Added an adversarial trace that swaps the transitivity inputs so the middle terms do not join; the invalid intermediate step must be rejected.
+- Added seven declaration-boundary checks in the same development batch: false symmetric/transitive laws, valid combined laws, malformed inverse extension/arity, and duplicate composition/inclusion declarations.
+- CI verification is pending for the latest test commit; completion percentage remains unchanged until exact-commit CI is successful and milestone evidence is reviewed.
