@@ -2391,3 +2391,49 @@ unknownの結果は証明として扱わず、探索を再実行して同じ停�
 **現在の証明器v1完成度: 70%（7 / 10項目）**
 
 各Phase内の完成度と全体完成度は分けて表示します。新しい項目を追加しても、完了条件を満たすまでは全体の数字を上げません。
+
+
+## Phase 56 — 自然演繹の自動証明構築
+
+独立チェッカーが受理する証明規則を使い、ORIGIN自身が証明手順を組み立てる機能を追加しました。
+
+- 前提からの前向き推論（論理積の除去・モーダスポネンス）
+- 結論が論理積の場合の部分目標への分解
+- 結論が論理和の場合の左右の分岐探索
+- 結論が含意の場合の仮定導入と入れ子サブ証明
+- 証明ステップ数・サブ証明深度・数式トークン数の上限
+- 構築した証明をNaturalDeductionProofCheckerへ必ず渡し、独立検査を通過した場合だけ proved を返す
+- 証明が見つからない場合は unknown とし、反証と混同しない
+- 探索結果の封印と再構築による証明書照合
+
+この探索は、実装済み規則の範囲で動く bounded search です。否定導入・論理和除去を含む完全な自然演繹探索ではありません。未対応の証明が見つからなくても、命題が偽であるとは結論しません。
+
+### 使用例
+
+```python
+from src.origin import NaturalDeductionProofBuilder
+
+builder = NaturalDeductionProofBuilder()
+result = builder.build_proof(
+    premises=["P", "P -> Q"],
+    conclusion="Q",
+)
+print(result["status"])  # proved
+print(result["proof"]["status"])  # independent checker: proved
+```
+
+形式主張では `kind: "natural_deduction_search"` を指定して同じ自動構築を要求できます。
+
+## Reasoning Engine — 評価器障害時のフェイルクローズ改善
+
+信頼済み評価器が例外を投げた場合や、評価結果が契約に合わない場合に、Reasoning Engine全体が例外終了せず、候補を必ず不合格として記録するようにしました。
+
+- 評価器例外は `evaluator_unavailable` として記録
+- 不正な戻り値は `invalid_evaluator_response` として記録
+- どちらも passed=false、score=0、retryable=false に固定
+- 評価器が利用不能なときに別候補を生成しても検証不能なので、即時停止
+- 例外メッセージを結果へ保存せず、例外型のみを診断情報として記録
+- 失敗分類をdecision_traceへ記録し、次の再試行には失敗カテゴリも伝達
+- retryableは真偽値として厳密に検査し、不正型は評価契約違反として拒否
+
+評価器が停止しているときにAI自身の判断へフォールバックすることはありません。候補は未検証のままであり、検証済み記憶へ保存されません。
