@@ -11087,3 +11087,41 @@ class ProofMetadataSymbolLengthTests(unittest.TestCase):
                 passed, reason = _verify_logic_proof(expected, {"steps": [step]})
                 self.assertFalse(passed)
                 self.assertIn("metadata strings over 128 characters", reason)
+
+
+class LogicAndEliminationIndexTests(unittest.TestCase):
+    """An optional propositional conjunction index selects one exact operand."""
+
+    @staticmethod
+    def _fixture(index):
+        expected = {
+            "premises": ["p and q"],
+            "conclusion": "q",
+        }
+        proof = {"steps": [
+            {"id": "conjunction", "formula": "p and q", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "selected", "formula": "q", "rule": "and_elim",
+             "index": index, "from": ["conjunction"]},
+        ]}
+        return expected, proof
+
+    def test_and_elim_accepts_the_indexed_conjunct(self):
+        expected, proof = self._fixture(1)
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_and_elim_rejects_a_different_index(self):
+        expected, proof = self._fixture(0)
+        passed, _ = _verify_logic_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_and_elim_rejects_an_out_of_range_index(self):
+        expected, proof = self._fixture(2)
+        passed, _ = _verify_logic_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_and_elim_rejects_a_boolean_index(self):
+        expected, proof = self._fixture(True)
+        passed, _ = _verify_logic_proof(expected, proof)
+        self.assertFalse(passed)
