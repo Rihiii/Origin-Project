@@ -3,10 +3,15 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from src.origin.dialogue_sft import train_prepared_dialogues
+from src.origin.dialogue_sft import (
+    _ReiterableSampleBatches,
+    _iter_training_texts,
+    train_prepared_dialogues,
+)
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
-from src.origin.dialogue_data import EOS_TOKEN, ROLE_PREFIX
+from src.origin.dialogue_data import EOS_TOKEN, ROLE_PREFIX, iter_dialogue_dataset
 from src.origin.dialogue_workflow import _build_training_texts
 from src.origin.transformer_language_model import TransformerLanguageModel
 from src.origin.prepared_dialogues import (
@@ -269,6 +274,55 @@ class PreparedDialogueTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_prepared_dialogue_splits(root)
 
+    def test_dialogue_batch_stream_reopens_and_keeps_memory_bounded(self):
+        samples = [([index, index + 1, index + 2], index + 3) for index in range(25)]
+        factory_calls = []
+
+        def sample_factory():
+            factory_calls.append("opened")
+            yield from samples
+
+        batches = _ReiterableSampleBatches(
+            sample_factory,
+            batch_size=4,
+            shuffle_buffer_size=7,
+            seed=53,
+        )
+        first = list(batches)
+        second = list(batches)
+        self.assertEqual(first, second)
+        self.assertEqual([len(batch) for batch in first], [4, 4, 4, 4, 4, 4, 1])
+        self.assertEqual(sorted(sample[1] for batch in first for sample in batch),
+                         sorted(sample[1] for sample in samples))
+        self.assertLessEqual(max(map(len, first)), 4)
+        self.assertEqual(len(factory_calls), 2)
+
+    def test_dialogue_batch_stream_rejects_reused_one_shot_generator(self):
+        samples = [([1, 2, 3], 4)]
+        one_shot = iter(samples)
+        with self.assertRaisesRegex(ValueError, "fresh iterable"):
+            _ReiterableSampleBatches(lambda: one_shot, batch_size=2)
+
+    def test_streaming_training_texts_match_legacy_tokenizer_corpus(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(
+                    json.dumps(item, ensure_ascii=False) + "\n"
+                    for item in sample_dialogues(12)
+                ),
+                encoding="utf-8",
+            )
+            split_dir = root / "splits"
+            prepare_dialogue_splits(source, split_dir, seed=47)
+            prepared, _ = load_prepared_dialogue_splits(split_dir)
+            expected = (
+                _build_training_texts(prepared["train"]) + list(ROLE_PREFIX.values())
+            )
+            actual = list(_iter_training_texts(split_dir / "train.jsonl"))
+            self.assertEqual(actual, expected)
+
     def test_prepared_sft_trains_only_assistant_targets_and_writes_report(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -298,6 +352,8 @@ class PreparedDialogueTests(unittest.TestCase):
             )
             self.assertTrue(report["assistant_targets_only"])
             self.assertEqual(report["tokenizer_fit_split"], "train")
+            self.assertTrue(report["model_config"]["streaming"])
+            self.assertEqual(report["audit_record"]["document_fingerprints"], [])
             prepared_splits, _ = load_prepared_dialogue_splits(split_dir)
             expected_tokenizer = ByteBPETokenizer(
                 _build_training_texts(prepared_splits["train"]) + list(ROLE_PREFIX.values()),
@@ -317,6 +373,58 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertIn("test_metrics", report["training"])
             stored = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(stored["checkpoint_kind"], "candidate")
+
+    def test_sft_does_not_publish_candidate_after_split_changes_during_training(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(
+                    json.dumps(item, ensure_ascii=False) + "\n"
+                    for item in sample_dialogues(12)
+                ),
+                encoding="utf-8",
+            )
+            split_dir = root / "splits"
+            prepare_dialogue_splits(source, split_dir, seed=61)
+            checkpoint = root / "model.json"
+            test_file = split_dir / "test.jsonl"
+            baseline_bytes = []
+
+            def mutate_test_split(model, batches, **kwargs):
+                baseline_bytes.append(checkpoint.read_bytes())
+                with test_file.open("a", encoding="utf-8", newline="\n") as handle:
+                    handle.write(
+                        json.dumps(sample_dialogues(13)[12], ensure_ascii=False) + "\n"
+                    )
+                return [1.0]
+
+            with patch.object(
+                TransformerLanguageModel,
+                "train_streaming",
+                autospec=True,
+                side_effect=mutate_test_split,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "split files changed"):
+                    train_prepared_dialogues(
+                        split_dir,
+                        checkpoint,
+                        report_path=root / "run.json",
+                        seed=61,
+                        vocab_size=270,
+                        context_size=12,
+                        model_dimension=4,
+                        num_heads=2,
+                        num_layers=1,
+                        epochs=1,
+                        batch_size=4,
+                        learning_rate=0.001,
+                        quality_gate=False,
+                        audit_log_path=None,
+                    )
+
+            self.assertEqual(len(baseline_bytes), 1)
+            self.assertEqual(checkpoint.read_bytes(), baseline_bytes[0])
 
     def test_training_refuses_invalid_model_dimensions(self):
         with tempfile.TemporaryDirectory() as directory:

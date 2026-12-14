@@ -6,7 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from src.origin.tokenizer import CharacterTokenizer
-from src.origin.training_gate import train_with_quality_gate
+from src.origin.training_gate import (
+    train_with_quality_gate,
+    train_with_streaming_quality_gate,
+)
 from src.origin.experiment_registry import load_training_runs
 from src.origin.transformer_language_model import TransformerLanguageModel
 
@@ -100,6 +103,84 @@ class TrainingGateTests(unittest.TestCase):
             self.assertTrue(rows[0]["accepted"])
             self.assertEqual(rows[0]["metadata"]["tag"], "integration")
             self.assertEqual(len(rows[0]["document_fingerprints"]), 1)
+
+    def test_streaming_gate_reopens_validation_and_rolls_back_rejected_candidate(self):
+        class ReiterableBatches:
+            def __iter__(self):
+                for index in range(0, len(samples), 2):
+                    yield samples[index:index + 2]
+
+        samples = list(self.samples)
+        validation_open_count = []
+
+        def validation_factory():
+            validation_open_count.append("opened")
+            return iter(samples)
+
+        before_parameters = copy.deepcopy(self.model._trainable_parameter_groups())
+        before_rng = self.model._rng.getstate()
+        before_optimizer = copy.deepcopy(self.model._adam_state)
+        metrics = [
+            {"loss": 1.0, "accuracy": 0.0, "correct": 0, "samples": len(samples)},
+            {"loss": 1.1, "accuracy": 0.0, "correct": 0, "samples": len(samples)},
+        ]
+        with patch.object(self.model, "train_streaming", return_value=[0.9]) as train:
+            with patch.object(self.model, "evaluate", side_effect=metrics):
+                result = train_with_streaming_quality_gate(
+                    self.model,
+                    ReiterableBatches(),
+                    validation_factory,
+                    epochs=1,
+                )
+        self.assertFalse(result["accepted"])
+        self.assertEqual(validation_open_count, ["opened", "opened"])
+        self.assertEqual(train.call_count, 1)
+        self.assertEqual(self.model._trainable_parameter_groups(), before_parameters)
+        self.assertEqual(self.model._rng.getstate(), before_rng)
+        self.assertEqual(self.model._adam_state, before_optimizer)
+
+    def test_streaming_gate_saves_only_accepted_candidate(self):
+        samples = list(self.samples)
+
+        class ReiterableBatches:
+            def __iter__(self):
+                for index in range(0, len(samples), 2):
+                    yield samples[index:index + 2]
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "streaming.json"
+            values = iter([
+                {"loss": 2.0, "accuracy": 0.0, "correct": 0, "samples": len(self.samples)},
+                {"loss": 1.0, "accuracy": 0.5, "correct": 1, "samples": len(self.samples)},
+            ])
+            with patch.object(self.model, "train_streaming", return_value=[1.2]):
+                with patch.object(self.model, "evaluate", side_effect=lambda samples: next(values)):
+                    result = train_with_streaming_quality_gate(
+                        self.model,
+                        ReiterableBatches(),
+                        lambda: iter(self.samples),
+                        epochs=1,
+                        checkpoint_path=checkpoint,
+                        tokenizer=self.tokenizer,
+                    )
+            self.assertTrue(result["accepted"])
+            self.assertTrue(result["checkpoint_saved"])
+            self.assertTrue(checkpoint.is_file())
+
+    def test_streaming_gate_rejects_one_shot_batches_and_invalid_threshold(self):
+        with self.assertRaisesRegex(ValueError, "re-iterable"):
+            train_with_streaming_quality_gate(
+                self.model,
+                iter([self.samples]),
+                lambda: iter(self.samples),
+            )
+        with self.assertRaises(ValueError):
+            train_with_streaming_quality_gate(
+                self.model,
+                [self.samples],
+                lambda: iter(self.samples),
+                min_improvement=float("nan"),
+            )
 
     def test_rejects_invalid_improvement_threshold(self):
         with self.assertRaises(ValueError):
