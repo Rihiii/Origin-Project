@@ -5354,3 +5354,41 @@ class ExistentialQuantifierEqualityCompositionAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("equality_elim", reason)
+
+
+class ExistentialQuantifierEqualityStepBoundaryAuditTests(unittest.TestCase):
+    """Check mixed quantifier/equality/scope traces at the global step boundary."""
+
+    @staticmethod
+    def _padded_trace(filler_count):
+        expected, steps = ExistentialQuantifierEqualityCompositionAuditTests._fixture()
+        fillers = [{
+            "id": f"mixed-boundary-{index}",
+            "formula": {"equals": ["a", "a"]},
+            "rule": "equality_intro", "term": "a", "from": [],
+        } for index in range(filler_count)]
+        # Keep the existential witness scope active through all filler steps.
+        steps[7:7] = fillers
+        return expected, steps
+
+    def test_mixed_quantifier_equality_scope_trace_at_128_steps_is_accepted(self):
+        expected, steps = self._padded_trace(120)
+        self.assertEqual(len(steps), 128)
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_mixed_quantifier_equality_scope_trace_at_129_steps_is_rejected(self):
+        expected, steps = self._padded_trace(121)
+        self.assertEqual(len(steps), 129)
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("128-step limit", reason)
+
+    def test_invalid_equality_target_is_still_rejected_at_128_steps(self):
+        expected, steps = self._padded_trace(120)
+        steps[6]["formula"] = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["c", "x"]}
+        }}}
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("equality_elim", reason)
