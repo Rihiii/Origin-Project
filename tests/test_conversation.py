@@ -127,7 +127,8 @@ class ConversationSessionTests(unittest.TestCase):
             "content": "参考資料の本文" * 150,
         }]
         prompt, trimmed, selected_knowledge = session._build_prompt(
-            "開発環境は？", memories, knowledge, context_budget=baseline_tokens + 8,
+            "開発環境は？", memories, knowledge,
+            context_budget=min(self.model.context_size, baseline_tokens + 8),
         )
         self.assertIn("開発環境は？", prompt)
         self.assertLessEqual(
