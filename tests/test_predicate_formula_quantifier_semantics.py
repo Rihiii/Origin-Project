@@ -6455,3 +6455,58 @@ class EqualityReplacementNestedCaptureAuditTests(unittest.TestCase):
         expected, proof = self._fixture(captured=True)
         passed, _ = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed, "equality rewriting captured a free individual")
+
+
+class PredicateSelectiveEqualitySubstitutionTests(unittest.TestCase):
+    """Equality elimination may rewrite selected occurrences, not only every occurrence."""
+
+    @staticmethod
+    def _proof(target):
+        equality = {"equals": ["a", "b"]}
+        source = {"atom": {"predicate": "R", "args": ["a", "a"]}}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "relations": {"R": [
+                [left, right]
+                for left in ("a", "b", "c")
+                for right in ("a", "b", "c")
+            ]},
+            "relation_arities": {"R": 2},
+            "premises": [equality, source],
+            "conclusion": target,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": target, "rule": "equality_elim",
+             "from": ["eq", "source"]},
+        ]}
+        return expected, proof
+
+    def test_equality_elim_can_rewrite_only_one_of_repeated_occurrences(self):
+        target = {"atom": {"predicate": "R", "args": ["b", "a"]}}
+        expected, proof = self._proof(target)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_equality_elim_rejects_unrelated_change_while_rewriting(self):
+        target = {"atom": {"predicate": "R", "args": ["b", "c"]}}
+        expected, proof = self._proof(target)
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed, "equality elimination accepted an unrelated term change")
+
+    def test_selective_rewrite_preserves_alpha_renamed_bound_variable(self):
+        from examples.evaluate_architect_taskbench import _predicate_equality_rewrite_matches
+
+        source = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["a", "x"]}
+        }}}
+        target = {"forall": {"var": "z", "formula": {
+            "atom": {"predicate": "R", "args": ["b", "z"]}
+        }}}
+        self.assertTrue(
+            _predicate_equality_rewrite_matches(source, target, "a", "b")
+        )
