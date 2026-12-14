@@ -9389,7 +9389,7 @@ class PropositionalScopeBoundaryTests(unittest.TestCase):
              "scope": "reused", "from": []},
             {"id": "close-first", "formula": target,
              "rule": "implication_intro", "discharge": "reused",
-             "from": ["assume-first", "assume-first"]},
+             "from": ["assume-first"]},
             {"id": "assume-second", "formula": atom, "rule": "assumption",
              "scope": "reused", "from": []},
         ]
