@@ -10358,3 +10358,31 @@ class ProofReiterationRuleTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("reiteration", reason)
+
+
+class PredicateEntailmentInputValidationOrderTests(unittest.TestCase):
+    """Vacuous truth must never skip validation of later premises or the conclusion."""
+
+    @staticmethod
+    def _base():
+        return {
+            "domain": ["a"],
+            "predicates": {},
+            "premises": [{"not": {"equals": ["a", "a"]}}],
+            "conclusion": {"equals": ["a", "a"]},
+        }
+
+    def test_false_first_premise_does_not_hide_malformed_later_premise(self):
+        spec = self._base()
+        spec["premises"].append({"and": []})
+        with self.assertRaisesRegex(ValueError, "non-empty formula list"):
+            _predicate_entails(spec)
+
+    def test_false_premises_do_not_hide_malformed_conclusion(self):
+        spec = self._base()
+        spec["conclusion"] = {"implies": []}
+        with self.assertRaisesRegex(ValueError, "exactly two formulas"):
+            _predicate_entails(spec)
+
+    def test_valid_false_premise_still_uses_vacuous_truth(self):
+        self.assertTrue(_predicate_entails(self._base()))
