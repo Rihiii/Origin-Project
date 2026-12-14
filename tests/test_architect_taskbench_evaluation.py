@@ -10092,3 +10092,54 @@ class PredicateNaryDisjunctionAlphaNormalizationTests(unittest.TestCase):
         })
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
+
+class PredicateNaryDisjunctionCaptureRegressionTests(unittest.TestCase):
+    def test_nary_or_elimination_rejects_free_name_captured_by_alpha_renaming(self):
+        def universal(variable, args):
+            return {"forall": {"var": variable, "formula": {
+                "atom": {"predicate": "R", "args": args}
+            }}}
+
+        p = universal("x", ["x", "a"])
+        q = universal("y", ["y", "b"])
+        s = universal("z", ["z", "a"])
+        # This is not alpha-equivalent to p: the second argument is bound
+        # by u here, whereas it is the free individual a in p.
+        captured_p = universal("u", ["u", "u"])
+        result = {"atom": {"predicate": "Done", "args": ["a"]}}
+        disjunction = {"or": [p, q, s]}
+        branch_antecedents = [captured_p, q, s]
+        implications = [{"implies": [item, result]} for item in branch_antecedents]
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"Done": ["a"]},
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "b"]]},
+            "relation_arities": {"R": 2},
+            "premises": [disjunction, *implications],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "disjunction", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]
+        for index, (antecedent, implication, name) in enumerate(
+            zip((p, q, s), implications, ("p", "q", "s")), start=1
+        ):
+            steps.extend([
+                {"id": f"implication-{name}", "formula": implication,
+                 "rule": "premise", "premise_index": index, "from": []},
+                {"id": f"assume-{name}", "formula": antecedent,
+                 "rule": "assumption", "scope": f"case-{name}", "from": []},
+                {"id": f"derive-{name}", "formula": result, "rule": "modus_ponens",
+                 "from": [f"implication-{name}", f"assume-{name}"]},
+                {"id": f"close-{name}", "formula": implication,
+                 "rule": "implication_intro", "discharge": f"case-{name}",
+                 "from": [f"assume-{name}", f"derive-{name}"]},
+            ])
+        steps.append({
+            "id": "merge", "formula": result, "rule": "or_elim",
+            "from": ["disjunction", "close-p", "close-q", "close-s"],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed, "alpha-renaming captured a free individual")
+        self.assertIn("or_elim", reason)
