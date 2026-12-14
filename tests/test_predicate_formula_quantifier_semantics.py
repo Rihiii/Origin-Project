@@ -1550,6 +1550,29 @@ class NestedExistentialThreeWayDisjunctionCompositionTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
 
+    def test_closed_sibling_branch_line_cannot_be_reused_after_or_elimination(self):
+        expected, proof = self._fixture()
+        merge_index = next(i for i, step in enumerate(proof["steps"]) if step["id"] == "merge-pq")
+        proof["steps"].insert(merge_index + 1, {
+            "id": "reuse-closed-q-branch",
+            "formula": {"and": [
+                expected["conclusion"],
+                {"atom": {"predicate": "Q", "args": ["inner_w"]}},
+            ]},
+            "rule": "and_intro",
+            "from": ["merge-pq", "derive-r-q"],
+        })
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
+
+    def test_left_or_branch_cannot_depend_on_unopened_right_branch_assumption(self):
+        expected, proof = self._fixture()
+        derive_p = next(step for step in proof["steps"] if step["id"] == "derive-r-p")
+        derive_p["from"] = ["p-inst", "assume-q"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
 
 class NestedExistentialFourWayDisjunctionCompositionTests(unittest.TestCase):
     def _four_way_fixture(self):
