@@ -709,6 +709,33 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         ]}
         self.assertTrue(_verify_predicate_proof(expected, proof)[0])
 
+    def test_predicate_modus_ponens_and_tollens_accept_reversed_source_order(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        p = {"atom": {"predicate": "P", "args": ["A"]}}
+        q = {"atom": {"predicate": "Q", "args": ["A"]}}
+        implication = {"implies": [p, q]}
+        cases = [
+            ("modus_ponens", [implication, p], q, "not-used"),
+            ("modus_tollens", [implication, {"not": q}], {"not": p}, "not-used"),
+        ]
+        for rule, premises, conclusion, _ in cases:
+            expected = {
+                "domain": ["A"], "predicates": {"P": ["A"], "Q": []},
+                "premises": premises, "conclusion": conclusion,
+            }
+            for refs in (["first", "second"], ["second", "first"]):
+                proof = {"steps": [
+                    {"id": "first", "formula": premises[0], "rule": "premise",
+                     "premise_index": 0, "from": []},
+                    {"id": "second", "formula": premises[1], "rule": "premise",
+                     "premise_index": 1, "from": []},
+                    {"id": "result", "formula": conclusion, "rule": rule, "from": refs},
+                ]}
+                passed, reason = _verify_predicate_proof(expected, proof)
+                self.assertTrue(passed, f"{rule} with refs {refs}: {reason}")
+
+
     def test_predicate_proof_detects_equality_inequality_contradiction(self):
         from examples.evaluate_architect_taskbench import _verify_predicate_proof
         equal = {"equals": ["A", "B"]}
