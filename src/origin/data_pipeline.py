@@ -10,6 +10,18 @@ from .tokenizer import TokenizerProtocol
 Sample: TypeAlias = tuple[list[int], int]
 
 
+def normalize_text_document(document: str) -> str:
+    """Apply the canonical whitespace and control-character normalization."""
+    if not isinstance(document, str):
+        raise TypeError("documents must contain only strings")
+    normalized = document.replace("\r\n", "\n").replace("\r", "\n")
+    normalized = "".join(
+        character for character in normalized
+        if character in "\n\t" or ord(character) >= 32
+    )
+    return "\n".join(line.strip() for line in normalized.split("\n")).strip()
+
+
 def clean_text_documents(
     documents: Iterable[str],
     min_characters: int = 2,
@@ -21,15 +33,7 @@ def clean_text_documents(
     cleaned: list[str] = []
     seen: set[str] = set()
     for document in documents:
-        if not isinstance(document, str):
-            raise TypeError("documents must contain only strings")
-        normalized = document.replace("\r\n", "\n").replace("\r", "\n")
-        normalized = "".join(
-            character for character in normalized
-            if character in "\n\t" or ord(character) >= 32
-        )
-        normalized = "\n".join(line.strip() for line in normalized.split("\n"))
-        normalized = normalized.strip()
+        normalized = normalize_text_document(document)
         if len(normalized) < min_characters:
             continue
         key = normalized.casefold()
