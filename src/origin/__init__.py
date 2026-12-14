@@ -79,3 +79,7 @@ __all__ += ["NaturalDeductionProofChecker", "verify_natural_deduction_certificat
 __all__ += ["ResolutionProver", "verify_resolution_certificate"]
 
 __all__ += ["NaturalDeductionProofBuilder", "verify_natural_deduction_search_certificate"]
+
+from .first_order_horn import FirstOrderHornProver, verify_first_order_horn_certificate
+
+__all__ += ["FirstOrderHornProver", "verify_first_order_horn_certificate"]
