@@ -528,6 +528,73 @@ class PreparedDialogueTests(unittest.TestCase):
                     resume_from=checkpoint,
                     **{**common, "seed": 24},
                 )
+            with self.assertRaisesRegex(ValueError, "batch_size does not match"):
+                train_prepared_dialogues(
+                    split_dir, root / "wrong-batch.json",
+                    resume_from=checkpoint,
+                    **{**common, "batch_size": 8},
+                )
+            with self.assertRaisesRegex(ValueError, "learning_rate does not match"):
+                train_prepared_dialogues(
+                    split_dir, root / "wrong-rate.json",
+                    resume_from=checkpoint,
+                    **{**common, "learning_rate": 0.002},
+                )
+
+    def test_resumed_dialogue_sft_matches_uninterrupted_epoch_sequence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(
+                    json.dumps(item, ensure_ascii=False) + "\n"
+                    for item in sample_dialogues(12)
+                ),
+                encoding="utf-8",
+            )
+            split_dir = root / "splits"
+            prepare_dialogue_splits(source, split_dir, seed=37)
+            common = dict(
+                report_path=root / "run.json",
+                seed=37,
+                vocab_size=270,
+                context_size=12,
+                model_dimension=4,
+                num_heads=2,
+                num_layers=1,
+                batch_size=4,
+                learning_rate=0.001,
+                quality_gate=False,
+                audit_log_path=None,
+            )
+
+            resumed_checkpoint = root / "resumed.json"
+            train_prepared_dialogues(
+                split_dir, resumed_checkpoint, epochs=1, **common
+            )
+            train_prepared_dialogues(
+                split_dir, resumed_checkpoint,
+                resume_from=resumed_checkpoint, epochs=1, **common
+            )
+
+            uninterrupted_checkpoint = root / "uninterrupted.json"
+            train_prepared_dialogues(
+                split_dir, uninterrupted_checkpoint, epochs=2, **common
+            )
+
+            resumed, _ = TransformerLanguageModel.load_checkpoint(resumed_checkpoint)
+            uninterrupted, _ = TransformerLanguageModel.load_checkpoint(
+                uninterrupted_checkpoint
+            )
+            self.assertEqual(
+                resumed._trainable_parameter_groups(),
+                uninterrupted._trainable_parameter_groups(),
+            )
+            self.assertEqual(resumed._adam_state, uninterrupted._adam_state)
+            self.assertEqual(resumed._rng.getstate(), uninterrupted._rng.getstate())
+            self.assertEqual(resumed.training_metadata["epochs_completed"], 2)
+            self.assertEqual(uninterrupted.training_metadata["epochs_completed"], 2)
+
 
     def test_sft_resume_rejects_split_fingerprint_mismatch(self):
         import hashlib
