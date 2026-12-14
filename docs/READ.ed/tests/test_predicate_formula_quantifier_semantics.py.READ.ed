@@ -603,3 +603,15 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - The earlier #426 run failed only because the expected counter counted interpretations (7) while the variable counted formula evaluations (14). The assertion was corrected; no verifier implementation defect was indicated.
 - Taskbench fixed-reference consistency remains 19 scored / 19 passed / 0 failed / 2 skipped; this is not model accuracy or intelligence.
 - Human review remains required; automatic quality approval and production deployment remain disabled. These finite checks do not prove unrestricted first-order logic soundness or completeness.
+
+
+## Nested quantifier-negation duality for binary relations — CI #428
+- Added two semantic tests for nested quantifier-negation relationships over binary relation R.
+- Exhausted all 16 binary-relation interpretations on a two-element domain for: (forall x forall y R(x,y)) iff not exists x exists y not R(x,y); and (exists x forall y R(x,y)) iff not forall x exists y not R(x,y).
+- Added an asymmetric-relation control to check the truth values of the second duality's two sides independently.
+- No proof-checker implementation code changed; these tests exercise the finite semantic evaluator.
+- Workflow #428: https://github.com/Rihiii/Origin-Project/actions/runs/49227322172
+- Code/test head: `3d89ff1cd37b5ea8585b67a6e3b74b528b56c860`.
+- Result: success; **342 tests passed**; failures 0, errors 0.
+- This checks the stated binary signature over one two-element domain only; it does not establish unrestricted first-order logic soundness/completeness.
+- Human review remains required; automatic quality approval and production deployment remain disabled.
