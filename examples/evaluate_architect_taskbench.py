@@ -429,6 +429,70 @@ def _predicate_rename_bound_variable(formula, old_name, new_name):
     raise ValueError("unsupported formula during alpha-renaming")
 
 
+def _predicate_equality_rewrite_matches(source, target, old_term, new_term, bound_pairs=()):
+    """Check one-step equality substitution at any subset of free occurrences.
+
+    Bound variables are paired by binder depth, so alpha-renaming and shadowing
+    do not turn a bound occurrence into a replaceable free individual.
+    """
+    if not isinstance(source, dict) or len(source) != 1:
+        return False
+    if not isinstance(target, dict) or len(target) != 1:
+        return False
+    source_op, source_value = next(iter(source.items()))
+    target_op, target_value = next(iter(target.items()))
+    if source_op != target_op:
+        return False
+
+    def terms_match(left, right):
+        if not isinstance(left, str) or not isinstance(right, str):
+            return False
+        for source_binder, target_binder in reversed(bound_pairs):
+            if left == source_binder:
+                return right == target_binder
+        return right == left or (left == old_term and right == new_term)
+
+    if source_op == "atom":
+        if (not isinstance(source_value, dict) or set(source_value) != {"predicate", "args"}
+                or not isinstance(target_value, dict) or set(target_value) != {"predicate", "args"}
+                or source_value.get("predicate") != target_value.get("predicate")
+                or not isinstance(source_value.get("args"), list)
+                or not isinstance(target_value.get("args"), list)
+                or len(source_value["args"]) != len(target_value["args"])):
+            return False
+        return all(terms_match(left, right)
+                   for left, right in zip(source_value["args"], target_value["args"]))
+    if source_op in ("equals", "not_equals"):
+        return (isinstance(source_value, list) and isinstance(target_value, list)
+                and len(source_value) == len(target_value) == 2
+                and all(terms_match(left, right)
+                        for left, right in zip(source_value, target_value)))
+    if source_op == "false":
+        return source_value is True and target_value is True
+    if source_op == "not":
+        return _predicate_equality_rewrite_matches(
+            source_value, target_value, old_term, new_term, bound_pairs
+        )
+    if source_op in ("and", "or", "implies", "iff"):
+        return (isinstance(source_value, list) and isinstance(target_value, list)
+                and len(source_value) == len(target_value)
+                and all(_predicate_equality_rewrite_matches(
+                    left, right, old_term, new_term, bound_pairs
+                ) for left, right in zip(source_value, target_value)))
+    if source_op in ("forall", "exists"):
+        if (not isinstance(source_value, dict) or not isinstance(target_value, dict)
+                or not isinstance(source_value.get("var"), str)
+                or not isinstance(target_value.get("var"), str)
+                or set(source_value) != {"var", "formula"}
+                or set(target_value) != {"var", "formula"}):
+            return False
+        return _predicate_equality_rewrite_matches(
+            source_value["formula"], target_value["formula"], old_term, new_term,
+            bound_pairs + ((source_value["var"], target_value["var"]),),
+        )
+    return False
+
+
 def _predicate_replace_term(formula, old_term, new_term, bound=None):
     """Capture-avoiding replacement; alpha-renames conflicting binders."""
     if bound is None:
@@ -1114,11 +1178,9 @@ def _verify_predicate_proof(expected, observed):
                         and all(isinstance(term, str) and term in current_domain for term in equality["equals"])):
                     left, right = equality["equals"]
                     try:
-                        forward = _predicate_replace_term(source_formula, left, right)
-                        backward = _predicate_replace_term(source_formula, right, left)
                         valid = (
-                            _predicate_formula_key(formula) == _predicate_formula_key(forward)
-                            or _predicate_formula_key(formula) == _predicate_formula_key(backward)
+                            _predicate_equality_rewrite_matches(source_formula, formula, left, right)
+                            or _predicate_equality_rewrite_matches(source_formula, formula, right, left)
                         )
                     except (ValueError, TypeError):
                         valid = False
