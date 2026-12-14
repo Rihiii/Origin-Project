@@ -5150,3 +5150,26 @@ class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("exists_assumption", reason)
+
+    def test_closed_eight_level_witnesses_cannot_be_reused_by_equality_rule(self):
+        for target_index in range(8):
+            with self.subTest(closed_scope=target_index):
+                expected, proof = self._fixture(8)
+                equality = {"equals": ["a", "b"]}
+                expected["premises"].append(equality)
+                proof["steps"].insert(8, {
+                    "id": "equality-premise", "formula": equality,
+                    "rule": "premise", "premise_index": 8, "from": [],
+                })
+                witness_step = f"open-{target_index}"
+                witness_formula = proof["steps"][9 + target_index]["formula"]
+                proof["steps"].append({
+                    "id": "reuse-closed-witness",
+                    "formula": witness_formula,
+                    "rule": "equality_elim",
+                    "from": ["equality-premise", witness_step],
+                })
+                passed, reason = _verify_predicate_proof(expected, proof)
+                self.assertFalse(passed)
+                self.assertIn("outside the active assumption scopes", reason)
+
