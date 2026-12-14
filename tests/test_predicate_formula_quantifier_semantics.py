@@ -6839,3 +6839,54 @@ class EqualityEliminationQuantifierCaptureIntegrationTests(unittest.TestCase):
         expected, proof = self._proof(source, target)
         passed, _ = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed, "equality elimination captured a free term under exists")
+
+
+class AlphaRenameInputValidationTests(unittest.TestCase):
+    """Internal binder renaming must reject malformed formula nodes fail-closed."""
+
+    def test_alpha_rename_rejects_atom_extra_fields_and_non_string_terms(self):
+        from examples.evaluate_architect_taskbench import _predicate_rename_bound_variable
+
+        malformed = [
+            {"atom": {"predicate": "R", "args": ["x"], "extra": True}},
+            {"atom": {"predicate": "R", "args": ["x", 3]}},
+            {"atom": {"predicate": "not-valid!", "args": ["x"]}},
+        ]
+        for formula in malformed:
+            with self.subTest(formula=formula):
+                with self.assertRaises(ValueError):
+                    _predicate_rename_bound_variable(formula, "x", "z")
+
+    def test_alpha_rename_rejects_empty_and_or(self):
+        from examples.evaluate_architect_taskbench import _predicate_rename_bound_variable
+
+        for operator in ("and", "or"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_rename_bound_variable({operator: []}, "x", "z")
+
+    def test_alpha_rename_rejects_non_binary_implies_and_iff(self):
+        from examples.evaluate_architect_taskbench import _predicate_rename_bound_variable
+
+        atom = {"atom": {"predicate": "R", "args": ["x"]}}
+        for operator in ("implies", "iff"):
+            with self.subTest(operator=operator):
+                with self.assertRaises(ValueError):
+                    _predicate_rename_bound_variable({operator: [atom]}, "x", "z")
+
+    def test_alpha_rename_rejects_false_node_with_wrong_payload(self):
+        from examples.evaluate_architect_taskbench import _predicate_rename_bound_variable
+
+        with self.assertRaises(ValueError):
+            _predicate_rename_bound_variable({"false": False}, "x", "z")
+
+    def test_alpha_rename_rejects_quantifier_extra_fields(self):
+        from examples.evaluate_architect_taskbench import _predicate_rename_bound_variable
+
+        formula = {"forall": {
+            "var": "x",
+            "formula": {"atom": {"predicate": "R", "args": ["x"]}},
+            "extra": "unexpected",
+        }}
+        with self.assertRaises(ValueError):
+            _predicate_rename_bound_variable(formula, "x", "z")
