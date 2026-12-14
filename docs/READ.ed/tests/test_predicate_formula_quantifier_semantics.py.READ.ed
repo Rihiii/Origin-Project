@@ -829,3 +829,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Unit tests: 402 passed. Taskbench: 19 scored, 19 passed, 0 failed, 2 skipped. This remains fixed-reference consistency only.
 - Added a deeper post-discharge audit: after closing eight nested existential scopes, attempt equality-rule reuse of each of the eight former witness assumptions. Each target is tested independently and must be rejected as outside active assumption scopes.
 - Test commit: `e07dbb15918be6a9d13ed5f33a56218037d23049`; CI pending.
+
+
+## 2026-12-14 — 閉鎖スコープ参照監査のfixture修正
+- Workflow #459 ran 403 tests and exposed eight subtest assertion failures in the new eight-scope post-discharge visibility audit.
+- Diagnosis: the test reused the original exists_assumption line, whose witness term is intentionally outside the finite domain. The verifier correctly rejected the candidate formula at finite-domain validation before checking whether the source line was visible outside its closed scope.
+- Refined each subtest to insert a domain-valid equality_intro derivation inside the target scope, then attempt a later equality-elimination reference to that closed-scope line. This isolates the intended reference-visibility invariant from the earlier finite-domain guard.
+- Verifier implementation unchanged; this is a test-fixture correction. Commit: 188d03680ce30fac5914a7a113ad719b56638eaf. CI pending.
