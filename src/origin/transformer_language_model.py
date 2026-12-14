@@ -7,9 +7,13 @@ from __future__ import annotations
 
 import codecs
 import copy
+import hashlib
+import hmac
 import json
 import math
+import os
 import random
+import tempfile
 from pathlib import Path
 from collections.abc import Callable, Iterable, Sequence
 
@@ -75,6 +79,7 @@ class TransformerLanguageModel:
         self._optimizer_name: str | None = None
         self._adam_state: dict | None = None
         self.training_history: list[dict] = []
+        self.training_metadata: dict = {}
 
     def resize_vocabulary(self, new_size: int) -> None:
         """Append randomly initialized token rows; existing token IDs stay unchanged.
@@ -626,14 +631,26 @@ class TransformerLanguageModel:
             "ffn_beta": block.ffn_beta,
         }
 
+    @staticmethod
+    def _checkpoint_digest(payload: dict) -> str:
+        """Return a deterministic checksum for a checkpoint payload without integrity."""
+        canonical = json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
     def save_checkpoint(self, path: str | Path, tokenizer: TokenizerProtocol) -> None:
-        """モデル全Blockのパラメータと語彙をJSONへ保存します。"""
+        """モデル全Blockを整合性付きJSONへ原子的に保存します。"""
         if tokenizer.vocabulary_size != self.vocabulary_size:
             raise ValueError("tokenizer vocabulary size does not match the model")
         first_block = self.blocks[0]
         payload = {
             "format": "origin-transformer-checkpoint",
-            "version": 5,
+            "version": 7,
             "tokenizer": tokenizer.to_dict(),
             "config": {
                 "vocabulary_size": self.vocabulary_size,
@@ -656,22 +673,76 @@ class TransformerLanguageModel:
                 "optimizer_name": self._optimizer_name,
                 "adam_state": self._nested_lists(self._adam_state),
             },
+            "training_history": copy.deepcopy(self.training_history),
+            "training_metadata": copy.deepcopy(self.training_metadata),
         }
+        payload["integrity"] = {
+            "algorithm": "sha256",
+            "digest": self._checkpoint_digest(payload),
+        }
+
         destination = Path(path)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        serialized = json.dumps(
+            payload, ensure_ascii=False, indent=2, allow_nan=False
         )
+        temporary_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=destination.parent,
+                prefix=f".{destination.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temporary_path = Path(handle.name)
+                handle.write(serialized)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_path, destination)
+            temporary_path = None
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
 
     @classmethod
     def load_checkpoint(cls, path: str | Path) -> tuple["TransformerLanguageModel", TokenizerProtocol]:
-        """version 1の単一Blockとversion 2の複数Block checkpointを復元します。"""
+        """旧形式も読み込み、v6以降ではチェックサムを検証して復元します。"""
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("checkpoint payload must be a JSON object")
         version = payload.get("version")
-        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3, 4, 5):
+        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3, 4, 5, 6, 7):
             raise ValueError("unsupported or invalid ORIGIN checkpoint format")
-        config = payload["config"]
-        vocabulary = payload["vocabulary"]
+        if version >= 6:
+            integrity = payload.get("integrity")
+            if (
+                not isinstance(integrity, dict)
+                or integrity.get("algorithm") != "sha256"
+                or not isinstance(integrity.get("digest"), str)
+            ):
+                raise ValueError("checkpoint integrity metadata is missing or unsupported")
+            unsigned_payload = dict(payload)
+            unsigned_payload.pop("integrity", None)
+            try:
+                actual_digest = cls._checkpoint_digest(unsigned_payload)
+            except (TypeError, ValueError) as error:
+                raise ValueError("checkpoint payload contains invalid values") from error
+            if not hmac.compare_digest(actual_digest, integrity["digest"]):
+                raise ValueError("checkpoint integrity verification failed")
+            history = payload.get("training_history")
+            if not isinstance(history, list) or any(
+                not isinstance(entry, dict) for entry in history
+            ):
+                raise ValueError("checkpoint training history is invalid")
+            if version >= 7 and not isinstance(payload.get("training_metadata"), dict):
+                raise ValueError("checkpoint training metadata is invalid")
+        config = payload.get("config")
+        if not isinstance(config, dict):
+            raise ValueError("checkpoint configuration is invalid")
+        vocabulary = payload.get("vocabulary")
         if not isinstance(vocabulary, list) or len(vocabulary) != config["vocabulary_size"]:
             raise ValueError("checkpoint vocabulary does not match its configuration")
         if not vocabulary or vocabulary[0] != "<UNK>":
@@ -711,18 +782,30 @@ class TransformerLanguageModel:
         )
         params = payload["parameters"]
 
+        def checked_number(value, name):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+            ):
+                raise ValueError(f"invalid checkpoint numeric value: {name}")
+            return float(value)
+
         def matrix(name, rows, columns, source=params):
             value = source[name]
             if (not isinstance(value, list) or len(value) != rows
                     or any(not isinstance(row, list) or len(row) != columns for row in value)):
                 raise ValueError(f"invalid checkpoint parameter shape: {name}")
-            return [[float(item) for item in row] for row in value]
+            return [
+                [checked_number(item, name) for item in row]
+                for row in value
+            ]
 
         def vector(name, size, source=params):
             value = source[name]
             if not isinstance(value, list) or len(value) != size:
                 raise ValueError(f"invalid checkpoint parameter shape: {name}")
-            return [float(item) for item in value]
+            return [checked_number(item, name) for item in value]
 
         dimension = model.model_dimension
         model.embeddings = matrix("embeddings", model.vocabulary_size, dimension)
@@ -779,6 +862,8 @@ class TransformerLanguageModel:
 
         if version >= 3 and "training_state" in payload:
             training_state = payload["training_state"]
+            if not isinstance(training_state, dict):
+                raise ValueError("checkpoint training state is invalid")
             optimizer_name = training_state.get("optimizer_name")
             if optimizer_name not in (None, "sgd", "adam"):
                 raise ValueError("invalid checkpoint optimizer name")
@@ -787,7 +872,11 @@ class TransformerLanguageModel:
             if adam_state is not None:
                 if optimizer_name != "adam" or not isinstance(adam_state, dict):
                     raise ValueError("invalid checkpoint Adam state")
-                if not isinstance(adam_state.get("step"), int) or adam_state["step"] < 0:
+                if (
+                    not isinstance(adam_state.get("step"), int)
+                    or isinstance(adam_state.get("step"), bool)
+                    or adam_state["step"] < 0
+                ):
                     raise ValueError("invalid checkpoint Adam step")
                 parameter_groups = model._trainable_parameter_groups()
 
@@ -796,7 +885,11 @@ class TransformerLanguageModel:
                         if not isinstance(value, list) or len(value) != len(template):
                             raise ValueError("invalid checkpoint optimizer state shape")
                         return [checked_tree(a, b) for a, b in zip(template, value)]
-                    if not isinstance(value, (int, float)):
+                    if (
+                        isinstance(value, bool)
+                        or not isinstance(value, (int, float))
+                        or not math.isfinite(value)
+                    ):
                         raise ValueError("invalid checkpoint optimizer state value")
                     return float(value)
 
@@ -804,6 +897,11 @@ class TransformerLanguageModel:
                     raise ValueError("invalid checkpoint Adam first moments")
                 if len(adam_state.get("second_moments", [])) != len(parameter_groups):
                     raise ValueError("invalid checkpoint Adam second moments")
+                beta1 = checked_number(adam_state.get("beta1", 0.9), "Adam beta1")
+                beta2 = checked_number(adam_state.get("beta2", 0.999), "Adam beta2")
+                adam_epsilon = checked_number(adam_state.get("epsilon", 1e-8), "Adam epsilon")
+                if not 0.0 <= beta1 < 1.0 or not 0.0 <= beta2 < 1.0 or adam_epsilon <= 0.0:
+                    raise ValueError("invalid checkpoint Adam hyperparameters")
                 model._adam_state = {
                     "step": adam_state["step"],
                     "first_moments": [
@@ -814,13 +912,17 @@ class TransformerLanguageModel:
                         checked_tree(group, state)
                         for group, state in zip(parameter_groups, adam_state["second_moments"])
                     ],
-                    "beta1": float(adam_state.get("beta1", 0.9)),
-                    "beta2": float(adam_state.get("beta2", 0.999)),
-                    "epsilon": float(adam_state.get("epsilon", 1e-8)),
+                    "beta1": beta1,
+                    "beta2": beta2,
+                    "epsilon": adam_epsilon,
                 }
 
         if "rng_state" in payload:
             model._rng.setstate(cls._nested_tuples(payload["rng_state"]))
+        if version >= 6:
+            model.training_history = copy.deepcopy(payload["training_history"])
+        if version >= 7:
+            model.training_metadata = copy.deepcopy(payload["training_metadata"])
         return model, tokenizer
 
     def generate(
@@ -961,7 +1063,19 @@ def matrix_from_payload(value, index, rows, columns, name):
             or not isinstance(value[index], list) or len(value[index]) != rows
             or any(not isinstance(row, list) or len(row) != columns for row in value[index])):
         raise ValueError(f"invalid checkpoint parameter shape: {name}")
-    return [[float(item) for item in row] for row in value[index]]
+    result = []
+    for row in value[index]:
+        converted = []
+        for item in row:
+            if (
+                isinstance(item, bool)
+                or not isinstance(item, (int, float))
+                or not math.isfinite(item)
+            ):
+                raise ValueError(f"invalid checkpoint numeric value: {name}")
+            converted.append(float(item))
+        result.append(converted)
+    return result
 
 
 def encode_contexts(

@@ -56,6 +56,20 @@ def train_prepared_dialogues(
         raise ValueError("learning_rate must be a finite positive number")
 
     splits, audit = load_prepared_dialogue_splits(split_dir)
+    split_hashes = {
+        name: _streaming_sha256(Path(split_dir) / f"{name}.jsonl")
+        for name in ("train", "validation", "test")
+    }
+    verified_artifacts = audit.get("artifact_verification", {}).get("artifacts", {})
+    if verified_artifacts:
+        manifest_hashes = {
+            name: verified_artifacts[name]["sha256"]
+            for name in ("train", "validation", "test")
+        }
+        if manifest_hashes != split_hashes:
+            raise RuntimeError(
+                "dialogue split files changed while loading; reload the prepared dataset"
+            )
     training_texts = _build_training_texts(splits["train"])
     tokenizer = ByteBPETokenizer(
         training_texts + list(ROLE_PREFIX.values()),
@@ -65,8 +79,17 @@ def train_prepared_dialogues(
     # Register EOS before model construction so the initial embedding/output tables
     # already have the final vocabulary shape (no first-step optimizer reset).
     tokenizer.add_special_tokens([EOS_TOKEN])
+    resume_data_fingerprint_verified = False
     if resume_from is not None:
         model, saved_tokenizer = TransformerLanguageModel.load_checkpoint(resume_from)
+        saved_split_hashes = model.training_metadata.get("split_sha256")
+        if saved_split_hashes is not None:
+            if saved_split_hashes != split_hashes:
+                raise ValueError(
+                    "resume checkpoint data fingerprints do not match the current "
+                    "Train / Validation / Test splits"
+                )
+            resume_data_fingerprint_verified = True
         if saved_tokenizer.to_dict() != tokenizer.to_dict():
             raise ValueError(
                 "resume checkpoint tokenizer does not match the current training split; "
@@ -88,6 +111,24 @@ def train_prepared_dialogues(
             seed=seed,
         )
 
+    model.training_metadata = {
+        **model.training_metadata,
+        "data_source": "prepared_dialogue_jsonl",
+        "split_sha256": dict(split_hashes),
+        "tokenizer_fit_split": "train",
+        "seed": seed,
+        "training_config": {
+            "vocab_size": vocab_size,
+            "context_size": context_size,
+            "model_dimension": model_dimension,
+            "num_heads": num_heads,
+            "num_layers": num_layers,
+            "epochs": epochs,
+            "batch_size": batch_size,
+            "learning_rate": learning_rate,
+            "quality_gate": quality_gate,
+        },
+    }
     checkpoint = Path(checkpoint_path)
     checkpoint.parent.mkdir(parents=True, exist_ok=True)
     # Preserve the starting checkpoint on rejection. For a fresh run, write a baseline
@@ -109,10 +150,12 @@ def train_prepared_dialogues(
         tokenizer, splits["train"], context_size
     )
     accepted = bool(training["accepted"])
-    split_hashes = {
+    final_split_hashes = {
         name: _streaming_sha256(Path(split_dir) / f"{name}.jsonl")
         for name in ("train", "validation", "test")
     }
+    if final_split_hashes != split_hashes:
+        raise RuntimeError("dialogue split files changed during training; candidate provenance is invalid")
     report = {
         "format": "origin-dialogue-sft-report",
         "version": 1,
@@ -122,6 +165,7 @@ def train_prepared_dialogues(
         "split_counts": {name: len(records) for name, records in splits.items()},
         "split_sha256": split_hashes,
         "tokenizer_fit_split": "train",
+        "resume_data_fingerprint_verified": resume_data_fingerprint_verified,
         "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
         "assistant_targets_only": True,
         "model_config": {
