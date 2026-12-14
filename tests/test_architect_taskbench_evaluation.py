@@ -8684,7 +8684,7 @@ class PredicateNaryConjunctionTests(unittest.TestCase):
         conjunction = {"and": [p, q, r]}
         expected = {
             "premises": [p, q, r],
-            "conclusion": conjunction,
+            "conclusion": r if include_all_sources else conjunction,
             "domain": ["a"],
             "predicates": {"P": ["a"], "Q": ["a"], "R": ["a"]},
         }
