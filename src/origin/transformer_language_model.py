@@ -50,15 +50,29 @@ class TransformerLanguageModel:
         seed: int = 42,
         num_layers: int = 1,
     ) -> None:
+        dimensions = {
+            "vocabulary_size": vocabulary_size,
+            "context_size": context_size,
+            "model_dimension": model_dimension,
+            "num_heads": num_heads,
+            "num_layers": num_layers,
+        }
+        for name, value in dimensions.items():
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise ValueError(f"{name} must be an integer")
         if vocabulary_size < 2:
             raise ValueError("vocabulary_size must be at least 2")
-        if context_size <= 0 or model_dimension <= 0:
-            raise ValueError("context_size and model_dimension must be positive")
+        if context_size <= 0 or model_dimension <= 0 or num_heads <= 0 or num_layers <= 0:
+            raise ValueError("model dimensions, num_heads and num_layers must be positive")
         if model_dimension % num_heads:
             raise ValueError("model_dimension must be divisible by num_heads")
+        if feed_forward_dimension is not None and (
+            not isinstance(feed_forward_dimension, int)
+            or isinstance(feed_forward_dimension, bool)
+            or feed_forward_dimension <= 0
+        ):
+            raise ValueError("feed_forward_dimension must be a positive integer or None")
         _require_finite_positive(learning_rate, "learning_rate")
-        if num_layers <= 0:
-            raise ValueError("num_layers must be positive")
 
         self.vocabulary_size = vocabulary_size
         self.context_size = context_size
@@ -284,8 +298,8 @@ class TransformerLanguageModel:
         warmup_steps: int = 0,
     ) -> list[float]:
         """Gradient Bufferを使ったSGDまたはAdamによるミニバッチ学習。"""
-        if epochs <= 0:
-            raise ValueError("epochs must be positive")
+        if not isinstance(epochs, int) or isinstance(epochs, bool) or epochs <= 0:
+            raise ValueError("epochs must be a positive integer")
         rate = self.learning_rate if learning_rate is None else learning_rate
         _require_finite_positive(rate, "learning_rate")
         if max_gradient_norm is not None:
