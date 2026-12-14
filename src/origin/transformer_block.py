@@ -43,12 +43,19 @@ def layer_normalize(
 ) -> list[list[float]]:
     """各トークンの特徴次元方向にLayer Normalizationを適用します。"""
     _, dimension = _validate_matrix("inputs", inputs)
-    if epsilon <= 0:
-        raise ValueError("epsilon must be positive")
+    if (
+        not isinstance(epsilon, (int, float))
+        or isinstance(epsilon, bool)
+        or not math.isfinite(float(epsilon))
+        or epsilon <= 0
+    ):
+        raise ValueError("epsilon must be finite and positive")
     scale = list(gamma) if gamma is not None else [1.0] * dimension
     shift = list(beta) if beta is not None else [0.0] * dimension
     if len(scale) != dimension or len(shift) != dimension:
         raise ValueError("gamma and beta must match the feature dimension")
+    if any(not math.isfinite(float(value)) for value in scale + shift):
+        raise ValueError("gamma and beta values must be finite")
 
     result: list[list[float]] = []
     for row in inputs:
@@ -77,13 +84,24 @@ class TransformerBlock:
         seed: int = 42,
         epsilon: float = 1e-5,
     ) -> None:
-        if model_dimension <= 0:
-            raise ValueError("model_dimension must be positive")
+        if not isinstance(model_dimension, int) or isinstance(model_dimension, bool) or model_dimension <= 0:
+            raise ValueError("model_dimension must be a positive integer")
+        if not isinstance(num_heads, int) or isinstance(num_heads, bool) or num_heads <= 0:
+            raise ValueError("num_heads must be a positive integer")
         hidden_dimension = model_dimension * 4 if feed_forward_dimension is None else feed_forward_dimension
-        if hidden_dimension <= 0:
-            raise ValueError("feed_forward_dimension must be positive")
-        if epsilon <= 0:
-            raise ValueError("epsilon must be positive")
+        if (
+            not isinstance(hidden_dimension, int)
+            or isinstance(hidden_dimension, bool)
+            or hidden_dimension <= 0
+        ):
+            raise ValueError("feed_forward_dimension must be a positive integer")
+        if (
+            not isinstance(epsilon, (int, float))
+            or isinstance(epsilon, bool)
+            or not math.isfinite(float(epsilon))
+            or epsilon <= 0
+        ):
+            raise ValueError("epsilon must be finite and positive")
 
         self.model_dimension = model_dimension
         self.feed_forward_dimension = hidden_dimension
@@ -133,8 +151,15 @@ class TransformerBlock:
         戻り値は各入力位置に対する勾配。次文字予測の最終位置損失に対応します。
         """
         self._validate(inputs)
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
+        if (
+            not isinstance(learning_rate, (int, float))
+            or isinstance(learning_rate, bool)
+            or not math.isfinite(float(learning_rate))
+            or learning_rate <= 0
+        ):
+            raise ValueError("learning_rate must be finite and positive")
+        if any(not math.isfinite(float(value)) for value in output_gradient):
+            raise ValueError("output_gradient values must be finite")
         length = len(inputs)
         dimension = self.model_dimension
         if len(output_gradient) != dimension:
@@ -305,10 +330,22 @@ class TransformerBlock:
         hidden = self.feed_forward_dimension
         if len(output_gradients) != length:
             raise ValueError("output_gradients must match the input sequence length")
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
-        if max_gradient_norm is not None and max_gradient_norm <= 0:
-            raise ValueError("max_gradient_norm must be positive or None")
+        if (
+            not isinstance(learning_rate, (int, float))
+            or isinstance(learning_rate, bool)
+            or not math.isfinite(float(learning_rate))
+            or learning_rate <= 0
+        ):
+            raise ValueError("learning_rate must be finite and positive")
+        if max_gradient_norm is not None and (
+            not isinstance(max_gradient_norm, (int, float))
+            or isinstance(max_gradient_norm, bool)
+            or not math.isfinite(float(max_gradient_norm))
+            or max_gradient_norm <= 0
+        ):
+            raise ValueError("max_gradient_norm must be finite and positive or None")
+        if not isinstance(apply_updates, bool):
+            raise TypeError("apply_updates must be a boolean")
         if not causal:
             raise ValueError("train_sequence currently requires causal=True")
 
