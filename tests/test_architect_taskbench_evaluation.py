@@ -1271,6 +1271,53 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
 
+    def test_predicate_four_way_or_elimination_accepts_permuted_branch_order(self):
+        atoms = [
+            {"atom": {"predicate": "Choice", "args": [name]}}
+            for name in ("a", "b", "c", "d")
+        ]
+        result = {"atom": {"predicate": "Accepted", "args": ["z"]}}
+        disjunction = {"or": atoms}
+        implications = [{"implies": [atom, result]} for atom in atoms]
+        expected = {
+            "domain": ["a", "b", "c", "d", "z"],
+            "predicates": {"Choice": ["a", "b", "c", "d"], "Accepted": ["z"]},
+            "premises": [disjunction, *implications],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "four-cases", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]
+        for index, implication in enumerate(implications):
+            steps.append({
+                "id": f"four-premise-{index}", "formula": implication,
+                "rule": "premise", "premise_index": index + 1, "from": [],
+            })
+        branch_ids = []
+        for index, atom in enumerate(atoms):
+            scope = f"four-branch-{index}"
+            assumption_id = f"four-assume-{index}"
+            result_id = f"four-derive-{index}"
+            close_id = f"four-close-{index}"
+            steps.extend([
+                {"id": assumption_id, "formula": atom, "rule": "assumption",
+                 "scope": scope, "from": []},
+                {"id": result_id, "formula": result, "rule": "modus_ponens",
+                 "from": [f"four-premise-{index}", assumption_id]},
+                {"id": close_id, "formula": implications[index],
+                 "rule": "implication_intro", "discharge": scope,
+                 "from": [assumption_id, result_id]},
+            ])
+            branch_ids.append(close_id)
+        permutation = [branch_ids[2], branch_ids[0], branch_ids[3], branch_ids[1]]
+        steps.append({
+            "id": "merge-four-cases", "formula": result, "rule": "or_elim",
+            "from": ["four-cases", *permutation],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
     def test_predicate_nary_or_elimination_rejects_incomplete_or_invalid_branches(self):
         atoms = [
             {"atom": {"predicate": "Member", "args": [name]}}
