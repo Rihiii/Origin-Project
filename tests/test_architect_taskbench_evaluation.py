@@ -1369,6 +1369,56 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
 
+    def test_predicate_nary_or_elimination_accepts_nested_scopes_and_permuted_branches(self):
+        atoms = [
+            {"atom": {"predicate": "Option", "args": [name]}}
+            for name in ("a", "b", "c")
+        ]
+        target = {"atom": {"predicate": "Valid", "args": ["z"]}}
+        not_target = {"not": target}
+        disjunction = {"or": atoms}
+        expected = {
+            "domain": ["a", "b", "c", "z"],
+            "predicates": {"Option": ["a", "b", "c"], "Valid": ["z"]},
+            "premises": [disjunction, not_target],
+            "conclusion": not_target,
+        }
+        steps = [
+            {"id": "nested-three-cases", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "nested-three-not-valid", "formula": not_target, "rule": "premise",
+             "premise_index": 1, "from": []},
+        ]
+        branch_ids = []
+        for index, atom in enumerate(atoms):
+            outer_scope = f"three-outer-{index}"
+            inner_scope = f"three-inner-{index}"
+            outer_assumption = f"three-assume-option-{index}"
+            inner_assumption = f"three-assume-valid-{index}"
+            contradiction = f"three-contradiction-{index}"
+            inner_close = f"three-close-inner-{index}"
+            outer_close = f"three-close-outer-{index}"
+            steps.extend([
+                {"id": outer_assumption, "formula": atom, "rule": "assumption",
+                 "scope": outer_scope, "from": []},
+                {"id": inner_assumption, "formula": target, "rule": "assumption",
+                 "scope": inner_scope, "from": []},
+                {"id": contradiction, "formula": {"false": True}, "rule": "contradiction",
+                 "from": ["nested-three-not-valid", inner_assumption]},
+                {"id": inner_close, "formula": not_target, "rule": "not_intro",
+                 "discharge": inner_scope, "from": [contradiction]},
+                {"id": outer_close, "formula": {"implies": [atom, not_target]},
+                 "rule": "implication_intro", "discharge": outer_scope,
+                 "from": [outer_assumption, inner_close]},
+            ])
+            branch_ids.append(outer_close)
+        steps.append({
+            "id": "merge-three-nested-cases", "formula": not_target, "rule": "or_elim",
+            "from": ["nested-three-cases", branch_ids[2], branch_ids[0], branch_ids[1]],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
     def test_predicate_nary_or_elimination_rejects_incomplete_or_invalid_branches(self):
         atoms = [
             {"atom": {"predicate": "Member", "args": [name]}}
