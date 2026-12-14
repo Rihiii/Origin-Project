@@ -6510,3 +6510,57 @@ class PredicateSelectiveEqualitySubstitutionTests(unittest.TestCase):
         self.assertTrue(
             _predicate_equality_rewrite_matches(source, target, "a", "b")
         )
+
+
+class EqualityRewriteImplicationExistentialChainTests(unittest.TestCase):
+    """Exercise equality rewriting inside implication before MP and exists-intro."""
+
+    @staticmethod
+    def _fixture(rewrite_consequent=False):
+        equality = {"equals": ["a", "b"]}
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        universal = {"forall": {"var": "x", "formula": {
+            "implies": [atom("R", "a"), atom("P", "x")]
+        }}}
+        instantiated = {"implies": [atom("R", "a"), atom("P", "c")]}
+        rewritten = {"implies": [
+            atom("R", "b"),
+            atom("Q" if rewrite_consequent else "P", "c"),
+        ]}
+        result = {"exists": {"var": "w", "formula": atom("P", "w")}}
+        fact = atom("R", "b")
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {"P": ["c"], "Q": []},
+            "relations": {"R": [["a", "c"], ["b", "c"]]},
+            "relation_arities": {"R": 2},
+            "premises": [equality, universal, fact],
+            "conclusion": result,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "all", "formula": universal, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "fact", "formula": fact, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "instantiate", "formula": instantiated, "rule": "forall_elim",
+             "individual": "c", "from": ["all"]},
+            {"id": "rewrite", "formula": rewritten, "rule": "equality_elim",
+             "from": ["eq", "instantiate"]},
+            {"id": "derive", "formula": atom("P", "c"), "rule": "modus_ponens",
+             "from": ["rewrite", "fact"]},
+            {"id": "exist", "formula": result, "rule": "exists_intro",
+             "individual": "c", "from": ["derive"]},
+        ]}
+        return expected, proof
+
+    def test_equality_rewrite_then_modus_ponens_then_existential_intro(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_chain_rejects_unrelated_change_to_implication_consequent(self):
+        expected, proof = self._fixture(rewrite_consequent=True)
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed, "equality chain accepted an unrelated consequent change")
