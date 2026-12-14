@@ -18,7 +18,9 @@ from src.origin.data_pipeline import (
     TextBatchLoader, clean_text_documents, iter_next_character_samples,
     split_document_corpus,
 )
-from src.origin.prepared_corpus import load_prepared_corpus_splits
+from src.origin.prepared_corpus import (
+    audit_prepared_corpus_splits, iter_cleaned_unique_documents,
+)
 from src.origin.tokenizer import EOS_TOKEN
 from src.origin.transformer_language_model import TransformerLanguageModel
 
@@ -70,6 +72,67 @@ def build_training_data_from_splits(
         "test_documents": len(test_docs),
     }
 
+def build_training_data_from_prepared_files(
+    split_paths: dict[str, str | Path], *, seed: int, vocab_size: int,
+    context_size: int, batch_size: int, audit: dict[str, Any] | None = None,
+):
+    """Build a bounded-memory training path directly from audited JSONL files."""
+    required = ("train", "validation", "test")
+    if any(name not in split_paths for name in required):
+        raise ValueError("train, validation, and test split paths are required")
+    paths = {name: Path(split_paths[name]) for name in required}
+    if any(not path.is_file() for path in paths.values()):
+        raise FileNotFoundError("all prepared train/validation/test files must exist")
+
+    if audit is None:
+        audit = audit_prepared_corpus_splits(paths["train"].parent)
+    if not audit.get("ready_for_training_review"):
+        raise ValueError("prepared corpus audit must pass before tokenizer fitting")
+
+    train_documents = lambda: iter_cleaned_unique_documents(paths["train"])
+    validation_documents = lambda: iter_cleaned_unique_documents(paths["validation"])
+    test_documents = lambda: iter_cleaned_unique_documents(paths["test"])
+
+    tokenizer = ByteBPETokenizer.from_stream(
+        (document + EOS_TOKEN for document in train_documents()),
+        vocab_size=vocab_size,
+        min_frequency=2,
+    )
+    tokenizer.add_special_tokens([EOS_TOKEN])
+
+    loader = TextBatchLoader(
+        lambda: (document + EOS_TOKEN for document in train_documents()),
+        tokenizer,
+        context_size=context_size,
+        batch_size=batch_size,
+        shuffle_buffer_size=batch_size * 8,
+        seed=seed,
+    )
+
+    validation_samples = lambda: iter_next_character_samples(
+        tokenizer,
+        (document + EOS_TOKEN for document in validation_documents()),
+        context_size,
+    )
+    test_samples = lambda: iter_next_character_samples(
+        tokenizer,
+        (document + EOS_TOKEN for document in test_documents()),
+        context_size,
+    )
+    if next(validation_samples(), None) is None or next(test_samples(), None) is None:
+        raise ValueError(
+            "Each validation/test split must contain more tokens than context_size."
+        )
+
+    split_counts = {
+        f"{name}_documents": int(
+            audit["splits"][name].get("unique_documents", audit["splits"][name]["documents"])
+        )
+        for name in required
+    }
+    return tokenizer, loader, validation_samples, test_samples, split_counts
+
+
 def build_training_data(
     documents: list[str], *, seed: int, vocab_size: int,
     context_size: int, batch_size: int,
@@ -108,8 +171,12 @@ def _load_splits(args: argparse.Namespace):
     has_any_prepared = any(path.exists() for path in prepared_files)
     use_prepared = args.data_mode == "prepared" or (args.data_mode == "auto" and has_any_prepared)
     if use_prepared:
-        splits, audit = load_prepared_corpus_splits(split_root)
-        return splits, "prepared_jsonl", audit
+        audit = audit_prepared_corpus_splits(split_root)
+        split_paths = {
+            name: split_root / f"{name}.jsonl"
+            for name in ("train", "validation", "test")
+        }
+        return split_paths, "prepared_jsonl", audit
     documents = load_corpus(args.corpus_dir)
     shuffled = list(documents)
     random.Random(args.seed).shuffle(shuffled)
@@ -130,10 +197,23 @@ def main() -> None:
         raise SystemExit("model-dimension must be divisible by 2 attention heads.")
 
     splits, data_source, audit = _load_splits(args)
-    tokenizer, loader, validation_samples, test_samples, split_counts = build_training_data_from_splits(
-        splits, seed=args.seed, vocab_size=args.vocab_size,
-        context_size=args.context_size, batch_size=args.batch_size,
-    )
+    if data_source == "prepared_jsonl":
+        tokenizer, loader, validation_factory, test_factory, split_counts = (
+            build_training_data_from_prepared_files(
+                splits, seed=args.seed, vocab_size=args.vocab_size,
+                context_size=args.context_size, batch_size=args.batch_size,
+                audit=audit,
+            )
+        )
+    else:
+        tokenizer, loader, validation_samples, test_samples, split_counts = (
+            build_training_data_from_splits(
+                splits, seed=args.seed, vocab_size=args.vocab_size,
+                context_size=args.context_size, batch_size=args.batch_size,
+            )
+        )
+        validation_factory = lambda: iter(validation_samples)
+        test_factory = lambda: iter(test_samples)
     model = TransformerLanguageModel(
         vocabulary_size=tokenizer.vocabulary_size, context_size=args.context_size,
         model_dimension=args.model_dimension, num_heads=2,
@@ -148,13 +228,13 @@ def main() -> None:
     print(f"Data source: {data_source}")
     print(f"Documents: {split_counts}")
     print(f"Vocabulary: {tokenizer.vocabulary_size} tokens")
-    print("Validation before:", model.evaluate(validation_samples))
+    print("Validation before:", model.evaluate(validation_factory()))
 
     for epoch in range(1, args.epochs + 1):
         loader.seed = args.seed + epoch
         train_loss = model.train_streaming(loader, epochs=1, optimizer="adam",
                                            learning_rate=args.learning_rate)[0]
-        validation = model.evaluate(validation_samples)
+        validation = model.evaluate(validation_factory())
         if not math.isfinite(float(validation["loss"])):
             raise RuntimeError(f"non-finite validation loss at epoch {epoch}")
         improved = float(validation["loss"]) < best_validation_loss
@@ -183,7 +263,7 @@ def main() -> None:
     if best_model.vocabulary_size != tokenizer.vocabulary_size:
         raise RuntimeError("checkpoint model/tokenizer vocabulary mismatch")
     # Test is evaluated once, after selecting the best validation checkpoint.
-    test_metrics = best_model.evaluate(test_samples)
+    test_metrics = best_model.evaluate(test_factory())
     report = {
         "format": "origin-training-report", "version": 1,
         "data_source": data_source, "split_counts": split_counts,
