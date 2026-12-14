@@ -305,6 +305,33 @@ class CorpusIngestionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ingestion is incomplete"):
                 audit_prepared_corpus_splits(output)
 
+    def test_prepared_training_audit_rechecks_manifest_after_semantic_audit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "sources"
+            source.mkdir()
+            for index in range(3):
+                (source / f"{index}.txt").write_text(
+                    f"監査中の変更を検出する文書番号{index}です。\n",
+                    encoding="utf-8",
+                )
+            output = root / "prepared"
+            ingest_corpus([source], output, min_characters=1, seed=29)
+
+            def mutate_during_audit(directory):
+                with (output / "train.jsonl").open("a", encoding="utf-8") as handle:
+                    handle.write(
+                        json.dumps({"text": "監査中に追加された別データです。"}) + "\n"
+                    )
+                return {"ready_for_training_review": True, "errors": []}
+
+            with patch(
+                "src.origin.prepared_corpus.audit_corpus_splits",
+                side_effect=mutate_during_audit,
+            ):
+                with self.assertRaisesRegex(ValueError, "changed during audit"):
+                    audit_prepared_corpus_splits(output)
+
     def test_prepared_training_audit_rejects_manifest_path_escape(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
