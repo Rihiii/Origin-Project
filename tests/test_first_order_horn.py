@@ -75,13 +75,14 @@ class FirstOrderHornTests(unittest.TestCase):
     def test_clause_variables_are_standardized_apart(self):
         clauses = [
             clause(atom("Edge", const("a"), const("b"))),
+            clause(atom("Edge", const("b"), const("c"))),
             clause(atom("Reach", var("x"), var("z")),
                    atom("Edge", var("x"), var("y")),
                    atom("Edge", var("y"), var("z"))),
         ]
         result = self.prover.prove(clauses, atom("Reach", const("a"), var("end")))
         self.assertEqual(result["status"], "proved")
-        self.assertEqual(result["answers"], [{"end": const("b")}])
+        self.assertEqual(result["answers"], [{"end": const("c")}])
 
     def test_search_limit_never_becomes_a_proof(self):
         prover = FirstOrderHornProver(max_steps=1)
