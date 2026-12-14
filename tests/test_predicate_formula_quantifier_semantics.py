@@ -5193,7 +5193,9 @@ class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
         proof["steps"][17]["from"] = []
         proof["steps"].insert(18, {
             "id": "rewrite-inside-eight-scopes",
-            "formula": {"equals": ["b", "a"]},
+            # Replacing both occurrences of a in a=a yields b=b. This keeps
+            # the rewritten equality valid in the finite interpretation.
+            "formula": {"equals": ["b", "b"]},
             "rule": "equality_elim",
             "from": ["equality-premise", "reflexivity-inside-scopes"],
         })
@@ -5203,8 +5205,8 @@ class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
         # Existential elimination's result must be identical at each close.
         for step in proof["steps"][19:]:
             if step["rule"] == "exists_elim":
-                step["formula"] = {"equals": ["b", "a"]}
-        expected["conclusion"] = {"equals": ["b", "a"]}
+                step["formula"] = {"equals": ["b", "b"]}
+        expected["conclusion"] = {"equals": ["b", "b"]}
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
