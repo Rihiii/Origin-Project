@@ -1410,6 +1410,30 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
             self.assertEqual(result["failed"], 1 - should_pass)
 
 
+    def test_predicate_exists_elimination_accepts_reversed_reference_order(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        existential = {"exists": {"var": "x", "formula": {
+            "atom": {"predicate": "Human", "args": ["x"]}
+        }}}
+        witness_atom = {"atom": {"predicate": "Human", "args": ["witness"]}}
+        expected = {
+            "domain": ["a", "witness"], "predicates": {"Human": ["a", "witness"]},
+            "premises": [existential], "conclusion": existential,
+        }
+        proof = {"steps": [
+            {"id": "e", "formula": existential, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "wa", "formula": witness_atom, "rule": "exists_assumption",
+             "witness": "witness", "scope": "witness-scope", "from": ["e"]},
+            {"id": "branch", "formula": existential, "rule": "exists_intro",
+             "individual": "witness", "from": ["wa"]},
+            {"id": "out", "formula": existential, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["branch", "e"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, f"reversed existential/branch references: {reason}")
+
+
     def test_predicate_proof_supports_scoped_existential_elimination(self):
         existential = {"exists": {"var": "x", "formula": {
             "atom": {"predicate": "Human", "args": ["x"]}
@@ -8795,6 +8819,13 @@ class PredicateBiconditionalEliminationTests(unittest.TestCase):
         expected, proof = self._fixture(reverse=True)
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
+
+    def test_predicate_iff_elimination_accepts_reversed_reference_order(self):
+        expected, proof = self._fixture()
+        proof = {"steps": [dict(step) for step in proof["steps"]]}
+        proof["steps"][-1]["from"] = ["prem-source", "prem-iff"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, f"reversed iff/source references: {reason}")
 
     def test_predicate_iff_elimination_rejects_unrelated_source(self):
         expected, proof = self._fixture(mismatched_source=True)
