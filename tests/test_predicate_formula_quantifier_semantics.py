@@ -5392,3 +5392,109 @@ class ExistentialQuantifierEqualityStepBoundaryAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("equality_elim", reason)
+
+
+class NestedExistentialQuantifierEqualityUniversalAuditTests(unittest.TestCase):
+    """Compose nested witness scopes with universal introduction and equality."""
+
+    @staticmethod
+    def _fixture():
+        atom = lambda *terms: {"atom": {"predicate": "R", "args": list(terms)}}
+        exists_p = {"exists": {"var": "z", "formula": {
+            "atom": {"predicate": "P", "args": ["z"]}
+        }}}
+        exists_q = {"exists": {"var": "y", "formula": {
+            "atom": {"predicate": "Q", "args": ["y"]}
+        }}}
+        equality = {"equals": ["a", "b"]}
+        universal = {"forall": {"var": "z", "formula": {
+            "forall": {"var": "u", "formula": atom("a", "z", "u")}
+        }}}
+        instantiated_outer = {"forall": {"var": "u", "formula": atom("a", "outer_w", "u")}}
+        instantiated_c = atom("a", "outer_w", "c")
+        generalized = {"forall": {"var": "x", "formula": atom("a", "outer_w", "x")}}
+        rewritten = {"forall": {"var": "x", "formula": atom("b", "outer_w", "x")}}
+        result = {"exists": {"var": "t", "formula": {
+            "forall": {"var": "x", "formula": atom("b", "t", "x")}
+        }}}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {"P": ["a"], "Q": ["b"]},
+            "relations": {"R": [
+                [first, second, third]
+                for first in ["a", "b", "c"]
+                for second in ["a", "b", "c"]
+                for third in ["a", "b", "c"]
+            ]},
+            "relation_arities": {"R": 3},
+            "premises": [exists_p, exists_q, equality, universal],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "exists-q", "formula": exists_q, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "eq-ab", "formula": equality, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "all-r", "formula": universal, "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "open-outer", "formula": {"atom": {"predicate": "P", "args": ["outer_w"]}},
+             "rule": "exists_assumption", "witness": "outer_w", "scope": "outer-scope", "from": ["exists-p"]},
+            {"id": "open-inner", "formula": {"atom": {"predicate": "Q", "args": ["inner_w"]}},
+             "rule": "exists_assumption", "witness": "inner_w", "scope": "inner-scope", "from": ["exists-q"]},
+            {"id": "instantiate-outer", "formula": instantiated_outer,
+             "rule": "forall_elim", "individual": "outer_w", "from": ["all-r"]},
+            {"id": "instantiate-c", "formula": instantiated_c,
+             "rule": "forall_elim", "individual": "c", "from": ["instantiate-outer"]},
+            {"id": "generalize-c", "formula": generalized,
+             "rule": "forall_intro", "individual": "c", "variable": "x", "from": ["instantiate-c"]},
+            {"id": "rewrite-under-forall", "formula": rewritten,
+             "rule": "equality_elim", "from": ["eq-ab", "generalize-c"]},
+            {"id": "pack-outer", "formula": result, "rule": "exists_intro",
+             "individual": "outer_w", "from": ["rewrite-under-forall"]},
+            {"id": "close-inner", "formula": result, "rule": "exists_elim",
+             "discharge": "inner-scope", "from": ["exists-q", "pack-outer"]},
+            {"id": "close-outer", "formula": result, "rule": "exists_elim",
+             "discharge": "outer-scope", "from": ["exists-p", "close-inner"]},
+        ]
+        return expected, steps
+
+    def test_nested_witnesses_close_inside_out_after_generalization_and_equality(self):
+        expected, steps = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_inner_scope_cannot_discharge_outer_scope_first(self):
+        expected, steps = self._fixture()
+        steps[11]["discharge"] = "outer-scope"
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("exists_elim", reason)
+
+    def test_outer_witness_cannot_be_universally_generalized_while_active(self):
+        expected, steps = self._fixture()
+        steps[8]["individual"] = "outer_w"
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("forall_intro", reason)
+
+    def test_inner_witness_cannot_leak_into_existential_result(self):
+        expected, steps = self._fixture()
+        leaked = {"exists": {"var": "t", "formula": {
+            "forall": {"var": "x", "formula": {
+                "atom": {"predicate": "R", "args": ["b", "inner_w", "x"]}
+            }}
+        }}}
+        steps[10]["formula"] = leaked
+        steps[11]["formula"] = leaked
+        steps[12]["formula"] = leaked
+        expected["conclusion"] = leaked
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("exists_elim", reason)
+
+    def test_outer_witness_cannot_escape_after_final_discharge(self):
+        expected, steps = self._fixture()
+        leaked = {"atom": {"predicate": "R", "args": ["b", "outer_w", "a"]}}
+        steps[12]["formula"] = leaked
+        expected["conclusion"] = leaked
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("exists_elim", reason)
