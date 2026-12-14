@@ -4847,3 +4847,47 @@ class PredicateProofResourceBoundaryAuditTests(unittest.TestCase):
         )
         self.assertFalse(passed)
         self.assertIn("1 to 8 individuals", reason)
+
+
+class PredicateQuantifierRelationRulePipelineAuditTests(unittest.TestCase):
+    """Combine quantified premises and declared relation rules in one trace."""
+
+    @staticmethod
+    def _fixture():
+        atom = lambda left, right: {
+            "atom": {"predicate": "R", "args": [left, right]}
+        }
+        universal = {"forall": {"var": "x", "formula": atom("a", "x")}}
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": {"R": [
+                ["a", "a"], ["a", "b"], ["a", "c"],
+                ["b", "a"], ["b", "b"], ["b", "c"],
+                ["c", "a"], ["c", "b"], ["c", "c"],
+            ]},
+            "relation_arities": {"R": 2},
+            "relation_properties": {"R": ["symmetric"]},
+            "premises": [universal],
+            "conclusion": atom("b", "a"),
+        }
+        steps = [
+            {"id": "all-a", "formula": universal, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "a-b", "formula": atom("a", "b"), "rule": "forall_elim",
+             "individual": "b", "from": ["all-a"]},
+            {"id": "b-a", "formula": atom("b", "a"), "rule": "relation_symmetry",
+             "relation": "R", "from": ["a-b"]},
+        ]
+        return spec, steps
+
+    def test_forall_elimination_then_relation_symmetry_is_accepted(self):
+        spec, steps = self._fixture()
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_pipeline_rejects_wrong_relation_orientation_after_quantifier(self):
+        spec, steps = self._fixture()
+        steps[-1]["formula"] = {"atom": {"predicate": "R", "args": ["a", "b"]}}
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("relation_symmetry", reason)
