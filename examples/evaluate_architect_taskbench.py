@@ -1088,21 +1088,25 @@ def _verify_predicate_proof(expected, observed):
                 derived_pairs.discard(None)
                 valid = tuple(sorted(formula["equals"])) in derived_pairs
         elif rule == "equality_elim" and len(refs) == 2:
-            equality, source_formula = sources
-            if (isinstance(equality, dict) and len(equality) == 1
-                    and "equals" in equality and isinstance(equality["equals"], list)
-                    and len(equality["equals"]) == 2
-                    and all(isinstance(term, str) and term in current_domain for term in equality["equals"])):
-                left, right = equality["equals"]
-                try:
-                    forward = _predicate_replace_term(source_formula, left, right)
-                    backward = _predicate_replace_term(source_formula, right, left)
-                    valid = (
-                        _predicate_formula_key(formula) == _predicate_formula_key(forward)
-                        or _predicate_formula_key(formula) == _predicate_formula_key(backward)
-                    )
-                except ValueError:
-                    valid = False
+            # Equality and the formula being rewritten are interchangeable
+            # in citation order; their semantic roles are determined by shape.
+            for equality, source_formula in (sources, sources[::-1]):
+                if (isinstance(equality, dict) and len(equality) == 1
+                        and "equals" in equality and isinstance(equality["equals"], list)
+                        and len(equality["equals"]) == 2
+                        and all(isinstance(term, str) and term in current_domain for term in equality["equals"])):
+                    left, right = equality["equals"]
+                    try:
+                        forward = _predicate_replace_term(source_formula, left, right)
+                        backward = _predicate_replace_term(source_formula, right, left)
+                        valid = (
+                            _predicate_formula_key(formula) == _predicate_formula_key(forward)
+                            or _predicate_formula_key(formula) == _predicate_formula_key(backward)
+                        )
+                    except (ValueError, TypeError):
+                        valid = False
+                    if valid:
+                        break
         elif rule == "or_elim" and len(refs) == 3:
             disjunction = sources[0]
             left_branch, right_branch = known[refs[1]], known[refs[2]]
