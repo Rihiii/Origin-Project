@@ -28,18 +28,28 @@ def _validate_turns(turns: Any) -> list[dict[str, str]]:
         raise ValueError("conversation history must be a list")
     normalized = []
     for index, turn in enumerate(turns):
+        expected_role = "user" if index % 2 == 0 else "assistant"
         if (not isinstance(turn, dict)
-                or turn.get("role") not in {"user", "assistant"}
+                or turn.get("role") != expected_role
                 or not isinstance(turn.get("content"), str)
                 or not turn["content"].strip()
-                or not isinstance(turn.get("created_at"), str)):
-            raise ValueError(f"invalid conversation turn at index {index}")
+                or not isinstance(turn.get("created_at"), str)
+                or not turn["created_at"].strip()):
+            raise ValueError(
+                f"invalid conversation turn at index {index}: "
+                f"expected {expected_role} with non-empty content and timestamp"
+            )
         normalized.append({
             "role": turn["role"],
             "content": turn["content"],
             "created_at": turn["created_at"],
         })
     return normalized
+
+
+def _trim_turns(turns: list[dict[str, str]], max_history_turns: int) -> list[dict[str, str]]:
+    """Keep the newest complete user/assistant exchanges."""
+    return [dict(turn) for turn in turns[-max_history_turns * 2:]]
 
 
 class ConversationSession:
@@ -92,7 +102,11 @@ class ConversationSession:
                 or payload.get("schema_version") != self.SCHEMA_VERSION):
             raise ValueError("unsupported conversation history schema")
         self.turns = _validate_turns(payload.get("turns"))
-        
+        bounded = _trim_turns(self.turns, self.max_history_turns)
+        if len(bounded) != len(self.turns):
+            self.turns = bounded
+            self._save()
+
     def _save(self) -> None:
         if self.history_path is None:
             return
@@ -116,8 +130,13 @@ class ConversationSession:
 
     def clear(self) -> None:
         """Clear this conversation and persist the empty history."""
+        previous_turns = self.turns
         self.turns = []
-        self._save()
+        try:
+            self._save()
+        except Exception:
+            self.turns = previous_turns
+            raise
 
     def add_memory(self, memory_store: MemoryStore, content: str, *,
                    category: str = "conversation", importance: int = 3) -> dict:
@@ -229,9 +248,10 @@ class ConversationSession:
             raise ValueError("stop_sequences must be a tuple of non-empty strings")
         if memory_store is not None and not isinstance(memory_store, MemoryStore):
             raise TypeError("memory_store must be a MemoryStore")
+        import math
         if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
-                or temperature < 0):
-            raise ValueError("temperature must be non-negative")
+                or not math.isfinite(temperature) or temperature < 0):
+            raise ValueError("temperature must be a finite non-negative number")
         if top_k is not None and (
             not isinstance(top_k, int) or isinstance(top_k, bool)
             or top_k <= 0 or top_k > self.model.vocabulary_size
@@ -259,10 +279,6 @@ class ConversationSession:
         context = ([0] * max(0, self.model.context_size - len(prompt_ids))
                    + prompt_ids)[-self.model.context_size:]
 
-        self.turns.append({
-            "role": "user", "content": user_message.strip(),
-            "created_at": _timestamp(),
-        })
         byte_pieces = getattr(self.tokenizer, "generation_byte_pieces", None)
         eos_token_id = getattr(self.tokenizer, "eos_token_id", None)
         generated_ids = self.model.generate(
@@ -292,11 +308,23 @@ class ConversationSession:
         answer = generated_text.strip()
         if not answer:
             answer = "（回答を生成できませんでした）"
-        self.turns.append({
-            "role": "assistant", "content": answer,
-            "created_at": _timestamp(),
-        })
-        self._save()
+        previous_turns = self.turns
+        updated_turns = previous_turns + [
+            {
+                "role": "user", "content": user_message.strip(),
+                "created_at": _timestamp(),
+            },
+            {
+                "role": "assistant", "content": answer,
+                "created_at": _timestamp(),
+            },
+        ]
+        self.turns = _trim_turns(updated_turns, self.max_history_turns)
+        try:
+            self._save()
+        except Exception:
+            self.turns = previous_turns
+            raise
         return {
             "answer": answer,
             "prompt": prompt,
@@ -321,7 +349,8 @@ class ConversationSession:
             raise ValueError("user_message must be a non-empty string")
         if not isinstance(assistant_message, str) or not assistant_message.strip():
             raise ValueError("assistant_message must be a non-empty string")
-        self.turns.extend([
+        previous_turns = self.turns
+        updated_turns = previous_turns + [
             {
                 "role": "user", "content": user_message.strip(),
                 "created_at": _timestamp(),
@@ -330,10 +359,13 @@ class ConversationSession:
                 "role": "assistant", "content": assistant_message.strip(),
                 "created_at": _timestamp(),
             },
-        ])
-        # Keep the same bounded-history contract used when building model prompts.
-        self.turns = self.turns[-self.max_history_turns * 2:]
-        self._save()
+        ]
+        self.turns = _trim_turns(updated_turns, self.max_history_turns)
+        try:
+            self._save()
+        except Exception:
+            self.turns = previous_turns
+            raise
 
     def export_history(self) -> list[dict[str, str]]:
         """Return a copy of the conversation turns."""
