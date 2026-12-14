@@ -369,6 +369,15 @@ class TruthVerificationEngine:
                 claim.get("formula"), claim.get("structure")
             )
             return {"kind": kind, **result}
+        if kind == "natural_deduction_proof":
+            from .natural_deduction import NaturalDeductionProofChecker
+
+            result = NaturalDeductionProofChecker().verify_proof(
+                claim.get("premises"),
+                claim.get("conclusion"),
+                claim.get("steps"),
+            )
+            return {"kind": kind, **result}
         return {
             "kind": str(kind)[:80] if kind is not None else "unknown",
             "status": "unknown",
