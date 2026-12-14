@@ -1017,6 +1017,36 @@ def _verify_predicate_proof(expected, observed):
                 isinstance(term, str) and term in current_domain
                 and formula == {"equals": [term, term]}
             )
+        elif rule == "equality_symmetry" and len(refs) == 1:
+            source = sources[0]
+            if (isinstance(source, dict) and len(source) == 1
+                    and "equals" in source and isinstance(source["equals"], list)
+                    and len(source["equals"]) == 2):
+                left, right = source["equals"]
+                valid = (
+                    isinstance(formula, dict) and len(formula) == 1
+                    and "equals" in formula and formula["equals"] == [right, left]
+                )
+        elif rule == "equality_transitivity" and len(refs) == 2:
+            first, second = sources
+            if (all(isinstance(item, dict) and len(item) == 1
+                    and "equals" in item and isinstance(item["equals"], list)
+                    and len(item["equals"]) == 2 for item in (first, second))
+                    and isinstance(formula, dict) and len(formula) == 1
+                    and "equals" in formula and isinstance(formula["equals"], list)
+                    and len(formula["equals"]) == 2):
+                a, b = first["equals"]
+                c, d = second["equals"]
+                # Equality is symmetric, so any matching endpoint can be
+                # oriented as the shared middle term.
+                derived_pairs = {
+                    tuple(sorted((a, d))) if b == c else None,
+                    tuple(sorted((a, c))) if b == d else None,
+                    tuple(sorted((b, d))) if a == c else None,
+                    tuple(sorted((b, c))) if a == d else None,
+                }
+                derived_pairs.discard(None)
+                valid = tuple(sorted(formula["equals"])) in derived_pairs
         elif rule == "equality_elim" and len(refs) == 2:
             equality, source_formula = sources
             if (isinstance(equality, dict) and len(equality) == 1
