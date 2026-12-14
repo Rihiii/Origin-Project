@@ -2664,3 +2664,16 @@ python -m examples.benchmark_corpus_ingestion --documents 10000
 学習checkpointの `training_metadata` には完了epoch数 `epochs_completed` と学習seedを保存します。再開時はTrain / Validation / TestのSHA-256、Tokenizer、モデル構成、seed、batch size、learning rate、quality gate設定が一致することを確認します。完了epoch数や3分割の指紋、学習seedが欠けた旧checkpointは再開せず、新しいSFT基準checkpointの作成を要求します。条件を満たした場合だけ、保存済みepoch数の次のシャッフル順から学習を続けます。Validation quality gateが候補を却下した場合はモデルとOptimizer状態を元へ戻し、完了epoch数も進めません。
 
 この再開保証は同じデータ・Tokenizer・学習設定・seedを使う範囲の再現性です。異なるコーパスや学習設定へcheckpointを流用するための互換性を意味しません。
+
+## Phase 60 — 会話コンテキスト・記憶保存の堅牢化
+
+Architect 1.2の既存機能に、次の整合性ガードを追加しました。
+
+- 会話履歴のJSON保存は一時ファイルをflush / fsyncしてからatomic replace。破損したUTF-8履歴は読み込みエラーとして扱います。
+- context上限では古い会話履歴、低優先度の参考知識、保存記憶の順に削減します。最新の質問は切り捨てず、質問と最小指示文だけでも収まらない場合は生成を開始しません。
+- 小さいcontextでsystem promptや指示を短縮した場合も含め、使用token数と各領域の切り詰め状態を生成結果に記録します。
+- Byte-BPEの増分UTF-8 streamでstop sequenceを検出すると自己回帰生成を終了します。停止文字列そのものや、その先頭になり得る断片は利用者向けstreamに送信しません。
+- 長期記憶のadd / upsert / deleteで保存に失敗した場合、プロセス内の記憶状態も保存前へ戻します。
+- temperature / repetition penalty / seedは巨大整数やboolを含め、生成前に有限値・型の契約を検査します。
+
+対応する回帰テストは `tests/test_conversation.py`、`tests/test_memory.py`、`tests/test_transformer_language_model.py` に追加しています。
