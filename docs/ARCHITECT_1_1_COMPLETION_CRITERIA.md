@@ -58,7 +58,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 5. Embeddingから出力ヘッドまでの全パラメータの誤差逆伝播。
 6. 主要な入力・Attention・FFN・LayerNorm・Embedding勾配の有限差分検証。
 7. 複数Blockのend-to-end学習と勾配伝播。
-8. ミニバッチ、Gradient Clipping、SGD / Adam、学習率スケジュールの再現可能な更新。
+8. ミニバッチ、Gradient Clipping、SGD / Adam、学習率スケジュールの再現可能な更新。学習率・clip norm・scheduler値などの数値設定は有限値と型を検証し、NaN / Infinityを学習開始前に拒否する。
 9. チェックポイントの保存・復元・旧形式互換性・Optimizer状態の継続学習。
 10. 固定seedの学習ベンチマーク、学習前後の損失評価、CPU基準実装と任意PyTorch backendの統合検証。
 
@@ -66,6 +66,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 
 - Transformer Block単体は全12パラメータ群、モデル全体はEmbedding・出力層・2層Transformerの全12群×2層を中心差分で照合する回帰テストを追加。繰り返し出現するTokenのEmbedding勾配集約と、3層までの勾配伝播も確認する。
 - 独立したMulti-Head Attentionの学習経路についても、Query / Key / Value / Output各射影の全要素を中心差分で照合する。逆伝播が完了する前に出力射影を更新しない順序を保証し、非有限・不正な学習率を拒否する。
+- Model / Transformer Block / Multi-Head Attentionの構築・学習・Validation schedulerで、次元・学習率・勾配clip・LayerNorm epsilon・scheduler係数の型と有限値を検証する回帰テストを追加（PR #17のCI確認待ち）。
 - Transformer checkpointをversion 7へ更新。SHA-256チェックサムでパラメータ・Tokenizer・Optimizer状態・学習履歴・学習データメタデータの偶発的破損を検出する。
 - チェックポイントは同じディレクトリに一時ファイルを書き、flush・fsync後に原子的に置き換える。置換失敗時に既存ファイルを保持する回帰テストを追加。
 - 学習履歴とTrain / Validation / Testのデータ指紋、Tokenizer学習split、学習設定をcheckpointへ保存・復元。再開時にsplitが差し替えられていた場合、Tokenizer語彙が同じでも学習を拒否する。
