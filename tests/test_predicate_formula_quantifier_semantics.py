@@ -4730,3 +4730,68 @@ class PredicateRelationDeclarationBoundaryAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(spec, self._trivial_trace())
         self.assertFalse(passed)
         self.assertIn("duplicate relation inclusion", reason)
+
+
+class PredicateRelationCrossRuleCompositionAuditTests(unittest.TestCase):
+    """Exercise several relation rules in one ordered proof trace."""
+
+    def test_inclusion_then_transitivity_then_symmetry_composes(self):
+        atom = lambda relation, left, right: {
+            "atom": {"predicate": relation, "args": [left, right]}
+        }
+        ab_s, ab, bc = atom("S", "a", "b"), atom("R", "a", "b"), atom("R", "b", "c")
+        ac, ca = atom("R", "a", "c"), atom("R", "c", "a")
+        all_pairs = [[left, right] for left in ("a", "b", "c") for right in ("a", "b", "c")]
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": {"S": [["a", "b"]], "R": all_pairs},
+            "relation_arities": {"S": 2, "R": 2},
+            "relation_properties": {"R": ["symmetric", "transitive"]},
+            "relation_inclusions": [{"subrelation": "S", "superrelation": "R"}],
+            "premises": [ab_s, bc], "conclusion": ca,
+        }
+        steps = [
+            {"id": "s_ab", "formula": ab_s, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "r_ab", "formula": ab, "rule": "relation_inclusion",
+             "subrelation": "S", "superrelation": "R", "from": ["s_ab"]},
+            {"id": "r_bc", "formula": bc, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "r_ac", "formula": ac, "rule": "relation_transitivity",
+             "relation": "R", "from": ["r_ab", "r_bc"]},
+            {"id": "r_ca", "formula": ca, "rule": "relation_symmetry",
+             "relation": "R", "from": ["r_ac"]},
+        ]
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_cross_rule_trace_rejects_wrong_intermediate_reference(self):
+        atom = lambda relation, left, right: {
+            "atom": {"predicate": relation, "args": [left, right]}
+        }
+        ab_s, ab, bc = atom("S", "a", "b"), atom("R", "a", "b"), atom("R", "b", "c")
+        ac, ca = atom("R", "a", "c"), atom("R", "c", "a")
+        all_pairs = [[left, right] for left in ("a", "b", "c") for right in ("a", "b", "c")]
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": {"S": [["a", "b"]], "R": all_pairs},
+            "relation_arities": {"S": 2, "R": 2},
+            "relation_properties": {"R": ["symmetric", "transitive"]},
+            "relation_inclusions": [{"subrelation": "S", "superrelation": "R"}],
+            "premises": [ab_s, bc], "conclusion": ca,
+        }
+        steps = [
+            {"id": "s_ab", "formula": ab_s, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "r_ab", "formula": ab, "rule": "relation_inclusion",
+             "subrelation": "S", "superrelation": "R", "from": ["s_ab"]},
+            {"id": "r_bc", "formula": bc, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "r_ac", "formula": ac, "rule": "relation_transitivity",
+             "relation": "R", "from": ["r_ab", "r_ab"]},
+            {"id": "r_ca", "formula": ca, "rule": "relation_symmetry",
+             "relation": "R", "from": ["r_ac"]},
+        ]
+        passed, reason = _verify_predicate_proof(spec, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("r_ac", reason)
