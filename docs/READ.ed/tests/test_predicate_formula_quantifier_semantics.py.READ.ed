@@ -713,3 +713,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Current evidence-based estimate: **43.85% overall (display 44%)**, proof engine **80%**. The earlier 24% overall value was an informal estimate without a documented denominator and is not directly comparable.
 - The score is scope-completion, not model intelligence. Model/training remains 30% because reviewed corpora and a capable held-out checkpoint are missing; runtime 30% because production inference is not connected; integration/release 5% because no production integration/deployment has been performed.
 - CI test counts do not directly increase feature scores. Milestone changes require implementation and acceptance evidence.
+
+
+## 2026-12-14 — 有限関係推論規則の監査
+- Added eight proof-engine audit tests for reflexivity, symmetry, transitivity, inverse relations, relation composition, and subrelation inclusion.
+- Positive traces verify each declared rule's intended conclusion; adversarial mutations reject wrong symmetry orientation, mismatched transitivity joins, undeclared inverse use, incorrect composition output, and unverified inclusion.
+- Specification-level checks reject false reflexivity and false composition declarations against the complete finite relation extensions.
+- These tests exercise bounded finite-relation reasoning only; they do not establish unrestricted relation calculus or general theorem-prover completeness.
+- CI is pending for commit `d7f902bae3f8d8c93f5f0aa29a915df2f1e83288`; do not count these tests as verified until the exact commit passes.
