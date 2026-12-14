@@ -6184,4 +6184,92 @@ class ExistentialDisjunctionReductioCompositionTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("invalid 'implication_intro' derivation", reason)
 
+class ExistentialDisjunctionReductioUniversalIntroductionCompositionTests(unittest.TestCase):
+    """Generalize a fresh arbitrary individual after branch-local reductio."""
+
+    @staticmethod
+    def _fixture(generalize_witness=False):
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        p_bridge = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "z", "formula": {"iff": [atom("P", "x"), atom("U", "z")]}}
+        }}}
+        q_bridge = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "z", "formula": {"iff": [atom("Q", "x"), atom("U", "z")]}}
+        }}}
+        p_w, q_w = atom("P", "w"), atom("Q", "w")
+        arbitrary = "w" if generalize_witness else "c"
+        u_c, u_arbitrary = atom("U", "c"), atom("U", arbitrary)
+        target = {"forall": {"var": "y", "formula": atom("U", "y")}}
+        cases = {"or": [p_w, q_w]}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {
+                "P": ["a", "b", "c"], "Q": ["a", "b", "c"], "U": ["a", "b", "c"]
+            },
+            "premises": [exists_p, p_bridge, q_bridge],
+            "conclusion": target,
+        }
+        steps = [
+            {"id": "prem-exists", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "prem-p-bridge", "formula": p_bridge, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "prem-q-bridge", "formula": q_bridge, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": p_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["prem-exists"]},
+            {"id": "introduce-cases", "formula": cases, "rule": "or_intro", "from": ["open-witness"]},
+            {"id": "assume-p-case", "formula": p_w, "rule": "assumption", "scope": "p-case", "from": []},
+            {"id": "instantiate-p-x", "formula": {"forall": {"var": "z", "formula": {
+                "iff": [p_w, atom("U", "z")]
+            }}}, "rule": "forall_elim", "individual": "w", "from": ["prem-p-bridge"]},
+            {"id": "instantiate-p-c", "formula": {"iff": [p_w, u_c]},
+             "rule": "forall_elim", "individual": "c", "from": ["instantiate-p-x"]},
+            {"id": "derive-u-c", "formula": u_c, "rule": "iff_elim",
+             "from": ["instantiate-p-c", "assume-p-case"]},
+            {"id": "assume-not-u-c", "formula": {"not": u_c}, "rule": "assumption",
+             "scope": "not-u-c", "from": []},
+            {"id": "contradiction-p", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["derive-u-c", "assume-not-u-c"]},
+            {"id": "reductio-p", "formula": u_c, "rule": "proof_by_contradiction",
+             "discharge": "not-u-c", "from": ["contradiction-p"]},
+        ]
+        generalized = {"forall": {"var": "y", "formula": atom("U", "y")}}
+        steps.append({
+            "id": "generalize-p", "formula": generalized, "rule": "forall_intro",
+            "individual": arbitrary, "variable": "y", "from": ["reductio-p"],
+        })
+        steps.extend([
+            {"id": "close-p", "formula": {"implies": [p_w, target]},
+             "rule": "implication_intro", "discharge": "p-case",
+             "from": ["assume-p-case", "generalize-p"]},
+            {"id": "assume-q-case", "formula": q_w, "rule": "assumption", "scope": "q-case", "from": []},
+            {"id": "instantiate-q-x", "formula": {"forall": {"var": "z", "formula": {
+                "iff": [q_w, atom("U", "z")]
+            }}}, "rule": "forall_elim", "individual": "w", "from": ["prem-q-bridge"]},
+            {"id": "instantiate-q-c", "formula": {"iff": [q_w, u_c]},
+             "rule": "forall_elim", "individual": "c", "from": ["instantiate-q-x"]},
+            {"id": "derive-q-u-c", "formula": u_c, "rule": "iff_elim",
+             "from": ["instantiate-q-c", "assume-q-case"]},
+            {"id": "generalize-q", "formula": target, "rule": "forall_intro",
+             "individual": "c", "variable": "y", "from": ["derive-q-u-c"]},
+            {"id": "close-q", "formula": {"implies": [q_w, target]},
+             "rule": "implication_intro", "discharge": "q-case",
+             "from": ["assume-q-case", "generalize-q"]},
+            {"id": "merge-cases", "formula": target, "rule": "or_elim",
+             "from": ["introduce-cases", "close-p", "close-q"]},
+            {"id": "close-witness", "formula": target, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["prem-exists", "merge-cases"]},
+        ])
+        return expected, {"steps": steps}
+
+    def test_branch_reductio_then_fresh_universal_generalization_composes(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_universal_generalization_cannot_export_existential_witness(self):
+        expected, proof = self._fixture(generalize_witness=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
 
