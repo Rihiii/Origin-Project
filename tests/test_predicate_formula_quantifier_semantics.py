@@ -7546,3 +7546,41 @@ class PredicateFreeTermOccurrenceInputValidationTests(unittest.TestCase):
         self.assertFalse(_predicate_term_occurs(formula, "a"))
         self.assertFalse(_predicate_term_occurs(formula, "b"))
         self.assertTrue(_predicate_term_occurs(formula, "c"))
+
+
+class PredicateFormulaNestingLimitTests(unittest.TestCase):
+    """Formula evaluation must stop at a safe, deterministic nesting boundary."""
+
+    @staticmethod
+    def _nested_not(count):
+        formula = {"equals": ["a", "a"]}
+        for _ in range(count):
+            formula = {"not": formula}
+        return formula
+
+    def test_formula_at_64_nodes_is_accepted(self):
+        formula = self._nested_not(63)
+        self.assertFalse(_predicate_formula_value(
+            formula, {}, ["a"], {}, {}, {}
+        ))
+
+    def test_formula_at_65_nodes_is_rejected(self):
+        formula = self._nested_not(64)
+        with self.assertRaisesRegex(ValueError, "64-level nesting limit"):
+            _predicate_formula_value(formula, {}, ["a"], {}, {}, {})
+
+    def test_proof_spec_rejects_formula_over_nesting_limit(self):
+        formula = self._nested_not(64)
+        expected = {
+            "domain": ["a"],
+            "predicates": {},
+            "premises": [formula],
+            "conclusion": formula,
+        }
+        proof = {"steps": [
+            {"id": "premise", "formula": formula, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("64-level nesting limit", reason)
