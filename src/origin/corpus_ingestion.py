@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import hashlib
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 import json
 import random
 import re
@@ -180,7 +180,7 @@ def ingest_corpus(
             prefix=".origin-corpus-dedupe-", dir=destination
         ) as dedupe_directory:
             database_path = Path(dedupe_directory) / "seen.sqlite3"
-            with sqlite3.connect(database_path) as dedupe_db:
+            with closing(sqlite3.connect(database_path)) as dedupe_db:
                 dedupe_db.execute("PRAGMA journal_mode = DELETE")
                 dedupe_db.execute("PRAGMA temp_store = FILE")
                 dedupe_db.execute("PRAGMA cache_size = -2048")
