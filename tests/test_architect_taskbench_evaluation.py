@@ -1228,6 +1228,49 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertTrue(passed, reason)
 
 
+    def test_predicate_nary_or_elimination_accepts_reversed_branch_order(self):
+        atoms = [
+            {"atom": {"predicate": "Member", "args": [name]}}
+            for name in ("a", "b", "c")
+        ]
+        result = {"atom": {"predicate": "Ready", "args": ["d"]}}
+        disjunction = {"or": atoms}
+        implications = [{"implies": [atom, result]} for atom in atoms]
+        expected = {
+            "domain": ["a", "b", "c", "d"],
+            "predicates": {"Member": ["a", "b", "c"], "Ready": ["d"]},
+            "premises": [disjunction, *implications],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "cases", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]
+        closed_branches = []
+        for index, (atom, implication) in enumerate(zip(atoms, implications)):
+            prefix = f"branch-{index}"
+            steps.extend([
+                {"id": f"assume-{prefix}", "formula": atom, "rule": "assumption",
+                 "scope": prefix, "from": []},
+                {"id": f"derive-{prefix}", "formula": result, "rule": "modus_ponens",
+                 "from": [f"premise-{index}", f"assume-{prefix}"]},
+                {"id": f"close-{prefix}", "formula": implication, "rule": "implication_intro",
+                 "discharge": prefix,
+                 "from": [f"assume-{prefix}", f"derive-{prefix}"]},
+            ])
+            steps.insert(1 + index * 3, {
+                "id": f"premise-{index}", "formula": implication, "rule": "premise",
+                "premise_index": index + 1, "from": [],
+            })
+            closed_branches.append(f"close-{prefix}")
+        steps.append({
+            "id": "merge-three-cases", "formula": result, "rule": "or_elim",
+            "from": ["cases", *reversed(closed_branches)],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+
     def test_predicate_proof_supports_negation_and_contradiction_rules(self):
         atom_a = {"atom": {"predicate": "Human", "args": ["a"]}}
         atom_b = {"atom": {"predicate": "Human", "args": ["b"]}}
