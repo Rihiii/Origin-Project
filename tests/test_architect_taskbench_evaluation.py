@@ -10744,3 +10744,74 @@ class PredicateRelationMetadataWorkBudgetTests(unittest.TestCase):
             _predicate_relation_operations(
                 {}, compositions, [], relations, arities
             )
+
+
+class ProofRuleIdentifierTypeValidationTests(unittest.TestCase):
+    """Malformed proof rule identifiers are rejected instead of raising TypeError."""
+
+    def test_predicate_verifier_rejects_unhashable_rule_identifiers(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": atom,
+        }
+        for invalid_rule in ([], {}, ["premise"], {"rule": "premise"}):
+            with self.subTest(rule=invalid_rule):
+                passed, reason = _verify_predicate_proof(expected, {"steps": [{
+                    "id": "bad-rule",
+                    "formula": atom,
+                    "rule": invalid_rule,
+                    "premise_index": 0,
+                    "from": [],
+                }]})
+                self.assertFalse(passed)
+                self.assertIn("non-empty string rule", reason)
+
+    def test_logic_verifier_rejects_unhashable_rule_identifiers(self):
+        from examples.evaluate_architect_taskbench import _verify_logic_proof
+
+        expected = {"premises": ["p"], "conclusion": "p"}
+        for invalid_rule in ([], {}, ["premise"], {"rule": "premise"}):
+            with self.subTest(rule=invalid_rule):
+                passed, reason = _verify_logic_proof(expected, {"steps": [{
+                    "id": "bad-rule",
+                    "formula": "p",
+                    "rule": invalid_rule,
+                    "premise_index": 0,
+                    "from": [],
+                }]})
+                self.assertFalse(passed)
+                self.assertIn("non-empty string rule", reason)
+
+    def test_both_verifiers_reject_empty_rule_strings(self):
+        from examples.evaluate_architect_taskbench import (
+            _verify_logic_proof,
+            _verify_predicate_proof,
+        )
+
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        predicate_expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": atom,
+        }
+        logic_expected = {"premises": ["p"], "conclusion": "p"}
+        for invalid_rule in ("", "   "):
+            with self.subTest(rule=invalid_rule):
+                passed, reason = _verify_predicate_proof(predicate_expected, {"steps": [{
+                    "id": "bad-rule", "formula": atom, "rule": invalid_rule,
+                    "premise_index": 0, "from": [],
+                }]})
+                self.assertFalse(passed)
+                self.assertIn("non-empty string rule", reason)
+                passed, reason = _verify_logic_proof(logic_expected, {"steps": [{
+                    "id": "bad-rule", "formula": "p", "rule": invalid_rule,
+                    "premise_index": 0, "from": [],
+                }]})
+                self.assertFalse(passed)
+                self.assertIn("non-empty string rule", reason)
