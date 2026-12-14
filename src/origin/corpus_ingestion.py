@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import codecs
 from contextlib import ExitStack, closing
 import json
 import random
@@ -26,6 +27,19 @@ def discover_corpus_files(paths: Iterable[str | Path]) -> list[Path]:
             if candidate.is_file() and candidate.suffix.lower() in {".txt", ".jsonl"}:
                 found.add(candidate.resolve())
     return sorted(found)
+
+
+def _validate_utf8_file(path: Path) -> None:
+    """Validate the complete source file incrementally before accepting any rows.
+
+    This prevents a late decoding error from leaving earlier paragraphs from the
+    same malformed file in the published corpus.
+    """
+    decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(64 * 1024), b""):
+            decoder.decode(chunk, final=False)
+        decoder.decode(b"", final=True)
 
 
 def _iter_text_paragraphs(path: Path) -> Iterator[str]:
@@ -163,7 +177,9 @@ def ingest_corpus(
     files = discover_corpus_files(input_paths)
     if not files:
         raise FileNotFoundError("no .txt or .jsonl corpus files found")
-    destination = Path(output_dir)
+    # Reports contain reusable paths; store absolute paths so verification
+    # remains valid even when the caller later changes working directories.
+    destination = Path(output_dir).resolve()
     destination.mkdir(parents=True, exist_ok=True)
     temporary_paths = {name: destination / (name + ".jsonl.tmp") for name in ("train", "validation", "test")}
     final_paths = {name: destination / (name + ".jsonl") for name in ("train", "validation", "test")}
@@ -197,6 +213,9 @@ def ingest_corpus(
                     for source in files:
                         counters["files"] += 1
                         try:
+                            # Validate the whole source before yielding accepted
+                            # documents so broken UTF-8 cannot contribute a prefix.
+                            _validate_utf8_file(source)
                             rows = (
                                 _iter_jsonl_documents(source, counters)
                                 if source.suffix.lower() == ".jsonl"
