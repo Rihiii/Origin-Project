@@ -1441,9 +1441,24 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         ]}
         reversed_premise_order = json.loads(json.dumps(valid))
         reversed_premise_order["steps"][-1]["from"] = ["bc", "ab"]
+        disconnected_expected = {
+            **expected,
+            "domain": ["a", "b", "c", "d"],
+            "relations": {"R": [[left, right] for left in ["a", "b", "c", "d"]
+                                  for right in ["a", "b", "c", "d"]]},
+            "premises": [atom("a", "b"), atom("c", "d")],
+            "conclusion": atom("a", "d"),
+        }
+        disconnected_proof = {"steps": [
+            {"id": "ab", "formula": atom("a", "b"), "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "cd", "formula": atom("c", "d"), "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "ad", "formula": atom("a", "d"), "rule": "relation_transitivity",
+             "relation": "R", "from": ["cd", "ab"]},
+        ]}
         cases = [
             ("relation-laws-valid", expected, valid, 1),
             ("relation-laws-reversed-premises", expected, reversed_premise_order, 1),
+            ("relation-laws-disconnected-premises", disconnected_expected, disconnected_proof, 0),
             ("relation-laws-undeclared", {**expected, "relation_properties": {}}, valid, 0),
             ("relation-laws-invalid-extension",
              {**expected, "relations": {"R": [["a", "b"], ["b", "c"]]}}, valid, 0),
