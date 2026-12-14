@@ -665,6 +665,44 @@ class TransformerLanguageModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.predict_proba([1, 2])
 
+    def test_evaluation_consumes_one_shot_iterables_without_materializing(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size,
+            context_size=3,
+            model_dimension=4,
+            num_heads=2,
+            seed=509,
+        )
+        samples = self.samples[:7]
+        expected = model.evaluate(samples)
+        consumed = []
+
+        def one_shot_samples():
+            for sample in samples:
+                consumed.append(sample)
+                yield sample
+
+        actual = model.evaluate(one_shot_samples())
+        self.assertEqual(actual, expected)
+        self.assertEqual(consumed, samples)
+        self.assertAlmostEqual(
+            model.evaluate_loss(iter(samples)),
+            expected["loss"],
+            places=12,
+        )
+
+    def test_streaming_evaluation_rejects_empty_iterators(self) -> None:
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size,
+            context_size=3,
+            model_dimension=4,
+            num_heads=2,
+        )
+        with self.assertRaisesRegex(ValueError, "must not be empty"):
+            model.evaluate(iter(()))
+        with self.assertRaisesRegex(ValueError, "must not be empty"):
+            model.evaluate_loss(iter(()))
+
     def test_rejects_empty_training_samples(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4, num_heads=2
