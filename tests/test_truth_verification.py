@@ -33,7 +33,7 @@ class TruthVerificationTests(unittest.TestCase):
         self.assertTrue(verify_propositional_certificate(result))
 
     def test_returns_a_counterexample_for_invalid_entailment(self):
-        result = self.engine.verify_propositional_entailment(["P -> Q"], "P")
+        result = self.engine.verify_propositional_entailment(["P -> Q"], "Q")
         self.assertEqual(result["status"], "disproved")
         self.assertEqual(
             result["counterexample"],
