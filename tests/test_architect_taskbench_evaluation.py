@@ -8649,6 +8649,38 @@ class PropositionalNegationIntroductionTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("not_intro", reason)
 
+    def test_logic_proof_negation_introduction_rejects_outer_contradiction(self):
+        expected = {"premises": ["p", "not p"], "conclusion": "not p"}
+        proof = {"steps": [
+            {"id": "p", "formula": "p", "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "not-p", "formula": "not p", "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "outer-false", "formula": "False", "rule": "contradiction",
+             "from": ["p", "not-p"]},
+            {"id": "assume-p", "formula": "p", "rule": "assumption",
+             "scope": "assume-p-scope", "from": []},
+            {"id": "not-p-result", "formula": "not p", "rule": "not_intro",
+             "discharge": "assume-p", "from": ["outer-false"]},
+        ]}
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertFalse(passed, "not_intro accepted a contradiction from outside its scope")
+        self.assertIn("not_intro", reason)
+
+    def test_logic_proof_reductio_rejects_outer_contradiction(self):
+        expected = {"premises": ["p", "not p"], "conclusion": "p"}
+        proof = {"steps": [
+            {"id": "p", "formula": "p", "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "not-p", "formula": "not p", "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "outer-false", "formula": "False", "rule": "contradiction",
+             "from": ["p", "not-p"]},
+            {"id": "assume-not-p", "formula": "not p", "rule": "assumption",
+             "scope": "assume-not-p-scope", "from": []},
+            {"id": "p-result", "formula": "p", "rule": "proof_by_contradiction",
+             "discharge": "assume-not-p", "from": ["outer-false"]},
+        ]}
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertFalse(passed, "proof_by_contradiction accepted a contradiction from outside its scope")
+        self.assertIn("proof_by_contradiction", reason)
+
 
 class PropositionalExplosionRuleTests(unittest.TestCase):
     @staticmethod
