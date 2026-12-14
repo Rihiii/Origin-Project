@@ -1647,6 +1647,28 @@ class NestedExistentialFourWayDisjunctionCompositionTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
 
+    def test_four_way_merge_rejects_cross_branch_evidence_in_fourth_leaf(self):
+        expected, proof = self._four_way_fixture()
+        derive_v = next(step for step in proof["steps"] if step["id"] == "derive-r-v")
+        derive_v["from"] = ["u-inst", "assume-v"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_four_way_merge_rejects_reuse_of_closed_fourth_leaf_after_inner_merge(self):
+        expected, proof = self._four_way_fixture()
+        merge_index = next(i for i, step in enumerate(proof["steps"]) if step["id"] == "merge-uv")
+        proof["steps"].insert(merge_index + 1, {
+            "id": "reuse-closed-v-leaf",
+            "formula": {"and": [
+                expected["conclusion"],
+                {"atom": {"predicate": "V", "args": ["inner_w"]}},
+            ]},
+            "rule": "and_intro",
+            "from": ["merge-uv", "derive-r-v"],
+        })
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
 
 class DuplicateDisjunctOrEliminationAuditTests(unittest.TestCase):
     def _duplicate_fixture(self):
