@@ -777,3 +777,12 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - The first three-family pipeline CI exposed a flawed mutation expectation: equality substitution is symmetric, so the original mutation was actually a valid reverse substitution. The mutation was corrected to a term arrangement that is neither valid direction.
 - Workflow #450: 392 tests passed and one test assertion failed because of that fixture issue; no verifier defect was indicated.
 - Workflow #451 validates the corrected mutation. The new existential-scope tests are queued on the latest branch commit; no completion score change is claimed.
+
+
+## 2026-12-14 — 存在証人スコープ複合監査の拡張
+- Workflow #452 passed: 395 unit tests; Taskbench scored 19/19, passed 19, failed 0, skipped 2.
+- Added two further adversarial checks:
+  1. A closed existential witness line cannot be reused by a later equality-elimination step outside its scope.
+  2. Existential elimination cannot discharge a scope identifier other than the active witness scope.
+- These tests target visibility and innermost-scope discharge boundaries; no verifier source implementation change was needed.
+- New tests are included in the next CI run. Completion percentage remains unchanged until the broader adversarial-coverage milestone is independently audited.
