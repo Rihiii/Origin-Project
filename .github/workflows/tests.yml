@@ -129,7 +129,9 @@ jobs:
       - name: Run text generation demo
         run: python -m examples.text_generation_demo
       - name: Benchmark mini-batch training
-        run: python -m examples.benchmark_training
+        run: |
+          python -m examples.benchmark_training --output /tmp/origin-training-benchmark.json
+          python -c "import json, math; report=json.load(open('/tmp/origin-training-benchmark.json', encoding='utf-8')); assert len(report['results']) == 4 and all(math.isfinite(row['initial_loss']) and math.isfinite(row['final_loss']) and row['samples_per_second'] > 0 for row in report['results'])"
 
   torch-backend:
     runs-on: ubuntu-latest
