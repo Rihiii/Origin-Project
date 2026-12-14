@@ -120,7 +120,8 @@ class ReasoningEngineTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "accepted")
         self.assertEqual(result["review"]["status"], "unavailable")
-        self.assertIn("review offline", result["review"]["error"])
+        self.assertEqual(result["review"]["error_type"], "RuntimeError")
+        self.assertNotIn("review offline", repr(result))
 
     def test_verified_experience_is_saved_and_retrieved_for_later_reasoning(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -244,6 +245,26 @@ class ReasoningEngineTests(unittest.TestCase):
         self.assertEqual(
             result["evaluation"]["failure_category"], "evaluator_contract_error"
         )
+
+    def test_evaluator_outage_never_saves_verified_memory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = MemoryStore(Path(directory) / "reasoning-memory.json")
+
+            def broken_evaluator(*args):
+                raise ConnectionError("private connection detail")
+
+            result = ReasoningEngine(
+                valid_plan,
+                lambda *args: {"answer": "unverified candidate"},
+                broken_evaluator,
+                memory_store=store,
+            ).solve("Test evaluator outage memory isolation")
+
+            self.assertEqual(result["status"], "unverified")
+            self.assertFalse(result["memory"]["saved_verified_experience"])
+            self.assertEqual(store.list_memories(category="reasoning_verified"), [])
+            self.assertEqual(len(store.list_memories(category="reasoning_diagnostics")), 1)
+            self.assertNotIn("private connection detail", repr(result))
 
     def test_formal_verification_failure_has_a_distinct_category(self):
         result = ReasoningEngine(
