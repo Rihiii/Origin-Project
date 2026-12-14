@@ -910,8 +910,9 @@ def _verify_predicate_proof(expected, observed):
     domain = expected.get("domain")
     if not isinstance(domain, list) or not domain or len(domain) > 8:
         return False, "predicate proof requires a finite domain of 1 to 8 individuals"
-    if any(not isinstance(item, str) or not item for item in domain) or len(set(domain)) != len(domain):
-        return False, "predicate proof domain must contain unique non-empty strings"
+    if (any(not isinstance(item, str) or not item or len(item) > _MAX_SYMBOL_LENGTH for item in domain)
+            or len(set(domain)) != len(domain)):
+        return False, "predicate proof domain must contain unique non-empty strings of at most 128 characters"
     # A shared budget bounds the complete trace, not only each individual formula.
     proof_formula_budget = [0]
     try:
@@ -1601,14 +1602,15 @@ def _verify_logic_proof(expected, observed):
         return len(path) <= len(active_scopes) and active_scopes[:len(path)] == list(path)
 
     for position, step in enumerate(observed["steps"]):
-        if not isinstance(step, dict) or not isinstance(step.get("id"), str) or not step["id"].strip():
-            return False, f"step {position} requires a non-empty id"
+        if (not isinstance(step, dict) or not isinstance(step.get("id"), str)
+                or not step["id"].strip() or len(step["id"]) > _MAX_SYMBOL_LENGTH):
+            return False, f"step {position} requires a non-empty id of at most 128 characters"
         step_id = step["id"]
         if step_id in known:
             return False, "duplicate proof step id"
         rule = step.get("rule")
-        if not isinstance(rule, str) or not rule.strip():
-            return False, f"step {step_id} requires a non-empty string rule"
+        if not isinstance(rule, str) or not rule.strip() or len(rule) > 64:
+            return False, f"step {step_id} requires a non-empty string rule of at most 64 characters"
         if not isinstance(step.get("formula"), str):
             return False, f"step {step_id} requires a formula"
         try:
