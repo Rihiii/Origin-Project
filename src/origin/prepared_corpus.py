@@ -103,6 +103,8 @@ def verify_prepared_corpus_artifacts(
         )
 
     report_path = root / "corpus_report.json"
+    if report_path.is_symlink():
+        raise ValueError("prepared corpus report must not be a symbolic link")
     if not report_path.is_file():
         try:
             legacy_artifacts = {
@@ -138,7 +140,8 @@ def verify_prepared_corpus_artifacts(
         expected_output = (root / f"{name}.jsonl").resolve()
         if (
             not isinstance(actual_output, str)
-            or Path(actual_output).resolve() != expected_output
+            or Path(actual_output) != expected_output
+            or expected_output.is_symlink()
         ):
             raise ValueError(
                 f"prepared corpus report {name} output does not match "
