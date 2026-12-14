@@ -179,7 +179,7 @@ class TransformerLanguageModelTests(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 model.generate(self.samples[0][0], length=0, **kwargs)
 
-    def test_checkpoint_v6_restores_training_history_and_integrity_metadata(self) -> None:
+    def test_checkpoint_v7_restores_training_history_and_training_metadata(self) -> None:
         import json
         import tempfile
         from pathlib import Path
@@ -197,15 +197,20 @@ class TransformerLanguageModelTests(unittest.TestCase):
             plateau_patience=None,
             early_stopping_patience=None,
         )
+        model.training_metadata = {
+            "split_sha256": {"train": "train-digest", "validation": "validation-digest", "test": "test-digest"},
+            "tokenizer_fit_split": "train",
+        }
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "origin_v6.json"
             model.save_checkpoint(checkpoint, self.tokenizer)
             payload = json.loads(checkpoint.read_text(encoding="utf-8"))
             restored, restored_tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint)
 
-        self.assertEqual(payload["version"], 6)
+        self.assertEqual(payload["version"], 7)
         self.assertEqual(payload["integrity"]["algorithm"], "sha256")
         self.assertEqual(restored.training_history, history)
+        self.assertEqual(restored.training_metadata, model.training_metadata)
         self.assertEqual(restored._adam_state, model._adam_state)
         self.assertEqual(restored_tokenizer.vocabulary, self.tokenizer.vocabulary)
 
