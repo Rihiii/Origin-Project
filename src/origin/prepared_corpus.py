@@ -38,13 +38,11 @@ def iter_jsonl_documents(path: str | Path) -> Iterator[str]:
                     f"record in {source} at line {line_number} must contain non-empty text"
                 )
             normalized = text.strip()
-            if "\\ufffd" in normalized or "\\x00" in normalized:
+            if "\ufffd" in normalized or "\x00" in normalized:
                 raise ValueError(
                     f"invalid replacement/NUL character in {source} at line {line_number}"
                 )
             yield normalized
-
-
 def read_jsonl_documents(path: str | Path) -> list[str]:
     """Compatibility helper that materializes the streaming JSONL reader."""
     return list(iter_jsonl_documents(path))
@@ -72,13 +70,13 @@ def iter_cleaned_unique_documents(
                 "CREATE TABLE seen_documents (digest BLOB PRIMARY KEY) WITHOUT ROWID"
             )
             for raw_text in iter_jsonl_documents(path):
-                normalized = raw_text.replace("\\r\\n", "\\n").replace("\\r", "\\n")
+                normalized = raw_text.replace("\r\n", "\n").replace("\r", "\n")
                 normalized = "".join(
                     character for character in normalized
-                    if character in "\\n\\t" or ord(character) >= 32
+                    if character in "\n\t" or ord(character) >= 32
                 )
-                normalized = "\\n".join(
-                    line.strip() for line in normalized.split("\\n")
+                normalized = "\n".join(
+                    line.strip() for line in normalized.split("\n")
                 ).strip()
                 if len(normalized) < min_characters:
                     continue
@@ -91,8 +89,6 @@ def iter_cleaned_unique_documents(
                 ).rowcount
                 if inserted:
                     yield normalized
-
-
 def audit_prepared_corpus_splits(directory: str | Path) -> dict[str, Any]:
     """Validate all prepared split files before streaming them into training."""
     root = Path(directory)
