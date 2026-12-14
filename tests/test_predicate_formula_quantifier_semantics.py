@@ -1824,9 +1824,10 @@ class ArbitraryArityNestedDisjunctionProofAuditTests(unittest.TestCase):
         def prove_implication(node, label):
             nonlocal serial
             serial += 1
-            scope = f"scope-{serial}"
-            assumption_id = f"assume-{serial}"
-            result_id = f"result-{serial}"
+            node_number = serial
+            scope = f"scope-{node_number}"
+            assumption_id = f"assume-{node_number}"
+            result_id = f"result-{node_number}"
             steps.append({
                 "id": assumption_id, "formula": node,
                 "rule": "assumption", "scope": scope, "from": [],
@@ -1845,7 +1846,7 @@ class ArbitraryArityNestedDisjunctionProofAuditTests(unittest.TestCase):
                     "id": result_id, "formula": target, "rule": "or_elim",
                     "from": [assumption_id, left_imp, right_imp],
                 })
-            implication_id = f"imp-{serial}"
+            implication_id = f"imp-{node_number}"
             steps.append({
                 "id": implication_id, "formula": {"implies": [node, target]},
                 "rule": "implication_intro", "discharge": scope,
