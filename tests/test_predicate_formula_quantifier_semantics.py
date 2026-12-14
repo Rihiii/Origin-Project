@@ -6728,3 +6728,53 @@ class MultiStepEqualityEliminationChainTests(unittest.TestCase):
         expected, proof = self._fixture(final_term="e")
         passed, _ = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed, "equality chain skipped the required intermediate equality")
+
+
+class EqualityTransitivityToEliminationTests(unittest.TestCase):
+    """A transitive equality must be usable by a later substitution step."""
+
+    @staticmethod
+    def _fixture(second_equality=("b", "c"), reverse_refs=False):
+        equality_ab = {"equals": ["a", "b"]}
+        equality_next = {"equals": list(second_equality)}
+        equality_ac = {"equals": ["a", "c"]}
+        fact = {"atom": {"predicate": "R", "args": ["a", "d"]}}
+        conclusion = {"atom": {"predicate": "R", "args": ["c", "d"]}}
+        expected = {
+            "domain": ["a", "b", "c", "d", "e"],
+            "predicates": {},
+            "relations": {"R": [["a", "d"], ["c", "d"]]},
+            "relation_arities": {"R": 2},
+            "premises": [equality_ab, equality_next, fact],
+            "conclusion": conclusion,
+        }
+        transitivity_refs = ["eq_next", "eq_ab"] if reverse_refs else ["eq_ab", "eq_next"]
+        rewrite_refs = ["fact", "eq_ac"] if reverse_refs else ["eq_ac", "fact"]
+        proof = {"steps": [
+            {"id": "eq_ab", "formula": equality_ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "eq_next", "formula": equality_next, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "fact", "formula": fact, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "eq_ac", "formula": equality_ac, "rule": "equality_transitivity",
+             "from": transitivity_refs},
+            {"id": "rewrite", "formula": conclusion, "rule": "equality_elim",
+             "from": rewrite_refs},
+        ]}
+        return expected, proof
+
+    def test_transitive_equality_can_drive_a_later_rewrite(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_combined_chain_accepts_reversed_reference_order(self):
+        expected, proof = self._fixture(reverse_refs=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_disconnected_equalities_cannot_create_a_transitive_rewrite(self):
+        expected, proof = self._fixture(second_equality=("d", "e"))
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed, "disconnected equality premises produced a usable transitive equality")
