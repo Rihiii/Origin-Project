@@ -599,7 +599,7 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - No proof-checker implementation code changed; these are independent semantic evaluator regression tests.
 - Workflow #427: https://github.com/Rihiii/Origin-Project/actions/runs/49227046153
 - Code/test head: `a7bae49ea4bc7062292522dabcb5f989f75d19b7`.
-- Result: success; **342 tests passed**; no test failures or errors.
+- Result: success; **340 tests passed**; no test failures or errors.
 - The earlier #426 run failed only because the expected counter counted interpretations (7) while the variable counted formula evaluations (14). The assertion was corrected; no verifier implementation defect was indicated.
 - Taskbench fixed-reference consistency remains 19 scored / 19 passed / 0 failed / 2 skipped; this is not model accuracy or intelligence.
 - Human review remains required; automatic quality approval and production deployment remain disabled. These finite checks do not prove unrestricted first-order logic soundness or completeness.
