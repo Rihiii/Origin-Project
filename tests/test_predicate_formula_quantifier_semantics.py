@@ -5151,6 +5151,31 @@ class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("exists_assumption", reason)
 
+    def _fixture_at_step_limit(self, filler_count):
+        expected, proof = self._fixture(8)
+        # Keep all eight scopes active while filling the trace with valid,
+        # witness-independent reflexive equality derivations.
+        filler = [{
+            "id": f"scope-filler-{index}",
+            "formula": {"equals": ["a", "a"]},
+            "rule": "equality_intro", "term": "a", "from": [],
+        } for index in range(filler_count)]
+        proof["steps"][16:16] = filler
+        return expected, proof
+
+    def test_eight_nested_scopes_close_at_exactly_128_steps(self):
+        expected, proof = self._fixture_at_step_limit(103)
+        self.assertEqual(len(proof["steps"]), 128)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_eight_nested_scopes_at_129_steps_are_rejected_by_step_limit(self):
+        expected, proof = self._fixture_at_step_limit(104)
+        self.assertEqual(len(proof["steps"]), 129)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("128-step limit", reason)
+
     def test_closed_eight_level_witnesses_cannot_be_reused_by_equality_rule(self):
         for target_index in range(8):
             with self.subTest(closed_scope=target_index):
