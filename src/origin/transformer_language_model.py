@@ -503,8 +503,8 @@ class TransformerLanguageModel:
         history_path: str | Path | None = None,
     ) -> list[dict]:
         """Validation Lossを監視しながら学習し、必要に応じてLR低下・早期終了する。"""
-        if epochs <= 0:
-            raise ValueError("epochs must be positive")
+        if not isinstance(epochs, int) or isinstance(epochs, bool) or epochs <= 0:
+            raise ValueError("epochs must be a positive integer")
         rate = self.learning_rate if learning_rate is None else learning_rate
         _require_finite_positive(rate, "learning_rate")
         if max_gradient_norm is not None:
