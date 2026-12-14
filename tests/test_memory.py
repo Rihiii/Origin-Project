@@ -101,6 +101,7 @@ class MemoryStoreTests(unittest.TestCase):
     def test_add_rolls_back_new_memory_when_persistence_fails(self):
         from unittest.mock import patch
 
+        self.store.add("existing baseline")
         before_records = self.store.list_memories()
         before_file = self.path.read_bytes()
         with patch.object(self.store, "_save", side_effect=OSError("disk full")):
