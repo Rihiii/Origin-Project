@@ -697,3 +697,6 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Added `docs/ARCHITECT_COMPLETION_SCORECARD.md` to replace informal percentage carry-forward with weighted, evidence-gated phase scoring.
 - Unit-test counts and fixed-reference Taskbench consistency are reported as verification evidence only; they do not directly raise feature implementation or model-quality scores.
 - Historical 24% overall / 80% proof-engine values are explicitly marked unaudited until a full milestone inventory is scored. No new completion percentage is claimed in this change.
+
+- Final regression workflow #442 (run 49229814305), on test commit `2dfd4a263660178bb59ce170e1889c652c848148`: **365 tests passed**, failures 0; Taskbench **19 scored / 19 passed / 0 failed / 2 skipped**. The three new cross-rule tests are included in the passing suite.
+- The test suite validates this bounded witness/condition discharge interaction only. The 19/19 Taskbench result remains fixed-reference consistency, not a measure of general reasoning quality.
