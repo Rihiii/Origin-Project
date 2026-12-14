@@ -1005,18 +1005,22 @@ def _verify_predicate_proof(expected, observed):
                 second_relation = right_formula["atom"].get("predicate")
                 # The composition declaration fixes semantic roles, not the
                 # ordering of references in the proof trace.
+                ordered_pairs = []
                 if first_relation == left_relation and second_relation == right_relation:
-                    left_args, right_args = left_formula["atom"]["args"], right_formula["atom"]["args"]
-                elif first_relation == right_relation and second_relation == left_relation:
-                    left_args, right_args = right_formula["atom"]["args"], left_formula["atom"]["args"]
-                else:
-                    left_args, right_args = None, None
-                if left_args is not None and right_args is not None:
-                    a, middle = left_args
-                    joined, c = right_args
-                    valid = (middle == joined and formula == {
-                        "atom": {"predicate": result_relation, "args": [a, c]}
-                    })
+                    ordered_pairs.append((left_formula["atom"]["args"], right_formula["atom"]["args"]))
+                if first_relation == right_relation and second_relation == left_relation:
+                    # When both declared roles use the same relation, both
+                    # reference orders are semantically possible. For distinct
+                    # roles this branch swaps the references into declaration order.
+                    ordered_pairs.append((right_formula["atom"]["args"], left_formula["atom"]["args"]))
+                valid = any(
+                    left_args[1] == right_args[0]
+                    and formula == {
+                        "atom": {"predicate": result_relation,
+                                 "args": [left_args[0], right_args[1]]}
+                    }
+                    for left_args, right_args in ordered_pairs
+                )
         elif rule == "relation_inclusion" and len(refs) == 1:
             subrelation = step.get("subrelation")
             superrelation = step.get("superrelation")
