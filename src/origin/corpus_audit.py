@@ -67,6 +67,17 @@ def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
                 "digest TEXT NOT NULL, "
                 "PRIMARY KEY (left_split, right_split, digest)) WITHOUT ROWID"
             )
+            database.execute(
+                "CREATE TABLE source_group_splits ("
+                "split TEXT NOT NULL, group_digest TEXT NOT NULL, "
+                "PRIMARY KEY(split, group_digest)) WITHOUT ROWID"
+            )
+            database.execute(
+                "CREATE TABLE cross_split_source_groups ("
+                "left_split TEXT NOT NULL, right_split TEXT NOT NULL, "
+                "group_digest TEXT NOT NULL, "
+                "PRIMARY KEY(left_split, right_split, group_digest)) WITHOUT ROWID"
+            )
 
             for split in _SPLITS:
                 path = root / f"{split}.jsonl"
@@ -75,7 +86,7 @@ def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
                     per_split[split] = {
                         "documents": 0, "characters": 0, "script_counts": {},
                         "average_characters": 0.0, "source_counts": {},
-                        "unique_documents": 0,
+                        "unique_documents": 0, "source_groups": 0,
                     }
                     source_counts[split] = {}
                     continue
@@ -141,6 +152,38 @@ def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
                             source = record.get("source")
                             if isinstance(source, str) and source:
                                 sources[source] += 1
+                            source_group = record.get("source_group")
+                            if source_group is not None:
+                                if not isinstance(source_group, str) or not source_group:
+                                    errors.append(
+                                        f"invalid_source_group:{split}:{line_number}"
+                                    )
+                                else:
+                                    group_digest = hashlib.sha256(
+                                        source_group.encode("utf-8")
+                                    ).hexdigest()
+                                    existing_groups = database.execute(
+                                        "SELECT split FROM source_group_splits "
+                                        "WHERE group_digest = ?",
+                                        (group_digest,),
+                                    ).fetchall()
+                                    for (other_split,) in existing_groups:
+                                        if other_split == split:
+                                            continue
+                                        left, right = sorted(
+                                            (other_split, split), key=_SPLITS.index
+                                        )
+                                        database.execute(
+                                            "INSERT OR IGNORE INTO cross_split_source_groups "
+                                            "(left_split, right_split, group_digest) "
+                                            "VALUES (?, ?, ?)",
+                                            (left, right, group_digest),
+                                        )
+                                    database.execute(
+                                        "INSERT OR IGNORE INTO source_group_splits "
+                                        "(split, group_digest) VALUES (?, ?)",
+                                        (split, group_digest),
+                                    )
                 except UnicodeDecodeError:
                     errors.append(f"invalid_utf8:{split}")
 
@@ -151,6 +194,10 @@ def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
                     "script_counts": dict(script_counts),
                     "source_counts": dict(sources),
                     "unique_documents": unique_docs,
+                    "source_groups": database.execute(
+                        "SELECT COUNT(*) FROM source_group_splits WHERE split=?",
+                        (split,),
+                    ).fetchone()[0],
                 }
                 source_counts[split] = dict(sources)
 
@@ -168,11 +215,27 @@ def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
                             "duplicate_documents": int(overlap),
                         })
 
+            source_leakage = []
+            for index, left in enumerate(_SPLITS):
+                for right in _SPLITS[index + 1:]:
+                    overlap = database.execute(
+                        "SELECT COUNT(*) FROM cross_split_source_groups "
+                        "WHERE left_split=? AND right_split=?",
+                        (left, right),
+                    ).fetchone()[0]
+                    if overlap:
+                        source_leakage.append({
+                            "splits": [left, right],
+                            "source_groups": int(overlap),
+                        })
+
     empty_splits = [name for name in _SPLITS if per_split[name]["documents"] == 0]
     if empty_splits:
         errors.append("empty_splits:" + ",".join(empty_splits))
     if leakage:
         errors.append("cross_split_exact_duplicates")
+    if source_leakage:
+        errors.append("cross_split_source_leakage")
 
     return {
         "format": "origin-corpus-audit",
@@ -181,6 +244,7 @@ def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
         "ready_for_training_review": not errors,
         "splits": per_split,
         "cross_split_exact_duplicates": leakage,
+        "cross_split_source_leakage": source_leakage,
         "errors": errors,
         "guidance": [
             "Fit the tokenizer on train.jsonl only.",
