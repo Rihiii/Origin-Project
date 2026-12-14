@@ -8546,19 +8546,19 @@ class PropositionalDisjunctionIntroductionTests(unittest.TestCase):
 
 
     def test_disjunction_introduction_composes_with_both_case_branches(self):
-        expected={"premises":["p","p implies r","q implies r"],"conclusion":"r"}
+        expected={"premises":["p","not p or r","not q or r"],"conclusion":"r"}
         steps=[
             {"id":"prem-p","formula":"p","rule":"premise","premise_index":0,"from":[]},
-            {"id":"prem-p-r","formula":"p implies r","rule":"premise","premise_index":1,"from":[]},
-            {"id":"prem-q-r","formula":"q implies r","rule":"premise","premise_index":2,"from":[]},
+            {"id":"prem-p-r","formula":"not p or r","rule":"premise","premise_index":1,"from":[]},
+            {"id":"prem-q-r","formula":"not q or r","rule":"premise","premise_index":2,"from":[]},
             {"id":"make-disjunction","formula":"p or q","rule":"or_intro","from":["prem-p"]},
             {"id":"assume-p","formula":"p","rule":"assumption","scope":"p-case","from":[]},
             {"id":"derive-r-from-p","formula":"r","rule":"modus_ponens","from":["prem-p-r","assume-p"]},
-            {"id":"close-p-case","formula":"p implies r","rule":"implication_intro",
+            {"id":"close-p-case","formula":"not p or r","rule":"implication_intro",
              "discharge":"assume-p","from":["derive-r-from-p"]},
             {"id":"assume-q","formula":"q","rule":"assumption","scope":"q-case","from":[]},
             {"id":"derive-r-from-q","formula":"r","rule":"modus_ponens","from":["prem-q-r","assume-q"]},
-            {"id":"close-q-case","formula":"q implies r","rule":"implication_intro",
+            {"id":"close-q-case","formula":"not q or r","rule":"implication_intro",
              "discharge":"assume-q","from":["derive-r-from-q"]},
             {"id":"merge-cases","formula":"r","rule":"or_elim",
              "from":["make-disjunction","close-p-case","close-q-case"]},
@@ -8567,20 +8567,20 @@ class PropositionalDisjunctionIntroductionTests(unittest.TestCase):
         self.assertTrue(passed,reason)
 
     def test_case_elimination_rejects_branch_implication_with_wrong_consequent(self):
-        expected={"premises":["p","p implies r","q implies r","q implies s"],"conclusion":"r"}
+        expected={"premises":["p","not p or r","not q or r","not q or s"],"conclusion":"r"}
         steps=[
             {"id":"prem-p","formula":"p","rule":"premise","premise_index":0,"from":[]},
-            {"id":"prem-p-r","formula":"p implies r","rule":"premise","premise_index":1,"from":[]},
-            {"id":"prem-q-r","formula":"q implies r","rule":"premise","premise_index":2,"from":[]},
-            {"id":"prem-q-s","formula":"q implies s","rule":"premise","premise_index":3,"from":[]},
+            {"id":"prem-p-r","formula":"not p or r","rule":"premise","premise_index":1,"from":[]},
+            {"id":"prem-q-r","formula":"not q or r","rule":"premise","premise_index":2,"from":[]},
+            {"id":"prem-q-s","formula":"not q or s","rule":"premise","premise_index":3,"from":[]},
             {"id":"make-disjunction","formula":"p or q","rule":"or_intro","from":["prem-p"]},
             {"id":"assume-p","formula":"p","rule":"assumption","scope":"p-case","from":[]},
             {"id":"derive-r-from-p","formula":"r","rule":"modus_ponens","from":["prem-p-r","assume-p"]},
-            {"id":"close-p-case","formula":"p implies r","rule":"implication_intro",
+            {"id":"close-p-case","formula":"not p or r","rule":"implication_intro",
              "discharge":"assume-p","from":["derive-r-from-p"]},
             {"id":"assume-q","formula":"q","rule":"assumption","scope":"q-case","from":[]},
             {"id":"derive-s-from-q","formula":"s","rule":"modus_ponens","from":["prem-q-s","assume-q"]},
-            {"id":"close-q-case","formula":"q implies s","rule":"implication_intro",
+            {"id":"close-q-case","formula":"not q or s","rule":"implication_intro",
              "discharge":"assume-q","from":["derive-s-from-q"]},
             {"id":"merge-cases","formula":"r","rule":"or_elim",
              "from":["make-disjunction","close-p-case","close-q-case"]},
@@ -8594,14 +8594,14 @@ class PropositionalNaryDisjunctionEliminationTests(unittest.TestCase):
     @staticmethod
     def _fixture(include_third_branch=True):
         expected = {
-            "premises": ["p", "p implies s", "q implies s", "r implies s"],
+            "premises": ["p", "not p or s", "not q or s", "not r or s"],
             "conclusion": "s",
         }
         steps = [
             {"id": "prem-p", "formula": "p", "rule": "premise", "premise_index": 0, "from": []},
-            {"id": "prem-p-s", "formula": "p implies s", "rule": "premise", "premise_index": 1, "from": []},
-            {"id": "prem-q-s", "formula": "q implies s", "rule": "premise", "premise_index": 2, "from": []},
-            {"id": "prem-r-s", "formula": "r implies s", "rule": "premise", "premise_index": 3, "from": []},
+            {"id": "prem-p-s", "formula": "not p or s", "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "prem-q-s", "formula": "not q or s", "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "prem-r-s", "formula": "not r or s", "rule": "premise", "premise_index": 3, "from": []},
             {"id": "make-three-way", "formula": "p or q or r", "rule": "or_intro", "from": ["prem-p"]},
         ]
         for name in ("p", "q", "r"):
