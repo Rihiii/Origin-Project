@@ -68,7 +68,8 @@ class CorpusIngestionTests(unittest.TestCase):
             )
             output = Path(folder) / "out"
             report = ingest_corpus([source], output, min_characters=5)
-            verification = verify_corpus_artifacts(report)
+            saved_report = json.loads((output / "corpus_report.json").read_text(encoding="utf-8"))
+            verification = verify_corpus_artifacts(saved_report)
             self.assertTrue(verification["valid"])
             self.assertEqual(verification["checked"], ["train", "validation", "test"])
             for split in ("train", "validation", "test"):
@@ -82,13 +83,20 @@ class CorpusIngestionTests(unittest.TestCase):
             Path(report["outputs"]["validation"]).write_text(
                 "tampered\\n", encoding="utf-8"
             )
-            tampered = verify_corpus_artifacts(report)
+            tampered = verify_corpus_artifacts(saved_report)
             self.assertFalse(tampered["valid"])
             self.assertTrue(any(
                 item["split"] == "validation" and item["field"] == "sha256"
                 for item in tampered["mismatches"]
             ))
 
+            Path(report["outputs"]["test"]).unlink()
+            missing = verify_corpus_artifacts(saved_report)
+            self.assertFalse(missing["valid"])
+            self.assertIn(
+                {"split": "test", "reason": "missing_file"},
+                missing["mismatches"],
+            )
     def test_rejects_short_and_long_documents(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "source.txt"
