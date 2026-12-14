@@ -46,8 +46,8 @@ class CorpusAuditTests(unittest.TestCase):
             root = Path(folder)
             self._write_splits(
                 root,
-                [{"text": "Alpha\\r\\n  Beta\\tGamma\\x01"}],
-                [{"text": "Alpha\\nBeta\\tGamma"}],
+                [{"text": "Alpha\r\n  Beta\tGamma\x01"}],
+                [{"text": "Alpha\nBeta\tGamma"}],
                 [{"text": "A distinct held-out evaluation document."}],
             )
             report = audit_corpus_splits(root)
@@ -64,8 +64,8 @@ class CorpusAuditTests(unittest.TestCase):
             self._write_splits(
                 root,
                 [
-                    {"text": "First\\r\\nsecond"},
-                    {"text": "First\\nsecond"},
+                    {"text": "First\r\nsecond"},
+                    {"text": "First\nsecond"},
                     {"text": "Third distinct document"},
                 ],
                 [{"text": "validation document unique"}],
