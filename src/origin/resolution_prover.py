@@ -439,7 +439,12 @@ class ResolutionProver:
 
 
 def verify_resolution_certificate(certificate: Mapping[str, Any]) -> bool:
-    """Re-run bounded resolution and compare its complete sealed certificate."""
+    """Independently check a countermodel or replay each resolution inference.
+
+    For successful proofs, the verifier also compares the input CNF with a
+    fresh conversion and exhaustively checks that it is equivalent to the
+    original premises AND NOT conclusion over the bounded variable set.
+    """
     try:
         if not isinstance(certificate, Mapping):
             return False
@@ -455,10 +460,181 @@ def verify_resolution_certificate(certificate: Mapping[str, Any]) -> bool:
         if not isinstance(limits, Mapping):
             return False
         prover = ResolutionProver(**dict(limits))
-        replay = prover.prove(payload["premises"], payload["conclusion"])
-        return replay == dict(certificate)
-    except (KeyError, TypeError, ValueError):
-        return False
+        premises = payload["premises"]
+        conclusion = payload["conclusion"]
+        status = payload["status"]
 
+        # A bounded/invalid result is never accepted as a proof. Re-run it to
+        # confirm that the reported reason and limits are reproducible.
+        if status == "unknown":
+            replay = prover.prove(premises, conclusion)
+            return replay == dict(certificate)
+
+        expected_keys = {
+            "format", "version", "method", "premises", "conclusion", "limits",
+            "status", "reason", "variables", "input_clauses", "derivations",
+            "pair_checks", "empty_clause_index", "premises_consistent",
+            "counterexample", "certificate_sha256",
+        }
+        if set(certificate) != expected_keys:
+            return False
+        if (payload["version"] != 1
+                or payload["method"] != "resolution_refutation"
+                or not isinstance(premises, list)
+                or len(premises) > 64
+                or any(not isinstance(item, str) for item in premises)
+                or not isinstance(conclusion, str)
+                or not conclusion.strip()):
+            return False
+
+        premise_parsers = [
+            _FormulaParser(item, max_tokens=prover.max_formula_tokens)
+            for item in premises
+        ]
+        conclusion_parser = _FormulaParser(
+            conclusion, max_tokens=prover.max_formula_tokens
+        )
+        premise_asts = [parser.parse() for parser in premise_parsers]
+        conclusion_ast = conclusion_parser.parse()
+        variables = sorted(
+            set().union(
+                *(parser.variables for parser in premise_parsers),
+                conclusion_parser.variables,
+            )
+        )
+        if (len(variables) > prover.max_variables
+                or payload["variables"] != variables):
+            return False
+
+        premise_consistent = False
+        first_counterexample: dict[str, bool] | None = None
+        for values in itertools.product((False, True), repeat=len(variables)):
+            assignment = dict(zip(variables, values))
+            if all(_eval_formula(node, assignment) for node in premise_asts):
+                premise_consistent = True
+                if not _eval_formula(conclusion_ast, assignment):
+                    first_counterexample = assignment
+                    break
+
+        if status == "disproved":
+            witness = payload["counterexample"]
+            if (payload["reason"] != "counterexample_assignment_found"
+                    or payload["premises_consistent"] is not True
+                    or not isinstance(witness, Mapping)
+                    or set(witness) != set(variables)
+                    or any(not isinstance(value, bool) for value in witness.values())
+                    or not all(_eval_formula(node, witness) for node in premise_asts)
+                    or _eval_formula(conclusion_ast, witness)
+                    or payload["input_clauses"] != []
+                    or payload["derivations"] != []
+                    or payload["pair_checks"] != 0
+                    or payload["empty_clause_index"] is not None):
+                return False
+            return first_counterexample is not None
+
+        if status not in {"proved", "vacuously_proved"}:
+            return False
+        if (payload["premises_consistent"] is not premise_consistent
+                or payload["counterexample"] is not None
+                or first_counterexample is not None
+                or status != ("proved" if premise_consistent else "vacuously_proved")):
+            return False
+
+        # Rebuild the input clauses, then independently validate their meaning
+        # against the original formulas over every bounded truth assignment.
+        clauses: list[Clause] = []
+        for node in premise_asts:
+            clauses.extend(_cnf_from_nnf(
+                _to_nnf(node),
+                max_clauses=prover.max_clauses,
+                max_clause_width=prover.max_clause_width,
+            ))
+            clauses = list(_normalize_cnf(
+                clauses,
+                max_clauses=prover.max_clauses,
+                max_clause_width=prover.max_clause_width,
+            ))
+        clauses.extend(_cnf_from_nnf(
+            _to_nnf(conclusion_ast, True),
+            max_clauses=prover.max_clauses,
+            max_clause_width=prover.max_clause_width,
+        ))
+        initial_cnf = _normalize_cnf(
+            clauses,
+            max_clauses=prover.max_clauses,
+            max_clause_width=prover.max_clause_width,
+        )
+        if payload["input_clauses"] != _cnf_to_data(initial_cnf):
+            return False
+        for values in itertools.product((False, True), repeat=len(variables)):
+            assignment = dict(zip(variables, values))
+            source_value = (
+                all(_eval_formula(node, assignment) for node in premise_asts)
+                and not _eval_formula(conclusion_ast, assignment)
+            )
+            cnf_value = all(
+                any(assignment[name] == positive for name, positive in clause)
+                for clause in initial_cnf
+            )
+            if source_value != cnf_value:
+                return False
+
+        if (not isinstance(payload["derivations"], list)
+                or len(payload["derivations"]) > prover.max_resolution_steps
+                or len(initial_cnf) + len(payload["derivations"]) > prover.max_clauses):
+            return False
+        all_clauses = list(initial_cnf)
+        used_pairs: set[tuple[int, int]] = set()
+        for derivation in payload["derivations"]:
+            if (not isinstance(derivation, Mapping)
+                    or set(derivation) != {"left", "right", "pivot", "clause"}):
+                return False
+            left_index = derivation["left"]
+            right_index = derivation["right"]
+            pivot = derivation["pivot"]
+            if (not isinstance(left_index, int) or isinstance(left_index, bool)
+                    or not isinstance(right_index, int) or isinstance(right_index, bool)
+                    or not 0 <= left_index < right_index < len(all_clauses)
+                    or not isinstance(pivot, str)):
+                return False
+            matching = [
+                clause for variable, clause in _resolve_pair(
+                    all_clauses[left_index], all_clauses[right_index]
+                )
+                if variable == pivot
+            ]
+            if len(matching) != 1:
+                return False
+            resolvent = matching[0]
+            if (derivation["clause"] != _clause_to_data(resolvent)
+                    or resolvent in all_clauses):
+                return False
+            used_pairs.add((left_index, right_index))
+            all_clauses.append(resolvent)
+
+        empty_index = payload["empty_clause_index"]
+        if (not isinstance(empty_index, int) or isinstance(empty_index, bool)
+                or not 0 <= empty_index < len(all_clauses)
+                or all_clauses[empty_index] != ()
+                or empty_index != len(all_clauses) - 1):
+            return False
+        if initial_cnf and not initial_cnf[0] and len(initial_cnf) == 1:
+            if (payload["reason"] != "initial_cnf_contains_empty_clause"
+                    or payload["derivations"]
+                    or empty_index != 0):
+                return False
+        elif (payload["reason"] != "empty_clause_derived"
+                or not payload["derivations"]
+                or payload["derivations"][-1]["clause"] != []):
+            return False
+
+        pair_checks = payload["pair_checks"]
+        if (not isinstance(pair_checks, int) or isinstance(pair_checks, bool)
+                or len(used_pairs) > pair_checks
+                or not 0 <= pair_checks <= prover.max_pair_checks):
+            return False
+        return True
+    except (KeyError, TypeError, ValueError, OverflowError, _ResolutionLimit):
+        return False
 
 __all__ = ["ResolutionProver", "verify_resolution_certificate"]
