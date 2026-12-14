@@ -76,7 +76,7 @@ class PreparedDialogueTests(unittest.TestCase):
                 dialogue["group_id"] = f"source-document-{index // 2}"
             source = root / "grouped.jsonl"
             source.write_text(
-                "".join(json.dumps(item, ensure_ascii=False) + "\\n" for item in dialogues),
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in dialogues),
                 encoding="utf-8",
             )
             output = root / "splits"
@@ -106,7 +106,7 @@ class PreparedDialogueTests(unittest.TestCase):
             ):
                 dialogue["group_id"] = "shared-source-document" if name != "test" else "other-source"
                 (root / f"{name}.jsonl").write_text(
-                    json.dumps(dialogue, ensure_ascii=False) + "\\n",
+                    json.dumps(dialogue, ensure_ascii=False) + "\n",
                     encoding="utf-8",
                 )
             audit = audit_prepared_dialogues(root)
