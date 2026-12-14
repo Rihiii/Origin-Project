@@ -8956,6 +8956,23 @@ class PredicateBiconditionalIntroductionScopeTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
+    def test_iff_introduction_rejects_duplicate_direction(self):
+        expected, proof = self._fixture(use_unproven_implications=True)
+        proof["steps"][1]["premise_index"] = 0
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("iff_intro", reason)
+
+    def test_iff_introduction_rejects_unrelated_implication(self):
+        expected, proof = self._fixture(use_unproven_implications=True)
+        atom = lambda name: {"atom": {"predicate": name, "args": ["a"]}}
+        unrelated = {"implies": [atom("R"), atom("S")]}
+        expected["premises"][1] = unrelated
+        proof["steps"][1]["formula"] = unrelated
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("iff_intro", reason)
+
 
 class PredicateNegationIntroductionScopeTests(unittest.TestCase):
     @staticmethod
