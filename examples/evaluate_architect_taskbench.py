@@ -243,6 +243,8 @@ def _predicate_relation_operations(raw_inverses, raw_compositions, raw_inclusion
         raw_compositions = []
     if not isinstance(raw_compositions, list):
         raise ValueError("relation_compositions must be a list")
+    if len(raw_compositions) > 4096:
+        raise ValueError("relation_compositions exceeds the 4096-declaration limit")
     compositions = []
     seen_compositions = set()
     for item in raw_compositions:
@@ -272,6 +274,8 @@ def _predicate_relation_operations(raw_inverses, raw_compositions, raw_inclusion
         raw_inclusions = []
     if not isinstance(raw_inclusions, list):
         raise ValueError("relation_inclusions must be a list")
+    if len(raw_inclusions) > 4096:
+        raise ValueError("relation_inclusions exceeds the 4096-declaration limit")
     inclusions = []
     seen_inclusions = set()
     for item in raw_inclusions:
