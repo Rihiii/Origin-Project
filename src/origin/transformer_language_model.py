@@ -375,10 +375,14 @@ class TransformerLanguageModel:
         total_steps = epochs * batches_per_epoch
         history: list[float] = []
         for _ in range(epochs):
-            self._rng.shuffle(data)
+            # Shuffle a fresh copy of the caller's canonical sample order. This
+            # makes a checkpointed RNG state sufficient to resume the same
+            # epoch sequence across separate train() calls.
+            epoch_data = list(data)
+            self._rng.shuffle(epoch_data)
             total_loss = 0.0
-            for batch_start in range(0, len(data), batch_size):
-                batch = data[batch_start:batch_start + batch_size]
+            for batch_start in range(0, len(epoch_data), batch_size):
+                batch = epoch_data[batch_start:batch_start + batch_size]
                 gradient_buffer = [zero_tree(group) for group in parameter_groups]
                 for context, target in batch:
                     loss, sample_gradients = self._compute_one_sample_gradients(
