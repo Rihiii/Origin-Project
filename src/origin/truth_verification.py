@@ -378,6 +378,14 @@ class TruthVerificationEngine:
                 claim.get("steps"),
             )
             return {"kind": kind, **result}
+        if kind == "natural_deduction_search":
+            from .natural_deduction_builder import NaturalDeductionProofBuilder
+
+            result = NaturalDeductionProofBuilder().build_proof(
+                claim.get("premises"),
+                claim.get("conclusion"),
+            )
+            return {"kind": kind, **result}
         if kind == "resolution_entailment":
             from .resolution_prover import ResolutionProver
 
