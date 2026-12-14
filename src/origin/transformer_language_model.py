@@ -970,7 +970,7 @@ class TransformerLanguageModel:
         utf8_token_bytes: Sequence[bytes | None] | None = None,
         utf8_prefix: bytes = b"",
         utf8_final: bool = True,
-        on_token: Callable[[str], None] | None = None,
+        on_token: Callable[[str], bool | None] | None = None,
     ) -> list[int]:
         """自己回帰生成。ByteBPEでは任意でUTF-8として有効な出力だけを選択します。"""
         if not isinstance(length, int) or isinstance(length, bool) or length < 0:
@@ -1085,7 +1085,9 @@ class TransformerLanguageModel:
                         piece, final=(utf8_final and len(generated) == length)
                     )
                     if visible_text and on_token is not None:
-                        on_token(visible_text)
+                        continue_generation = on_token(visible_text)
+                        if continue_generation is False:
+                            break
             context = context[1:] + [next_id]
         return generated
 
