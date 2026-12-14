@@ -4271,3 +4271,59 @@ class NestedExistentialEliminationScopeCompositionAuditTests(unittest.TestCase):
         proof["steps"][9]["from"] = ["exists-p", "close-inner"]
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class EqualityReplacementNestedBinderCaptureAuditTests(unittest.TestCase):
+    def test_replacement_alpha_renames_nested_binders_matching_target_term(self):
+        source = {"forall": {"var": "x", "formula": {"and": [
+            {"atom": {"predicate": "P", "args": ["a", "x"]}},
+            {"exists": {"var": "b", "formula": {
+                "atom": {"predicate": "R", "args": ["a", "x", "b"]}
+            }}},
+        ]}}}
+        expected = {"forall": {"var": "x", "formula": {"and": [
+            {"atom": {"predicate": "P", "args": ["b", "x"]}},
+            {"exists": {"var": "_origin_alpha_0", "formula": {
+                "atom": {"predicate": "R", "args": ["b", "x", "_origin_alpha_0"]}
+            }}},
+        ]}}}
+        self.assertEqual(_predicate_replace_term(source, "a", "b"), expected)
+
+    def test_replacement_renames_each_nested_shadowing_binder_without_capturing(self):
+        source = {"exists": {"var": "b", "formula": {"forall": {"var": "b", "formula": {
+            "and": [
+                {"atom": {"predicate": "R", "args": ["a", "b"]}},
+                {"atom": {"predicate": "S", "args": ["_origin_alpha_0", "b"]}},
+            ]
+        }}}}}
+        expected = {"exists": {"var": "_origin_alpha_1", "formula": {"forall": {"var": "_origin_alpha_2", "formula": {
+            "and": [
+                {"atom": {"predicate": "R", "args": ["b", "_origin_alpha_2"]}},
+                {"atom": {"predicate": "S", "args": ["_origin_alpha_0", "_origin_alpha_2"]}},
+            ]
+        }}}}}
+        self.assertEqual(_predicate_replace_term(source, "a", "b"), expected)
+
+    def test_equality_elimination_trace_accepts_capture_avoiding_nested_rewrite(self):
+        equality = {"equals": ["a", "b"]}
+        source = {"forall": {"var": "x", "formula": {"exists": {"var": "b", "formula": {
+            "atom": {"predicate": "R", "args": ["a", "x", "b"]}
+        }}}}}
+        rewritten = {"forall": {"var": "x", "formula": {"exists": {"var": "_origin_alpha_0", "formula": {
+            "atom": {"predicate": "R", "args": ["b", "x", "_origin_alpha_0"]}
+        }}}}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": []},
+            "relation_arities": {"R": 3},
+            "premises": [equality, source],
+            "conclusion": rewritten,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": rewritten, "rule": "equality_elim", "from": ["eq", "source"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
