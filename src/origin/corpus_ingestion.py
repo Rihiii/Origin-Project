@@ -84,6 +84,44 @@ def _normalize_document(text: str) -> str:
     return "\n".join(line.strip() for line in text.split("\n")).strip()
 
 
+def verify_corpus_artifacts(report: dict) -> dict:
+    """Verify saved split files against their corpus report SHA-256 manifests."""
+    if not isinstance(report, dict) or report.get("format") != "origin-corpus-report":
+        raise ValueError("invalid corpus report")
+    outputs = report.get("outputs")
+    artifacts = report.get("artifacts")
+    if not isinstance(outputs, dict) or not isinstance(artifacts, dict):
+        raise ValueError("corpus report is missing output integrity metadata")
+
+    checked: list[str] = []
+    mismatches: list[dict] = []
+    for split in ("train", "validation", "test"):
+        output = outputs.get(split)
+        expected = artifacts.get(split)
+        if not isinstance(output, str) or not isinstance(expected, dict):
+            raise ValueError(f"corpus report is missing {split} artifact metadata")
+        path = Path(output)
+        if not path.is_file():
+            mismatches.append({"split": split, "reason": "missing_file"})
+            continue
+        actual = _file_integrity(path)
+        checked.append(split)
+        for field in ("sha256", "bytes", "records"):
+            if actual[field] != expected.get(field):
+                mismatches.append({
+                    "split": split,
+                    "reason": "integrity_mismatch",
+                    "field": field,
+                    "expected": expected.get(field),
+                    "actual": actual[field],
+                })
+    return {
+        "valid": not mismatches and len(checked) == 3,
+        "checked": checked,
+        "mismatches": mismatches,
+    }
+
+
 def ingest_corpus(
     input_paths: Iterable[str | Path],
     output_dir: str | Path,
