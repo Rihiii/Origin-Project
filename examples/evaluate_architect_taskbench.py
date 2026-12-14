@@ -593,31 +593,39 @@ def _predicate_substitute(formula, variable, individual, bound=None):
         raise ValueError("predicate proof formula nodes must contain exactly one operator")
     operator, value = next(iter(formula.items()))
     if operator == "atom":
-        if not isinstance(value, dict):
-            raise ValueError("atom must be an object")
-        args = value.get("args")
-        if not isinstance(args, list):
-            raise ValueError("atom args must be a list")
+        if (not isinstance(value, dict) or set(value) != {"predicate", "args"}
+                or not isinstance(value.get("predicate"), str)
+                or not value["predicate"].isidentifier()
+                or not isinstance(value.get("args"), list)
+                or not 1 <= len(value["args"]) <= 4
+                or any(not isinstance(item, str) for item in value["args"])):
+            raise ValueError("atom requires exactly a valid predicate and 1 to 4 string terms")
+        args = value["args"]
         return {"atom": {**value, "args": [individual if item == variable else item for item in args]}}
     if operator in ("equals", "not_equals"):
-        if not isinstance(value, list) or len(value) != 2:
-            raise ValueError("equality formula requires two terms")
+        if (not isinstance(value, list) or len(value) != 2
+                or any(not isinstance(item, str) for item in value)):
+            raise ValueError("equality formula requires two string terms")
         return {operator: [individual if item == variable else item for item in value]}
     if operator == "false":
-        return {"false": value}
+        if value is not True:
+            raise ValueError("false operator must be true")
+        return {"false": True}
     if operator == "not":
         return {"not": _predicate_substitute(value, variable, individual, bound)}
     if operator in ("and", "or"):
-        if not isinstance(value, list):
-            raise ValueError(f"{operator} must contain a formula list")
+        if not isinstance(value, list) or not value:
+            raise ValueError(f"{operator} must contain a non-empty formula list")
         return {operator: [_predicate_substitute(item, variable, individual, bound) for item in value]}
     if operator in ("implies", "iff"):
         if not isinstance(value, list) or len(value) != 2:
             raise ValueError(f"{operator} must contain two formulas")
         return {operator: [_predicate_substitute(item, variable, individual, bound) for item in value]}
     if operator in ("forall", "exists"):
-        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
-            raise ValueError(f"{operator} requires a variable")
+        if (not isinstance(value, dict) or set(value) != {"var", "formula"}
+                or not isinstance(value.get("var"), str)
+                or not value["var"].isidentifier()):
+            raise ValueError(f"{operator} requires exactly a valid var and formula")
         binder = value["var"]
         if binder == variable:
             return formula
