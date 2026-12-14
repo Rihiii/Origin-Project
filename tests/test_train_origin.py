@@ -2,12 +2,17 @@
 import json
 import tempfile
 import unittest
+from argparse import Namespace
 from pathlib import Path
+from unittest.mock import patch
+
+from examples import train_origin
 
 from examples.train_origin import (
     build_training_data, build_training_data_from_splits,
     build_training_data_from_prepared_files, load_corpus,
 )
+from src.origin.corpus_ingestion import ingest_corpus
 from src.origin.prepared_corpus import (
     audit_prepared_corpus_splits, iter_cleaned_unique_documents,
     iter_jsonl_documents, load_prepared_corpus_splits, read_jsonl_documents,
@@ -168,6 +173,54 @@ class TrainOriginTests(unittest.TestCase):
                 list(iter_cleaned_unique_documents(path)),
                 ["A unique prepared training passage.", "A second unique prepared passage."],
             )
+
+    def test_prepared_training_refuses_split_mutation_before_checkpoint_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "sources"
+            source.mkdir()
+            for index in range(3):
+                (source / f"{index}.txt").write_text(
+                    f"ORIGIN training document {index} contains enough distinct text for validation.\n",
+                    encoding="utf-8",
+                )
+            split_dir = root / "prepared"
+            ingest_corpus([source], split_dir, min_characters=1, seed=47)
+            checkpoint = root / "checkpoint.json"
+            arguments = Namespace(
+                data_mode="prepared",
+                split_dir=str(split_dir),
+                corpus_dir=str(root / "unused-raw-corpus"),
+                checkpoint=str(checkpoint),
+                report=str(root / "training-report.json"),
+                epochs=1,
+                vocab_size=270,
+                context_size=4,
+                model_dimension=4,
+                layers=1,
+                batch_size=2,
+                learning_rate=0.001,
+                seed=47,
+            )
+
+            def mutate_test_split(model, batches, **kwargs):
+                with (split_dir / "test.jsonl").open("a", encoding="utf-8") as handle:
+                    handle.write(
+                        json.dumps({"text": "A changed held out test record."}) + "\n"
+                    )
+                return [0.5]
+
+            with patch.object(train_origin, "parse_args", return_value=arguments):
+                with patch.object(
+                    train_origin.TransformerLanguageModel,
+                    "train_streaming",
+                    autospec=True,
+                    side_effect=mutate_test_split,
+                ):
+                    with self.assertRaisesRegex(ValueError, "artifact verification failed"):
+                        train_origin.main()
+
+            self.assertFalse(checkpoint.exists())
 
     def test_prepared_split_audit_rejects_cross_split_duplicates(self):
         with tempfile.TemporaryDirectory() as directory:
