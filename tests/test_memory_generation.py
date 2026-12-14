@@ -113,6 +113,18 @@ class MemoryGenerationTests(unittest.TestCase):
                     max_new_tokens=1, **kwargs,
                 )
 
+    def test_memory_generation_rejects_unrepresentable_numeric_and_seed_values(self):
+        for kwargs in (
+            {"temperature": 10 ** 500},
+            {"repetition_penalty": 10 ** 500},
+            {"seed": True},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                generate_memory_augmented_response(
+                    self.model, self.tokenizer, self.store, "質問",
+                    max_new_tokens=1, **kwargs,
+                )
+
     def test_invalid_inputs_are_rejected(self):
         with self.assertRaises(ValueError):
             generate_memory_augmented_response(
