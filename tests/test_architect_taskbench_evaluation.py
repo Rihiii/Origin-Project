@@ -10523,3 +10523,33 @@ class PropositionalTruthEvaluationBudgetTests(unittest.TestCase):
         spec = {"premises": [formula], "conclusion": "True"}
         self.assertIsNone(_logic_counterexample(spec))
         self.assertIsNone(_logic_counterexample(spec))
+
+
+class PredicateEntailmentAggregateEvaluationBudgetTests(unittest.TestCase):
+    """All formulas in one finite entailment share a cumulative work budget."""
+
+    @staticmethod
+    def _formula(atom_count):
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        return {"and": [dict(atom) for _ in range(atom_count)]}
+
+    def test_entailment_within_aggregate_budget_is_evaluated(self):
+        formula = self._formula(500)
+        spec = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [formula] * 80,
+            "conclusion": formula,
+        }
+        self.assertTrue(_predicate_entails(spec))
+
+    def test_entailment_over_aggregate_budget_is_rejected(self):
+        formula = self._formula(1000)
+        spec = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [formula] * 100,
+            "conclusion": formula,
+        }
+        with self.assertRaisesRegex(ValueError, "100000-node budget"):
+            _predicate_entails(spec)
