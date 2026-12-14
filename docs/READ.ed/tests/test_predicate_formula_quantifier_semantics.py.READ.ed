@@ -721,3 +721,11 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Specification-level checks reject false reflexivity and false composition declarations against the complete finite relation extensions.
 - These tests exercise bounded finite-relation reasoning only; they do not establish unrestricted relation calculus or general theorem-prover completeness.
 - CI Workflow #444 (run `49230662177`) passed for exact commit `d7f902bae3f8d8c93f5f0aa29a915df2f1e83288`: **375 tests passed**; fixed-reference Taskbench **19 scored / 19 passed / 0 failed / 2 skipped**.
+
+
+## 2026-12-14 — 関係宣言の境界条件監査
+- Added seven boundary tests for relation-property and relation-operation declarations.
+- False symmetric and transitive declarations are rejected against the complete finite extension; valid reflexive/symmetric/transitive declarations are accepted.
+- Inverse declarations reject incorrect reversed extensions and arity mismatches.
+- Duplicate composition and inclusion declarations are rejected.
+- These are parser/specification boundary checks, not additional inference-rule breadth. Completion scoring remains unchanged until CI confirms this exact commit and the wider proof-rule interaction matrix advances.
