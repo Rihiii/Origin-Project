@@ -76,19 +76,25 @@ def _logic_tree(source: str, _budget=None, _budget_limit=10000):
     return tree, names
 
 
-def _logic_value(node, assignment):
+def _logic_value(node, assignment, _budget=None, _budget_limit=1000000):
+    """Evaluate a parsed formula with an optional shared operation budget."""
+    if _budget is None:
+        _budget = [0]
+    _budget[0] += 1
+    if _budget[0] > _budget_limit:
+        raise ValueError(f"logic evaluation exceeds the {_budget_limit}-node budget")
     if isinstance(node, ast.Expression):
-        return _logic_value(node.body, assignment)
+        return _logic_value(node.body, assignment, _budget, _budget_limit)
     if isinstance(node, ast.Name):
         return assignment[node.id]
     if isinstance(node, ast.Constant):
         return node.value
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-        return not _logic_value(node.operand, assignment)
+        return not _logic_value(node.operand, assignment, _budget, _budget_limit)
     if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
-        return all(_logic_value(value, assignment) for value in node.values)
+        return all(_logic_value(value, assignment, _budget, _budget_limit) for value in node.values)
     if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
-        return any(_logic_value(value, assignment) for value in node.values)
+        return any(_logic_value(value, assignment, _budget, _budget_limit) for value in node.values)
     raise ValueError("unsupported logic syntax")
 
 
@@ -108,10 +114,11 @@ def _logic_counterexample(spec):
     variables = sorted(conclusion_names | set().union(*(names for _, names in parsed)))
     if len(variables) > 12:
         raise ValueError("logic formula exceeds the 12-variable evaluation limit")
+    evaluation_budget = [0]
     for mask in range(1 << len(variables)):
         assignment = {name: bool(mask & (1 << index)) for index, name in enumerate(variables)}
-        if all(_logic_value(tree, assignment) for tree, _ in parsed):
-            if not _logic_value(conclusion, assignment):
+        if all(_logic_value(tree, assignment, evaluation_budget) for tree, _ in parsed):
+            if not _logic_value(conclusion, assignment, evaluation_budget):
                 return assignment
     return None
 
