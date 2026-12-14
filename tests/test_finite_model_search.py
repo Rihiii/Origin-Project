@@ -36,7 +36,9 @@ class FiniteModelSearchTests(unittest.TestCase):
             predicate_arities={"Human": 1, "Mortal": 1},
         )
         self.assertEqual(result["status"], "countermodel_found")
-        self.assertTrue(result["complete_enumeration"])
+        self.assertFalse(result["complete_enumeration"])
+        self.assertEqual(result["models_examined"], 2)
+        self.assertEqual(result["total_models"], 4)
         self.assertEqual(
             result["model"]["predicates"]["Human"]["tuples"],
             [["socrates"]],
