@@ -4,8 +4,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from examples.train_origin import (\n    build_training_data, build_training_data_from_splits,\n    build_training_data_from_prepared_files, load_corpus,\n)
-from src.origin.prepared_corpus import (\n    audit_prepared_corpus_splits, iter_cleaned_unique_documents,\n    iter_jsonl_documents, load_prepared_corpus_splits, read_jsonl_documents,\n)
+from examples.train_origin import (
+    build_training_data, build_training_data_from_splits,
+    build_training_data_from_prepared_files, load_corpus,
+)
+from src.origin.prepared_corpus import (
+    audit_prepared_corpus_splits, iter_cleaned_unique_documents,
+    iter_jsonl_documents, load_prepared_corpus_splits, read_jsonl_documents,
+)
 
 class TrainOriginTests(unittest.TestCase):
     def test_load_corpus_reads_and_deduplicates_utf8_documents(self):
@@ -66,7 +72,7 @@ class TrainOriginTests(unittest.TestCase):
                 {"text": "Second unique training document for ORIGIN."},
             ]
             path.write_text(
-                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
                 encoding="utf-8",
             )
             self.assertEqual(
@@ -92,7 +98,7 @@ class TrainOriginTests(unittest.TestCase):
             for split, documents in split_texts.items():
                 (root / f"{split}.jsonl").write_text(
                     "".join(
-                        json.dumps({"text": text, "source": split}, ensure_ascii=False) + "\\n"
+                        json.dumps({"text": text, "source": split}, ensure_ascii=False) + "\n"
                         for text in documents
                     ),
                     encoding="utf-8",
@@ -129,9 +135,9 @@ class TrainOriginTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "train.jsonl"
             path.write_text(
-                json.dumps({"text": "  A unique prepared training passage.  "}) + "\\n"
-                + json.dumps({"text": "a UNIQUE prepared training passage."}) + "\\n"
-                + json.dumps({"text": "A second unique prepared passage."}) + "\\n",
+                json.dumps({"text": "  A unique prepared training passage.  "}) + "\n"
+                + json.dumps({"text": "a UNIQUE prepared training passage."}) + "\n"
+                + json.dumps({"text": "A second unique prepared passage."}) + "\n",
                 encoding="utf-8",
             )
             self.assertEqual(
