@@ -2562,7 +2562,7 @@ print(completed["proof_status"])  # proved
 
 会話データは会話単位でTrain / Validation / Testに固定分割します。JSONLレコードの任意フィールド `group_id` に同じ元文書・同じ出典を示すIDを設定すると、関連する会話を同じsplitへまとめます。完全一致する会話が異なる `group_id` を介して複数の出典グループを結び付ける場合も、グループを統合してから分割します。
 
-分割後は `dialogue_split_manifest.json` に各ファイルのSHA-256、バイト数、レコード数を保存します。学習用splitを読み込む `load_prepared_dialogue_splits` は、マニフェストが存在する場合、ファイル改変や欠損を検出すると学習開始を拒否します。
+分割後は `dialogue_split_manifest.json` に各ファイルのSHA-256、バイト数、レコード数を保存します。学習用splitを読み込む `load_prepared_dialogue_splits` は、マニフェストが存在する場合、ファイル改変や欠損を検出すると学習開始を拒否します。 分割の再生成中は中断マーカーを置き、処理が途中で止まったデータセットも学習時に拒否します。
 
 ```python
 from src.origin import (
