@@ -511,6 +511,64 @@ class TransformerLanguageModelTests(unittest.TestCase):
         best_loss = min(row["validation_loss"] for row in model.training_history)
         self.assertAlmostEqual(model.evaluate_loss(self.samples[8:]), best_loss, places=12)
 
+    def test_fit_restores_best_adam_optimizer_state_with_parameters(self) -> None:
+        import copy
+        from unittest.mock import patch
+
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size,
+            context_size=3,
+            model_dimension=4,
+            num_heads=2,
+            seed=317,
+        )
+        baseline_parameter = model.embeddings[0][0]
+        baseline_adam = {
+            "step": 0,
+            "first_moment": [0.0, 0.0],
+            "second_moment": [0.0, 0.0],
+        }
+        model._adam_state = copy.deepcopy(baseline_adam)
+        updates = []
+
+        def fake_train(*args, **kwargs):
+            step = len(updates) + 1
+            model.embeddings[0][0] = baseline_parameter + step
+            model._adam_state = {
+                "step": step,
+                "first_moment": [float(step), float(step * 2)],
+                "second_moment": [float(step * 3), float(step * 4)],
+            }
+            updates.append(step)
+            return [1.0 / step]
+
+        validation = [
+            {"loss": 0.5, "accuracy": 0.5, "correct": 1, "samples": 2},
+            {"loss": 0.8, "accuracy": 0.0, "correct": 0, "samples": 2},
+        ]
+        with patch.object(model, "train", side_effect=fake_train):
+            with patch.object(model, "evaluate", side_effect=validation):
+                model.fit(
+                    self.samples[:8],
+                    self.samples[8:],
+                    epochs=2,
+                    optimizer="adam",
+                    plateau_patience=None,
+                    early_stopping_patience=None,
+                    restore_best=True,
+                )
+
+        self.assertEqual(updates, [1, 2])
+        self.assertEqual(model.embeddings[0][0], baseline_parameter + 1)
+        self.assertEqual(
+            model._adam_state,
+            {
+                "step": 1,
+                "first_moment": [1.0, 2.0],
+                "second_moment": [3.0, 4.0],
+            },
+        )
+
     def test_fit_requires_valid_validation_data_and_patience(self) -> None:
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=3, model_dimension=4,
