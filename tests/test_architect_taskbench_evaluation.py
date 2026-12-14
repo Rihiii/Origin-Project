@@ -10386,3 +10386,31 @@ class PredicateEntailmentInputValidationOrderTests(unittest.TestCase):
 
     def test_valid_false_premise_still_uses_vacuous_truth(self):
         self.assertTrue(_predicate_entails(self._base()))
+
+
+class PropositionalFormulaComplexityLimitTests(unittest.TestCase):
+    """Propositional parsing rejects oversized trees before proof verification."""
+
+    def test_logic_formula_within_depth_limit_is_accepted(self):
+        from examples.evaluate_architect_taskbench import _logic_tree
+
+        _logic_tree("not " * 62 + "p")
+
+    def test_logic_formula_over_depth_limit_is_rejected(self):
+        from examples.evaluate_architect_taskbench import _logic_tree
+
+        with self.assertRaisesRegex(ValueError, "64-level nesting limit"):
+            _logic_tree("not " * 63 + "p")
+
+    def test_logic_formula_over_node_budget_is_rejected(self):
+        from examples.evaluate_architect_taskbench import _logic_tree
+
+        source = " or ".join(["p"] * 10000)
+        with self.assertRaisesRegex(ValueError, "10000-node budget"):
+            _logic_tree(source)
+
+    def test_logic_formula_over_character_limit_is_rejected(self):
+        from examples.evaluate_architect_taskbench import _logic_tree
+
+        with self.assertRaisesRegex(ValueError, "65536-character limit"):
+            _logic_tree(" " + "p" * 65536)
