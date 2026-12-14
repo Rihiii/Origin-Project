@@ -6106,4 +6106,83 @@ class ExistentialWitnessDisjunctionEliminationCompositionTests(unittest.TestCase
         self.assertFalse(passed)
         self.assertIn("outside the active assumption scopes", reason)
 
+class ExistentialDisjunctionReductioCompositionTests(unittest.TestCase):
+    """Check reductio nested in a disjunction branch under an existential witness."""
+
+    @staticmethod
+    def _fixture(close_branch_early=False):
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        p_rule = {"forall": {"var": "x", "formula": {"iff": [atom("P", "x"), atom("T", "a")]}}}
+        q_rule = {"forall": {"var": "x", "formula": {"iff": [atom("Q", "x"), atom("T", "a")]}}}
+        p_w, q_w, target = atom("P", "w"), atom("Q", "w"), atom("T", "a")
+        not_target = {"not": target}
+        cases = {"or": [p_w, q_w]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a", "b"], "Q": ["a", "b"], "T": ["a", "b"]},
+            "premises": [exists_p, p_rule, q_rule],
+            "conclusion": target,
+        }
+        steps = [
+            {"id": "prem-exists", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "prem-p-rule", "formula": p_rule, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "prem-q-rule", "formula": q_rule, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": p_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["prem-exists"]},
+            {"id": "introduce-cases", "formula": cases, "rule": "or_intro", "from": ["open-witness"]},
+            {"id": "assume-p-case", "formula": p_w, "rule": "assumption", "scope": "p-case", "from": []},
+            {"id": "instantiate-p", "formula": {"iff": [p_w, target]}, "rule": "forall_elim",
+             "individual": "w", "from": ["prem-p-rule"]},
+            {"id": "derive-p-target", "formula": target, "rule": "iff_elim",
+             "from": ["instantiate-p", "assume-p-case"]},
+        ]
+        if close_branch_early:
+            steps.append({
+                "id": "close-p-too-early", "formula": {"implies": [p_w, target]},
+                "rule": "implication_intro", "discharge": "p-case",
+                "from": ["assume-p-case", "derive-p-target"],
+            })
+        steps.extend([
+            {"id": "assume-not-target", "formula": not_target, "rule": "assumption",
+             "scope": "not-target-scope", "from": []},
+            {"id": "derive-contradiction", "formula": {"false": True}, "rule": "contradiction",
+             "from": ["derive-p-target", "assume-not-target"]},
+            {"id": "left-by-contradiction", "formula": target, "rule": "proof_by_contradiction",
+             "discharge": "not-target-scope", "from": ["derive-contradiction"]},
+        ])
+        if not close_branch_early:
+            steps.append({
+                "id": "close-p-case", "formula": {"implies": [p_w, target]},
+                "rule": "implication_intro", "discharge": "p-case",
+                "from": ["assume-p-case", "left-by-contradiction"],
+            })
+        steps.extend([
+            {"id": "assume-q-case", "formula": q_w, "rule": "assumption", "scope": "q-case", "from": []},
+            {"id": "instantiate-q", "formula": {"iff": [q_w, target]}, "rule": "forall_elim",
+             "individual": "w", "from": ["prem-q-rule"]},
+            {"id": "derive-q-target", "formula": target, "rule": "iff_elim",
+             "from": ["instantiate-q", "assume-q-case"]},
+            {"id": "close-q-case", "formula": {"implies": [q_w, target]},
+             "rule": "implication_intro", "discharge": "q-case",
+             "from": ["assume-q-case", "derive-q-target"]},
+            {"id": "merge-cases", "formula": target, "rule": "or_elim",
+             "from": ["introduce-cases",
+                      "close-p-too-early" if close_branch_early else "close-p-case",
+                      "close-q-case"]},
+            {"id": "close-witness", "formula": target, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["prem-exists", "merge-cases"]},
+        ])
+        return expected, {"steps": steps}
+
+    def test_reductio_inside_case_branch_closes_before_branch_and_witness(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_case_branch_cannot_close_while_its_reductio_assumption_is_open(self):
+        expected, proof = self._fixture(close_branch_early=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'implication_intro' derivation", reason)
 
