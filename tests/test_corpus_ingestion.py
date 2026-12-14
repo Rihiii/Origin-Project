@@ -118,6 +118,32 @@ class CorpusIngestionTests(unittest.TestCase):
             self.assertEqual(len(records), 3)
             self.assertEqual(len({row["source_group"] for row in records}), 1)
 
+    def test_jsonl_rows_without_source_metadata_are_independent_documents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "records.jsonl"
+            source.write_text(
+                "".join(
+                    json.dumps({"text": text}, ensure_ascii=False) + "\n"
+                    for text in (
+                        "一つ目の独立した十分な長さのJSONL文書です。",
+                        "二つ目の独立した十分な長さのJSONL文書です。",
+                        "三つ目の独立した十分な長さのJSONL文書です。",
+                    )
+                ),
+                encoding="utf-8",
+            )
+            report = ingest_corpus(
+                [source], root / "out", min_characters=5, seed=29,
+            )
+            self.assertEqual(report["split_coverage"]["counts"], {
+                "train": 1, "validation": 1, "test": 1,
+            })
+            self.assertEqual(report["source_group_counts"], {
+                "train": 1, "validation": 1, "test": 1,
+            })
+            self.assertTrue(report["split_coverage"]["ready_for_train_validation_test"])
+
     def test_small_corpus_seeds_each_split_by_distinct_source_group(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
