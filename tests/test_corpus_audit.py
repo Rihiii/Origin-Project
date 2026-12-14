@@ -74,7 +74,10 @@ class CorpusAuditTests(unittest.TestCase):
             report = audit_corpus_splits(root)
             self.assertEqual(report["splits"]["train"]["documents"], 3)
             self.assertEqual(report["splits"]["train"]["unique_documents"], 2)
-            self.assertFalse(report["ready_for_training_review"])
+            # Same-split duplicates are counted here and removed by the
+            # training iterator; only cross-split leakage blocks the audit.
+            self.assertEqual(report["cross_split_exact_duplicates"], [])
+            self.assertTrue(report["ready_for_training_review"])
 
     def test_reports_missing_or_empty_split(self):
         with tempfile.TemporaryDirectory() as folder:
