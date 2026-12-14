@@ -10259,3 +10259,102 @@ class PredicateUniversalIntroductionCaptureTests(unittest.TestCase):
             "generalization captured a free variable under repeated shadowing binders",
         )
 
+
+
+class ProofReiterationRuleTests(unittest.TestCase):
+    """Reiteration and copy restate one visible earlier formula without changing it."""
+
+    def test_logic_reiteration_repeats_the_exact_formula(self):
+        proof = {"steps": [
+            {"id": "premise", "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "repeat", "formula": "p", "rule": "reiteration",
+             "from": ["premise"]},
+        ]}
+        passed, reason = _verify_logic_proof(
+            {"premises": ["p"], "conclusion": "p"}, proof
+        )
+        self.assertTrue(passed, reason)
+
+    def test_logic_copy_alias_repeats_the_exact_formula(self):
+        proof = {"steps": [
+            {"id": "premise", "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "copy", "formula": "p", "rule": "copy",
+             "from": ["premise"]},
+        ]}
+        passed, reason = _verify_logic_proof(
+            {"premises": ["p"], "conclusion": "p"}, proof
+        )
+        self.assertTrue(passed, reason)
+
+    def test_logic_reiteration_cannot_change_the_formula(self):
+        proof = {"steps": [
+            {"id": "premise", "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "changed", "formula": "q", "rule": "reiteration",
+             "from": ["premise"]},
+        ]}
+        passed, reason = _verify_logic_proof(
+            {"premises": ["p"], "conclusion": "q"}, proof
+        )
+        self.assertFalse(passed)
+        self.assertIn("reiteration", reason)
+
+    def test_predicate_reiteration_accepts_alpha_equivalent_formula(self):
+        source = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "P", "args": ["x"]}
+        }}}
+        renamed = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "P", "args": ["y"]}
+        }}}
+        proof = {"steps": [
+            {"id": "premise", "formula": source, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "repeat", "formula": renamed, "rule": "reiteration",
+             "from": ["premise"]},
+        ]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [source],
+            "conclusion": renamed,
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_predicate_copy_alias_repeats_the_formula(self):
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        proof = {"steps": [
+            {"id": "premise", "formula": atom, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "copy", "formula": atom, "rule": "copy",
+             "from": ["premise"]},
+        ]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": atom,
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_predicate_reiteration_rejects_a_changed_formula(self):
+        p = {"atom": {"predicate": "P", "args": ["a"]}}
+        q = {"atom": {"predicate": "Q", "args": ["a"]}}
+        proof = {"steps": [
+            {"id": "premise", "formula": p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "changed", "formula": q, "rule": "reiteration",
+             "from": ["premise"]},
+        ]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": []},
+            "premises": [p],
+            "conclusion": q,
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("reiteration", reason)
