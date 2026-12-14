@@ -3589,3 +3589,64 @@ class PredicateExistentialWitnessShadowingTests(unittest.TestCase):
         ]
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
+
+class PredicateMixedQuantifierCompositionTests(unittest.TestCase):
+    @staticmethod
+    def _atom(predicate, term):
+        return {"atom": {"predicate": predicate, "args": [term]}}
+
+    def test_existential_to_universal_elimination_and_existential_intro_chain(self):
+        p_x, q_x = self._atom("P", "x"), self._atom("Q", "x")
+        p_w, q_w = self._atom("P", "w"), self._atom("Q", "w")
+        exists_p = {"exists": {"var": "x", "formula": p_x}}
+        universal_rule = {"forall": {"var": "y", "formula": {
+            "implies": [self._atom("P", "y"), self._atom("Q", "y")]
+        }}}
+        exists_q = {"exists": {"var": "z", "formula": self._atom("Q", "z")}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [exists_p, universal_rule],
+            "conclusion": exists_q,
+        }
+        steps = [
+            {"id": "prem-exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-universal-rule", "formula": universal_rule, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "open-witness", "formula": p_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "p-witness-scope", "from": ["prem-exists-p"]},
+            {"id": "instantiate-rule", "formula": {"implies": [p_w, q_w]},
+             "rule": "forall_elim", "individual": "w", "from": ["prem-universal-rule"]},
+            {"id": "derive-q-w", "formula": q_w, "rule": "modus_ponens",
+             "from": ["instantiate-rule", "open-witness"]},
+            {"id": "introduce-exists-q", "formula": exists_q, "rule": "exists_intro",
+             "individual": "w", "from": ["derive-q-w"]},
+            {"id": "close-witness", "formula": exists_q, "rule": "exists_elim",
+             "discharge": "p-witness-scope", "from": ["prem-exists-p", "introduce-exists-q"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_existential_witness_cannot_be_universally_generalized_inside_its_scope(self):
+        p_x = self._atom("P", "x")
+        p_w = self._atom("P", "w")
+        forall_p = {"forall": {"var": "z", "formula": self._atom("P", "z")}}
+        exists_p = {"exists": {"var": "x", "formula": p_x}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"]},
+            "premises": [exists_p],
+            "conclusion": forall_p,
+        }
+        steps = [
+            {"id": "prem-exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "open-witness", "formula": p_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "p-witness-scope", "from": ["prem-exists-p"]},
+            {"id": "invalid-generalization", "formula": forall_p, "rule": "forall_intro",
+             "individual": "w", "variable": "z", "from": ["open-witness"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'forall_intro' derivation", reason)
