@@ -8633,3 +8633,56 @@ class PropositionalNaryDisjunctionEliminationTests(unittest.TestCase):
         passed, reason = _verify_logic_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("or_elim", reason)
+
+
+class PredicateNaryDisjunctionEliminationTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(include_third_branch=True):
+        atom = lambda name: {"atom": {"predicate": name, "args": ["a"]}}
+        p, q, r, result = atom("P"), atom("Q"), atom("S"), atom("R")
+        disjunction = {"or": [p, q, r]}
+        implications = [
+            {"implies": [p, result]},
+            {"implies": [q, result]},
+            {"implies": [r, result]},
+        ]
+        expected = {
+            "premises": [disjunction, *implications],
+            "conclusion": result,
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"], "S": ["a"], "R": ["a"]},
+        }
+        steps = [
+            {"id": "prem-disjunction", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]
+        for index, name in enumerate(("p", "q", "r"), start=1):
+            steps.extend([
+                {"id": f"premise-{name}-to-result", "formula": implications[index - 1],
+                 "rule": "premise", "premise_index": index, "from": []},
+                {"id": f"assume-{name}", "formula": (p, q, r)[index - 1],
+                 "rule": "assumption", "scope": f"{name}-case", "from": []},
+                {"id": f"derive-result-{name}", "formula": result,
+                 "rule": "modus_ponens",
+                 "from": [f"premise-{name}-to-result", f"assume-{name}"]},
+                {"id": f"close-{name}", "formula": implications[index - 1],
+                 "rule": "implication_intro", "discharge": f"{name}-case",
+                 "from": [f"assume-{name}", f"derive-result-{name}"]},
+            ])
+        branches = ["close-p", "close-q"]
+        if include_third_branch:
+            branches.append("close-r")
+        steps.append({"id": "merge", "formula": result, "rule": "or_elim",
+                      "from": ["prem-disjunction", *branches]})
+        return expected, {"steps": steps}
+
+    def test_predicate_or_elimination_accepts_three_disjunct_branches(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_predicate_or_elimination_rejects_missing_disjunct_branch(self):
+        expected, proof = self._fixture(include_third_branch=False)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("or_elim", reason)
