@@ -10196,7 +10196,10 @@ class PredicateUniversalIntroductionCaptureTests(unittest.TestCase):
         atom = lambda left, right: {
             "atom": {"predicate": "R", "args": [left, right]}
         }
-        source = {"forall": {"var": "y", "formula": atom("a", "y")}}
+        premise = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "z", "formula": atom("x", "z")}
+        }}}
+        source = {"forall": {"var": "z", "formula": atom("a", "z")}}
         target = {"forall": {"var": "y", "formula": {
             "forall": {"var": "z", "formula": atom("y", "z")}
         }}}
@@ -10208,24 +10211,28 @@ class PredicateUniversalIntroductionCaptureTests(unittest.TestCase):
             "predicates": {},
             "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
             "relation_arities": {"R": 2},
-            "premises": [source],
+            "premises": [premise],
             "conclusion": target,
         }
         valid_proof = {"steps": [
-            {"id": "source", "formula": source, "rule": "premise",
+            {"id": "premise", "formula": premise, "rule": "premise",
              "premise_index": 0, "from": []},
+            {"id": "instantiate", "formula": source, "rule": "forall_elim",
+             "individual": "a", "from": ["premise"]},
             {"id": "generalize", "formula": target, "rule": "forall_intro",
-             "individual": "a", "variable": "y", "from": ["source"]},
+             "individual": "a", "variable": "y", "from": ["instantiate"]},
         ]}
         passed, reason = _verify_predicate_proof(expected, valid_proof)
         self.assertTrue(passed, reason)
 
         invalid_expected = {**expected, "conclusion": captured_target}
         invalid_proof = {"steps": [
-            {"id": "source", "formula": source, "rule": "premise",
+            {"id": "premise", "formula": premise, "rule": "premise",
              "premise_index": 0, "from": []},
+            {"id": "instantiate", "formula": source, "rule": "forall_elim",
+             "individual": "a", "from": ["premise"]},
             {"id": "generalize", "formula": captured_target, "rule": "forall_intro",
-             "individual": "a", "variable": "y", "from": ["source"]},
+             "individual": "a", "variable": "y", "from": ["instantiate"]},
         ]}
         passed, _ = _verify_predicate_proof(invalid_expected, invalid_proof)
         self.assertFalse(passed, "universal introduction accepted a captured inner variable")
