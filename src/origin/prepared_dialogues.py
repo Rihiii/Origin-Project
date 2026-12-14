@@ -61,6 +61,7 @@ def verify_prepared_dialogue_artifacts(directory: str | Path) -> dict:
         return {
             "valid": False,
             "checked": [],
+            "artifacts": {},
             "mismatches": [{"reason": "missing_manifest"}],
         }
     try:
@@ -69,6 +70,7 @@ def verify_prepared_dialogue_artifacts(directory: str | Path) -> dict:
         return {
             "valid": False,
             "checked": [],
+            "artifacts": {},
             "mismatches": [{"reason": "invalid_manifest"}],
         }
     if (
@@ -80,10 +82,12 @@ def verify_prepared_dialogue_artifacts(directory: str | Path) -> dict:
         return {
             "valid": False,
             "checked": [],
+            "artifacts": {},
             "mismatches": [{"reason": "unsupported_manifest"}],
         }
 
     checked = []
+    verified_artifacts = {}
     mismatches = []
     artifacts = manifest["artifacts"]
     for name in _SPLITS:
@@ -101,6 +105,7 @@ def verify_prepared_dialogue_artifacts(directory: str | Path) -> dict:
             mismatches.append({"split": name, "reason": "unreadable_file"})
             continue
         checked.append(name)
+        verified_artifacts[name] = actual
         for field in ("sha256", "bytes", "records"):
             if actual[field] != expected.get(field):
                 mismatches.append({
@@ -109,7 +114,12 @@ def verify_prepared_dialogue_artifacts(directory: str | Path) -> dict:
                     "expected": expected.get(field),
                     "actual": actual[field],
                 })
-    return {"valid": not mismatches, "checked": checked, "mismatches": mismatches}
+    return {
+        "valid": not mismatches,
+        "checked": checked,
+        "artifacts": verified_artifacts,
+        "mismatches": mismatches,
+    }
 
 
 def audit_prepared_dialogues(directory: str | Path) -> dict:
