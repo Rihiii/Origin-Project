@@ -1317,7 +1317,8 @@ def _verify_logic_proof(expected, observed):
                     "discharged_formula": scope_assumptions[scope_id]["formula"],
                 }
                 continue
-        elif rule == "contradiction" and len(sources) == 2:
+        elif rule in {"contradiction", "not_elim"} and len(sources) == 2:
+            # Keep contradiction as a backwards-compatible alias for not_elim.
             left, right = sources
             left_node = left.body if isinstance(left, ast.Expression) else left
             right_node = right.body if isinstance(right, ast.Expression) else right
