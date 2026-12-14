@@ -2646,3 +2646,17 @@ python -m examples.benchmark_corpus_ingestion --documents 10000
 学習checkpointの `training_metadata` には完了epoch数 `epochs_completed` と学習seedを保存します。再開時はTrain / Validation / TestのSHA-256、Tokenizer、モデル構成、seed、batch size、learning rate、quality gate設定が一致することを確認します。完了epoch数や3分割の指紋、学習seedが欠けた旧checkpointは再開せず、新しいSFT基準checkpointの作成を要求します。条件を満たした場合だけ、保存済みepoch数の次のシャッフル順から学習を続けます。Validation quality gateが候補を却下した場合はモデルとOptimizer状態を元へ戻し、完了epoch数も進めません。
 
 この再開保証は同じデータ・Tokenizer・学習設定・seedを使う範囲の再現性です。異なるコーパスや学習設定へcheckpointを流用するための互換性を意味しません。
+
+## Phase 59 — ORIGIN自身によるArchitect改訂案の生成
+
+ORIGINのTransformer checkpointとTokenizerを使い、Architectが通常の検証に合格しなかった場合に、改訂仕様と実装ソースの候補を生成する経路を追加しました。外部LLM APIは使いません。利用は `revision_candidate_provider` を明示した場合だけ有効です。
+
+この機能は**提案生成専用**です。生成されたコードは常に `generated_unverified` のままであり、Architectの信頼済み評価器へ自動投入せず、実行許可・自動知識昇格・自動マージを行いません。
+
+- 候補ID・言語・検証ケースIDを明示的に照合
+- 仕様の `affected_files` と生成ファイル集合の完全一致を要求
+- 不正パス、reserved領域、非対応拡張子、NUL、ファイル数・サイズ超過を拒否
+- 仕様と実装manifestの両方にSHA-256を付与し、成果物側へ仕様digestを結合
+- 生成ソースは40ファイルまで、1ファイル128 KBまで、全体256 KBまで
+
+詳しい契約と制限は [Architect改訂案生成の設計](docs/ARCHITECT_MODEL_REVISION_GENERATION.md) を参照してください。実際のcheckpointによる生成品質、意味的正しさ、コンパイル成功は別途評価が必要です。
