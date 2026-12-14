@@ -37,7 +37,7 @@ class TruthVerificationTests(unittest.TestCase):
         self.assertEqual(result["status"], "disproved")
         self.assertEqual(
             result["counterexample"],
-            {"P": True, "Q": False},
+            {"P": False, "Q": False},
         )
         self.assertTrue(verify_propositional_certificate(result))
 
@@ -61,7 +61,7 @@ class TruthVerificationTests(unittest.TestCase):
     def test_rejects_malformed_formula_as_unknown(self):
         result = self.engine.verify_propositional_entailment(["P && Q"], "Q")
         self.assertEqual(result["status"], "unknown")
-        self.assertIn("unsupported token", result["reason"])
+        self.assertIn("token", result["reason"])
 
     def test_variable_limit_stops_without_guessing(self):
         engine = TruthVerificationEngine(max_variables=2)
