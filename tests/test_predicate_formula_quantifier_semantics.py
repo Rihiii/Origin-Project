@@ -5418,13 +5418,13 @@ class NestedExistentialQuantifierEqualityUniversalAuditTests(unittest.TestCase):
             "forall": {"var": "x", "formula": atom("b", "t", "x")}
         }}}
         expected = {
-            "domain": ["a", "b", "c"],
+            "domain": ["a", "b", "c", "outer_w", "inner_w"],
             "predicates": {"P": ["a"], "Q": ["b"]},
             "relations": {"R": [
                 [first, second, third]
-                for first in ["a", "b", "c"]
-                for second in ["a", "b", "c"]
-                for third in ["a", "b", "c"]
+                for first in ["a", "b", "c", "outer_w", "inner_w"]
+                for second in ["a", "b", "c", "outer_w", "inner_w"]
+                for third in ["a", "b", "c", "outer_w", "inner_w"]
             ]},
             "relation_arities": {"R": 3},
             "premises": [exists_p, exists_q, equality, universal],
