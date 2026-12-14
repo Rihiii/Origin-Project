@@ -2597,3 +2597,18 @@ Transformer checkpoint version 7はモデルパラメータ、Tokenizer、Optimi
 準備済み会話データからSFTを再開する場合は、Train / Validation / Testの各JSONLのSHA-256をcheckpointへ記録します。次回の再開ではTokenizerの一致だけでなく、3つのsplitすべてのハッシュも一致することを要求します。ValidationやTestだけが変更され、Tokenizerの語彙が同じままでも、異なるデータセットとして再開を拒否します。
 
 SHA-256は偶発的な破損や予期しない変更を検出するためのもので、秘密鍵による署名やデータ提供元の真正性を証明するものではありません。
+
+
+## 大規模コーパスの重複排除と再実行保護
+
+`ingest_corpus` は、正規化した文書のSHA-256を一時SQLiteデータベースの主キーとして保存し、重複の有無をディスク上で確認します。SQLiteのページキャッシュは2 MiBに制限し、全コーパス分のハッシュ集合をPythonのRAMへ保持しません。一時データベースは取り込み終了時に削除されます。
+
+Train / Validation / Testのファイルは個別に置き換えられるため、置換開始から新しいレポートの保存までは `.corpus_ingestion_in_progress` マーカーを残します。この間は、以前のレポートに記録されたハッシュが一致しているように見えても、成果物検証は必ず失敗します。途中停止後は同じ入力から `ingest_corpus` を再実行して3分割とレポートを作り直してください。
+
+処理時間とPython側のピーク追跡メモリは次のベンチマークで測定できます。
+
+```bash
+python -m examples.benchmark_corpus_ingestion --documents 10000
+```
+
+このベンチマークのtracemalloc値はPythonで追跡された割り当て量です。SQLiteのネイティブページキャッシュやOSのファイルキャッシュを含むプロセス全体のRSSではありません。
