@@ -50,3 +50,9 @@ The following top-level weights are the initial project accounting model. They c
 ## Change log
 
 - 2026-12-14: Introduced weighted, evidence-gated scoring rules after identifying that repeated percentage carry-forward concealed actual progress and overstated precision. Added a cross-rule existential-witness / implication-discharge regression pipeline; CI result pending at the time of this entry.
+
+## Latest verification snapshot
+
+- Workflow #442, run 49229814305, test commit `2dfd4a263660178bb59ce170e1889c652c848148`: 365 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
+- This verifies the newly added cross-rule scope regression. It does not by itself increase implementation capability scores.
+- The full milestone inventory has not yet been scored; therefore no audited overall or proof-engine percentage is published yet.
