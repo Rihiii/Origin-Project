@@ -89,6 +89,8 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 - Transformer本体のコンストラクタ・train・fitで、学習率、Gradient Clipping、学習率スケジューラの値が有限な数値かを検証する。NaN / Infinityによる重み破損を防ぎ、異常設定を更新開始前に拒否する。
 - TransformerBlock / Multi-Head Attentionの直接APIでも次元を正の整数に限定し、LayerNorm epsilon、Affine係数、学習率、Gradient Clippingに有限値検証を適用。巨大整数を含む範囲外値・NaN / Infinityを更新前に拒否する。
 - Transformer本体のvocabulary / context / model / head / layer / FFN dimensionsとtrain / fitのepoch数を正の整数として検証し、0 headsの除算例外や小数epochを防止。
+- 低レベルAttention APIの位置次元を厳密な整数に限定し、bool・数値文字列・非有限値・浮動小数点演算で表現できない巨大整数を拒否。Attention scoreが有限入力からoverflowした場合もsoftmaxへNaNを伝播させず、明確な例外で停止する回帰テストを追加。
+- 学習epochごとに元のサンプル順から独立したシャッフルコピーを作成。checkpointに保存したRNG状態・Adam状態と合わせ、複数回のtrain()呼び出しを挟んだ再開でも連続学習と同じ更新になることを2層モデルで検証。
 
 SHA-256は偶発的な破損や差し替えの検出用であり、署名付きの真正性証明ではない。
 

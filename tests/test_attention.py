@@ -47,8 +47,28 @@ class AttentionTests(unittest.TestCase):
             )
 
     def test_rejects_invalid_positional_dimensions(self) -> None:
-        with self.assertRaises(ValueError):
-            positional_encoding(2, 0)
+        for dimensions in ((2, 0), (-1, 4), (True, 4), (2, False), (2.0, 4), (2, 4.0)):
+            with self.subTest(dimensions=dimensions):
+                with self.assertRaises(ValueError):
+                    positional_encoding(*dimensions)
+
+    def test_rejects_non_numeric_boolean_and_non_finite_attention_values(self) -> None:
+        invalid_values = (
+            True, False, "1.0", None, float("nan"), float("inf"),
+            float("-inf"), 10 ** 500,
+        )
+        for invalid in invalid_values:
+            with self.subTest(value=repr(invalid)):
+                with self.assertRaises(ValueError):
+                    scaled_dot_product_attention([[invalid]], [[1.0]], [[1.0]])
+
+    def test_rejects_attention_score_overflow_before_softmax(self) -> None:
+        with self.assertRaisesRegex(ValueError, "score overflowed"):
+            scaled_dot_product_attention([[1e308]], [[1e308]], [[1.0]])
+
+    def test_causal_flag_must_be_a_boolean(self) -> None:
+        with self.assertRaisesRegex(ValueError, "causal must be a boolean"):
+            scaled_dot_product_attention([[1.0]], [[1.0]], [[1.0]], causal="false")
 
 
 if __name__ == "__main__":
