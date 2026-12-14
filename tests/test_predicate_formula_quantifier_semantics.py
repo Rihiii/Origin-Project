@@ -3330,3 +3330,78 @@ class PredicateUniversalIntroductionFreshnessTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("invalid 'forall_intro' derivation", reason)
 
+class PredicateUniversalIntroductionDischargeTests(unittest.TestCase):
+    def setUp(self):
+        self.p_b = {"atom": {"predicate": "P", "args": ["b"]}}
+        self.q_b = {"atom": {"predicate": "Q", "args": ["b"]}}
+        self.r_b = {"atom": {"predicate": "R", "args": ["b"]}}
+        self.r_all = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["x"]}
+        }}}
+        self.expected_base = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["b"], "Q": ["b"], "R": ["b"]},
+            "premises": [self.r_all],
+        }
+
+    def test_universal_intro_accepts_individual_after_its_assumption_is_discharged(self):
+        disjunction = {"or": [self.p_b, self.q_b]}
+        implication = {"implies": [self.p_b, disjunction]}
+        conclusion = {"forall": {"var": "y", "formula": {
+            "implies": [
+                {"atom": {"predicate": "P", "args": ["y"]}},
+                {"or": [
+                    {"atom": {"predicate": "P", "args": ["y"]}},
+                    {"atom": {"predicate": "Q", "args": ["y"]}},
+                ]},
+            ]
+        }}}
+        expected = dict(self.expected_base, conclusion=conclusion)
+        steps = [
+            {"id": "r-all", "formula": self.r_all, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "assume-pb", "formula": self.p_b, "rule": "assumption",
+             "scope": "scope-p", "from": []},
+            {"id": "p-or-q", "formula": disjunction, "rule": "or_intro",
+             "from": ["assume-pb"]},
+            {"id": "p-implies-p-or-q", "formula": implication,
+             "rule": "implication_intro", "discharge": "scope-p",
+             "from": ["assume-pb", "p-or-q"]},
+            {"id": "generalized", "formula": conclusion, "rule": "forall_intro",
+             "individual": "b", "variable": "y", "from": ["p-implies-p-or-q"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_universal_intro_rejects_after_inner_but_not_outer_assumption_is_discharged(self):
+        q_or_r = {"or": [self.q_b, self.r_b]}
+        inner_implication = {"implies": [self.q_b, q_or_r]}
+        generalized = {"forall": {"var": "y", "formula": {
+            "implies": [
+                {"atom": {"predicate": "Q", "args": ["y"]}},
+                {"or": [
+                    {"atom": {"predicate": "Q", "args": ["y"]}},
+                    {"atom": {"predicate": "R", "args": ["y"]}},
+                ]},
+            ]
+        }}}
+        expected = dict(self.expected_base, conclusion=generalized)
+        steps = [
+            {"id": "r-all", "formula": self.r_all, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "outer-p", "formula": self.p_b, "rule": "assumption",
+             "scope": "outer-p", "from": []},
+            {"id": "inner-q", "formula": self.q_b, "rule": "assumption",
+             "scope": "inner-q", "from": []},
+            {"id": "q-or-r", "formula": q_or_r, "rule": "or_intro",
+             "from": ["inner-q"]},
+            {"id": "q-implies-q-or-r", "formula": inner_implication,
+             "rule": "implication_intro", "discharge": "inner-q",
+             "from": ["inner-q", "q-or-r"]},
+            {"id": "generalized", "formula": generalized, "rule": "forall_intro",
+             "individual": "b", "variable": "y", "from": ["q-implies-q-or-r"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
