@@ -967,6 +967,12 @@ def _verify_predicate_proof(expected, observed):
             return False, f"step {position} must be an object"
         if set(step) - _PREDICATE_STEP_FIELDS:
             return False, f"step {position} contains unsupported metadata fields"
+        if any(
+            isinstance(value, str) and len(value) > _MAX_SYMBOL_LENGTH
+            for key, value in step.items()
+            if key not in {"id", "formula", "from", "rule"}
+        ):
+            return False, f"step {position} contains metadata strings over 128 characters"
         if (not isinstance(step.get("id"), str)
                 or not step["id"].strip() or len(step["id"]) > _MAX_SYMBOL_LENGTH):
             return False, f"step {position} requires a non-empty id"
@@ -1618,6 +1624,12 @@ def _verify_logic_proof(expected, observed):
             return False, f"step {position} must be an object"
         if set(step) - _LOGIC_STEP_FIELDS:
             return False, f"step {position} contains unsupported metadata fields"
+        if any(
+            isinstance(value, str) and len(value) > _MAX_SYMBOL_LENGTH
+            for key, value in step.items()
+            if key not in {"id", "formula", "from", "rule"}
+        ):
+            return False, f"step {position} contains metadata strings over 128 characters"
         if (not isinstance(step.get("id"), str)
                 or not step["id"].strip() or len(step["id"]) > _MAX_SYMBOL_LENGTH):
             return False, f"step {position} requires a non-empty id of at most 128 characters"
