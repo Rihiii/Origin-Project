@@ -9,6 +9,7 @@ from unittest.mock import patch
 from src.origin.corpus_ingestion import (
     discover_corpus_files, ingest_corpus, verify_corpus_artifacts,
 )
+from src.origin.prepared_corpus import audit_prepared_corpus_splits
 
 
 class CorpusIngestionTests(unittest.TestCase):
@@ -260,6 +261,121 @@ class CorpusIngestionTests(unittest.TestCase):
                 {"split": "test", "reason": "missing_file"},
                 missing["mismatches"],
             )
+    def test_prepared_training_audit_enforces_ingestion_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "sources"
+            source.mkdir()
+            for index in range(3):
+                (source / f"{index}.txt").write_text(
+                    f"これは学習用の異なる文書番号{index}です。\n",
+                    encoding="utf-8",
+                )
+            output = root / "prepared"
+            ingest_corpus([source], output, min_characters=1, seed=17)
+
+            audit = audit_prepared_corpus_splits(output)
+            self.assertTrue(audit["ready_for_training_review"])
+            self.assertTrue(audit["artifact_verification"]["valid"])
+            self.assertEqual(
+                audit["artifact_verification"]["checked"],
+                ["train", "validation", "test"],
+            )
+
+            with (output / "train.jsonl").open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"text": "変更された別の学習データです。"}) + "\n")
+            with self.assertRaisesRegex(ValueError, "artifact verification failed"):
+                audit_prepared_corpus_splits(output)
+
+    def test_prepared_training_audit_rejects_ingestion_marker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "sources"
+            source.mkdir()
+            for index in range(3):
+                (source / f"{index}.txt").write_text(
+                    f"中断保護を検査する文書番号{index}です。\n",
+                    encoding="utf-8",
+                )
+            output = root / "prepared"
+            ingest_corpus([source], output, min_characters=1, seed=19)
+            (output / ".corpus_ingestion_in_progress").write_text(
+                "simulated interrupted refresh\n", encoding="utf-8"
+            )
+            with self.assertRaisesRegex(ValueError, "ingestion is incomplete"):
+                audit_prepared_corpus_splits(output)
+
+    def test_prepared_training_audit_rechecks_manifest_after_semantic_audit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "sources"
+            source.mkdir()
+            for index in range(3):
+                (source / f"{index}.txt").write_text(
+                    f"監査中の変更を検出する文書番号{index}です。\n",
+                    encoding="utf-8",
+                )
+            output = root / "prepared"
+            ingest_corpus([source], output, min_characters=1, seed=29)
+
+            def mutate_during_audit(directory):
+                with (output / "train.jsonl").open("a", encoding="utf-8") as handle:
+                    handle.write(
+                        json.dumps({"text": "監査中に追加された別データです。"}) + "\n"
+                    )
+                return {"ready_for_training_review": True, "errors": []}
+
+            with patch(
+                "src.origin.prepared_corpus.audit_corpus_splits",
+                side_effect=mutate_during_audit,
+            ):
+                with self.assertRaisesRegex(ValueError, "changed during audit"):
+                    audit_prepared_corpus_splits(output)
+
+    def test_prepared_training_audit_rejects_symlinked_split_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "sources"
+            source.mkdir()
+            for index in range(3):
+                (source / f"{index}.txt").write_text(
+                    f"シンボリックリンクを検出する文章番号{index}です。\n",
+                    encoding="utf-8",
+                )
+            output = root / "prepared"
+            ingest_corpus([source], output, min_characters=1, seed=31)
+            outside = root / "outside.jsonl"
+            outside.write_text(
+                (output / "train.jsonl").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            (output / "train.jsonl").unlink()
+            (output / "train.jsonl").symlink_to(outside)
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                audit_prepared_corpus_splits(output)
+
+    def test_prepared_training_audit_rejects_manifest_path_escape(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "sources"
+            source.mkdir()
+            for index in range(3):
+                (source / f"{index}.txt").write_text(
+                    f"分割先の検証を行う文章番号{index}です。\n",
+                    encoding="utf-8",
+                )
+            output = root / "prepared"
+            ingest_corpus([source], output, min_characters=1, seed=23)
+            report_path = output / "corpus_report.json"
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            report["outputs"]["train"] = str(root / "outside.jsonl")
+            report_path.write_text(
+                json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                audit_prepared_corpus_splits(output)
+
     def test_disk_backed_deduplication_cleans_temporary_index(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

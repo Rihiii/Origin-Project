@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .corpus_audit import audit_corpus_splits
+from .corpus_ingestion import _file_integrity, verify_corpus_artifacts
 from .data_pipeline import normalize_text_document
 
 
@@ -83,15 +84,122 @@ def iter_cleaned_unique_documents(
                 ).rowcount
                 if inserted:
                     yield normalized
+def verify_prepared_corpus_artifacts(
+    directory: str | Path,
+    *,
+    expected_artifacts: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Verify the published manifest and its three files without reading documents.
+
+    If expected_artifacts is supplied, the manifest must still describe the
+    exact snapshot accepted at the beginning of training. This detects a
+    concurrent replacement of both the report and split files.
+    """
+    root = Path(directory).resolve()
+    marker_path = root / ".corpus_ingestion_in_progress"
+    if marker_path.exists():
+        raise ValueError(
+            "corpus ingestion is incomplete; rerun ingest_corpus before training"
+        )
+
+    report_path = root / "corpus_report.json"
+    if report_path.is_symlink():
+        raise ValueError("prepared corpus report must not be a symbolic link")
+    if not report_path.is_file():
+        try:
+            legacy_artifacts = {
+                name: _file_integrity(root / f"{name}.jsonl")
+                for name in ("train", "validation", "test")
+            }
+        except OSError as error:
+            raise ValueError(
+                f"legacy prepared corpus is missing a split file: {error}"
+            ) from error
+        if expected_artifacts is not None and legacy_artifacts != expected_artifacts:
+            raise ValueError("legacy prepared corpus files changed during verification")
+        return {
+            "valid": None,
+            "legacy_without_manifest": True,
+            "checked": ["train", "validation", "test"],
+            "mismatches": [],
+            "artifacts": legacy_artifacts,
+            "report_path": None,
+        }
+
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(
+            f"prepared corpus report is unreadable or invalid: {report_path}"
+        ) from error
+    outputs = report.get("outputs") if isinstance(report, dict) else None
+    if not isinstance(outputs, dict):
+        raise ValueError("prepared corpus report is missing split output paths")
+    for name in ("train", "validation", "test"):
+        actual_output = outputs.get(name)
+        split_path = root / f"{name}.jsonl"
+        expected_output = split_path.resolve()
+        if (
+            not isinstance(actual_output, str)
+            or Path(actual_output) != expected_output
+            or split_path.is_symlink()
+        ):
+            raise ValueError(
+                f"prepared corpus report {name} output does not match "
+                f"the requested split directory"
+            )
+
+    artifacts = report.get("artifacts")
+    if not isinstance(artifacts, dict):
+        raise ValueError("prepared corpus report is missing split artifact metadata")
+    if expected_artifacts is not None and artifacts != expected_artifacts:
+        raise ValueError(
+            "prepared corpus manifest changed since the training input audit"
+        )
+    try:
+        verification = verify_corpus_artifacts(report)
+    except (TypeError, ValueError, OSError) as error:
+        raise ValueError(
+            f"prepared corpus report integrity metadata is invalid: {error}"
+        ) from error
+    if not verification.get("valid"):
+        raise ValueError(
+            "prepared corpus artifact verification failed: "
+            + json.dumps(verification.get("mismatches", []), ensure_ascii=False)
+        )
+    return {
+        **verification,
+        "legacy_without_manifest": False,
+        "artifacts": artifacts,
+        "report_path": str(report_path),
+    }
+
+
 def audit_prepared_corpus_splits(directory: str | Path) -> dict[str, Any]:
-    """Validate all prepared split files before streaming them into training."""
-    root = Path(directory)
+    """Audit split quality and verify the same artifact snapshot before/after."""
+    root = Path(directory).resolve()
+    initial_verification = verify_prepared_corpus_artifacts(root)
     audit = audit_corpus_splits(root)
     if not audit["ready_for_training_review"]:
         details = ", ".join(audit["errors"])
         raise ValueError(f"prepared corpus audit failed: {details}")
-    return audit
 
+    try:
+        final_verification = verify_prepared_corpus_artifacts(
+            root,
+            expected_artifacts=initial_verification["artifacts"],
+        )
+    except ValueError as error:
+        raise ValueError(
+            f"prepared corpus artifacts changed during audit: {error}"
+        ) from error
+    if (
+        initial_verification["legacy_without_manifest"]
+        and not final_verification["legacy_without_manifest"]
+    ):
+        raise ValueError("prepared corpus manifest appeared during audit")
+    audit["artifact_verification"] = final_verification
+    return audit
 
 def load_prepared_corpus_splits(
     directory: str | Path,
