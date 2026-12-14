@@ -1972,6 +1972,31 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         self.assertIn("invalid 'exists_assumption'", reason)
 
 
+    def test_existential_witness_cannot_appear_in_unrelated_open_assumption(self):
+        def atom(name, term):
+            return {"atom": {"predicate": name, "args": [term]}}
+
+        existential = {"exists": {"var": "x", "formula": atom("R", "x")}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"R": ["a"], "P": ["a"]},
+            "premises": [existential],
+            "conclusion": atom("P", "a"),
+        }
+        proof = {"steps": [
+            {"id": "e", "formula": existential, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "outer-assumption", "formula": atom("P", "fresh"),
+             "rule": "assumption", "scope": "outer", "from": []},
+            {"id": "inner-witness", "formula": atom("R", "fresh"),
+             "rule": "exists_assumption", "witness": "fresh",
+             "scope": "inner", "from": ["e"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_assumption'", reason)
+
+
     def test_existential_witness_name_may_match_a_shadowed_bound_variable(self):
         from examples.evaluate_architect_taskbench import _verify_predicate_proof
 
