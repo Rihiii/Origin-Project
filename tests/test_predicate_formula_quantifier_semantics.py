@@ -5194,7 +5194,7 @@ class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
                     "formula": {"equals": ["a", "a"]},
                     "rule": "equality_intro", "term": "a", "from": [],
                 }
-                proof["steps"].insert(9 + target_index, scoped_line)
+                proof["steps"].insert(10 + target_index, scoped_line)
                 proof["steps"].append({
                     "id": "reuse-closed-witness",
                     "formula": {"equals": ["b", "a"]},
