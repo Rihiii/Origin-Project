@@ -1000,14 +1000,23 @@ def _verify_predicate_proof(expected, observed):
                             and isinstance(item["atom"], dict)
                             and isinstance(item["atom"].get("args"), list)
                             and len(item["atom"]["args"]) == 2
-                            for item in (left_formula, right_formula))
-                    and left_formula["atom"].get("predicate") == left_relation
-                    and right_formula["atom"].get("predicate") == right_relation):
-                a, b = left_formula["atom"]["args"]
-                middle, c = right_formula["atom"]["args"]
-                valid = (b == middle and formula == {
-                    "atom": {"predicate": result_relation, "args": [a, c]}
-                })
+                            for item in (left_formula, right_formula))):
+                first_relation = left_formula["atom"].get("predicate")
+                second_relation = right_formula["atom"].get("predicate")
+                # The composition declaration fixes semantic roles, not the
+                # ordering of references in the proof trace.
+                if first_relation == left_relation and second_relation == right_relation:
+                    left_args, right_args = left_formula["atom"]["args"], right_formula["atom"]["args"]
+                elif first_relation == right_relation and second_relation == left_relation:
+                    left_args, right_args = right_formula["atom"]["args"], left_formula["atom"]["args"]
+                else:
+                    left_args, right_args = None, None
+                if left_args is not None and right_args is not None:
+                    a, middle = left_args
+                    joined, c = right_args
+                    valid = (middle == joined and formula == {
+                        "atom": {"predicate": result_relation, "args": [a, c]}
+                    })
         elif rule == "relation_inclusion" and len(refs) == 1:
             subrelation = step.get("subrelation")
             superrelation = step.get("superrelation")
