@@ -566,3 +566,16 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Taskbench structural audit: 21 records, 19 machine-verifiable, 2 not machine-verifiable; all 21 remain synthetic drafts requiring human review. Exact-answer reuse ratio 0.095238 is only a string-reuse threshold check.
 - `production_deployment_allowed=false`; `human_review_required=true`; `automatic_quality_approval=false`.
 - CI success validates these bounded regression tests and the audit tooling only; it does not establish unrestricted first-order logic completeness, semantic quality, or production readiness.
+
+
+## Existential witness shadowing and mixed quantifier proof composition — CI #421 / #422
+- Added an existential-witness shadowing case where the fresh witness name is identical to a variable bound in an outer, still-open assumption. The verifier accepts the legal shadowing without confusing the witness with the outer bound variable.
+- Added a capture-avoidance case where substituting an existential witness beneath a conflicting inner universal binder alpha-renames that binder, preserving the witness as free in the instantiated body.
+- Added a composed proof trace: open an existential witness, instantiate a universal implication for that witness, derive the consequent by modus ponens, introduce a new existential conclusion, and discharge the original witness scope.
+- Added a negative trace rejecting universal generalization over an existential witness while its witness scope remains active.
+- CI #421: https://github.com/Rihiii/Origin-Project/actions/runs/49226112150 — success.
+- CI #422: https://github.com/Rihiii/Origin-Project/actions/runs/49226388382 — success; **336 tests passed in 15.139s**, failures 0, errors 0.
+- The initial #419 and #420 attempts failed because test fixtures used invalid predicate/relation declarations; those fixture defects were corrected before the successful #421 run. They are not recorded as verifier implementation defects.
+- Taskbench fixed-reference consistency in #422: **19 scored / 19 passed / 0 failed / 2 skipped**. This is a deterministic reference-answer consistency check, not model accuracy or intelligence.
+- Audit controls remain: human review required, automatic quality approval disabled, production deployment disabled.
+- These checks cover bounded witness-scope and quantifier-rule behavior. They do not prove unrestricted first-order logic soundness/completeness, semantic quality, or production readiness.
