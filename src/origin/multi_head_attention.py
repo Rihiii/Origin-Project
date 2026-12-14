@@ -41,8 +41,14 @@ class MultiHeadSelfAttention:
     """
 
     def __init__(self, model_dimension: int, num_heads: int = 2, seed: int = 42) -> None:
-        if model_dimension <= 0 or num_heads <= 0:
-            raise ValueError("model_dimension and num_heads must be positive")
+        if (
+            not isinstance(model_dimension, int)
+            or isinstance(model_dimension, bool)
+            or model_dimension <= 0
+        ):
+            raise ValueError("model_dimension must be a positive integer")
+        if not isinstance(num_heads, int) or isinstance(num_heads, bool) or num_heads <= 0:
+            raise ValueError("num_heads must be a positive integer")
         if model_dimension % num_heads:
             raise ValueError("model_dimension must be divisible by num_heads")
         self.model_dimension = model_dimension
