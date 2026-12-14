@@ -4145,3 +4145,69 @@ class PredicateUniversalIntroductionBoundEigenNameTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
 
+
+
+class EqualityQuantifierProofPipelineAuditTests(unittest.TestCase):
+    def _fixture(self):
+        equality = {"equals": ["a", "b"]}
+        universal = {"forall": {"var": "z", "formula": {
+            "atom": {"predicate": "R", "args": ["a", "z"]}
+        }}}
+        instantiated = {"atom": {"predicate": "R", "args": ["a", "c"]}}
+        rewritten = {"atom": {"predicate": "R", "args": ["b", "c"]}}
+        conclusion = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "R", "args": ["b", "x"]}
+        }}}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "relations": {
+                "R": [["a", "a"], ["a", "b"], ["a", "c"],
+                      ["b", "a"], ["b", "b"], ["b", "c"]]
+            },
+            "relation_arities": {"R": 2},
+            "premises": [equality, universal],
+            "conclusion": conclusion,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "all-r", "formula": universal, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "instantiate", "formula": instantiated, "rule": "forall_elim",
+             "individual": "c", "from": ["all-r"]},
+            {"id": "rewrite", "formula": rewritten, "rule": "equality_elim",
+             "from": ["eq", "instantiate"]},
+            {"id": "generalize", "formula": conclusion, "rule": "forall_intro",
+             "individual": "c", "variable": "x", "from": ["rewrite"]},
+        ]}
+        return expected, proof
+
+    def test_universal_elimination_equality_rewrite_then_generalization_composes(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_pipeline_rejects_equality_rewrite_that_keeps_old_individual(self):
+        expected, proof = self._fixture()
+        proof["steps"][3]["formula"] = {
+            "atom": {"predicate": "R", "args": ["a", "c"]}
+        }
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'equality_elim' derivation", reason)
+
+    def test_pipeline_rejects_generalization_of_a_different_individual(self):
+        expected, proof = self._fixture()
+        proof["steps"][4]["individual"] = "b"
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'forall_intro' derivation", reason)
+
+    def test_pipeline_rejects_generalization_when_eigen_individual_occurs_in_premise(self):
+        expected, proof = self._fixture()
+        expected["premises"][0] = {"equals": ["a", "c"]}
+        proof["steps"][0]["formula"] = expected["premises"][0]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'forall_intro' derivation", reason)
