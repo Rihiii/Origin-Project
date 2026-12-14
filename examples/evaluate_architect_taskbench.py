@@ -966,8 +966,17 @@ def _verify_predicate_proof(expected, observed):
                             and isinstance(item["atom"].get("args"), list)
                             and len(item["atom"]["args"]) == 2 for item in (left_formula, right_formula))):
                 left_args, right_args = left_formula["atom"]["args"], right_formula["atom"]["args"]
-                valid = (left_args[1] == right_args[0]
-                         and formula == {"atom": {"predicate": relation, "args": [left_args[0], right_args[1]]}})
+                # Premise order is not semantically significant: either
+                # referenced edge may be the first half of the chain.
+                forward_chain = (
+                    left_args[1] == right_args[0]
+                    and formula == {"atom": {"predicate": relation, "args": [left_args[0], right_args[1]]}}
+                )
+                reverse_chain = (
+                    right_args[1] == left_args[0]
+                    and formula == {"atom": {"predicate": relation, "args": [right_args[0], left_args[1]]}}
+                )
+                valid = forward_chain or reverse_chain
         elif rule == "relation_inverse" and len(refs) == 1:
             source_relation = step.get("relation")
             inverse_relation = step.get("inverse")
