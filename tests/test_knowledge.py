@@ -90,6 +90,19 @@ class KnowledgeStoreTests(unittest.TestCase):
         self.assertIn("artificial-intelligence", stats["categories"])
         self.assertIn("mathematics", stats["categories"])
 
+    def test_combined_japanese_packs_keep_unique_provenance_and_coverage(self):
+        store = KnowledgeStore([
+            Path("knowledge/base_ja.jsonl"),
+            Path("knowledge/expanded_ja.jsonl"),
+        ])
+        stats = store.stats()
+        self.assertEqual(stats["records"], 148)
+        self.assertEqual(stats["categories"]["conversation"], 26)
+        self.assertGreaterEqual(stats["categories"]["security"], 6)
+        results = store.search("個人情報 認証 セキュリティ", limit=10)
+        self.assertTrue(results)
+        self.assertTrue(all(item["source"] and item["license"] == "CC0-1.0" for item in results))
+
     def test_stats_reports_pack_coverage(self):
         stats = KnowledgeStore(self.path).stats()
         self.assertEqual(stats["records"], 2)

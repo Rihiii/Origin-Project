@@ -54,6 +54,45 @@ class ORIGINAPITests(unittest.TestCase):
         self.runtime_env.stop()
         self.temp_dir.cleanup()
 
+    def test_native_engine_loads_both_curated_knowledge_packs_by_default(self):
+        with patch.dict(os.environ, {"ORIGIN_KNOWLEDGE_PATH": ""}):
+            with patch(
+                "src.origin.transformer_language_model.TransformerLanguageModel.load_checkpoint",
+                return_value=(object(), object()),
+            ):
+                engine = ORIGINEngine("unused-checkpoint.json")
+        stats = engine.knowledge_store.stats()
+        self.assertEqual(stats["records"], 148)
+        self.assertEqual(stats["categories"]["conversation"], 26)
+        self.assertIn("security", stats["categories"])
+        self.assertIn("programming-language", stats["categories"])
+
+    def test_knowledge_path_environment_supports_multiple_packs(self):
+        first = Path(self.temp_dir.name) / "first.jsonl"
+        second = Path(self.temp_dir.name) / "second.jsonl"
+        records = [
+            {
+                "id": "first", "title": "First pack", "category": "test",
+                "language": "en", "tags": ["first"], "content": "First record.",
+                "source": "ORIGIN test", "license": "CC0-1.0", "version": 1,
+            },
+            {
+                "id": "second", "title": "Second pack", "category": "test",
+                "language": "en", "tags": ["second"], "content": "Second record.",
+                "source": "ORIGIN test", "license": "CC0-1.0", "version": 1,
+            },
+        ]
+        first.write_text(json.dumps(records[0]) + "\n", encoding="utf-8")
+        second.write_text(json.dumps(records[1]) + "\n", encoding="utf-8")
+        configured = os.pathsep.join((str(first), str(second)))
+        with patch.dict(os.environ, {"ORIGIN_KNOWLEDGE_PATH": configured}):
+            with patch(
+                "src.origin.transformer_language_model.TransformerLanguageModel.load_checkpoint",
+                return_value=(object(), object()),
+            ):
+                engine = ORIGINEngine("unused-checkpoint.json")
+        self.assertEqual(engine.knowledge_store.stats()["records"], 2)
+
     def test_health_is_public(self):
         response = self.client.get("/health")
         self.assertEqual(response.status_code, 200)

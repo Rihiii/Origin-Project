@@ -110,6 +110,55 @@ class ConversationSessionTests(unittest.TestCase):
         self.assertNotIn("古い質問", result["prompt"])
         self.assertTrue(result["prompt_was_truncated"])
 
+    def test_persisted_history_is_bounded_to_newest_complete_exchanges(self):
+        session = ConversationSession(
+            self.model, self.tokenizer, self.history_path, max_history_turns=2
+        )
+        session.record_exchange("質問1", "回答1")
+        session.record_exchange("質問2", "回答2")
+        session.record_exchange("質問3", "回答3")
+        self.assertEqual(
+            [turn["content"] for turn in session.export_history()],
+            ["質問2", "回答2", "質問3", "回答3"],
+        )
+        restored = ConversationSession(
+            self.model, self.tokenizer, self.history_path, max_history_turns=2
+        )
+        self.assertEqual(restored.export_history(), session.export_history())
+
+    def test_failed_generation_does_not_leave_an_unpaired_user_turn(self):
+        session = ConversationSession(self.model, self.tokenizer, self.history_path)
+
+        def fail_generation(*args, **kwargs):
+            raise RuntimeError("simulated generation failure")
+
+        session.model.generate = fail_generation
+        with self.assertRaisesRegex(RuntimeError, "simulated"):
+            session.reply("保存されない質問", max_new_tokens=1)
+        self.assertEqual(session.turns, [])
+        self.assertFalse(self.history_path.exists())
+
+    def test_failed_history_save_rolls_back_in_memory_exchange(self):
+        from unittest.mock import patch
+
+        session = ConversationSession(self.model, self.tokenizer)
+        session.record_exchange("既存質問", "既存回答")
+        before = session.export_history()
+        with patch.object(session, "_save", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                session.record_exchange("新しい質問", "新しい回答")
+        self.assertEqual(session.export_history(), before)
+
+    def test_loaded_history_rejects_incomplete_or_misordered_exchange(self):
+        self.history_path.parent.mkdir(parents=True, exist_ok=True)
+        self.history_path.write_text(
+            '{"schema_version":1,"turns":['
+            '{"role":"assistant","content":"先行回答","created_at":"t1"}]}',
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "expected user"):
+            ConversationSession(self.model, self.tokenizer, self.history_path)
+
     def test_optional_memory_retrieval_is_included(self):
         store = MemoryStore(Path(self.temp.name) / "memory.json")
         store.add("ORIGINはWindowsで開発する", category="project", tags=["Windows"])

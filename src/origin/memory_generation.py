@@ -6,14 +6,17 @@ query suffix. This is retrieval conditioning, not guaranteed semantic reasoning.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import math
 
 from .generation import compare_generation_to_references
 from .memory import MemoryStore
 from .tokenizer import TokenizerProtocol
 
 
-def _validate_generation_args(query, memory_store, tokenizer, model, memory_limit,
-                              max_new_tokens, temperature, top_k, seed):
+def _validate_generation_args(
+    query, memory_store, tokenizer, model, memory_limit, max_new_tokens,
+    temperature, top_k, seed, repetition_penalty, repetition_window,
+):
     if not isinstance(query, str) or not query.strip():
         raise ValueError("query must be a non-empty string")
     if not isinstance(memory_store, MemoryStore):
@@ -30,8 +33,16 @@ def _validate_generation_args(query, memory_store, tokenizer, model, memory_limi
     ):
         raise ValueError("top_k must be between 1 and vocabulary_size")
     if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
-            or temperature < 0):
-        raise ValueError("temperature must be a non-negative number")
+            or not math.isfinite(temperature) or temperature < 0):
+        raise ValueError("temperature must be a finite non-negative number")
+    if (not isinstance(repetition_penalty, (int, float))
+            or isinstance(repetition_penalty, bool)
+            or not math.isfinite(repetition_penalty)
+            or repetition_penalty < 1.0):
+        raise ValueError("repetition_penalty must be a finite number >= 1")
+    if (not isinstance(repetition_window, int)
+            or isinstance(repetition_window, bool) or repetition_window < 0):
+        raise ValueError("repetition_window must be a non-negative integer")
 
 
 def generate_memory_augmented_response(
@@ -46,6 +57,8 @@ def generate_memory_augmented_response(
     top_k: int | None = None,
     seed: int | None = None,
     max_query_tokens: int | None = None,
+    repetition_penalty: float = 1.0,
+    repetition_window: int = 0,
 ) -> dict:
     """Retrieve related memories, pack them with the query, and generate a reply.
 
@@ -56,6 +69,7 @@ def generate_memory_augmented_response(
     _validate_generation_args(
         query, memory_store, tokenizer, model, memory_limit,
         max_new_tokens, temperature, top_k, seed,
+        repetition_penalty, repetition_window,
     )
     if max_query_tokens is not None and (
         not isinstance(max_query_tokens, int) or isinstance(max_query_tokens, bool)
@@ -81,10 +95,18 @@ def generate_memory_augmented_response(
     context_ids = (kept_memory + kept_query)[-model.context_size:]
     # The language model API requires a fixed-size context; left-pad with UNK ID 0.
     context_ids = ([0] * (model.context_size - len(context_ids))) + context_ids
+    eos_token_id = getattr(tokenizer, "eos_token_id", None)
+    byte_pieces = getattr(tokenizer, "generation_byte_pieces", None)
     generated_ids = model.generate(
         context_ids, length=max_new_tokens, temperature=temperature,
-        seed=seed, top_k=top_k,
+        seed=seed, top_k=top_k, eos_token_id=eos_token_id,
+        utf8_token_bytes=byte_pieces,
+        utf8_final=byte_pieces is not None,
+        repetition_penalty=repetition_penalty,
+        repetition_window=repetition_window,
     )
+    if eos_token_id is not None and eos_token_id in generated_ids:
+        generated_ids = generated_ids[:generated_ids.index(eos_token_id)]
     return {
         "answer": tokenizer.decode(generated_ids),
         "query": query,

@@ -180,15 +180,27 @@ class ORIGINEngine:
     def __init__(self, checkpoint_path: str | Path):
         self.model, self.tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint_path)
         from src.origin.knowledge import KnowledgeStore
-        configured_knowledge_path = os.getenv("ORIGIN_KNOWLEDGE_PATH")
-        knowledge_path = (
-            Path(configured_knowledge_path).expanduser()
-            if configured_knowledge_path
-            else Path(__file__).resolve().parents[1] / "knowledge" / "base_ja.jsonl"
-        )
-        if configured_knowledge_path and not knowledge_path.is_absolute():
-            knowledge_path = Path(__file__).resolve().parents[1] / knowledge_path
-        self.knowledge_store = KnowledgeStore(knowledge_path)
+        repository_root = Path(__file__).resolve().parents[1]
+        configured_knowledge_paths = os.getenv("ORIGIN_KNOWLEDGE_PATH")
+        if configured_knowledge_paths:
+            knowledge_paths = []
+            for configured_path in configured_knowledge_paths.split(os.pathsep):
+                if not configured_path.strip():
+                    continue
+                path = Path(configured_path).expanduser()
+                if not path.is_absolute():
+                    path = repository_root / path
+                knowledge_paths.append(path)
+            if not knowledge_paths:
+                raise ValueError("ORIGIN_KNOWLEDGE_PATH must contain at least one path")
+        else:
+            # Load both curated Japanese packs by default. Deployments can
+            # replace or extend the pack list through ORIGIN_KNOWLEDGE_PATH.
+            knowledge_paths = [
+                repository_root / "knowledge" / "base_ja.jsonl",
+                repository_root / "knowledge" / "expanded_ja.jsonl",
+            ]
+        self.knowledge_store = KnowledgeStore(knowledge_paths)
         self._inference_lock = threading.Lock()
 
     def reply_with_runtime(
