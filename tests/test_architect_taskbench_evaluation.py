@@ -8859,3 +8859,52 @@ class PredicateBiconditionalIntroductionScopeTests(unittest.TestCase):
         expected, proof = self._fixture(use_unproven_implications=True)
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
+
+
+class PredicateNegationIntroductionScopeTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(reuse_outer_contradiction=False):
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        negated = {"not": atom}
+        expected = {
+            "premises": [negated] if not reuse_outer_contradiction else [atom, negated],
+            "conclusion": negated,
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+        }
+        if reuse_outer_contradiction:
+            steps = [
+                {"id": "premise-p", "formula": atom, "rule": "premise",
+                 "premise_index": 0, "from": []},
+                {"id": "premise-not-p", "formula": negated, "rule": "premise",
+                 "premise_index": 1, "from": []},
+                {"id": "outer-false", "formula": {"false": True},
+                 "rule": "contradiction", "from": ["premise-p", "premise-not-p"]},
+                {"id": "assume-p", "formula": atom, "rule": "assumption",
+                 "scope": "negation-scope", "from": []},
+                {"id": "not-p", "formula": negated, "rule": "not_intro",
+                 "discharge": "negation-scope", "from": ["outer-false"]},
+            ]
+        else:
+            steps = [
+                {"id": "premise-not-p", "formula": negated, "rule": "premise",
+                 "premise_index": 0, "from": []},
+                {"id": "assume-p", "formula": atom, "rule": "assumption",
+                 "scope": "negation-scope", "from": []},
+                {"id": "derive-false", "formula": {"false": True},
+                 "rule": "contradiction", "from": ["assume-p", "premise-not-p"]},
+                {"id": "not-p", "formula": negated, "rule": "not_intro",
+                 "discharge": "negation-scope", "from": ["derive-false"]},
+            ]
+        return expected, {"steps": steps}
+
+    def test_not_intro_accepts_contradiction_derived_inside_discharged_scope(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_not_intro_rejects_contradiction_from_outside_discharged_scope(self):
+        expected, proof = self._fixture(reuse_outer_contradiction=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("not_intro", reason)
