@@ -83,3 +83,7 @@ __all__ += ["NaturalDeductionProofBuilder", "verify_natural_deduction_search_cer
 from .first_order_horn import FirstOrderHornProver, verify_first_order_horn_certificate
 
 __all__ += ["FirstOrderHornProver", "verify_first_order_horn_certificate"]
+
+from .proof_workflow import ProofWorkflow, verify_proof_workflow_checkpoint
+
+__all__ += ["ProofWorkflow", "verify_proof_workflow_checkpoint"]
