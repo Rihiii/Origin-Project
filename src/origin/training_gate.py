@@ -114,12 +114,13 @@ def train_with_streaming_quality_gate(
     reopened for the baseline and candidate passes. On rejection or any error,
     model parameters, optimizer state, history, and RNG state are restored.
     """
-    if (
-        not isinstance(min_improvement, (int, float))
-        or isinstance(min_improvement, bool)
-        or not math.isfinite(min_improvement)
-        or min_improvement < 0
-    ):
+    if not isinstance(min_improvement, (int, float)) or isinstance(min_improvement, bool):
+        raise ValueError("min_improvement must be a finite non-negative number")
+    try:
+        finite_min_improvement = math.isfinite(min_improvement)
+    except (OverflowError, TypeError):
+        finite_min_improvement = False
+    if not finite_min_improvement or min_improvement < 0:
         raise ValueError("min_improvement must be a finite non-negative number")
     if not callable(validation_samples_factory):
         raise TypeError("validation_samples_factory must be callable")
