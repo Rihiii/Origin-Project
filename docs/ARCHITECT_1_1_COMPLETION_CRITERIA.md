@@ -59,9 +59,10 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 - evaluate / evaluate_lossはサンプルを一度だけ消費し、集計値のみ保持。Validation/Testサンプル全件のメモリ展開を回避。
 - 対話SFTも準備済みJSONLを逐次読み込み、Byte-BPEのストリームfit・assistant-only target iterator・bounded shuffle mini-batch・train_streaming・Validation/Test単一パス評価に接続する。会話全件とサンプル全件をPythonメモリへ展開しない。
 - 対話SFTの品質ゲートはValidation factoryをbaseline/candidateごとに再オープンし、拒否時はモデル・Optimizer・RNG状態を復元する。コンテキスト被覆率の正確なpercentileは一時SQLiteに保存して算出。
-- 通常コーパスのTXT / JSONLも出典グループ単位でTrain / Validation / Testへ割り当て、同一グループが複数splitへ混在した場合は監査で拒否する。TXTは同一ファイル単位、JSONLはgroup_id / sourceを優先し、どちらも出典IDそのものではなくSHA-256を成果物へ保存する（PR #28 CI確認待ち）。
+- 通常コーパスのTXT / JSONLも出典グループ単位でTrain / Validation / Testへ割り当て、同一グループが複数splitへ混在した場合は監査で拒否する。TXTは同一ファイル単位、JSONLはgroup_id / sourceを優先し、どちらも出典IDそのものではなくSHA-256を成果物へ保存する（PR #28をmainへ統合し、PR CI・統合後CIで確認済み）。
 - SFTのTrain / Validation / TestファイルSHA-256を学習前後で再検証し、split改変時は候補の来歴を無効として失敗させる。監査ログはsplit hashesを保持し、個別テキストhash一覧を生成しない。
 - SFT候補checkpointの公開はTrain / Validation / Testの最終SHA-256検証後に限定する。学習中のデータ改変・評価異常があればbaseline checkpointを維持し、未検証候補を保存しない。
+- 対話SFTのbounded shuffleは絶対epoch番号とseedからepochごとの異なる順序を再現。checkpointへ完了epoch数とseedを保存し、再開時は同じseedを要求して次のepochから続行する。Validation quality gateが候補を却下した場合、モデル・Optimizer・完了epoch数を進めない。
 - 通常・ストリーミング両方のValidation quality gateで、改善閾値にNaN / Infinity / float演算範囲外の整数が入ることを拒否し、評価や学習を開始する前に設定エラーを返す。
 
 ## B. ニューラルネットワーク・Transformer基盤 — 100%の条件
