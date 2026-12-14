@@ -76,7 +76,6 @@ def _iter_jsonl_documents(
     path: Path, counters: Counter
 ) -> Iterator[tuple[str, str]]:
     """Yield text and a provenance group key without retaining the full file."""
-    fallback_group = f"file:{path.as_posix()}"
     with path.open("r", encoding="utf-8-sig") as handle:
         for line_number, line in enumerate(handle, 1):
             if not line.strip():
@@ -86,6 +85,7 @@ def _iter_jsonl_documents(
             except json.JSONDecodeError:
                 counters["invalid_json"] += 1
                 continue
+            fallback_group = f"jsonl-record:{path.as_posix()}:{line_number}"
             if isinstance(item, str):
                 yield item, fallback_group
             elif isinstance(item, dict):
