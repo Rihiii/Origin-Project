@@ -4215,3 +4215,59 @@ class EqualityQuantifierProofPipelineAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("invalid 'forall_intro' derivation", reason)
+
+
+class NestedExistentialEliminationScopeCompositionAuditTests(unittest.TestCase):
+    def _fixture(self):
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        exists_q = {"exists": {"var": "y", "formula": atom("Q", "y")}}
+        bridge = {"forall": {"var": "z", "formula": {
+            "implies": [atom("P", "z"), atom("R", "z")]
+        }}}
+        p_outer, q_inner, r_outer = atom("P", "outer_w"), atom("Q", "inner_w"), atom("R", "outer_w")
+        result = {"exists": {"var": "t", "formula": atom("R", "t")}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["b"], "R": ["a"]},
+            "premises": [exists_p, exists_q, bridge],
+            "conclusion": result,
+        }
+        proof = {"steps": [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "exists-q", "formula": exists_q, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "bridge", "formula": bridge, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "open-outer", "formula": p_outer, "rule": "exists_assumption", "witness": "outer_w", "scope": "outer-witness", "from": ["exists-p"]},
+            {"id": "open-inner", "formula": q_inner, "rule": "exists_assumption", "witness": "inner_w", "scope": "inner-witness", "from": ["exists-q"]},
+            {"id": "bridge-inst", "formula": {"implies": [p_outer, r_outer]}, "rule": "forall_elim", "individual": "outer_w", "from": ["bridge"]},
+            {"id": "derive-r", "formula": r_outer, "rule": "modus_ponens", "from": ["bridge-inst", "open-outer"]},
+            {"id": "introduce-result", "formula": result, "rule": "exists_intro", "individual": "outer_w", "from": ["derive-r"]},
+            {"id": "close-inner", "formula": result, "rule": "exists_elim", "discharge": "inner-witness", "from": ["exists-q", "introduce-result"]},
+            {"id": "close-outer", "formula": result, "rule": "exists_elim", "discharge": "outer-witness", "from": ["exists-p", "close-inner"]},
+        ]}
+        return expected, proof
+
+    def test_inner_witness_can_be_discharged_while_outer_witness_remains_active(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_inner_elimination_cannot_discharge_outer_witness_scope(self):
+        expected, proof = self._fixture()
+        proof["steps"][8]["discharge"] = "outer-witness"
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_outer_witness_cannot_escape_after_outer_elimination(self):
+        expected, proof = self._fixture()
+        proof["steps"][-1]["formula"] = {"atom": {"predicate": "R", "args": ["outer_w"]}}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_inner_witness_cannot_leak_into_inner_elimination_result(self):
+        expected, proof = self._fixture()
+        leaked = {"atom": {"predicate": "R", "args": ["inner_w"]}}
+        proof["steps"][8]["formula"] = leaked
+        proof["steps"][9]["from"] = ["exists-p", "close-inner"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
