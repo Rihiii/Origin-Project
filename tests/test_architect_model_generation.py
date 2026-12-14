@@ -242,16 +242,38 @@ class ModelBackedRevisionGenerationTests(unittest.TestCase):
                     pipeline(self.candidate, "python")
 
     def test_specification_rejects_unsafe_affected_file_paths(self):
-        for path in ("../escape.py", ".github/workflows/unsafe.py", "src\\unsafe.py", "src/" + chr(0) + "unsafe.py"):
-            candidate = dict(self.candidate)
-            candidate["validation_cases"] = [dict(item) for item in self.candidate["validation_cases"]]
-            candidate["affected_files"] = [path]
+        import json
+
+        for path in (
+            "../escape.py",
+            ".github/workflows/unsafe.py",
+            "src\\unsafe.py",
+            "src/" + chr(0) + "unsafe.py",
+        ):
+            def generator(model, tokenizer, prompt, **kwargs):
+                if "SPECIFICATION" in prompt:
+                    output = {
+                        "candidate_id": "candidate-1",
+                        "language": "python",
+                        "objective": ["Fix"],
+                        "affected_files": [path],
+                        "target_symbols": ["solve"],
+                        "preconditions": ["Input"],
+                        "postconditions": ["Output"],
+                        "constraints": ["Keep API"],
+                        "validation_case_ids": ["case-positive", "case-negative"],
+                        "unresolved_assumptions": [],
+                    }
+                else:
+                    output = {"files": {path: "def solve(): pass"}}
+                return prompt + json.dumps(output)
+
             pipeline = create_model_backed_revision_generation_pipeline(
-                FakeModel(), FakeTokenizer(), generator=lambda *args, **kwargs: "{}"
+                FakeModel(), FakeTokenizer(), generator=generator
             )
             with self.subTest(path=path):
                 with self.assertRaises(ValueError):
-                    pipeline(candidate, "python")
+                    pipeline(self.candidate, "python")
 
     def test_rejects_more_than_twenty_validation_cases(self):
         candidate = dict(self.candidate)
