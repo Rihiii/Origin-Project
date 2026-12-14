@@ -11,6 +11,7 @@ from typing import TypeAlias
 
 from .byte_bpe_tokenizer import ByteBPETokenizer
 from .context_analysis import analyze_dialogue_context_coverage_streaming
+from .experiment_registry import record_training_run
 from .dialogue_data import (
     EOS_TOKEN,
     ROLE_PREFIX,
@@ -52,7 +53,7 @@ def _iter_training_texts(path: Path) -> Iterable[str]:
             text = (
                 ROLE_PREFIX[message["role"]]
                 + message["content"]
-                + ("\\n" if message["role"] != "assistant" else "")
+                + ("\n" if message["role"] != "assistant" else "")
             )
             yield text
     # Keep every role prefix in the vocabulary, as the legacy list path did.
