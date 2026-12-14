@@ -16,9 +16,17 @@ from .finite_model_verification import (
     FiniteModelVerificationEngine,
     _FiniteFormulaParser,
     _normalize_structure,
-    _valid_domain_value,
 )
 from .truth_verification import _canonical_digest, _seal
+
+
+def _safe_json(value: Any) -> Any:
+    try:
+        return json.loads(json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ))
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _collect_predicate_arities(node: tuple[Any, ...], found: dict[str, int]) -> None:
@@ -91,8 +99,9 @@ class FiniteModelSearchEngine:
         predicate signature, and only when every interpretation fits the
         configured model budget.
         """
-        safe_domain = domain if isinstance(domain, list) else None
-        safe_constants = constants if constants is not None else {}
+        safe_domain = _safe_json(domain) if isinstance(domain, list) else None
+        safe_constants = _safe_json(constants if constants is not None else {})
+        safe_signature = _safe_json(predicate_arities)
         base = {
             "format": "origin-finite-model-search-certificate",
             "version": 1,
@@ -101,7 +110,7 @@ class FiniteModelSearchEngine:
             "formula": formula if isinstance(formula, str) else None,
             "domain": safe_domain,
             "constants": safe_constants,
-            "predicate_arities": predicate_arities,
+            "predicate_arities": safe_signature,
             "target_truth": target_truth,
             "limits": {
                 "max_domain_size": self.max_domain_size,
@@ -178,16 +187,19 @@ class FiniteModelSearchEngine:
 
         domain_values = normalized_base["domain"]
         normalized_constants = normalized_base["constants"]
+        ground_atom_count = sum(
+            len(domain_values) ** arity for arity in signature.values()
+        )
+        if ground_atom_count > self.max_ground_atoms:
+            return unknown(
+                "ground_atom_limit_exceeded",
+                ground_atom_count=ground_atom_count,
+                maximum_ground_atoms=self.max_ground_atoms,
+            )
         ground_atoms: list[tuple[str, tuple[Any, ...]]] = []
         for name, arity in sorted(signature.items()):
             for arguments in itertools.product(domain_values, repeat=arity):
                 ground_atoms.append((name, tuple(arguments)))
-        if len(ground_atoms) > self.max_ground_atoms:
-            return unknown(
-                "ground_atom_limit_exceeded",
-                ground_atom_count=len(ground_atoms),
-                maximum_ground_atoms=self.max_ground_atoms,
-            )
 
         total_models = 1 << len(ground_atoms)
         verifier = FiniteModelVerificationEngine(
