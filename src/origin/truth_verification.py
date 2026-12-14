@@ -394,6 +394,14 @@ class TruthVerificationEngine:
                 claim.get("conclusion"),
             )
             return {"kind": kind, **result}
+        if kind == "first_order_horn":
+            from .first_order_horn import FirstOrderHornProver
+
+            result = FirstOrderHornProver().prove(
+                claim.get("clauses"),
+                claim.get("query"),
+            )
+            return {"kind": kind, **result}
         return {
             "kind": str(kind)[:80] if kind is not None else "unknown",
             "status": "unknown",
