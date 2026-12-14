@@ -520,7 +520,11 @@ def _predicate_replace_term(formula, old_term, new_term, bound=None):
         raise ValueError("invalid formula during equality substitution")
     operator, value = next(iter(formula.items()))
     if operator == "atom":
-        if not isinstance(value, dict) or not isinstance(value.get("args"), list):
+        if (not isinstance(value, dict) or set(value) != {"predicate", "args"}
+                or not isinstance(value.get("predicate"), str)
+                or not isinstance(value.get("args"), list)
+                or not 1 <= len(value["args"]) <= 4
+                or any(not isinstance(term, str) for term in value["args"])):
             raise ValueError("invalid atom during equality substitution")
         replaced = dict(value)
         replaced["args"] = [
@@ -540,14 +544,18 @@ def _predicate_replace_term(formula, old_term, new_term, bound=None):
     if operator == "not":
         return {"not": _predicate_replace_term(value, old_term, new_term, bound)}
     if operator in ("and", "or", "implies", "iff"):
-        if not isinstance(value, list):
-            raise ValueError("invalid connective during equality substitution")
+        if (not isinstance(value, list)
+                or (operator in ("and", "or") and not value)
+                or (operator in ("implies", "iff") and len(value) != 2)):
+            raise ValueError("invalid connective shape during equality substitution")
         return {operator: [
             _predicate_replace_term(item, old_term, new_term, bound)
             for item in value
         ]}
     if operator in ("forall", "exists"):
-        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
+        if (not isinstance(value, dict) or set(value) != {"var", "formula"}
+                or not isinstance(value.get("var"), str)
+                or not value["var"].isidentifier()):
             raise ValueError("invalid quantifier during equality substitution")
         variable = value["var"]
         if variable == old_term:
