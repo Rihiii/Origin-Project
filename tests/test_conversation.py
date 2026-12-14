@@ -412,6 +412,19 @@ class ConversationSessionTests(unittest.TestCase):
         restored = ConversationSession(self.model, self.tokenizer, self.history_path)
         self.assertEqual(restored.turns, [])
 
+    def test_generation_controls_reject_unrepresentable_integer_values(self):
+        session = ConversationSession(self.model, self.tokenizer)
+        invalid_options = (
+            {"temperature": 10 ** 500},
+            {"repetition_penalty": 10 ** 500},
+            {"repetition_window": True},
+            {"seed": True},
+        )
+        for options in invalid_options:
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    session.reply("有効な質問", max_new_tokens=1, **options)
+
     def test_invalid_message_and_options_are_rejected(self):
         session = ConversationSession(self.model, self.tokenizer)
         with self.assertRaises(ValueError):
