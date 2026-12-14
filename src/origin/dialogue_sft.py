@@ -84,6 +84,7 @@ class _ReiterableSampleBatches:
         *,
         shuffle_buffer_size: int = 0,
         seed: int = 42,
+        epoch_offset: int = 0,
     ) -> None:
         if not callable(samples_factory):
             raise TypeError("samples_factory must be callable")
@@ -117,7 +118,9 @@ class _ReiterableSampleBatches:
             yield from source
             return
 
-        rng = random.Random(self.seed)
+        # Each epoch gets a deterministic but distinct bounded shuffle. Using
+        # seed + absolute epoch makes a resumed run continue the same order.
+        rng = random.Random(self.seed + epoch)
         buffer: list[Sample] = []
         for sample in source:
             if len(buffer) < self.shuffle_buffer_size:
@@ -131,8 +134,10 @@ class _ReiterableSampleBatches:
         yield from buffer
 
     def __iter__(self):
+        epoch = self.epoch_offset + self._next_epoch
+        self._next_epoch += 1
         batch: list[Sample] = []
-        for sample in self._iter_samples():
+        for sample in self._iter_samples(epoch):
             batch.append(sample)
             if len(batch) >= self.batch_size:
                 yield batch
