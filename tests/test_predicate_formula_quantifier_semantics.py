@@ -4007,3 +4007,74 @@ class PredicateNestedQuantifierNegationFiniteModelTests(unittest.TestCase):
         self.assertTrue(
             _predicate_formula_value(forall_x_exists_y_not, {}, domain, {"R": relation})
         )
+
+
+class PredicateSubstitutionDeepCaptureTests(unittest.TestCase):
+    def test_nested_shadowing_is_renamed_without_touching_source_variable_binders(self):
+        source = {"and": [
+            {"atom": {"predicate": "R", "args": ["x", "a"]}},
+            {"exists": {"var": "y", "formula": {
+                "and": [
+                    {"atom": {"predicate": "R", "args": ["x", "y"]}},
+                    {"forall": {"var": "y", "formula": {
+                        "atom": {"predicate": "R", "args": ["y", "a"]}
+                    }}},
+                ]
+            }}},
+            {"exists": {"var": "x", "formula": {
+                "atom": {"predicate": "R", "args": ["x", "a"]}
+            }}},
+        ]}
+
+        substituted = _predicate_substitute(source, "x", "y")
+        outer_y = substituted["and"][1]["exists"]["var"]
+        inner_y = substituted["and"][1]["exists"]["formula"]["and"][1]["forall"]["var"]
+
+        self.assertNotEqual(outer_y, "y")
+        self.assertNotEqual(inner_y, "y")
+        self.assertNotEqual(outer_y, inner_y)
+        self.assertEqual(substituted["and"][0]["atom"]["args"], ["y", "a"])
+        self.assertEqual(
+            substituted["and"][1]["exists"]["formula"]["and"][0]["atom"]["args"],
+            ["y", outer_y],
+        )
+        self.assertEqual(
+            substituted["and"][1]["exists"]["formula"]["and"][1]["forall"]["formula"]["atom"]["args"],
+            [inner_y, "a"],
+        )
+        # The inner binder for x shadows the substitution source and is untouched.
+        self.assertEqual(substituted["and"][2], source["and"][2])
+
+        domain = ["a", "b"]
+        pairs = [(left, right) for left in domain for right in domain]
+        checked = 0
+        for mask in range(1 << len(pairs)):
+            relation = {
+                pair for index, pair in enumerate(pairs)
+                if mask & (1 << index)
+            }
+            for eigenvalue in domain:
+                original_value = _predicate_formula_value(
+                    source, {}, domain, {"x": eigenvalue}, {"R": relation}, {"R": 2}
+                )
+                substituted_value = _predicate_formula_value(
+                    substituted, {}, domain, {"y": eigenvalue}, {"R": relation}, {"R": 2}
+                )
+                self.assertEqual(
+                    original_value, substituted_value,
+                    msg=f"relation mask={mask}, eigenvalue={eigenvalue}",
+                )
+                checked += 1
+        self.assertEqual(checked, 32)
+
+    def test_substitution_is_idempotent_when_source_variable_is_shadowed(self):
+        source = {"forall": {"var": "x", "formula": {
+            "or": [
+                {"atom": {"predicate": "P", "args": ["x"]}},
+                {"exists": {"var": "x", "formula": {
+                    "not": {"atom": {"predicate": "Q", "args": ["x"]}}
+                }}},
+            ]
+        }}}
+        self.assertEqual(_predicate_substitute(source, "x", "b"), source)
+
