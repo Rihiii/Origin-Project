@@ -6778,3 +6778,64 @@ class EqualityTransitivityToEliminationTests(unittest.TestCase):
         expected, proof = self._fixture(second_equality=("d", "e"))
         passed, _ = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed, "disconnected equality premises produced a usable transitive equality")
+
+
+class EqualityEliminationQuantifierCaptureIntegrationTests(unittest.TestCase):
+    """Free-term rewriting under quantifiers must alpha-rename conflicting binders."""
+
+    @staticmethod
+    def _proof(source, target, equality=("a", "x")):
+        equality_formula = {"equals": list(equality)}
+        expected = {
+            "domain": ["a", "x", "y", "z"],
+            "predicates": {},
+            "relations": {"R": [
+                [left, right]
+                for left in ("a", "x", "y", "z")
+                for right in ("a", "x", "y", "z")
+            ]},
+            "relation_arities": {"R": 2},
+            "premises": [equality_formula, source],
+            "conclusion": target,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality_formula, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": target, "rule": "equality_elim",
+             "from": ["eq", "source"]},
+        ]}
+        return expected, proof
+
+    @staticmethod
+    def _atom(left, right):
+        return {"atom": {"predicate": "R", "args": [left, right]}}
+
+    def test_forall_binder_is_alpha_renamed_before_free_term_replacement(self):
+        source = {"forall": {"var": "x", "formula": self._atom("a", "x")}}
+        target = {"forall": {"var": "z", "formula": self._atom("x", "z")}}
+        expected, proof = self._proof(source, target)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_exists_binder_is_alpha_renamed_before_free_term_replacement(self):
+        source = {"exists": {"var": "x", "formula": self._atom("a", "x")}}
+        target = {"exists": {"var": "z", "formula": self._atom("x", "z")}}
+        expected, proof = self._proof(source, target)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_forall_capture_is_rejected_when_target_binder_is_not_renamed(self):
+        source = {"forall": {"var": "x", "formula": self._atom("a", "x")}}
+        target = {"forall": {"var": "x", "formula": self._atom("x", "x")}}
+        expected, proof = self._proof(source, target)
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed, "equality elimination captured a free term under forall")
+
+    def test_exists_capture_is_rejected_when_target_binder_is_not_renamed(self):
+        source = {"exists": {"var": "x", "formula": self._atom("a", "x")}}
+        target = {"exists": {"var": "x", "formula": self._atom("x", "x")}}
+        expected, proof = self._proof(source, target)
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed, "equality elimination captured a free term under exists")
