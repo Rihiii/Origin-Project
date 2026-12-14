@@ -195,6 +195,50 @@ class TruthVerificationTests(unittest.TestCase):
         self.assertEqual(result["status"], "unverified")
         self.assertFalse(result["evaluation"]["passed"])
 
+    def test_caller_required_formal_claims_cannot_be_omitted_by_the_solver(self):
+        evaluator = create_formal_verification_evaluator(
+            lambda *args: {"passed": True, "score": 1.0, "evidence": ["host tests passed"]}
+        )
+        engine = ReasoningEngine(
+            valid_plan,
+            lambda *args: {"answer": "candidate without any claims"},
+            evaluator,
+            candidate_count=2,
+            max_attempts=1,
+        )
+        result = engine.solve(
+            "Check a required arithmetic obligation",
+            required_formal_claims=[
+                {"kind": "arithmetic", "expression": "6 * 7 == 41"}
+            ],
+        )
+        self.assertEqual(result["status"], "unverified")
+        self.assertEqual(
+            result["evaluation"]["formal_verification"]["status"],
+            "disproved",
+        )
+        self.assertTrue(all(
+            "formal_verification" in candidate
+            for candidate in result["decision_trace"][0]["candidates"]
+        ))
+
+    def test_required_formal_claim_input_is_bounded_and_validated(self):
+        engine = ReasoningEngine(
+            valid_plan,
+            lambda *args: {"answer": "candidate"},
+            lambda *args: {"passed": True, "score": 1.0},
+        )
+        with self.assertRaises(ValueError):
+            engine.solve(
+                "Invalid requirements",
+                required_formal_claims=[{"kind": "arithmetic"}] * 17,
+            )
+        with self.assertRaises(TypeError):
+            engine.solve(
+                "Invalid requirements",
+                required_formal_claims=["not a claim"],
+            )
+
     def test_candidate_without_formal_claims_keeps_existing_evaluator_behavior(self):
         evaluator = create_formal_verification_evaluator(
             lambda *args: {"passed": True, "score": 0.9, "evidence": ["trusted test"]}
