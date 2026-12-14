@@ -4393,3 +4393,61 @@ class ExistentialToImplicationDischargePipelineAuditTests(unittest.TestCase):
         expected["conclusion"] = leaked
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class ExistentialScopeUniversalIntroductionInteractionAuditTests(unittest.TestCase):
+    def _problem(self):
+        exists_p = {"exists": {"var": "z", "formula": {
+            "atom": {"predicate": "P", "args": ["z"]}
+        }}}
+        reflexive = {"equals": ["a", "a"]}
+        generalized = {"forall": {"var": "x", "formula": {
+            "equals": ["x", "x"]
+        }}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"]},
+            "premises": [exists_p],
+            "conclusion": generalized,
+        }
+        prefix = [
+            {"id": "exists-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "open-witness", "formula": {
+                "atom": {"predicate": "P", "args": ["proof_w"]}
+            }, "rule": "exists_assumption", "witness": "proof_w",
+             "scope": "existential-scope", "from": ["exists-p"]},
+        ]
+        return expected, prefix, reflexive, generalized
+
+    def test_unrelated_domain_individual_can_be_generalized_inside_witness_scope(self):
+        expected, steps, reflexive, generalized = self._problem()
+        steps.extend([
+            {"id": "reflexivity", "formula": reflexive, "rule": "equality_intro",
+             "term": "a", "from": []},
+            {"id": "generalize-domain-individual", "formula": generalized,
+             "rule": "forall_intro", "individual": "a", "variable": "x",
+             "from": ["reflexivity"]},
+            {"id": "close-existential", "formula": generalized,
+             "rule": "exists_elim", "discharge": "existential-scope",
+             "from": ["exists-p", "generalize-domain-individual"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_existential_witness_cannot_be_generalized_while_its_scope_is_active(self):
+        expected, steps, _, generalized = self._problem()
+        witness_reflexivity = {"equals": ["proof_w", "proof_w"]}
+        steps.extend([
+            {"id": "witness-reflexivity", "formula": witness_reflexivity,
+             "rule": "equality_intro", "term": "proof_w", "from": []},
+            {"id": "invalid-generalization", "formula": generalized,
+             "rule": "forall_intro", "individual": "proof_w", "variable": "x",
+             "from": ["witness-reflexivity"]},
+            {"id": "close-existential", "formula": generalized,
+             "rule": "exists_elim", "discharge": "existential-scope",
+             "from": ["exists-p", "invalid-generalization"]},
+        ])
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("forall_intro", reason)
