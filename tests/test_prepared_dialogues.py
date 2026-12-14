@@ -39,6 +39,7 @@ class PreparedDialogueTests(unittest.TestCase):
             output = root / "splits"
             report = prepare_dialogue_splits(source, output, seed=17)
             self.assertTrue(report["ready_for_training_review"])
+            self.assertFalse((output / ".dialogue_split_in_progress").exists())
             first, audit = load_prepared_dialogue_splits(output)
             second, _ = load_prepared_dialogue_splits(output)
             self.assertEqual(first, second)
@@ -173,6 +174,21 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertIn("source-A", split_for_group)
             self.assertIn("source-B", split_for_group)
             self.assertEqual(split_for_group["source-A"], split_for_group["source-B"])
+
+    def test_interrupted_split_generation_marker_blocks_loading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in sample_dialogues()),
+                encoding="utf-8",
+            )
+            output = root / "splits"
+            prepare_dialogue_splits(source, output, seed=131)
+            marker = output / ".dialogue_split_in_progress"
+            marker.write_text("incomplete\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "generation is incomplete"):
+                load_prepared_dialogue_splits(output)
 
     def test_legacy_prepared_splits_without_manifest_remain_loadable(self):
         with tempfile.TemporaryDirectory() as directory:
