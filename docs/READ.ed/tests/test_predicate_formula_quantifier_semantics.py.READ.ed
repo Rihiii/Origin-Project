@@ -523,3 +523,13 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **320 tests passed in 14.934s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. This validates composition of the tested conjunction/disjunction rules in a bounded proof trace; it does not establish completeness for first-order logic or production readiness.
+
+## Universal-introduction freshness against premises and open assumptions — CI #414
+- Added a positive case that derives P(b) from a universal premise and generalizes over the fresh individual b.
+- Added negative cases confirming universal introduction rejects an individual occurring in a premise and rejects an individual occurring in an undischarged assumption.
+- CI #413 initially failed because its negative fixture supplied no premises; the verifier correctly rejected the malformed overall proof input before reaching the targeted rule. The fixture was corrected by supplying a valid premise, without changing verifier code.
+- Workflow #414: https://github.com/Rihiii/Origin-Project/actions/runs/49161560720
+- Code/test head: `7d8ec1063db6dfaf37f4425db3839047bf116bbf`.
+- Result: **326 tests passed in 16.544s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This verifies the tested freshness side conditions for premises and active assumptions in the bounded trace checker; it does not establish unrestricted first-order logic completeness or production readiness.
