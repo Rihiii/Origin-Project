@@ -151,7 +151,7 @@ class ConversationSessionTests(unittest.TestCase):
 
     def test_invalid_utf8_history_is_reported_as_value_error(self):
         self.history_path.parent.mkdir(parents=True, exist_ok=True)
-        self.history_path.write_bytes(b"\\xff")
+        self.history_path.write_bytes(b"\xff")
         with self.assertRaisesRegex(ValueError, "could not read conversation history"):
             ConversationSession(self.model, self.tokenizer, self.history_path)
 
