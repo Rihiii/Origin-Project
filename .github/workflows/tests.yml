@@ -112,6 +112,10 @@ jobs:
         run: python -m examples.conversation_demo
       - name: Run corpus ingestion demo
         run: python -m examples.corpus_ingestion_demo
+      - name: Check corpus ingestion benchmark syntax
+        run: python -m py_compile examples/benchmark_corpus_ingestion.py
+      - name: Benchmark disk-backed corpus ingestion
+        run: python -m examples.benchmark_corpus_ingestion --documents 2500 --duplicate-every 10
       - name: Run end-to-end dialogue workflow demo
         run: python -m examples.dialogue_workflow_demo
       - name: Run dialogue dataset demo
