@@ -858,6 +858,18 @@ def _verify_predicate_proof(expected, observed):
                     and _predicate_formula_key(assumption["formula"]["not"]) == _predicate_formula_key(formula)):
                 closes_scope = scope_id
                 valid = True
+        elif rule == "not_intro" and len(refs) == 1:
+            scope_id = step.get("discharge")
+            assumption = scope_assumptions.get(scope_id) if isinstance(scope_id, str) else None
+            branch = known[refs[0]]
+            if (active_scopes and scope_id == active_scopes[-1]
+                    and assumption is not None and assumption["kind"] == "assumption"
+                    and branch["scope_path"] == tuple(active_scopes)
+                    and branch["formula"] == {"false": True}
+                    and isinstance(formula, dict) and len(formula) == 1 and "not" in formula
+                    and _predicate_formula_key(formula["not"]) == _predicate_formula_key(assumption["formula"])):
+                closes_scope = scope_id
+                valid = True
         elif rule == "double_negation_intro" and len(refs) == 1:
             valid = (
                 isinstance(formula, dict) and len(formula) == 1 and "not" in formula
