@@ -5501,3 +5501,51 @@ class NestedExistentialQuantifierEqualityUniversalAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("outside the active assumption scopes", reason)
+
+
+
+class TripleNestedExistentialReductioCompositionAuditTests(unittest.TestCase):
+    """Compose three eigenvariable scopes with an inner reductio branch."""
+
+    @staticmethod
+    def _fixture():
+        expected, proof = TripleNestedExistentialScopeAuditTests._fixture()
+        atom = TripleNestedExistentialScopeAuditTests.atom
+        reductio_steps = [
+            {"id": "assume-not-r", "formula": {"not": atom("R", "outer_w")},
+             "rule": "assumption", "scope": "reductio", "from": []},
+            {"id": "derive-false", "formula": {"false": True},
+             "rule": "contradiction", "from": ["derive-r", "assume-not-r"]},
+            {"id": "recover-r", "formula": atom("R", "outer_w"),
+             "rule": "proof_by_contradiction", "discharge": "reductio",
+             "from": ["derive-false"]},
+        ]
+        pack_index = next(i for i, step in enumerate(proof["steps"]) if step["id"] == "pack-r")
+        proof["steps"][pack_index:pack_index] = reductio_steps
+        next(step for step in proof["steps"] if step["id"] == "pack-r")["from"] = ["recover-r"]
+        return expected, proof
+
+    def test_three_witness_scopes_accept_inner_reductio_before_discharge(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_reductio_cannot_discharge_outer_witness_while_inner_scopes_are_open(self):
+        expected, proof = self._fixture()
+        recover = next(step for step in proof["steps"] if step["id"] == "recover-r")
+        recover["discharge"] = "outer"
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("proof_by_contradiction", reason)
+
+    def test_closed_reductio_assumption_cannot_be_reused_after_witness_discharge(self):
+        expected, proof = self._fixture()
+        proof["steps"].append({
+            "id": "reuse-closed-reductio-assumption",
+            "formula": {"false": True},
+            "rule": "contradiction",
+            "from": ["derive-r", "assume-not-r"],
+        })
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
