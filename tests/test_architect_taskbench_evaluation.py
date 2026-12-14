@@ -1885,6 +1885,11 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
+        reversed_refs = json.loads(json.dumps(proof))
+        reversed_refs["steps"][4]["from"] = ["s-w", "r-w"]
+        passed, reason = _verify_predicate_proof(expected, reversed_refs)
+        self.assertTrue(passed, reason)
+
         leaked = {**proof, "steps": [*proof["steps"][:-1], {
             "id": "leaked-result", "formula": atom("T", "a", "w"),
             "rule": "exists_elim", "discharge": "witness-scope",
