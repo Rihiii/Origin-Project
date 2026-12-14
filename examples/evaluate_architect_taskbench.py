@@ -1523,28 +1523,34 @@ def _verify_logic_proof(expected, observed):
                     )
                 )
         elif rule == "iff_elim" and len(sources) == 2:
-            equivalence_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
-            equivalence_parts = (
-                equivalence_node.values
-                if isinstance(equivalence_node, ast.BoolOp) and isinstance(equivalence_node.op, ast.And)
-                and len(equivalence_node.values) == 2 else ()
-            )
-            implications = [_logic_implication_parts(part) for part in equivalence_parts]
-            if len(implications) == 2 and all(part is not None for part in implications):
-                first, second = implications
-                # An iff must contain both directions over the same pair;
-                # two unrelated implications are not a biconditional.
-                is_reverse_pair = (
-                    _logic_canonical(first[0]) == _logic_canonical(second[1])
-                    and _logic_canonical(first[1]) == _logic_canonical(second[0])
+            for equivalence_source, premise_source in (sources, sources[::-1]):
+                equivalence_node = (
+                    equivalence_source.body if isinstance(equivalence_source, ast.Expression)
+                    else equivalence_source
                 )
-                source_key = _logic_canonical(sources[1])
-                formula_key = _logic_canonical(formula)
-                valid = is_reverse_pair and any(
-                    _logic_canonical(antecedent) == source_key
-                    and _logic_canonical(consequent) == formula_key
-                    for antecedent, consequent in implications
+                equivalence_parts = (
+                    equivalence_node.values
+                    if isinstance(equivalence_node, ast.BoolOp) and isinstance(equivalence_node.op, ast.And)
+                    and len(equivalence_node.values) == 2 else ()
                 )
+                implications = [_logic_implication_parts(part) for part in equivalence_parts]
+                if len(implications) == 2 and all(part is not None for part in implications):
+                    first, second = implications
+                    # An iff must contain both directions over the same pair;
+                    # two unrelated implications are not a biconditional.
+                    is_reverse_pair = (
+                        _logic_canonical(first[0]) == _logic_canonical(second[1])
+                        and _logic_canonical(first[1]) == _logic_canonical(second[0])
+                    )
+                    source_key = _logic_canonical(premise_source)
+                    formula_key = _logic_canonical(formula)
+                    valid = is_reverse_pair and any(
+                        _logic_canonical(antecedent) == source_key
+                        and _logic_canonical(consequent) == formula_key
+                        for antecedent, consequent in implications
+                    )
+                    if valid:
+                        break
         elif rule == "double_negation_elim" and len(sources) == 1:
             source_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
             formula_node = formula.body if isinstance(formula, ast.Expression) else formula
