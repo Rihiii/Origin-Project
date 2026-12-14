@@ -10707,3 +10707,40 @@ class PredicateUnaryAndRelationPropertyLimitTests(unittest.TestCase):
         raw = {f"R{index}": ["symmetric"] for index in range(129)}
         with self.assertRaisesRegex(ValueError, "128-relation limit"):
             _predicate_relation_properties(raw, {}, {}, ["a"])
+
+
+class PredicateRelationMetadataWorkBudgetTests(unittest.TestCase):
+    """Large but structurally valid relation declarations have bounded validation cost."""
+
+    def test_inverse_declaration_map_has_a_count_limit(self):
+        from examples.evaluate_architect_taskbench import _predicate_relation_operations
+
+        inverses = {f"R{index}": f"S{index}" for index in range(129)}
+        with self.assertRaisesRegex(ValueError, "128-declaration limit"):
+            _predicate_relation_operations(inverses, [], [], {}, {})
+
+    def test_relation_arity_map_has_a_count_limit(self):
+        from examples.evaluate_architect_taskbench import _predicate_interpretation
+
+        arities = {f"R{index}": 2 for index in range(129)}
+        with self.assertRaisesRegex(ValueError, "128-relation limit"):
+            _predicate_interpretation({}, {}, ["a", "b"], arities)
+
+    def test_composition_validation_stops_at_cumulative_pair_budget(self):
+        from itertools import product, islice
+        from examples.evaluate_architect_taskbench import _predicate_relation_operations
+
+        domain = [f"d{index}" for index in range(8)]
+        universal = {(left, right) for left in domain for right in domain}
+        names = [f"R{index}" for index in range(128)]
+        relations = {name: universal for name in names}
+        arities = {name: 2 for name in names}
+        combinations = islice(product(names[:2], names, names), 245)
+        compositions = [
+            {"result": result, "left": left, "right": right}
+            for result, left, right in combinations
+        ]
+        with self.assertRaisesRegex(ValueError, "1000000-pair work budget"):
+            _predicate_relation_operations(
+                {}, compositions, [], relations, arities
+            )
