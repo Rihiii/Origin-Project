@@ -822,3 +822,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Failure A: the ninth-scope guard rejects the ninth `exists_assumption` as an invalid derivation, but does not expose the internal phrase "scope nesting limit". The test now checks the stable public rejection category instead of an implementation-specific message.
 - Failure B: the witness-leak mutation changed the `exists_intro` step itself, so rejection correctly occurred before `exists_elim`. The mutation now preserves the valid introduction and injects the leak at the first discharge step, isolating the intended existential-scope check.
 - Correction commit: `14f59e7346b9e59c2555fcfd9a33cb47e4d64736`; CI pending.
+
+
+## 2026-12-14 — Workflow #458成功・8段階の閉鎖証人再利用監査
+- Workflow #458 / run `49232346624` completed successfully on commit `14f59e7346b9e59c2555fcfd9a33cb47e4d64736`.
+- Unit tests: 402 passed. Taskbench: 19 scored, 19 passed, 0 failed, 2 skipped. This remains fixed-reference consistency only.
+- Added a deeper post-discharge audit: after closing eight nested existential scopes, attempt equality-rule reuse of each of the eight former witness assumptions. Each target is tested independently and must be rejected as outside active assumption scopes.
+- Test commit: `e07dbb15918be6a9d13ed5f33a56218037d23049`; CI pending.
