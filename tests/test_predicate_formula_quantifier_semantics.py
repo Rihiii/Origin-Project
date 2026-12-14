@@ -5410,21 +5410,21 @@ class NestedExistentialQuantifierEqualityUniversalAuditTests(unittest.TestCase):
         universal = {"forall": {"var": "z", "formula": {
             "forall": {"var": "u", "formula": atom("a", "z", "u")}
         }}}
-        instantiated_outer = {"forall": {"var": "u", "formula": atom("a", "outer_w", "u")}}
-        instantiated_c = atom("a", "outer_w", "c")
-        generalized = {"forall": {"var": "x", "formula": atom("a", "outer_w", "x")}}
-        rewritten = {"forall": {"var": "x", "formula": atom("b", "outer_w", "x")}}
+        instantiated_outer = {"forall": {"var": "u", "formula": atom("a", "c", "u")}}
+        instantiated_c = atom("a", "c", "c")
+        generalized = {"forall": {"var": "x", "formula": atom("a", "c", "x")}}
+        rewritten = {"forall": {"var": "x", "formula": atom("b", "c", "x")}}
         result = {"exists": {"var": "t", "formula": {
             "forall": {"var": "x", "formula": atom("b", "t", "x")}
         }}}
         expected = {
-            "domain": ["a", "b", "c", "outer_w", "inner_w"],
-            "predicates": {"P": ["a"], "Q": ["b"]},
+            "domain": ["a", "b", "c", "c", "d"],
+            "predicates": {"P": ["c"], "Q": ["d"]},
             "relations": {"R": [
                 [first, second, third]
-                for first in ["a", "b", "c", "outer_w", "inner_w"]
-                for second in ["a", "b", "c", "outer_w", "inner_w"]
-                for third in ["a", "b", "c", "outer_w", "inner_w"]
+                for first in ["a", "b", "c", "c", "d"]
+                for second in ["a", "b", "c", "c", "d"]
+                for third in ["a", "b", "c", "c", "d"]
             ]},
             "relation_arities": {"R": 3},
             "premises": [exists_p, exists_q, equality, universal],
@@ -5435,12 +5435,12 @@ class NestedExistentialQuantifierEqualityUniversalAuditTests(unittest.TestCase):
             {"id": "exists-q", "formula": exists_q, "rule": "premise", "premise_index": 1, "from": []},
             {"id": "eq-ab", "formula": equality, "rule": "premise", "premise_index": 2, "from": []},
             {"id": "all-r", "formula": universal, "rule": "premise", "premise_index": 3, "from": []},
-            {"id": "open-outer", "formula": {"atom": {"predicate": "P", "args": ["outer_w"]}},
-             "rule": "exists_assumption", "witness": "outer_w", "scope": "outer-scope", "from": ["exists-p"]},
-            {"id": "open-inner", "formula": {"atom": {"predicate": "Q", "args": ["inner_w"]}},
-             "rule": "exists_assumption", "witness": "inner_w", "scope": "inner-scope", "from": ["exists-q"]},
+            {"id": "open-outer", "formula": {"atom": {"predicate": "P", "args": ["c"]}},
+             "rule": "exists_assumption", "witness": "c", "scope": "outer-scope", "from": ["exists-p"]},
+            {"id": "open-inner", "formula": {"atom": {"predicate": "Q", "args": ["d"]}},
+             "rule": "exists_assumption", "witness": "d", "scope": "inner-scope", "from": ["exists-q"]},
             {"id": "instantiate-outer", "formula": instantiated_outer,
-             "rule": "forall_elim", "individual": "outer_w", "from": ["all-r"]},
+             "rule": "forall_elim", "individual": "c", "from": ["all-r"]},
             {"id": "instantiate-c", "formula": instantiated_c,
              "rule": "forall_elim", "individual": "c", "from": ["instantiate-outer"]},
             {"id": "generalize-c", "formula": generalized,
@@ -5448,7 +5448,7 @@ class NestedExistentialQuantifierEqualityUniversalAuditTests(unittest.TestCase):
             {"id": "rewrite-under-forall", "formula": rewritten,
              "rule": "equality_elim", "from": ["eq-ab", "generalize-c"]},
             {"id": "pack-outer", "formula": result, "rule": "exists_intro",
-             "individual": "outer_w", "from": ["rewrite-under-forall"]},
+             "individual": "c", "from": ["rewrite-under-forall"]},
             {"id": "close-inner", "formula": result, "rule": "exists_elim",
              "discharge": "inner-scope", "from": ["exists-q", "pack-outer"]},
             {"id": "close-outer", "formula": result, "rule": "exists_elim",
@@ -5468,18 +5468,18 @@ class NestedExistentialQuantifierEqualityUniversalAuditTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("exists_elim", reason)
 
-    def test_outer_witness_cannot_be_universally_generalized_while_active(self):
+    def test_citness_cannot_be_universally_generalized_while_active(self):
         expected, steps = self._fixture()
-        steps[8]["individual"] = "outer_w"
+        steps[8]["individual"] = "c"
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("forall_intro", reason)
 
-    def test_inner_witness_cannot_leak_into_existential_result(self):
+    def test_ditness_cannot_leak_into_existential_result(self):
         expected, steps = self._fixture()
         leaked = {"exists": {"var": "t", "formula": {
             "forall": {"var": "x", "formula": {
-                "atom": {"predicate": "R", "args": ["b", "inner_w", "x"]}
+                "atom": {"predicate": "R", "args": ["b", "d", "x"]}
             }}
         }}}
         steps[10]["formula"] = leaked
@@ -5490,9 +5490,9 @@ class NestedExistentialQuantifierEqualityUniversalAuditTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("exists_elim", reason)
 
-    def test_outer_witness_cannot_escape_after_final_discharge(self):
+    def test_citness_cannot_escape_after_final_discharge(self):
         expected, steps = self._fixture()
-        leaked = {"atom": {"predicate": "R", "args": ["b", "outer_w", "a"]}}
+        leaked = {"atom": {"predicate": "R", "args": ["b", "c", "a"]}}
         steps[12]["formula"] = leaked
         expected["conclusion"] = leaked
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
