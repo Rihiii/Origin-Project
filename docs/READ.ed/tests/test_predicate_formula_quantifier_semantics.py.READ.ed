@@ -590,3 +590,16 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Code/test head: afff26d3c5e02cccd0e1f890be0840211a448ce7.
 - Result: success; **338 tests passed in 16.121s**, failures 0, errors 0.
 - This exhausts only the stated two-element finite domain and unary-predicate signature. It is not a proof of unrestricted first-order validity or proof-system completeness.
+
+
+## Quantifier-negation duality across domain sizes — CI #427
+- Added finite-model checks for both quantifier-negation dualities: `forall x P(x) iff not exists y not P(y)`, and `exists x P(x) iff not forall y not P(y)`.
+- Exhausted all seven unary-predicate interpretations across nonempty domains of sizes 1, 2, and 3; each interpretation was checked against both duality formulas (14 formula evaluations).
+- Added explicit empty-extension and full-extension controls on a three-element domain to check universal and existential boundary behavior.
+- No proof-checker implementation code changed; these are independent semantic evaluator regression tests.
+- Workflow #427: https://github.com/Rihiii/Origin-Project/actions/runs/49227046153
+- Code/test head: `a7bae49ea4bc7062292522dabcb5f989f75d19b7`.
+- Result: success; **342 tests passed**; no test failures or errors.
+- The earlier #426 run failed only because the expected counter counted interpretations (7) while the variable counted formula evaluations (14). The assertion was corrected; no verifier implementation defect was indicated.
+- Taskbench fixed-reference consistency remains 19 scored / 19 passed / 0 failed / 2 skipped; this is not model accuracy or intelligence.
+- Human review remains required; automatic quality approval and production deployment remain disabled. These finite checks do not prove unrestricted first-order logic soundness or completeness.
