@@ -268,5 +268,83 @@ class ReasoningArchitectIntegrationTests(unittest.TestCase):
 
 
 
+    def test_opt_in_revision_generation_stays_unverified_and_is_not_executed(self):
+        prompts = []
+        revision_candidate = {
+            "candidate_id": "revision-1",
+            "is_verified": False,
+            "automatic_execution": False,
+            "automatic_knowledge_promotion": False,
+            "proposal_status": "proposed_unverified",
+            "hypothesis": "Clarify boundary behavior",
+            "validation_cases": [{
+                "language": "python",
+                "case_id": "case-1",
+                "evaluation_split": "principle_revision_validation",
+            }],
+        }
+
+        def fake_generator(model, tokenizer, prompt, **settings):
+            prompts.append(prompt)
+            if "Reasoning Planner" in prompt:
+                response = {
+                    "objective": "Implement a small function",
+                    "constraints": [], "unknowns": [],
+                    "acceptance_criteria": ["trusted tests pass"],
+                    "steps": ["implement", "verify"],
+                }
+            elif "Adversarial Reviewer" in prompt:
+                response = {
+                    "strengths": [], "concerns": [],
+                    "assumptions": [], "suggested_checks": [],
+                }
+            elif "ORIGIN ARCHITECT REVISION SPECIFICATION" in prompt:
+                response = {
+                    "candidate_id": "revision-1", "language": "python",
+                    "objective": ["Clarify boundary behavior"],
+                    "affected_files": ["main.py"], "target_symbols": ["solve"],
+                    "preconditions": ["Input is provided"],
+                    "postconditions": ["Output is deterministic"],
+                    "constraints": ["Preserve the public interface"],
+                    "validation_case_ids": ["case-1"],
+                    "unresolved_assumptions": [],
+                }
+            elif "ORIGIN ARCHITECT IMPLEMENTATION GENERATION" in prompt:
+                response = {"files": {"main.py": "def solve(value):\\n    return value\\n"}}
+            else:
+                response = {"main.py": "def solve(value): return value"}
+            return prompt + json.dumps(response)
+
+        evaluator_calls = []
+        def evaluator(language, files, *, timeout_seconds):
+            evaluator_calls.append(dict(files))
+            return {
+                "passed": False, "status": "compile_or_test_failed",
+                "return_code": 1, "stderr": "expected different output",
+            }
+
+        handler = create_reasoning_architect_handler(
+            self.model, self.tokenizer,
+            task_provider=lambda message, *, language, history: {
+                "id": "revision-hook", "language": language or "python",
+                "prompt": message, "tests": "trusted tests",
+            },
+            generator=fake_generator, evaluator=evaluator,
+            candidate_count=1, max_attempts=1,
+            revision_candidate_provider=lambda message, **context: revision_candidate,
+        )
+        result = handler("改善案を作って", language="python", history=[])
+
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["revision_generation"]["pipeline_status"], "generated_unverified")
+        self.assertFalse(result["revision_generation"]["execution_authorized"])
+        self.assertFalse(result["revision_generation"]["automatic_knowledge_promotion"])
+        self.assertEqual(result["revision_generation"]["artifact"]["artifact_status"], "generated_unverified")
+        self.assertEqual(len(evaluator_calls), 1)
+        self.assertFalse(any("ORIGIN ARCHITECT IMPLEMENTATION GENERATION" in prompt for prompt in prompts[:2]))
+        self.assertTrue(any("ORIGIN ARCHITECT IMPLEMENTATION GENERATION" in prompt for prompt in prompts))
+        self.assertIsNone(result["revision_generation_error"])
+
+
 if __name__ == "__main__":
     unittest.main()

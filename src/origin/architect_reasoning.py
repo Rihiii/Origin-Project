@@ -70,6 +70,7 @@ def create_reasoning_architect_handler(
     evaluator: Callable[..., Mapping[str, Any]] | None = None,
     lesson_store: Any = None,
     memory_store: Any = None,
+    revision_candidate_provider: Callable[..., Mapping[str, Any]] | None = None,
 ) -> Callable[..., dict[str, Any]]:
     """Create an Architect handler that plans, compares, tests, and revises.
 
@@ -88,6 +89,8 @@ def create_reasoning_architect_handler(
 
     if not callable(task_provider) or not callable(generator):
         raise TypeError("task_provider and generator must be callable")
+    if revision_candidate_provider is not None and not callable(revision_candidate_provider):
+        raise TypeError("revision_candidate_provider must be callable or None")
     if evaluator is None:
         evaluator = evaluate_polyglot_project_sandboxed
     if not callable(evaluator):
@@ -368,6 +371,35 @@ def create_reasoning_architect_handler(
         project_analysis = analyze_architect_project(language_id, visible_files) if visible_files else None
         symbol_analysis = analyze_architect_symbols(language_id, visible_files) if visible_files else None
         accepted = result["status"] == "accepted"
+
+        # Optional proposal-only self-revision path. It is deliberately
+        # separate from the accepted answer and never executes or promotes
+        # generated source. The host must supply a bounded, unverified proposal.
+        revision_generation = None
+        revision_generation_error = None
+        if revision_candidate_provider is not None and not accepted:
+            try:
+                from .architect_model_generation import (
+                    create_model_backed_revision_generation_pipeline,
+                )
+                revision_candidate = revision_candidate_provider(
+                    message,
+                    task=dict(normalized),
+                    plan=dict(result["plan"]),
+                    reasoning_result=dict(result),
+                    language=language_id,
+                )
+                if not isinstance(revision_candidate, Mapping):
+                    raise TypeError("revision_candidate_provider must return a mapping")
+                revision_pipeline = create_model_backed_revision_generation_pipeline(
+                    model, tokenizer, generator=generator,
+                    specification_max_new_tokens=min(max_new_tokens, 512),
+                    artifact_max_new_tokens=min(max_new_tokens, 2048),
+                    temperature=0.0, top_k=top_k, seed=seed,
+                )
+                revision_generation = revision_pipeline(revision_candidate, language_id)
+            except Exception as error:
+                revision_generation_error = f"{type(error).__name__}: {error}"[:1000]
         status = result["evaluation"].get("status", "unknown")
         answer = (
             "Reasoning Engineが候補を比較し、ホスト提供テストに合格しました。"
@@ -387,6 +419,8 @@ def create_reasoning_architect_handler(
             "project_files": visible_files,
             "project_analysis": project_analysis,
             "symbol_analysis": symbol_analysis,
+            "revision_generation": revision_generation,
+            "revision_generation_error": revision_generation_error,
             "verification_note": (
                 "ホスト提供テストに対する結果です。テスト範囲外の正しさや安全性を保証しません。"
             ),

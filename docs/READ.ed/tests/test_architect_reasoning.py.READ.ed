@@ -1,0 +1,11 @@
+# READ.ed — test_architect_reasoning.py
+
+## 追加検証
+- 改訂候補Providerを明示した場合のみ改訂生成を起動する。
+- Planner / Solver / Reviewer / ホスト評価器の通常経路と改訂生成を分離する。
+- 改訂生成の成果物が `generated_unverified` であることを確認する。
+- 改訂生成が実行許可や自動知識昇格を有効にしないことを確認する。
+- 改訂生成のソースが通常の評価器へ自動投入されないことを確認する。
+
+## テスト制約
+Fake generatorとFake evaluatorによる契約テストです。実チェックポイントの能力、Docker隔離、実コードの正しさを証明するものではありません。
