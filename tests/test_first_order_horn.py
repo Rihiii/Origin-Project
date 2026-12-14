@@ -84,6 +84,17 @@ class FirstOrderHornTests(unittest.TestCase):
         self.assertEqual(result["status"], "proved")
         self.assertEqual(result["answers"], [{"end": const("c")}])
 
+    def test_fresh_variable_names_cannot_collide_with_query_variables(self):
+        result = self.prover.prove(
+            [clause(atom("P", var("x")))],
+            atom("P", var("__origin_clause1_x")),
+        )
+        self.assertEqual(result["status"], "proved")
+        self.assertNotEqual(
+            result["answers"][0]["__origin_clause1_x"],
+            var("__origin_clause1_x"),
+        )
+
     def test_search_limit_never_becomes_a_proof(self):
         prover = FirstOrderHornProver(max_steps=1)
         clauses = [
