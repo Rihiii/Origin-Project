@@ -49,5 +49,21 @@ class MultiHeadAttentionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.forward([[1.0, 2.0]])
 
+    def test_constructor_rejects_zero_or_non_integer_dimensions(self) -> None:
+        for model_dimension, num_heads in ((4, 0), (4, 1.5), (4.5, 2)):
+            with self.subTest(model_dimension=model_dimension, num_heads=num_heads):
+                with self.assertRaises(ValueError):
+                    MultiHeadSelfAttention(model_dimension, num_heads)
+
+    def test_train_step_rejects_non_finite_learning_rate_without_updates(self) -> None:
+        for learning_rate in (float("nan"), float("inf"), float("-inf")):
+            model = MultiHeadSelfAttention(model_dimension=4, num_heads=2, seed=541)
+            before = [row[:] for row in model.output_weights]
+            with self.subTest(learning_rate=learning_rate), self.assertRaises(ValueError):
+                model.train_step(
+                    self.inputs, self.inputs, learning_rate=learning_rate,
+                )
+            self.assertEqual(model.output_weights, before)
+
 if __name__ == "__main__":
     unittest.main()
