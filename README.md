@@ -2304,3 +2304,6 @@ print(verify_natural_deduction_certificate(certificate))  # True
 ### 完成範囲と制限
 
 この段階で検査できるのは、実装済みの命題論理規則による証明です。述語論理の一般証明、解消法（resolution）、自動証明探索、数学全般の証明を完成したという意味ではありません。上限を超えて確認できない場合は unknown とし、未検査を成功扱いしません。
+
+
+今回のチェッカーは `TruthVerificationEngine.verify_claim` にも接続されています。候補の形式主張では、`kind: "natural_deduction_proof"` と前提・結論・証明行を渡すことで検査を要求できます。これにより Reasoning Engine の既存形式検証ゲートからも、規則違反の証明を拒否できます。
