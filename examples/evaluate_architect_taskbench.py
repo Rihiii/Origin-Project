@@ -21,7 +21,7 @@ _PREDICATE_STEP_FIELDS = {
     "left_relation", "right_relation", "subrelation", "superrelation", "term", "index",
 }
 _LOGIC_STEP_FIELDS = {
-    "id", "formula", "rule", "from", "premise_index", "scope", "discharge",
+    "id", "formula", "rule", "from", "premise_index", "scope", "discharge", "index",
 }
 
 
@@ -1808,8 +1808,22 @@ def _verify_logic_proof(expected, observed):
                      == sorted(_logic_canonical(item) for item in sources))
         elif rule == "and_elim" and len(sources) == 1:
             node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
-            valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
-                     and any(_logic_canonical(item) == _logic_canonical(formula) for item in node.values))
+            selected_index = step.get("index")
+            if selected_index is None:
+                valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
+                         and any(_logic_canonical(item) == _logic_canonical(formula)
+                                 for item in node.values))
+            else:
+                formula_node = formula.body if isinstance(formula, ast.Expression) else formula
+                valid = (
+                    isinstance(node, ast.BoolOp)
+                    and isinstance(node.op, ast.And)
+                    and isinstance(selected_index, int)
+                    and not isinstance(selected_index, bool)
+                    and 0 <= selected_index < len(node.values)
+                    and _logic_canonical(node.values[selected_index])
+                        == _logic_canonical(formula_node)
+                )
         elif rule == "iff_intro" and len(sources) == 2:
             # A biconditional is represented as both implication directions:
             # (not P or Q) and (not Q or P).
