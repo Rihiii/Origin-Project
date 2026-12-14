@@ -1421,6 +1421,7 @@ def _verify_logic_proof(expected, observed):
             valid = (len(sources) == 1 and isinstance(discharge_id, str)
                      and scope_id is not None
                      and scope_assumptions[scope_id]["step_id"] == discharge_id
+                     and known[refs[0]]["scope_path"] == tuple(active_scopes)
                      and isinstance(sources[0], ast.Expression)
                      and isinstance(sources[0].body, ast.Constant)
                      and sources[0].body.value is False)
