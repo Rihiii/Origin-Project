@@ -1,3 +1,5 @@
+import hashlib
+import json
 import unittest
 
 from src.origin.resolution_prover import (
@@ -100,6 +102,39 @@ class ResolutionProverTests(unittest.TestCase):
         result = self.prover.prove(["P -> Q"], "Q")
         tampered = dict(result)
         tampered["counterexample"] = {"P": True, "Q": True}
+        self.assertFalse(verify_resolution_certificate(tampered))
+
+    def test_independent_checker_rejects_a_rehashed_invalid_inference(self):
+        result = self.prover.prove(["P", "P -> Q"], "Q")
+        tampered = dict(result)
+        tampered["derivations"] = [dict(step) for step in result["derivations"]]
+        tampered["derivations"][0]["pivot"] = "NOT_A_PIVOT"
+        payload = {
+            key: value for key, value in tampered.items()
+            if key != "certificate_sha256"
+        }
+        tampered["certificate_sha256"] = hashlib.sha256(
+            json.dumps(
+                payload, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        self.assertFalse(verify_resolution_certificate(tampered))
+
+    def test_independent_checker_rejects_a_rehashed_cnf_mismatch(self):
+        result = self.prover.prove(["P", "P -> Q"], "Q")
+        tampered = dict(result)
+        tampered["input_clauses"] = [[["UNRELATED", True]]]
+        payload = {
+            key: value for key, value in tampered.items()
+            if key != "certificate_sha256"
+        }
+        tampered["certificate_sha256"] = hashlib.sha256(
+            json.dumps(
+                payload, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
         self.assertFalse(verify_resolution_certificate(tampered))
 
     def test_replay_rejects_a_non_mapping_and_wrong_format(self):
