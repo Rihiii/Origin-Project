@@ -7584,3 +7584,56 @@ class PredicateFormulaNestingLimitTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("64-level nesting limit", reason)
+
+
+class PredicateFormulaEvaluationBudgetTests(unittest.TestCase):
+    """Quantifier expansion must be bounded independently of syntax depth."""
+
+    @staticmethod
+    def _quantifier_tree(levels):
+        formula = {"equals": ["a", "a"]}
+        for index in range(levels):
+            formula = {"forall": {
+                "var": f"x{index}",
+                "formula": formula,
+            }}
+        return formula
+
+    def test_bounded_small_quantifier_tree_evaluates_normally(self):
+        formula = self._quantifier_tree(3)
+        self.assertTrue(_predicate_formula_value(
+            formula, {}, ["a", "b"], {}, {}, {}
+        ))
+
+    def test_quantifier_expansion_over_work_budget_is_rejected(self):
+        # Five quantifiers over an eight-element domain cause more than
+        # 10,000 recursive evaluations despite remaining well below the
+        # separate 64-level syntax-depth limit.
+        formula = self._quantifier_tree(5)
+        with self.assertRaisesRegex(ValueError, "10000-node budget"):
+            _predicate_formula_value(
+                formula, {}, ["a", "b", "c", "d", "e", "f", "g", "h"], {}, {}, {}
+            )
+
+    def test_proof_spec_rejects_excessive_quantifier_expansion(self):
+        formula = self._quantifier_tree(5)
+        expected = {
+            "domain": ["a", "b", "c", "d", "e", "f", "g", "h"],
+            "predicates": {},
+            "premises": [formula],
+            "conclusion": formula,
+        }
+        proof = {"steps": [
+            {"id": "premise", "formula": formula, "rule": "premise",
+             "premise_index": 0, "from": []},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("10000-node budget", reason)
+
+    def test_evaluation_budget_is_reset_for_each_top_level_formula(self):
+        formula = {"equals": ["a", "a"]}
+        for _ in range(3):
+            self.assertTrue(_predicate_formula_value(
+                formula, {}, ["a"], {}, {}, {}
+            ))
