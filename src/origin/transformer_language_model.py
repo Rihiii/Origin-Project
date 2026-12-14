@@ -7,9 +7,13 @@ from __future__ import annotations
 
 import codecs
 import copy
+import hashlib
+import hmac
 import json
 import math
+import os
 import random
+import tempfile
 from pathlib import Path
 from collections.abc import Callable, Iterable, Sequence
 
@@ -626,14 +630,26 @@ class TransformerLanguageModel:
             "ffn_beta": block.ffn_beta,
         }
 
+    @staticmethod
+    def _checkpoint_digest(payload: dict) -> str:
+        """Return a deterministic checksum for a checkpoint payload without integrity."""
+        canonical = json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
     def save_checkpoint(self, path: str | Path, tokenizer: TokenizerProtocol) -> None:
-        """モデル全Blockのパラメータと語彙をJSONへ保存します。"""
+        """モデル全Blockを整合性付きJSONへ原子的に保存します。"""
         if tokenizer.vocabulary_size != self.vocabulary_size:
             raise ValueError("tokenizer vocabulary size does not match the model")
         first_block = self.blocks[0]
         payload = {
             "format": "origin-transformer-checkpoint",
-            "version": 5,
+            "version": 6,
             "tokenizer": tokenizer.to_dict(),
             "config": {
                 "vocabulary_size": self.vocabulary_size,
@@ -656,20 +672,69 @@ class TransformerLanguageModel:
                 "optimizer_name": self._optimizer_name,
                 "adam_state": self._nested_lists(self._adam_state),
             },
+            "training_history": copy.deepcopy(self.training_history),
         }
+        payload["integrity"] = {
+            "algorithm": "sha256",
+            "digest": self._checkpoint_digest(payload),
+        }
+
         destination = Path(path)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        serialized = json.dumps(
+            payload, ensure_ascii=False, indent=2, allow_nan=False
         )
+        temporary_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=destination.parent,
+                prefix=f".{destination.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as handle:
+                temporary_path = Path(handle.name)
+                handle.write(serialized)
+                handle.write("\\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_path, destination)
+            temporary_path = None
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
 
     @classmethod
     def load_checkpoint(cls, path: str | Path) -> tuple["TransformerLanguageModel", TokenizerProtocol]:
-        """version 1の単一Blockとversion 2の複数Block checkpointを復元します。"""
+        """旧形式も読み込み、v6ではチェックサムと学習履歴を検証して復元します。"""
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("checkpoint payload must be a JSON object")
         version = payload.get("version")
-        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3, 4, 5):
+        if payload.get("format") != "origin-transformer-checkpoint" or version not in (1, 2, 3, 4, 5, 6):
             raise ValueError("unsupported or invalid ORIGIN checkpoint format")
+        if version >= 6:
+            integrity = payload.get("integrity")
+            if (
+                not isinstance(integrity, dict)
+                or integrity.get("algorithm") != "sha256"
+                or not isinstance(integrity.get("digest"), str)
+            ):
+                raise ValueError("checkpoint integrity metadata is missing or unsupported")
+            unsigned_payload = dict(payload)
+            unsigned_payload.pop("integrity", None)
+            try:
+                actual_digest = cls._checkpoint_digest(unsigned_payload)
+            except (TypeError, ValueError) as error:
+                raise ValueError("checkpoint payload contains invalid values") from error
+            if not hmac.compare_digest(actual_digest, integrity["digest"]):
+                raise ValueError("checkpoint integrity verification failed")
+            history = payload.get("training_history")
+            if not isinstance(history, list) or any(
+                not isinstance(entry, dict) for entry in history
+            ):
+                raise ValueError("checkpoint training history is invalid")
         config = payload["config"]
         vocabulary = payload["vocabulary"]
         if not isinstance(vocabulary, list) or len(vocabulary) != config["vocabulary_size"]:
@@ -821,6 +886,8 @@ class TransformerLanguageModel:
 
         if "rng_state" in payload:
             model._rng.setstate(cls._nested_tuples(payload["rng_state"]))
+        if version >= 6:
+            model.training_history = copy.deepcopy(payload["training_history"])
         return model, tokenizer
 
     def generate(
