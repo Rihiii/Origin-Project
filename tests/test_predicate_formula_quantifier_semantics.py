@@ -6890,3 +6890,64 @@ class AlphaRenameInputValidationTests(unittest.TestCase):
         }}
         with self.assertRaises(ValueError):
             _predicate_rename_bound_variable(formula, "x", "z")
+
+
+class NestedShadowingEqualityRewriteIntegrationTests(unittest.TestCase):
+    """Nested quantifiers must preserve binder depth during free-term rewriting."""
+
+    @staticmethod
+    def _atom(left, right):
+        return {"atom": {"predicate": "R", "args": [left, right]}}
+
+    @staticmethod
+    def _proof(source, target):
+        equality = {"equals": ["a", "x"]}
+        domain = ["a", "x", "y", "z"]
+        expected = {
+            "domain": domain,
+            "predicates": {},
+            "relations": {"R": [
+                [left, right] for left in domain for right in domain
+            ]},
+            "relation_arities": {"R": 2},
+            "premises": [equality, source],
+            "conclusion": target,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "rewrite", "formula": target, "rule": "equality_elim",
+             "from": ["source", "eq"]},
+        ]}
+        return expected, proof
+
+    def test_rewrite_survives_same_named_nested_source_binders(self):
+        source = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "x", "formula": self._atom("a", "x")}
+        }}}
+        target = {"forall": {"var": "y", "formula": {
+            "exists": {"var": "z", "formula": self._atom("x", "z")}
+        }}}
+        expected, proof = self._proof(source, target)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_rewrite_rejects_free_term_captured_by_shadowing_inner_binder(self):
+        source = {"forall": {"var": "x", "formula": {
+            "exists": {"var": "x", "formula": self._atom("a", "x")}
+        }}}
+        target = {"forall": {"var": "y", "formula": {
+            "exists": {"var": "x", "formula": self._atom("x", "x")}
+        }}}
+        expected, proof = self._proof(source, target)
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed, "replacement was captured by a shadowing inner binder")
+
+    def test_quantified_rewrite_can_select_one_of_repeated_free_occurrences(self):
+        source = {"forall": {"var": "x", "formula": self._atom("a", "a")}}
+        target = {"forall": {"var": "z", "formula": self._atom("x", "a")}}
+        expected, proof = self._proof(source, target)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
