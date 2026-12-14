@@ -10,6 +10,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from .data_pipeline import normalize_text_document
+
 _SPLITS = ("train", "validation", "test")
 
 
@@ -96,12 +98,16 @@ def audit_corpus_splits(split_dir: str | Path) -> dict[str, Any]:
                             if not isinstance(record, dict) or not isinstance(record.get("text"), str):
                                 errors.append(f"invalid_record:{split}:{line_number}")
                                 continue
-                            text = record["text"].strip()
+                            raw_text = record["text"]
+                            if not raw_text.strip():
+                                errors.append(f"empty_text:{split}:{line_number}")
+                                continue
+                            if "\ufffd" in raw_text or "\x00" in raw_text:
+                                errors.append(f"invalid_characters:{split}:{line_number}")
+                            text = normalize_text_document(raw_text)
                             if not text:
                                 errors.append(f"empty_text:{split}:{line_number}")
                                 continue
-                            if "\ufffd" in text or "\x00" in text:
-                                errors.append(f"invalid_characters:{split}:{line_number}")
 
                             digest = hashlib.sha256(
                                 text.casefold().encode("utf-8")
