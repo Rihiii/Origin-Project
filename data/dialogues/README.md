@@ -1,36 +1,36 @@
-# ORIGIN Architect foundation dialogue corpus
+# ORIGIN Architect基礎対話コーパス
 
-This directory contains Japanese conversation and programming seed data for the **Architect specialist**.
+このディレクトリには、Architect専門モデル向けの日本語会話およびプログラミングの初期データを格納します。
 
-## Current corpus
+## 現在のコーパス
 
-- Knowledge records: 96
-- Dialogue examples: 1152
-- Topics represented: 96
-- Examples per topic: 12
-- Source knowledge: `knowledge/base_ja.jsonl`
-- Dialogue file: `architect_foundation_ja.jsonl`
+- 知識レコード数：96
+- 対話例数：1,152
+- 収録トピック数：96
+- 1トピックあたりの例数：12
+- 元となる知識データ：`knowledge/base_ja.jsonl`
+- 対話データ：`architect_foundation_ja.jsonl`
 
-The records cover conversation practice, general programming, Python, Java, C#, C++, algorithms, data structures, software engineering, databases, APIs, security, AI/ML and mathematics.
+収録分野は、会話練習、一般的なプログラミング、Python、Java、C#、C++、アルゴリズム、データ構造、ソフトウェア工学、データベース、API、セキュリティ、AI／機械学習、数学です。
 
-## How next-token learning works
+## 次トークン学習の仕組み
 
-The dialogue records are ordinary role-labelled conversations. The existing ORIGIN dialogue pipeline formats the messages and creates **assistant-only causal next-token targets** through `iter_dialogue_samples`. The Byte-BPE tokenizer learns reusable subword units from the training split. During training, the model learns a distribution over likely next tokens conditioned on the preceding context.
+対話レコードは、役割ラベル付きの通常の会話データです。既存のORIGIN対話パイプラインはメッセージを整形し、`iter_dialogue_samples` を通じて**アシスタント発話だけを対象とする、因果関係に基づいた次トークン予測の教師データ**を作成します。Byte-BPEトークナイザーは学習用分割から再利用可能なサブワード単位を学習します。学習中、モデルは直前の文脈を条件として、次に現れやすいトークンの確率分布を学びます。
 
-This is the correct place to learn statistical continuations such as which token or phrase tends to follow another in a particular context. There is no separate table of ChatGPT's private token probabilities here, and a likely continuation is not necessarily a true or useful answer.
+この仕組みは、特定の文脈でどのトークンや語句が後続しやすいかという統計的な続き方を学習するためのものです。ここにChatGPTの非公開トークン確率を保存した別表があるわけではありません。また、出現しやすい続きが、必ずしも正しい回答や有用な回答であるとは限りません。
 
-## Quality and safety status
+## 品質と安全性の状態
 
-**All examples are synthetic, template-augmented drafts. They are not human-reviewed training approvals.** Twelve prompt forms are generated for each source knowledge record. This creates broad coverage and a usable seed corpus, but it does not create twelve independent expert-authored explanations.
+**すべての例は合成データであり、テンプレートを拡張した草稿です。人間によるレビューを経た学習承認データではありません。** 元の各知識レコードから12種類のプロンプト形式を生成しています。これにより幅広い範囲を扱える初期コーパスになりますが、独立した専門家が12件の解説を個別に執筆したことにはなりません。
 
-Before using these records to update Architect weights:
+これらのレコードを使ってArchitectの重みを更新する前に、次を実施してください。
 
-1. Review factual correctness and code-specific details.
-2. Remove weak, repetitive, or misleading examples.
-3. Split by topic/source before training and keep validation/test examples held out.
-4. Run the corpus audit and Architect's code/reasoning benchmarks.
-5. Keep candidate checkpoints separate; do not auto-activate them.
+1. 事実関係とコード固有の詳細を確認する。
+2. 品質の低い例、反復的な例、誤解を招く例を削除する。
+3. トピック／出典単位でデータを分割し、検証用・テスト用の例を学習から除外する。
+4. コーパス監査とArchitectのコード／推論ベンチマークを実行する。
+5. 候補チェックポイントを分離して保管し、自動的に有効化しない。
 
-The knowledge store remains a supporting reference source. Reasoning requests should be solved from the problem's premises, compared against alternatives, and tested where possible. Retrieval must not become the default answer strategy.
+知識ストアは、引き続き補助的な参照情報源です。推論を求められた場合は、問題の前提から解き、別の可能性と比較し、可能であればテストしてください。検索結果を既定の回答戦略にしてはいけません。
 
-See `architect_foundation_manifest.json` for machine-readable counts and limitations.
+機械可読な件数と制限事項については、`architect_foundation_manifest.json` を参照してください。
