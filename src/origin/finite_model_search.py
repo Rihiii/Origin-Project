@@ -122,6 +122,7 @@ class FiniteModelSearchEngine:
                 "max_formula_tokens": self.max_formula_tokens,
                 "max_predicate_arity": self.max_predicate_arity,
                 "max_evaluation_steps_per_model": self.max_evaluation_steps_per_model,
+                "max_total_evaluation_steps": self.max_total_evaluation_steps,
             },
         }
 
