@@ -79,6 +79,39 @@ class DataPipelineTests(unittest.TestCase):
             sum(len(doc) - 3 for doc in self.documents),
         )
 
+    def test_loader_reopens_document_factory_without_materializing_documents(self) -> None:
+        factory_calls = []
+
+        def documents():
+            factory_calls.append("opened")
+            return iter(self.documents)
+
+        loader = TextBatchLoader(
+            documents, self.tokenizer, context_size=3,
+            batch_size=4, shuffle_buffer_size=7, seed=37,
+        )
+        self.assertIsNone(loader.documents)
+        first_epoch = list(loader)
+        second_epoch = list(loader)
+        self.assertEqual(first_epoch, second_epoch)
+        self.assertEqual(
+            sum(len(batch) for batch in first_epoch),
+            sum(len(document) - 3 for document in self.documents),
+        )
+        # Two independent factory iterators are checked at construction, then
+        # a fresh iterator is opened for each epoch.
+        self.assertGreaterEqual(len(factory_calls), 4)
+
+    def test_loader_rejects_factory_that_reuses_one_shot_iterator(self) -> None:
+        one_shot = iter(self.documents)
+        with self.assertRaisesRegex(ValueError, "fresh iterable"):
+            TextBatchLoader(
+                lambda: one_shot,
+                self.tokenizer,
+                context_size=3,
+                batch_size=4,
+            )
+
     def test_loader_rejects_invalid_configuration(self) -> None:
         with self.assertRaises(ValueError):
             TextBatchLoader(self.documents, self.tokenizer, 3, 0)

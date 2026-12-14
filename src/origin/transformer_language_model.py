@@ -163,28 +163,28 @@ class TransformerLanguageModel:
         return max(range(self.vocabulary_size), key=probabilities.__getitem__)
 
     def evaluate_loss(self, samples: Iterable[tuple[Sequence[int], int]]) -> float:
-        """交差エントロピー損失を評価します（重み更新なし）。"""
-        data = [(list(context), target) for context, target in samples]
-        if not data:
-            raise ValueError("evaluation samples must not be empty")
-        total = 0.0
-        for context, target in data:
+        """交差エントロピー損失を逐次評価します（重み更新なし）。"""
+        total_loss = 0.0
+        count = 0
+        for context, target in samples:
+            self._validate_context(context)
             if not isinstance(target, int) or isinstance(target, bool):
                 raise TypeError("target token ID must be an integer")
             if not 0 <= target < self.vocabulary_size:
                 raise ValueError("target token ID out of range")
             probabilities = self.predict_proba(context)
-            total -= math.log(max(probabilities[target], 1e-12))
-        return total / len(data)
+            total_loss -= math.log(max(probabilities[target], 1e-12))
+            count += 1
+        if count == 0:
+            raise ValueError("evaluation samples must not be empty")
+        return total_loss / count
 
     def evaluate(self, samples: Iterable[tuple[Sequence[int], int]]) -> dict[str, float | int]:
-        """損失・正解率・サンプル数を重み更新なしで評価します。"""
-        data = [(list(context), target) for context, target in samples]
-        if not data:
-            raise ValueError("evaluation samples must not be empty")
+        """損失・正解率・件数を一度に全件保持せず逐次評価します。"""
         total_loss = 0.0
         correct = 0
-        for context, target in data:
+        count = 0
+        for context, target in samples:
             self._validate_context(context)
             if not isinstance(target, int) or isinstance(target, bool):
                 raise TypeError("target token ID must be an integer")
@@ -194,7 +194,9 @@ class TransformerLanguageModel:
             total_loss -= math.log(max(probabilities[target], 1e-12))
             if max(range(self.vocabulary_size), key=probabilities.__getitem__) == target:
                 correct += 1
-        count = len(data)
+            count += 1
+        if count == 0:
+            raise ValueError("evaluation samples must not be empty")
         return {
             "loss": total_loss / count,
             "accuracy": correct / count,

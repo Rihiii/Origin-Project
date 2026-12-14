@@ -50,6 +50,13 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 - 1,200件のユニーク文書と重複120件を使うディスク索引の回帰テスト、および大規模入力の時間・Python追跡メモリを測るベンチマークCLIを追加。
 - TXT / JSONLの入力ファイルはUTF-8全体を64 KiB単位で先行検査し、末尾の不正byteによって同一ファイルの前半文書だけが部分採用されることを防ぐ。出力先は絶対パスでレポートへ保存し、作業ディレクトリ変更後も成果物検証を再現できるようにする（PR #21 CI確認待ち）。
 
+### A. パイプライン追加検証
+- 準備済みJSONLを1行ずつ読むiteratorを追加し、既存のlist readerは互換APIとして維持。
+- Train / Validation / Testのprepared corpusを学習CLIで全件list化せず、Byte-BPEのfrom_stream・再オープン可能なTextBatchLoader・逐次評価へ接続。
+- split内の正規化後重複排除も一時SQLiteで行い、Python側に文書ハッシュ集合を保持しない。
+- TextBatchLoaderのcallable document factoryは毎epochに新しいiteratorを開くことを検証し、同じone-shot generatorを再利用する誤実装を拒否。
+- evaluate / evaluate_lossはサンプルを一度だけ消費し、集計値のみ保持。Validation/Testサンプル全件のメモリ展開を回避。
+
 ## B. ニューラルネットワーク・Transformer基盤 — 100%の条件
 
 1. トークナイザー・Embedding・位置情報の入出力契約と保存形式。
