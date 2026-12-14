@@ -396,34 +396,46 @@ def _predicate_rename_bound_variable(formula, old_name, new_name):
         raise ValueError("invalid formula during alpha-renaming")
     operator, value = next(iter(formula.items()))
     if operator == "atom":
-        if not isinstance(value, dict) or not isinstance(value.get("args"), list):
+        if (not isinstance(value, dict) or set(value) != {"predicate", "args"}
+                or not isinstance(value.get("predicate"), str)
+                or not value["predicate"].isidentifier()
+                or not isinstance(value.get("args"), list)
+                or not 1 <= len(value["args"]) <= 4
+                or any(not isinstance(term, str) for term in value["args"])):
             raise ValueError("invalid atom during alpha-renaming")
         return {"atom": {**value, "args": [
             new_name if term == old_name else term for term in value["args"]
         ]}}
     if operator in ("equals", "not_equals"):
-        if not isinstance(value, list) or len(value) != 2:
+        if (not isinstance(value, list) or len(value) != 2
+                or any(not isinstance(term, str) for term in value)):
             raise ValueError("invalid equality during alpha-renaming")
         return {operator: [new_name if term == old_name else term for term in value]}
     if operator == "false":
-        return {"false": value}
+        if value is not True:
+            raise ValueError("invalid false node during alpha-renaming")
+        return {"false": True}
     if operator == "not":
         return {"not": _predicate_rename_bound_variable(value, old_name, new_name)}
     if operator in ("and", "or", "implies", "iff"):
-        if not isinstance(value, list):
-            raise ValueError("invalid connective during alpha-renaming")
+        if (not isinstance(value, list)
+                or (operator in ("and", "or") and not value)
+                or (operator in ("implies", "iff") and len(value) != 2)):
+            raise ValueError("invalid connective shape during alpha-renaming")
         return {operator: [
             _predicate_rename_bound_variable(item, old_name, new_name) for item in value
         ]}
     if operator in ("forall", "exists"):
-        if not isinstance(value, dict) or not isinstance(value.get("var"), str):
+        if (not isinstance(value, dict) or set(value) != {"var", "formula"}
+                or not isinstance(value.get("var"), str)
+                or not value["var"].isidentifier()):
             raise ValueError("invalid quantifier during alpha-renaming")
         if value["var"] == old_name:
             return formula
         return {operator: {
-            **value,
+            "var": value["var"],
             "formula": _predicate_rename_bound_variable(
-                value.get("formula"), old_name, new_name
+                value["formula"], old_name, new_name
             ),
         }}
     raise ValueError("unsupported formula during alpha-renaming")
