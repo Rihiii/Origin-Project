@@ -3650,3 +3650,57 @@ class PredicateMixedQuantifierCompositionTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("invalid 'forall_intro' derivation", reason)
+
+
+class PredicateMixedQuantifierFiniteModelTests(unittest.TestCase):
+    def test_existential_elimination_chain_is_valid_across_all_unary_models(self):
+        domain = ["a", "b"]
+        exists_p = {"exists": {"var": "x", "formula": {
+            "atom": {"predicate": "P", "args": ["x"]}
+        }}}
+        universal_bridge = {"forall": {"var": "y", "formula": {
+            "implies": [
+                {"atom": {"predicate": "P", "args": ["y"]}},
+                {"atom": {"predicate": "Q", "args": ["y"]}},
+            ]
+        }}}
+        exists_q = {"exists": {"var": "z", "formula": {
+            "atom": {"predicate": "Q", "args": ["z"]}
+        }}}
+        consequence = {"implies": [
+            {"and": [exists_p, universal_bridge]},
+            exists_q,
+        ]}
+
+        # Exhaust every interpretation of unary P and Q on a two-element
+        # domain: 4 x 4 = 16 models. This independently checks the semantic
+        # shape of the witness-elimination / universal-instantiation chain.
+        for p_mask in range(4):
+            p_extension = {
+                domain[index] for index in range(2)
+                if p_mask & (1 << index)
+            }
+            for q_mask in range(4):
+                q_extension = {
+                    domain[index] for index in range(2)
+                    if q_mask & (1 << index)
+                }
+                predicates = {"P": p_extension, "Q": q_extension}
+                self.assertTrue(
+                    _predicate_formula_value(consequence, predicates, domain, {}),
+                    msg=f"P mask={p_mask}, Q mask={q_mask}",
+                )
+
+    def test_existential_conclusion_without_universal_bridge_has_countermodel(self):
+        domain = ["a", "b"]
+        exists_p = {"exists": {"var": "x", "formula": {
+            "atom": {"predicate": "P", "args": ["x"]}
+        }}}
+        exists_q = {"exists": {"var": "z", "formula": {
+            "atom": {"predicate": "Q", "args": ["z"]}
+        }}}
+        invalid_shortcut = {"implies": [exists_p, exists_q]}
+        predicates = {"P": {"a"}, "Q": set()}
+        self.assertFalse(
+            _predicate_formula_value(invalid_shortcut, predicates, domain, {})
+        )
