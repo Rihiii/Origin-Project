@@ -2195,3 +2195,65 @@ verified_in_model は一般のすべてのモデルでの論理的妥当性を�
 - 証拠トレースの記録数にも上限を設定
 
 上限に達した場合、途中までの結果を真偽判定として返さず unknown にします。
+
+
+## Phase 52 — 有限モデル・反例モデルの自動探索
+
+Phase 51の有限モデル評価器を使い、指定された有限領域と述語の引数数に対して、可能な述語解釈を列挙し、条件を満たすモデルや反例モデルを探せるようにしました。
+
+### できること
+
+- 式を真にする有限モデルを探索
+- 式を偽にする反例モデルを探索
+- 見つかった構造をそのまま返し、Phase 51の評価器による検証結果を添付
+- 探索したモデル数、全候補数、探索完了の有無を記録
+- SHA-256証明書を再探索して照合
+
+### 使用例
+
+~~~python
+from src.origin import FiniteModelSearchEngine
+
+searcher = FiniteModelSearchEngine()
+model = searcher.find_model(
+    "exists x. Human(x)",
+    ["socrates"],
+    predicate_arities={"Human": 1},
+)
+print(model["status"])  # model_found
+
+countermodel = searcher.find_countermodel(
+    "forall x. Human(x) -> Mortal(x)",
+    ["socrates"],
+    predicate_arities={"Human": 1, "Mortal": 1},
+)
+print(countermodel["status"])  # countermodel_found
+~~~
+
+### 探索結果の意味
+
+| 状態 | 意味 |
+|---|---|
+| model_found | 指定条件を真にする構造を発見 |
+| countermodel_found | 指定条件を偽にする構造を発見 |
+| no_model_for_given_domain | 指定領域・述語署名の全解釈を調べたがモデルなし |
+| no_countermodel_for_given_domain | 指定領域・述語署名の全解釈を調べたが反例なし |
+| search_limit_exceeded | 全候補を調べる前に探索上限へ到達 |
+| unknown | 入力・署名・解釈に不備があり探索できない |
+
+### 重要な限界
+
+- 探索対象は呼び出し側が指定した有限領域と述語署名に限定されます。
+- no_model_for_given_domain は、別の領域サイズや一般のモデルでもモデルが存在しないという証明ではありません。
+- no_countermodel_for_given_domain も、すべての領域における論理的妥当性の証明ではありません。
+- 探索上限を超えた場合は search_limit_exceeded とし、完全探索したように装いません。
+- モデル探索は証拠候補を見つける補助機能です。発見したモデルの意味と用途は、人間または信頼済み上位評価器が確認してください。
+
+### 計算上限
+
+- 有限領域: 既定最大8要素
+- 可能なground atom: 既定最大16
+- 列挙する述語解釈: 既定最大4,096モデル
+- 数式トークン・述語引数数にも上限を設定
+
+可能な解釈数はground atom数をnとして2のn乗です。モデル数が上限を超える設定では、見つからなかったことを不可能性の証明とは扱いません。
