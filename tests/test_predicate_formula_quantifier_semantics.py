@@ -5096,3 +5096,58 @@ class TripleNestedExistentialScopeAuditTests(unittest.TestCase):
     @staticmethod
     def atom(name, term):
         return {"atom": {"predicate": name, "args": [term]}}
+
+
+class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(depth):
+        domain = ["a", "b"]
+        premises = []
+        steps = []
+        for index in range(depth):
+            predicate = f"P{index}"
+            existential = {"exists": {"var": "x", "formula": {
+                "atom": {"predicate": predicate, "args": ["x"]}
+            }}}
+            premises.append(existential)
+            steps.append({
+                "id": f"premise-{index}", "formula": existential, "rule": "premise",
+                "premise_index": index, "from": [],
+            })
+        for index in range(depth):
+            predicate = f"P{index}"
+            steps.append({
+                "id": f"open-{index}",
+                "formula": {"atom": {"predicate": predicate, "args": [f"w{index}"]}},
+                "rule": "exists_assumption", "witness": f"w{index}",
+                "scope": f"scope-{index}", "from": [f"premise-{index}"],
+            })
+        conclusion = {"equals": ["a", "a"]}
+        steps.append({
+            "id": "independent-conclusion", "formula": conclusion,
+            "rule": "equality_intro", "term": "a", "from": [],
+        })
+        for index in reversed(range(depth)):
+            steps.append({
+                "id": f"close-{index}", "formula": conclusion,
+                "rule": "exists_elim", "discharge": f"scope-{index}",
+                "from": [f"premise-{index}", "independent-conclusion" if index == depth - 1 else f"close-{index + 1}"],
+            })
+        expected = {
+            "domain": domain,
+            "predicates": {f"P{index}": ["a"] for index in range(depth)},
+            "premises": premises,
+            "conclusion": conclusion,
+        }
+        return expected, {"steps": steps}
+
+    def test_eight_nested_existential_scopes_are_within_documented_limit(self):
+        expected, proof = self._fixture(8)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_ninth_nested_existential_scope_exceeds_limit(self):
+        expected, proof = self._fixture(9)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("scope nesting limit", reason)
