@@ -9523,3 +9523,21 @@ class PropositionalBiconditionalRuleTests(unittest.TestCase):
         )
         self.assertFalse(passed)
         self.assertIn("iff_elim", reason)
+
+class PropositionalBiconditionalIntegrityTests(unittest.TestCase):
+    def test_iff_elimination_rejects_two_unrelated_implications(self):
+        malformed = "((not p) or q) and ((not r) or s)"
+        steps = [
+            {"id": "equivalence", "formula": malformed, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": "p", "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "result", "formula": "q", "rule": "iff_elim",
+             "from": ["equivalence", "source"]},
+        ]
+        passed, reason = _verify_logic_proof(
+            {"premises": [malformed, "p"], "conclusion": "q"},
+            {"steps": steps},
+        )
+        self.assertFalse(passed)
+        self.assertIn("iff_elim", reason)
