@@ -533,3 +533,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Result: **326 tests passed in 16.544s**, failures 0, errors 0.
 - Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
 - `production_deployment_allowed=false`. This verifies the tested freshness side conditions for premises and active assumptions in the bounded trace checker; it does not establish unrestricted first-order logic completeness or production readiness.
+
+
+## Universal-introduction freshness after nested assumption discharge — CI #415
+- Added a positive trace that opens an assumption containing the candidate individual, derives a disjunction, discharges that assumption through implication introduction, and then successfully generalizes the now-fresh individual.
+- Added a negative nested-scope trace that discharges only the inner assumption while the outer assumption still contains the candidate individual; universal introduction is correctly rejected.
+- Workflow #415: https://github.com/Rihiii/Origin-Project/actions/runs/49202469931
+- Code/test head: 1072a2301fbee7a552b5993d4b14a3ccf3386f62.
+- Result: **328 tests passed in 16.851s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
+- Taskbench structural audit: 21 records, 19 machine-verifiable, 2 not machine-verifiable; all 21 remain synthetic drafts requiring human review. Exact-answer reuse ratio 0.095238 passed the string-reuse threshold only.
+- production_deployment_allowed=false. This validates bounded universal-introduction side conditions and assumption discharge only; it does not establish unrestricted first-order logic completeness, semantic quality, or production readiness.
