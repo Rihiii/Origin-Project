@@ -122,7 +122,15 @@ class ProofWorkflow:
             cursor = checkpoint["cursor"]
         stop = len(claims) if max_claims is None else min(len(claims), cursor + max_claims)
         while cursor < stop:
-            results.append(self._solve_one(claims[cursor]))
+            try:
+                item = self._solve_one(claims[cursor])
+            except (TypeError, ValueError, RecursionError) as error:
+                safe_result = {"status": "unknown", "reason": "workflow_input_or_runtime_error",
+                               "error_type": type(error).__name__}
+                item = {"kind": str(claims[cursor].get("kind", "unknown")),
+                        "status": "unknown", "strategy": ["workflow_guard"],
+                        "result": safe_result, "diagnosis": _diagnose(safe_result)}
+            results.append(item)
             cursor += 1
         paused = cursor < len(claims)
         statuses = [item["status"] for item in results]
