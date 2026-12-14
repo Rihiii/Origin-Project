@@ -1747,6 +1747,7 @@ class NestedExistentialFiveWayDisjunctionCompositionTests(unittest.TestCase):
              "from": ["assume-right", "close-subright", "close-w"]},
         ]
         close_right = next(step for step in steps if step["id"] == "close-right")
+        close_right["formula"] = {"implies": [right, result]}
         close_right["from"] = ["assume-right", "merge-vw"]
         return expected, proof
 
