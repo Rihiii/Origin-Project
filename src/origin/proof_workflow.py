@@ -18,6 +18,8 @@ def _diagnose(result: Mapping[str, Any]) -> dict[str, str]:
     reason = str(result.get("reason", "unspecified"))[:160]
     if status in {"proved", "verified_in_model", "vacuously_proved"}:
         category = "success"
+    elif status in {"disproved", "disproved_in_model"}:
+        category = "counterexample_found"
     elif "limit" in reason or "bounded" in reason:
         category = "resource_limit"
     elif "parse" in reason or "invalid" in reason or "must_" in reason:
