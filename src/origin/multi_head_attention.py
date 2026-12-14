@@ -13,6 +13,20 @@ from .attention import _validate_matrix, scaled_dot_product_attention
 Matrix = Sequence[Sequence[float]]
 
 
+def _is_finite_number(value: object) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        return False
+
+
+def _require_positive_integer(value: object, name: str) -> None:
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+
+
 def _zeros(rows: int, columns: int) -> list[list[float]]:
     return [[0.0] * columns for _ in range(rows)]
 
@@ -41,8 +55,8 @@ class MultiHeadSelfAttention:
     """
 
     def __init__(self, model_dimension: int, num_heads: int = 2, seed: int = 42) -> None:
-        if model_dimension <= 0 or num_heads <= 0:
-            raise ValueError("model_dimension and num_heads must be positive")
+        _require_positive_integer(model_dimension, "model_dimension")
+        _require_positive_integer(num_heads, "num_heads")
         if model_dimension % num_heads:
             raise ValueError("model_dimension must be divisible by num_heads")
         self.model_dimension = model_dimension
@@ -114,12 +128,7 @@ class MultiHeadSelfAttention:
         self._validate(targets)
         if len(inputs) != len(targets):
             raise ValueError("inputs and targets must have equal sequence lengths")
-        if (
-            isinstance(learning_rate, bool)
-            or not isinstance(learning_rate, (int, float))
-            or not math.isfinite(learning_rate)
-            or learning_rate <= 0
-        ):
+        if not _is_finite_number(learning_rate) or learning_rate <= 0:
             raise ValueError("learning_rate must be a finite positive number")
 
         length = len(inputs)
