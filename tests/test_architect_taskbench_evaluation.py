@@ -8999,3 +8999,54 @@ class PropositionalNegationPipelineTests(unittest.TestCase):
         passed, reason = _verify_logic_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("not_elim", reason)
+
+
+
+class QuantifiedNegationEliminationCompositionTests(unittest.TestCase):
+    def test_universal_and_existential_negation_compose_inside_witness_scope(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda predicate, term: {
+            "atom": {"predicate": predicate, "args": [term]}
+        }
+        universal = {"forall": {"var": "x", "formula": atom("P", "x")}}
+        existential_negation = {
+            "exists": {"var": "y", "formula": {"not": atom("P", "y")}}
+        }
+        witness_negation = {"not": atom("P", "w")}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"]},
+            "premises": [universal, existential_negation],
+            "conclusion": {"false": True},
+        }
+        steps = [
+            {"id": "all-p", "formula": universal, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "exists-not-p", "formula": existential_negation,
+             "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "open-witness", "formula": witness_negation,
+             "rule": "exists_assumption", "witness": "w",
+             "scope": "witness-scope", "from": ["exists-not-p"]},
+            {"id": "all-p-at-w", "formula": atom("P", "w"),
+             "rule": "forall_elim", "individual": "w", "from": ["all-p"]},
+            {"id": "witness-contradiction", "formula": {"false": True},
+             "rule": "not_elim", "from": ["all-p-at-w", "open-witness"]},
+            {"id": "close-existential", "formula": {"false": True},
+             "rule": "exists_elim", "discharge": "witness-scope",
+             "from": ["exists-not-p", "witness-contradiction"]},
+        ]
+
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+        # A contradiction derived from an unrelated predicate must not close
+        # the existential witness scope.
+        invalid = [dict(step) for step in steps]
+        invalid[4] = dict(
+            invalid[4],
+            **{"from": ["all-p-at-w", "all-p"]},
+        )
+        passed, reason = _verify_predicate_proof(expected, {"steps": invalid})
+        self.assertFalse(passed, "unrelated premises were accepted as complementary")
+        self.assertIn("invalid 'not_elim' derivation", reason)
