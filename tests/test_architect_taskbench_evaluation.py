@@ -8941,3 +8941,31 @@ class PredicateNegationEliminationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("not_elim", reason)
+
+class PropositionalNegationEliminationTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(use_unrelated_negation=False):
+        expected = {
+            "premises": ["p", "not q" if use_unrelated_negation else "not p"],
+            "conclusion": "False",
+        }
+        proof = {"steps": [
+            {"id": "positive", "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "negative", "formula": expected["premises"][1], "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "false", "formula": "False", "rule": "not_elim",
+             "from": ["positive", "negative"]},
+        ]}
+        return expected, proof
+
+    def test_not_elim_derives_false_from_matching_propositional_complements(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_not_elim_rejects_unrelated_propositional_negation(self):
+        expected, proof = self._fixture(use_unrelated_negation=True)
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("not_elim", reason)
