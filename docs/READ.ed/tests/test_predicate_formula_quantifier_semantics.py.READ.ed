@@ -579,3 +579,14 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Taskbench fixed-reference consistency in #422: **19 scored / 19 passed / 0 failed / 2 skipped**. This is a deterministic reference-answer consistency check, not model accuracy or intelligence.
 - Audit controls remain: human review required, automatic quality approval disabled, production deployment disabled.
 - These checks cover bounded witness-scope and quantifier-rule behavior. They do not prove unrestricted first-order logic soundness/completeness, semantic quality, or production readiness.
+
+
+## Mixed existential/universal finite-model cross-check — CI #423
+- Added a finite semantic check for the consequence from (exists x P(x)) and (forall y (P(y) implies Q(y))) to (exists z Q(z)).
+- Exhausted all 16 interpretations of unary P and Q over a two-individual domain; the implication held in every interpretation.
+- Added a countermodel for the invalid shortcut from exists x P(x) directly to exists z Q(z), using a nonempty P extension and empty Q extension.
+- No proof-checker implementation code was changed; this is an independent finite-model cross-check of the inference pattern already covered by the proof-trace integration test.
+- Workflow #423: https://github.com/Rihiii/Origin-Project/actions/runs/49226618075
+- Code/test head: afff26d3c5e02cccd0e1f890be0840211a448ce7.
+- Result: success; **338 tests passed in 16.121s**, failures 0, errors 0.
+- This exhausts only the stated two-element finite domain and unary-predicate signature. It is not a proof of unrestricted first-order validity or proof-system completeness.
