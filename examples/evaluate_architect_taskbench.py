@@ -272,13 +272,16 @@ def _predicate_relation_operations(raw_inverses, raw_compositions, raw_inclusion
 
 
 def _predicate_formula_value(formula, predicates, domain, environment, relations=None,
-                            relation_arities=None, _depth=0, _budget=None):
-    """Evaluate a finite predicate formula with a strict nesting bound."""
+                            relation_arities=None, _depth=0, _budget=None,
+                            _budget_limit=10000):
+    """Evaluate a finite predicate formula with depth and work bounds."""
     if _budget is None:
         _budget = [0]
     _budget[0] += 1
-    if _budget[0] > 10000:
-        raise ValueError("predicate formula evaluation exceeds the 10000-node budget")
+    if _budget[0] > _budget_limit:
+        raise ValueError(
+            f"predicate formula evaluation exceeds the {_budget_limit}-node budget"
+        )
     if _depth >= 64:
         raise ValueError("predicate formula exceeds the 64-level nesting limit")
     if relations is None:
@@ -857,6 +860,8 @@ def _verify_predicate_proof(expected, observed):
         return False, "predicate proof requires a finite domain of 1 to 8 individuals"
     if any(not isinstance(item, str) or not item for item in domain) or len(set(domain)) != len(domain):
         return False, "predicate proof domain must contain unique non-empty strings"
+    # A shared budget bounds the complete trace, not only each individual formula.
+    proof_formula_budget = [0]
     try:
         predicates, relations, relation_arities = _predicate_interpretation(
             expected.get("predicates"), expected.get("relations", {}), domain,
@@ -872,7 +877,10 @@ def _verify_predicate_proof(expected, observed):
             relations, relation_arities
         )
         for formula in [*expected["premises"], expected["conclusion"]]:
-            _predicate_formula_value(formula, predicates, domain, {}, relations, relation_arities)
+            _predicate_formula_value(
+                formula, predicates, domain, {}, relations, relation_arities,
+                _budget=proof_formula_budget, _budget_limit=100000
+            )
     except (ValueError, TypeError, KeyError) as error:
         return False, f"invalid predicate proof formula: {error}"
     if not isinstance(observed, dict) or not isinstance(observed.get("steps"), list) or not observed["steps"]:
@@ -909,7 +917,10 @@ def _verify_predicate_proof(expected, observed):
         if isinstance(pending_witness, str) and pending_witness not in current_domain:
             current_domain.append(pending_witness)
         try:
-            _predicate_formula_value(formula, predicates, current_domain, {}, relations, relation_arities)
+            _predicate_formula_value(
+                formula, predicates, current_domain, {}, relations, relation_arities,
+                _budget=proof_formula_budget, _budget_limit=100000
+            )
         except (ValueError, TypeError, KeyError) as error:
             return False, f"invalid formula in step {step_id}: {error}"
         rule, refs = step.get("rule"), step.get("from")
