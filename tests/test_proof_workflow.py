@@ -67,7 +67,7 @@ class ProofWorkflowTests(unittest.TestCase):
         result = self.workflow.run(claims)
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["proof_status"], "disproved")
-        self.assertEqual(result["results"][0]["diagnosis"]["category"], "success")
+        self.assertEqual(result["results"][0]["diagnosis"]["category"], "counterexample_found")
 
     def test_invalid_checkpoint_cannot_be_saved(self):
         with tempfile.TemporaryDirectory() as directory:
