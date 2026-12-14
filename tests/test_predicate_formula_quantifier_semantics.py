@@ -3420,8 +3420,8 @@ class PredicateUniversalIntroductionVariableFreshnessTests(unittest.TestCase):
     def test_universal_intro_rejects_variable_free_in_undischarged_assumption(self):
         assumption = {"atom": {"predicate": "P", "args": ["y"]}}
         expected = {
-            "domain": ["a", "b"],
-            "predicates": {"R": ["a", "b"], "P": ["a", "b"]},
+            "domain": ["a", "b", "y"],
+            "predicates": {"R": ["a", "b", "y"], "P": ["a", "b", "y"]},
             "premises": [self.r_all],
             "conclusion": self.r_y,
         }
