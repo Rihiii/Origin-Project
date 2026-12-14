@@ -953,6 +953,9 @@ def _verify_predicate_proof(expected, observed):
         step_id = step["id"]
         if step_id in known:
             return False, "duplicate predicate proof step id"
+        rule = step.get("rule")
+        if not isinstance(rule, str) or not rule.strip():
+            return False, f"step {step_id} requires a non-empty string rule"
         formula = step.get("formula")
         current_domain = list(domain) + [
             scope_assumptions[scope_id]["witness"]
@@ -969,7 +972,7 @@ def _verify_predicate_proof(expected, observed):
             )
         except (ValueError, TypeError, KeyError) as error:
             return False, f"invalid formula in step {step_id}: {error}"
-        rule, refs = step.get("rule"), step.get("from")
+        refs = step.get("from")
         if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
             return False, f"step {step_id} requires a from list"
         if len(set(refs)) != len(refs) or any(ref not in known for ref in refs):
@@ -1595,6 +1598,9 @@ def _verify_logic_proof(expected, observed):
         step_id = step["id"]
         if step_id in known:
             return False, "duplicate proof step id"
+        rule = step.get("rule")
+        if not isinstance(rule, str) or not rule.strip():
+            return False, f"step {step_id} requires a non-empty string rule"
         if not isinstance(step.get("formula"), str):
             return False, f"step {step_id} requires a formula"
         try:
@@ -1604,7 +1610,6 @@ def _verify_logic_proof(expected, observed):
         except (ValueError, SyntaxError, TypeError) as error:
             return False, f"invalid formula in step {step_id}: {error}"
 
-        rule = step.get("rule")
         refs = step.get("from")
         if not isinstance(refs, list) or any(not isinstance(item, str) for item in refs):
             return False, f"step {step_id} requires a from list"
