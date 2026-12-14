@@ -54,7 +54,8 @@ class ReasoningEngineTests(unittest.TestCase):
         result = engine.solve("Implement function")
         self.assertEqual(result["status"], "accepted")
         self.assertEqual(result["attempts_used"], 2)
-        self.assertEqual(seen_feedback[1][1], "handle empty input")
+        self.assertIn("handle empty input", seen_feedback[1][1])
+        self.assertIn("Failure category: candidate_quality_failure", seen_feedback[1][1])
 
     def test_returns_unverified_when_budget_exhausted(self):
         engine = ReasoningEngine(
