@@ -10143,3 +10143,46 @@ class PredicateNaryDisjunctionCaptureRegressionTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed, "alpha-renaming captured a free individual")
         self.assertIn("or_elim", reason)
+
+
+
+class PredicateExistentialIntroductionCaptureTests(unittest.TestCase):
+    def test_exists_intro_avoids_capturing_free_individual_under_nested_binder(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = lambda left, right: {
+            "atom": {"predicate": "R", "args": [left, right]}
+        }
+        # Substituting a for x in exists x. forall a. R(x, a) must
+        # alpha-rename the inner binder; the free a must remain free.
+        target = {"exists": {"var": "x", "formula": {
+            "forall": {"var": "a", "formula": atom("x", "a")}
+        }}}
+        valid_instance = {"forall": {"var": "z", "formula": atom("a", "z")}}
+        captured_diagonal = {"forall": {"var": "z", "formula": atom("z", "z")}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "relations": {"R": [["a", "a"], ["a", "b"], ["b", "a"], ["b", "b"]]},
+            "relation_arities": {"R": 2},
+            "premises": [valid_instance],
+            "conclusion": target,
+        }
+        valid_proof = {"steps": [
+            {"id": "instance", "formula": valid_instance, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "introduce", "formula": target, "rule": "exists_intro",
+             "individual": "a", "from": ["instance"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, valid_proof)
+        self.assertTrue(passed, reason)
+
+        invalid_expected = {**expected, "premises": [captured_diagonal]}
+        invalid_proof = {"steps": [
+            {"id": "diagonal", "formula": captured_diagonal, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "introduce", "formula": target, "rule": "exists_intro",
+             "individual": "a", "from": ["diagonal"]},
+        ]}
+        passed, _ = _verify_predicate_proof(invalid_expected, invalid_proof)
+        self.assertFalse(passed, "existential introduction accepted a captured free individual")
