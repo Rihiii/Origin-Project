@@ -2678,3 +2678,16 @@ ORIGINのTransformer checkpointとTokenizerを使い、Architectが通常の検�
 - 生成ソースは40ファイルまで、1ファイル128 KBまで、全体256 KBまで
 
 詳しい契約と制限は [Architect改訂案生成の設計](docs/ARCHITECT_MODEL_REVISION_GENERATION.md) を参照してください。実際のcheckpointによる生成品質、意味的正しさ、コンパイル成功は別途評価が必要です。
+
+## Phase 60 — 会話コンテキスト・記憶保存の堅牢化
+
+Architect 1.2の会話・記憶機能に、以下の追加ガードを実装しました。
+
+- 会話履歴のJSON保存は一時ファイルをflush / fsyncしてからatomic replace。破損したUTF-8履歴は読み込みエラーとして扱います。
+- context上限では古い会話履歴、低優先度の参考知識、保存記憶の順に削減します。最新の質問は切り捨てず、質問と最小指示文だけでも収まらない場合は生成を開始しません。
+- 小さいcontextでsystem promptや指示を短縮した場合も含め、使用token数と各領域の切り詰め状態を生成結果に記録します。
+- Byte-BPEの増分UTF-8 streamでstop sequenceを検出すると自己回帰生成を終了します。停止文字列そのものや、その先頭になり得る断片は利用者向けstreamに送信しません。
+- 長期記憶のadd / upsert / deleteで保存に失敗した場合、プロセス内の記憶状態も保存前へ戻します。
+- temperature / repetition penalty / seedは巨大整数やboolを含め、生成前に有限値・型の契約を検査します。
+
+対応する回帰テストは `tests/test_conversation.py`、`tests/test_memory.py`、`tests/test_transformer_language_model.py` に追加しています。

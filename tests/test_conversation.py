@@ -110,6 +110,52 @@ class ConversationSessionTests(unittest.TestCase):
         self.assertNotIn("古い質問", result["prompt"])
         self.assertTrue(result["prompt_was_truncated"])
 
+    def test_prompt_budget_drops_optional_context_but_preserves_latest_question(self):
+        session = ConversationSession(
+            self.model, self.tokenizer, max_history_turns=2, system_prompt="ORIGINです。",
+        )
+        baseline, _, _ = session._build_prompt("開発環境は？", [])
+        baseline_tokens = len(self.tokenizer.encode(baseline))
+        session.turns = [
+            {"role": "user", "content": "過去の質問" * 100, "created_at": "t1"},
+            {"role": "assistant", "content": "過去の回答" * 100, "created_at": "t2"},
+        ]
+        memories = [{"content": "長い保存済み記憶" * 150}]
+        knowledge = [{
+            "id": "reference-1",
+            "title": "長い参考資料",
+            "content": "参考資料の本文" * 150,
+        }]
+        prompt, trimmed, selected_knowledge = session._build_prompt(
+            "開発環境は？", memories, knowledge,
+            context_budget=min(self.model.context_size, baseline_tokens + 8),
+        )
+        self.assertIn("開発環境は？", prompt)
+        self.assertLessEqual(
+            len(self.tokenizer.encode(prompt)), baseline_tokens + 8
+        )
+        self.assertTrue(trimmed)
+        self.assertTrue(session._last_prompt_metadata["history_trimmed"])
+        self.assertTrue(session._last_prompt_metadata["knowledge_trimmed"])
+        self.assertTrue(session._last_prompt_metadata["memory_trimmed"])
+        self.assertEqual(selected_knowledge, [])
+        self.assertEqual(session._last_selected_memories, [])
+
+    def test_prompt_budget_rejects_question_that_cannot_fit(self):
+        session = ConversationSession(
+            self.model, self.tokenizer, system_prompt="短い指示",
+        )
+        with self.assertRaisesRegex(ValueError, "latest user message exceeds"):
+            session._build_prompt(
+                "質問" * 100, [], context_budget=8,
+            )
+
+    def test_invalid_utf8_history_is_reported_as_value_error(self):
+        self.history_path.parent.mkdir(parents=True, exist_ok=True)
+        self.history_path.write_bytes(b"\xff")
+        with self.assertRaisesRegex(ValueError, "could not read conversation history"):
+            ConversationSession(self.model, self.tokenizer, self.history_path)
+
     def test_persisted_history_is_bounded_to_newest_complete_exchanges(self):
         session = ConversationSession(
             self.model, self.tokenizer, self.history_path, max_history_turns=2
@@ -304,6 +350,10 @@ class ConversationSessionTests(unittest.TestCase):
             tokenizer.decode(tokenizer.encode(result["answer"])),
             result["answer"],
         )
+        self.assertIn("こんにちは", result["prompt"])
+        self.assertTrue(result["minimal_prompt_used"])
+        self.assertLessEqual(result["context_tokens"], result["context_capacity"])
+        self.assertTrue(result["prompt_was_truncated"] or result["context_tokens"] < 96)
 
     def test_byte_bpe_reply_emits_incremental_utf8_callbacks(self):
         from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
@@ -326,12 +376,59 @@ class ConversationSessionTests(unittest.TestCase):
         self.assertEqual("".join(chunks).strip(), result["answer"])
         self.assertNotIn(chr(0xFFFD), "".join(chunks))
 
+    def test_byte_bpe_stop_sequence_ends_generation_and_is_not_streamed(self):
+        from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
+
+        tokenizer = ByteBPETokenizer(
+            ["This test includes OKSTOPTAIL and the stop marker."],
+            vocab_size=280,
+        )
+        pieces = tokenizer.generation_byte_pieces
+        token_ids = [pieces.index(bytes([byte])) for byte in b"OKSTOPTAIL"]
+        model = TransformerLanguageModel(
+            tokenizer.vocabulary_size, context_size=96,
+            model_dimension=4, num_heads=2, seed=419,
+        )
+        calls = {"count": 0}
+
+        def next_probability(_context):
+            index = calls["count"]
+            calls["count"] += 1
+            probabilities = [0.0] * tokenizer.vocabulary_size
+            probabilities[token_ids[min(index, len(token_ids) - 1)]] = 1.0
+            return probabilities
+
+        model.predict_proba = next_probability
+        session = ConversationSession(model, tokenizer)
+        chunks = []
+        result = session.reply(
+            "こんにちは", max_new_tokens=20, temperature=0, seed=420,
+            stop_sequences=("STOP",), on_token=chunks.append,
+        )
+        self.assertEqual(result["answer"], "OK")
+        self.assertEqual(result["stopped_by"], "STOP")
+        self.assertEqual("".join(chunks), "OK")
+        self.assertEqual(calls["count"], 6)
+
     def test_clear_persists_empty_history(self):
         session = ConversationSession(self.model, self.tokenizer, self.history_path)
         session.turns = [{"role": "user", "content": "質問", "created_at": "t"}]
         session.clear()
         restored = ConversationSession(self.model, self.tokenizer, self.history_path)
         self.assertEqual(restored.turns, [])
+
+    def test_generation_controls_reject_unrepresentable_integer_values(self):
+        session = ConversationSession(self.model, self.tokenizer)
+        invalid_options = (
+            {"temperature": 10 ** 500},
+            {"repetition_penalty": 10 ** 500},
+            {"repetition_window": True},
+            {"seed": True},
+        )
+        for options in invalid_options:
+            with self.subTest(options=options):
+                with self.assertRaises(ValueError):
+                    session.reply("有効な質問", max_new_tokens=1, **options)
 
     def test_invalid_message_and_options_are_rejected(self):
         session = ConversationSession(self.model, self.tokenizer)

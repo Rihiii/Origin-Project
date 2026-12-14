@@ -53,18 +53,21 @@ Architect 1.1で完成した学習・データ処理、Transformer、証明器�
    - user / assistantの完全なペアを保存・再読み込みし、設定した最大ターン数を永続履歴にも適用する。
    - 不正な順序、片側だけのターンを読み込み時に拒否する。
    - 生成失敗・保存失敗時は未完了ターンを残さず、既存履歴を維持する。
+   - 履歴は一時ファイルを書き切ってflush / fsync後にatomic replaceし、UTF-8破損は読み込みエラーとして明示する。
    - 対応テスト：`tests/test_conversation.py`。
 
 7. **コンテキスト構築と履歴制御**
    - system指示、最新のuser発言、直近の会話、任意の記憶・知識をプロンプトへ組み立てる。
-   - 固定長contextを超える場合、古い完全なやり取り・参考資料から切り詰め、最新の質問を優先する。
+   - 固定長contextを超える場合、古い完全なやり取り、低優先度の参考知識、保存記憶の順に削り、最新質問は必ず保持する。質問と最小指示文だけでも収まらない場合は黙って質問を切らず、生成前に明示的に拒否する。
+   - 小さいcontextではsystem promptと指示文を短縮し、履歴・記憶・知識・system・指示それぞれの切り詰め状態と使用token数を報告する。
    - reasoning / reference / conversationの応答方針と、知識検索のauto / always / neverを区別する。
    - 対応テスト：`tests/test_conversation.py`。
 
 8. **制御可能で安全な文章生成**
    - seed、temperature、top-k、repetition penalty、EOS、stop sequence、incremental token callbackをサポートする。
    - Byte-BPEではUTF-8の未完了byte列を最終出力に残さない。
-   - 非有限・範囲外の設定値を生成前に拒否する。
+   - 増分出力でstop sequenceの一致を検出した時点で生成loopを停止し、停止マーカーおよびマーカーになり得る末尾の部分文字列を利用者向けstreamへ漏らさない。
+   - 非有限・範囲外・float演算へ変換できない巨大整数の設定値を生成前に拒否する。
    - 対応テスト：`tests/test_generation.py`、`tests/test_conversation.py`、`tests/test_memory_generation.py`。
 
 9. **生成結果の測定と比較**
@@ -87,6 +90,7 @@ Architect 1.1で完成した学習・データ処理、Transformer、証明器�
 2. **永続性と容量管理**
    - 記憶をプロセス終了後も読み戻せる形で保存する。
    - 一時ファイルからのatomic replace、flush / fsync、上限件数、重要度と作成時刻に基づく容量整理を行う。
+   - add / upsert / deleteの永続化に失敗した場合、メモリ上の状態も保存前snapshotへ復元する。
    - 対応テスト：`tests/test_memory.py`。
 
 3. **記憶データの整合性**
@@ -98,6 +102,7 @@ Architect 1.1で完成した学習・データ処理、Transformer、証明器�
 4. **記憶のライフサイクル管理**
    - add / upsert / get / list / deleteを提供する。
    - 同一カテゴリの同一内容は重複登録せず、タグ・重要度・metadataを更新する。
+   - 保存失敗時のadd / upsert / deleteはディスクとプロセス内状態の両方でall-or-nothingとなる。
    - 対応テスト：`tests/test_memory.py`、`tests/test_api.py`。
 
 5. **日本語・英語の関連検索**

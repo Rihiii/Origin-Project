@@ -82,6 +82,45 @@ class MemoryStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MemoryStore(self.path)
 
+    def test_add_rolls_back_memory_upsert_when_persistence_fails(self):
+        import copy
+        from unittest.mock import patch
+
+        self.store.add("existing memory", tags=["before"], metadata={"state": {"ok": True}})
+        before_records = self.store.list_memories()
+        before_file = self.path.read_bytes()
+        with patch.object(self.store, "_save", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                self.store.add(
+                    "existing memory", tags=["after"],
+                    metadata={"state": {"ok": False}},
+                )
+        self.assertEqual(self.store.list_memories(), before_records)
+        self.assertEqual(self.path.read_bytes(), before_file)
+
+    def test_add_rolls_back_new_memory_when_persistence_fails(self):
+        from unittest.mock import patch
+
+        self.store.add("existing baseline")
+        before_records = self.store.list_memories()
+        before_file = self.path.read_bytes()
+        with patch.object(self.store, "_save", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                self.store.add("not persisted")
+        self.assertEqual(self.store.list_memories(), before_records)
+        self.assertEqual(self.path.read_bytes(), before_file)
+
+    def test_delete_rolls_back_when_persistence_fails(self):
+        from unittest.mock import patch
+
+        saved = self.store.add("keep this memory")
+        before_file = self.path.read_bytes()
+        with patch.object(self.store, "_save", side_effect=OSError("read-only disk")):
+            with self.assertRaisesRegex(OSError, "read-only disk"):
+                self.store.delete(saved["id"])
+        self.assertEqual(self.store.get(saved["id"])["content"], "keep this memory")
+        self.assertEqual(self.path.read_bytes(), before_file)
+
     def test_nested_metadata_is_detached_from_inputs_and_results(self):
         source = {"settings": {"theme": "dark"}}
         saved = self.store.add("nested metadata", metadata=source)
@@ -116,6 +155,11 @@ class MemoryStoreTests(unittest.TestCase):
         self.path.write_text(json.dumps(payload), encoding="utf-8")
         restored = MemoryStore(self.path)
         self.assertEqual(restored.get(saved["id"])["metadata"], {})
+
+    def test_memory_loader_reports_invalid_utf8_file(self):
+        self.path.write_bytes(b"\xff")
+        with self.assertRaisesRegex(ValueError, "could not read memory"):
+            MemoryStore(self.path)
 
     def test_metadata_rejects_non_finite_json_numbers(self):
         with self.assertRaisesRegex(TypeError, "finite JSON"):
