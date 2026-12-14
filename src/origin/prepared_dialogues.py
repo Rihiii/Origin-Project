@@ -53,8 +53,18 @@ def _dialogue_artifact_metadata(path: Path) -> dict:
     }
 
 
-def verify_prepared_dialogue_artifacts(directory: str | Path) -> dict:
+def verify_prepared_dialogue_artifacts(
+    directory: str | Path, *, allow_in_progress: bool = False
+) -> dict:
     """Verify persisted dialogue split files against their atomic manifest."""
+    root = Path(directory)
+    if not allow_in_progress and (root / ".dialogue_split_in_progress").exists():
+        return {
+            "valid": False,
+            "checked": [],
+            "artifacts": {},
+            "mismatches": [{"reason": "generation_in_progress"}],
+        }
     manifest_path = root / "dialogue_split_manifest.json"
     if not manifest_path.is_file():
         return {
