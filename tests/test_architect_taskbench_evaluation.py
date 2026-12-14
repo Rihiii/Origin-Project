@@ -10815,3 +10815,47 @@ class ProofRuleIdentifierTypeValidationTests(unittest.TestCase):
                 }]})
                 self.assertFalse(passed)
                 self.assertIn("non-empty string rule", reason)
+
+
+class PredicateRelationMetadataExactBoundaryTests(unittest.TestCase):
+    """Exactly-at-limit relation metadata remains valid."""
+
+    def test_128_relations_arities_inverses_and_properties_are_accepted(self):
+        from examples.evaluate_architect_taskbench import (
+            _predicate_interpretation,
+            _predicate_relation_operations,
+            _predicate_relation_properties,
+        )
+
+        names = [f"R{index}" for index in range(128)]
+        relations = {name: set() for name in names}
+        arities = {name: 2 for name in names}
+        predicates, normalized, inferred = _predicate_interpretation(
+            {}, relations, ["a", "b"], arities
+        )
+        self.assertEqual(predicates, {})
+        self.assertEqual(len(normalized), 128)
+        self.assertEqual(len(inferred), 128)
+
+        inverses = {name: name for name in names}
+        operations = _predicate_relation_operations(
+            inverses, [], [], normalized, inferred
+        )
+        self.assertEqual(len(operations["inverses"]), 128)
+
+        properties = {name: ["symmetric"] for name in names}
+        checked = _predicate_relation_properties(
+            properties, normalized, inferred, ["a", "b"]
+        )
+        self.assertEqual(len(checked), 128)
+
+    def test_128_relation_arities_exact_limit_is_accepted(self):
+        from examples.evaluate_architect_taskbench import _predicate_interpretation
+
+        names = [f"R{index}" for index in range(128)]
+        relations = {name: [] for name in names}
+        arities = {name: 2 for name in names}
+        _, _, parsed = _predicate_interpretation(
+            {}, relations, ["a", "b"], arities
+        )
+        self.assertEqual(len(parsed), 128)
