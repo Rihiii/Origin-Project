@@ -378,6 +378,14 @@ class TruthVerificationEngine:
                 claim.get("steps"),
             )
             return {"kind": kind, **result}
+        if kind == "resolution_entailment":
+            from .resolution_prover import ResolutionProver
+
+            result = ResolutionProver().prove(
+                claim.get("premises"),
+                claim.get("conclusion"),
+            )
+            return {"kind": kind, **result}
         return {
             "kind": str(kind)[:80] if kind is not None else "unknown",
             "status": "unknown",
