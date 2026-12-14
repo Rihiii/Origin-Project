@@ -586,6 +586,53 @@ class PredicateTripleQuantifierProofTraceTests(unittest.TestCase):
         self.assertTrue(passed, reason)
 
 
+
+class PredicateGeneralizationBoundIndividualRegressionTests(unittest.TestCase):
+    def test_generalization_does_not_rewrite_individuals_bound_by_same_named_quantifier(self):
+        source = {"and": [
+            {"forall": {"var": "a", "formula": {
+                "atom": {"predicate": "R", "args": ["a", "a"]}
+            }}},
+            {"atom": {"predicate": "R", "args": ["a", "b"]}},
+        ]}
+        expected = {"and": [
+            {"forall": {"var": "a", "formula": {
+                "atom": {"predicate": "R", "args": ["a", "a"]}
+            }}},
+            {"atom": {"predicate": "R", "args": ["x", "b"]}},
+        ]}
+        self.assertEqual(_predicate_generalize(source, "a", "x"), expected)
+
+    def test_generalization_preserves_truth_for_all_binary_models_and_eigenvalues(self):
+        domain = ["a", "b"]
+        source = {"and": [
+            {"forall": {"var": "a", "formula": {
+                "atom": {"predicate": "R", "args": ["a", "a"]}
+            }}},
+            {"atom": {"predicate": "R", "args": ["a", "b"]}},
+        ]}
+        generalized = _predicate_generalize(source, "a", "x")
+        for mask in range(1 << 4):
+            relation = {
+                (domain[i], domain[j])
+                for i in range(2) for j in range(2)
+                if mask & (1 << (i * 2 + j))
+            }
+            for eigenvalue in domain:
+                before = _predicate_formula_value(
+                    source, {}, domain, {"a": eigenvalue, "b": "a"},
+                    {"R": relation}, {"R": 2}
+                )
+                after = _predicate_formula_value(
+                    generalized, {}, domain, {"x": eigenvalue, "b": "a"},
+                    {"R": relation}, {"R": 2}
+                )
+                self.assertEqual(
+                    before, after,
+                    msg=f"mask={mask}, eigenvalue={eigenvalue}"
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
 
