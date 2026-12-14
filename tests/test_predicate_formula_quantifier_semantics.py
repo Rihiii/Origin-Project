@@ -5569,7 +5569,9 @@ class TripleWitnessReductioImplicationDischargeAuditTests(unittest.TestCase):
             "id": "assume-a", "formula": antecedent, "rule": "assumption",
             "scope": "antecedent-scope", "from": [],
         }
-        insert_at = next(i for i, step in enumerate(proof["steps"]) if step["id"] == "assume-not-r")
+        # The antecedent assumption is outermost so the three existential
+        # witness scopes and the reductio branch can close before it.
+        insert_at = next(i for i, step in enumerate(proof["steps"]) if step["id"] == "open-p")
         proof["steps"].insert(insert_at, open_assumption)
 
         pack_index = next(i for i, step in enumerate(proof["steps"]) if step["id"] == "pack-r")
@@ -5600,7 +5602,8 @@ class TripleWitnessReductioImplicationDischargeAuditTests(unittest.TestCase):
     def test_antecedent_scope_cannot_close_before_existential_witness_scopes(self):
         expected, proof = self._fixture()
         close = proof["steps"].pop()
-        proof["steps"].insert(-3, close)
+        close_index = next(i for i, step in enumerate(proof["steps"]) if step["id"] == "close-inner")
+        proof["steps"].insert(close_index, close)
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("implication_intro", reason)
@@ -5608,14 +5611,18 @@ class TripleWitnessReductioImplicationDischargeAuditTests(unittest.TestCase):
     def test_conjunction_cannot_export_inner_witness_through_existential_elimination(self):
         expected, proof = self._fixture()
         combined = next(step for step in proof["steps"] if step["id"] == "combine-a-and-exists-r")
-        combined["formula"] = {"and": [
-            {"atom": {"predicate": "A", "args": ["a"]}},
-            {"exists": {"var": "v", "formula": {
-                "atom": {"predicate": "R", "args": ["inner_w"]}
-            }}},
+        leaked = {"and": [
+            combined["formula"],
+            {"atom": {"predicate": "S", "args": ["inner_w"]}},
         ]}
-        for step_id in ("close-inner", "close-middle", "close-outer"):
-            next(step for step in proof["steps"] if step["id"] == step_id)["formula"] = combined["formula"]
+        proof["steps"].insert(
+            proof["steps"].index(combined) + 1,
+            {"id": "leak-inner-through-conjunction", "formula": leaked,
+             "rule": "and_intro", "from": ["combine-a-and-exists-r", "open-s"]},
+        )
+        close_inner = next(step for step in proof["steps"] if step["id"] == "close-inner")
+        close_inner["formula"] = leaked
+        close_inner["from"] = ["s", "leak-inner-through-conjunction"]
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("exists_elim", reason)
