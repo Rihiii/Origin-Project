@@ -1872,6 +1872,28 @@ class ArbitraryArityNestedDisjunctionProofAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
+    def test_eight_leaf_balanced_disjunction_proof_is_accepted(self):
+        expected, proof = self._proof_fixture(8)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_nine_leaf_unbalanced_disjunction_proof_is_accepted(self):
+        expected, proof = self._proof_fixture(9)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_seven_leaf_proof_rejects_cross_branch_equivalence_evidence(self):
+        expected, proof = self._proof_fixture(7)
+        wrong = next(
+            step for step in proof["steps"]
+            if step["rule"] == "iff_elim"
+            and step["from"][0] == "equiv-6"
+        )
+        wrong["from"] = ["equiv-0", wrong["from"][1]]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("invalid 'iff_elim' derivation", reason)
+
     def test_six_leaf_proof_rejects_cross_branch_equivalence_evidence(self):
         expected, proof = self._proof_fixture(6)
         wrong = next(
