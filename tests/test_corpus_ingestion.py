@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from src.origin.corpus_ingestion import discover_corpus_files, ingest_corpus
+from src.origin.corpus_ingestion import (\n    discover_corpus_files, ingest_corpus, verify_corpus_artifacts,\n)
 
 
 class CorpusIngestionTests(unittest.TestCase):
@@ -53,6 +53,38 @@ class CorpusIngestionTests(unittest.TestCase):
             report = ingest_corpus([source], Path(folder) / "out", min_characters=5)
             self.assertEqual(report["split_coverage"]["missing_splits"], ["validation", "test"])
             self.assertFalse(report["split_coverage"]["ready_for_train_validation_test"])
+
+    def test_artifact_manifest_hashes_and_verifies_split_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.txt"
+            source.write_text(
+                "最初の検証用コーパス文章です。\n\n"
+                "二番目の検証用コーパス文章です。\n\n"
+                "三番目の検証用コーパス文章です。\n",
+                encoding="utf-8",
+            )
+            output = Path(folder) / "out"
+            report = ingest_corpus([source], output, min_characters=5)
+            verification = verify_corpus_artifacts(report)
+            self.assertTrue(verification["valid"])
+            self.assertEqual(verification["checked"], ["train", "validation", "test"])
+            for split in ("train", "validation", "test"):
+                artifact = report["artifacts"][split]
+                path = Path(report["outputs"][split])
+                raw = path.read_bytes()
+                self.assertEqual(artifact["sha256"], __import__("hashlib").sha256(raw).hexdigest())
+                self.assertEqual(artifact["bytes"], len(raw))
+                self.assertEqual(artifact["records"], report["split_coverage"]["counts"][split])
+
+            Path(report["outputs"]["validation"]).write_text(
+                "tampered\\n", encoding="utf-8"
+            )
+            tampered = verify_corpus_artifacts(report)
+            self.assertFalse(tampered["valid"])
+            self.assertTrue(any(
+                item["split"] == "validation" and item["field"] == "sha256"
+                for item in tampered["mismatches"]
+            ))
 
     def test_rejects_short_and_long_documents(self):
         with tempfile.TemporaryDirectory() as folder:
