@@ -3528,3 +3528,64 @@ class PredicateExistentialWitnessFreshnessTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("invalid 'exists_assumption' derivation", reason)
+
+class PredicateExistentialWitnessShadowingTests(unittest.TestCase):
+    @staticmethod
+    def _atom(predicate, *terms):
+        return {"atom": {"predicate": predicate, "args": list(terms)}}
+
+    def test_witness_name_may_shadow_a_bound_variable_in_outer_assumption(self):
+        q_x = self._atom("Q", "x")
+        r_a = self._atom("R", "a")
+        exists_q = {"exists": {"var": "x", "formula": q_x}}
+        outer_assumption = {"forall": {"var": "x", "formula": self._atom("P", "x")}}
+        conclusion = {"implies": [outer_assumption, r_a]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"Q": ["a"], "P": ["a", "b"], "R": ["a"]},
+            "premises": [exists_q, r_a],
+            "conclusion": conclusion,
+        }
+        steps = [
+            {"id": "exists-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "open-outer", "formula": outer_assumption, "rule": "assumption",
+             "scope": "outer-scope", "from": []},
+            {"id": "open-witness-x", "formula": q_x, "rule": "exists_assumption",
+             "witness": "x", "scope": "witness-scope", "from": ["exists-q"]},
+            {"id": "r-inside-witness", "formula": r_a, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "close-witness", "formula": r_a, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["exists-q", "r-inside-witness"]},
+            {"id": "close-outer", "formula": conclusion, "rule": "implication_intro",
+             "discharge": "outer-scope", "from": ["open-outer", "close-witness"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_witness_substitution_renames_a_conflicting_inner_binder(self):
+        source_body = {"forall": {"var": "x", "formula": self._atom("S", "x", "y")}}
+        exists_source = {"exists": {"var": "y", "formula": source_body}}
+        witness_instance = {"forall": {"var": "_origin_alpha_0",
+            "formula": self._atom("S", "_origin_alpha_0", "x")}}
+        r_a = self._atom("R", "a")
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"S": [], "R": ["a"]},
+            "relations": {"S": [], "R": []},
+            "relation_arities": {"S": 2},
+            "premises": [exists_source, r_a],
+            "conclusion": r_a,
+        }
+        steps = [
+            {"id": "exists-source", "formula": exists_source, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "open-x", "formula": witness_instance, "rule": "exists_assumption",
+             "witness": "x", "scope": "x-scope", "from": ["exists-source"]},
+            {"id": "r-under-x", "formula": r_a, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "close-x", "formula": r_a, "rule": "exists_elim",
+             "discharge": "x-scope", "from": ["exists-source", "r-under-x"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
