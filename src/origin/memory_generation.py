@@ -13,6 +13,15 @@ from .memory import MemoryStore
 from .tokenizer import TokenizerProtocol
 
 
+def _is_finite_real(value: object) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        return False
+
+
 def _validate_generation_args(
     query, memory_store, tokenizer, model, memory_limit, max_new_tokens,
     temperature, top_k, seed, repetition_penalty, repetition_window,
@@ -32,17 +41,15 @@ def _validate_generation_args(
         or top_k <= 0 or top_k > model.vocabulary_size
     ):
         raise ValueError("top_k must be between 1 and vocabulary_size")
-    if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
-            or not math.isfinite(temperature) or temperature < 0):
+    if not _is_finite_real(temperature) or temperature < 0:
         raise ValueError("temperature must be a finite non-negative number")
-    if (not isinstance(repetition_penalty, (int, float))
-            or isinstance(repetition_penalty, bool)
-            or not math.isfinite(repetition_penalty)
-            or repetition_penalty < 1.0):
+    if not _is_finite_real(repetition_penalty) or repetition_penalty < 1.0:
         raise ValueError("repetition_penalty must be a finite number >= 1")
     if (not isinstance(repetition_window, int)
             or isinstance(repetition_window, bool) or repetition_window < 0):
         raise ValueError("repetition_window must be a non-negative integer")
+    if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
+        raise ValueError("seed must be an integer or None")
 
 
 def generate_memory_augmented_response(
