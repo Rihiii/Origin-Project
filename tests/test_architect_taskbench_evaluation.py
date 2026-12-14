@@ -9050,3 +9050,50 @@ class QuantifiedNegationEliminationCompositionTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": invalid})
         self.assertFalse(passed, "unrelated premises were accepted as complementary")
         self.assertIn("invalid 'not_elim' derivation", reason)
+
+
+class PredicateEqualityNegationEliminationAliasTests(unittest.TestCase):
+    def test_not_elim_accepts_reversed_equality_and_inequality_terms(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        equality = {"equals": ["a", "b"]}
+        inequality = {"not_equals": ["b", "a"]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "premises": [equality, inequality],
+            "conclusion": {"false": True},
+        }
+        steps = [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "neq", "formula": inequality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "false", "formula": {"false": True}, "rule": "not_elim",
+             "from": ["eq", "neq"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
+    def test_not_elim_rejects_inequality_for_a_different_pair(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        equality = {"equals": ["a", "b"]}
+        unrelated = {"not_equals": ["a", "c"]}
+        expected = {
+            "domain": ["a", "b", "c"],
+            "predicates": {},
+            "premises": [equality, unrelated],
+            "conclusion": {"false": True},
+        }
+        steps = [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "neq", "formula": unrelated, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "false", "formula": {"false": True}, "rule": "not_elim",
+             "from": ["eq", "neq"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed, "not_elim accepted an inequality for another pair")
+        self.assertIn("invalid 'not_elim' derivation", reason)
