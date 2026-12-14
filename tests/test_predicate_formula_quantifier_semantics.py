@@ -5161,13 +5161,20 @@ class ExistentialScopeNestingResourceBoundaryAuditTests(unittest.TestCase):
                     "id": "equality-premise", "formula": equality,
                     "rule": "premise", "premise_index": 8, "from": [],
                 })
-                witness_step = f"open-{target_index}"
-                witness_formula = proof["steps"][9 + target_index]["formula"]
+                # Put a domain-valid derivation inside the target scope. The
+                # later equality step must fail because its source line is no
+                # longer visible after that scope (and its descendants) close.
+                scoped_line = {
+                    "id": f"scoped-equality-{target_index}",
+                    "formula": {"equals": ["a", "a"]},
+                    "rule": "equality_intro", "term": "a", "from": [],
+                }
+                proof["steps"].insert(9 + target_index, scoped_line)
                 proof["steps"].append({
                     "id": "reuse-closed-witness",
-                    "formula": witness_formula,
+                    "formula": {"equals": ["b", "a"]},
                     "rule": "equality_elim",
-                    "from": ["equality-premise", witness_step],
+                    "from": ["equality-premise", scoped_line["id"]],
                 })
                 passed, reason = _verify_predicate_proof(expected, proof)
                 self.assertFalse(passed)
