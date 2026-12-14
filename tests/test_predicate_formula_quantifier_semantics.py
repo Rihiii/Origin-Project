@@ -6040,4 +6040,70 @@ class DisjunctionEqualityRewriteBranchCompositionAuditTests(unittest.TestCase):
         self.assertFalse(passed)
         self.assertIn("outside the active assumption scopes", reason)
 
+class ExistentialWitnessDisjunctionEliminationCompositionTests(unittest.TestCase):
+    """Exercise case analysis while an existential witness scope is active."""
+
+    @staticmethod
+    def _fixture(leak_sibling=False):
+        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        exists_p = {"exists": {"var": "x", "formula": atom("P", "x")}}
+        p_rule = {"forall": {"var": "x", "formula": {"iff": [atom("P", "x"), atom("T", "a")]}}}
+        q_rule = {"forall": {"var": "x", "formula": {"iff": [atom("Q", "x"), atom("T", "a")]}}}
+        p_w, q_w, target = atom("P", "w"), atom("Q", "w"), atom("T", "a")
+        cases = {"or": [p_w, q_w]}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a", "b"], "T": ["a"]},
+            "premises": [exists_p, p_rule, q_rule],
+            "conclusion": target,
+        }
+        steps = [
+            {"id": "prem-exists", "formula": exists_p, "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "prem-p-rule", "formula": p_rule, "rule": "premise", "premise_index": 1, "from": []},
+            {"id": "prem-q-rule", "formula": q_rule, "rule": "premise", "premise_index": 2, "from": []},
+            {"id": "open-witness", "formula": p_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "witness-scope", "from": ["prem-exists"]},
+            {"id": "introduce-cases", "formula": cases, "rule": "or_intro", "from": ["open-witness"]},
+            {"id": "assume-p-case", "formula": p_w, "rule": "assumption", "scope": "p-case", "from": []},
+            {"id": "instantiate-p", "formula": {"iff": [p_w, target]}, "rule": "forall_elim",
+             "individual": "w", "from": ["prem-p-rule"]},
+            {"id": "derive-p-target", "formula": target, "rule": "iff_elim",
+             "from": ["instantiate-p", "assume-p-case"]},
+            {"id": "close-p-case", "formula": {"implies": [p_w, target]},
+             "rule": "implication_intro", "discharge": "p-case",
+             "from": ["assume-p-case", "derive-p-target"]},
+            {"id": "assume-q-case", "formula": q_w, "rule": "assumption", "scope": "q-case", "from": []},
+            {"id": "instantiate-q", "formula": {"iff": [q_w, target]}, "rule": "forall_elim",
+             "individual": "w", "from": ["prem-q-rule"]},
+            {"id": "derive-q-target", "formula": target, "rule": "iff_elim",
+             "from": ["instantiate-q", "assume-q-case"]},
+        ]
+        if leak_sibling:
+            steps.append({"id": "illegal-reuse", "formula": target, "rule": "iff_elim",
+                          "from": ["instantiate-p", "assume-q-case"]})
+            q_result = "illegal-reuse"
+        else:
+            q_result = "derive-q-target"
+        steps.extend([
+            {"id": "close-q-case", "formula": {"implies": [q_w, target]},
+             "rule": "implication_intro", "discharge": "q-case",
+             "from": ["assume-q-case", q_result]},
+            {"id": "merge-cases", "formula": target, "rule": "or_elim",
+             "from": ["introduce-cases", "close-p-case", "close-q-case"]},
+            {"id": "close-witness", "formula": target, "rule": "exists_elim",
+             "discharge": "witness-scope", "from": ["prem-exists", "merge-cases"]},
+        ])
+        return expected, {"steps": steps}
+
+    def test_disjunction_elimination_completes_inside_existential_witness_scope(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_disjunction_branch_cannot_reuse_sibling_iff_instantiation(self):
+        expected, proof = self._fixture(leak_sibling=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
+
 
