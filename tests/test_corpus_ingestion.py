@@ -332,6 +332,28 @@ class CorpusIngestionTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "changed during audit"):
                     audit_prepared_corpus_splits(output)
 
+    def test_prepared_training_audit_rejects_symlinked_split_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "sources"
+            source.mkdir()
+            for index in range(3):
+                (source / f"{index}.txt").write_text(
+                    f"シンボリックリンクを検出する文章番号{index}です。\n",
+                    encoding="utf-8",
+                )
+            output = root / "prepared"
+            ingest_corpus([source], output, min_characters=1, seed=31)
+            outside = root / "outside.jsonl"
+            outside.write_text(
+                (output / "train.jsonl").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            (output / "train.jsonl").unlink()
+            (output / "train.jsonl").symlink_to(outside)
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                audit_prepared_corpus_splits(output)
+
     def test_prepared_training_audit_rejects_manifest_path_escape(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
