@@ -56,6 +56,9 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 - split内の正規化後重複排除も一時SQLiteで行い、Python側に文書ハッシュ集合を保持しない。
 - TextBatchLoaderのcallable document factoryは毎epochに新しいiteratorを開くことを検証し、同じone-shot generatorを再利用する誤実装を拒否。
 - evaluate / evaluate_lossはサンプルを一度だけ消費し、集計値のみ保持。Validation/Testサンプル全件のメモリ展開を回避。
+- 対話SFTも準備済みJSONLを逐次読み込み、Byte-BPEのストリームfit・assistant-only target iterator・bounded shuffle mini-batch・train_streaming・Validation/Test単一パス評価に接続する。会話全件とサンプル全件をPythonメモリへ展開しない。
+- 対話SFTの品質ゲートはValidation factoryをbaseline/candidateごとに再オープンし、拒否時はモデル・Optimizer・RNG状態を復元する。コンテキスト被覆率の正確なpercentileは一時SQLiteに保存して算出。
+- SFTのTrain / Validation / TestファイルSHA-256を学習前後で再検証し、split改変時は候補の来歴を無効として失敗させる。監査ログはsplit hashesを保持し、個別テキストhash一覧を生成しない。
 
 ## B. ニューラルネットワーク・Transformer基盤 — 100%の条件
 
