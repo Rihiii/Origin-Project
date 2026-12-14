@@ -264,6 +264,21 @@ def train_prepared_dialogues(
             raise ValueError(
                 "resume checkpoint seed does not match the requested training seed"
             )
+        saved_config = model.training_metadata.get("training_config", {})
+        if not isinstance(saved_config, dict):
+            raise ValueError("resume checkpoint training_config metadata is invalid")
+        requested_resume_config = {
+            "batch_size": batch_size,
+            "learning_rate": learning_rate,
+            "quality_gate": quality_gate,
+            "shuffle_buffer_size": batch_size * 8,
+        }
+        for name, requested_value in requested_resume_config.items():
+            saved_value = saved_config.get(name)
+            if saved_value is not None and saved_value != requested_value:
+                raise ValueError(
+                    f"resume checkpoint {name} does not match the requested training configuration"
+                )
         epochs_completed = model.training_metadata.get("epochs_completed", 0)
         if (
             not isinstance(epochs_completed, int)
@@ -320,6 +335,7 @@ def train_prepared_dialogues(
             "batch_size": batch_size,
             "learning_rate": learning_rate,
             "quality_gate": quality_gate,
+            "shuffle_buffer_size": batch_size * 8,
             "streaming": True,
         },
     }
