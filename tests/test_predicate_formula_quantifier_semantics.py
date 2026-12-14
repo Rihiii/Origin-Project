@@ -4451,3 +4451,187 @@ class ExistentialScopeUniversalIntroductionInteractionAuditTests(unittest.TestCa
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("forall_intro", reason)
+
+
+class PredicateRelationInferenceRuleAuditTests(unittest.TestCase):
+    """Positive and adversarial checks for declared finite-relation rules."""
+
+    @staticmethod
+    def atom(relation, left, right):
+        return {"atom": {"predicate": relation, "args": [left, right]}}
+
+    def _run(self, spec, steps):
+        return _verify_predicate_proof(spec, {"steps": steps})
+
+    def test_reflexivity_requires_verified_relation_property(self):
+        aa = self.atom("R", "a", "a")
+        spec = {
+            "domain": ["a", "b"], "predicates": {},
+            "relations": {"R": [["a", "a"], ["b", "b"]]},
+            "relation_arities": {"R": 2},
+            "relation_properties": {"R": ["reflexive"]},
+            "premises": [{"equals": ["a", "a"]}], "conclusion": aa,
+        }
+        steps = [
+            {"id": "premise", "formula": {"equals": ["a", "a"]},
+             "rule": "premise", "premise_index": 0, "from": []},
+            {"id": "reflexive", "formula": aa, "rule": "relation_reflexivity",
+             "relation": "R", "individual": "a", "from": []},
+        ]
+        passed, reason = self._run(spec, steps)
+        self.assertTrue(passed, reason)
+        spec.pop("relation_properties")
+        passed, reason = self._run(spec, steps)
+        self.assertFalse(passed)
+        self.assertIn("relation_reflexivity", reason)
+
+    def test_symmetry_rejects_wrong_orientation(self):
+        ab, ba = self.atom("R", "a", "b"), self.atom("R", "b", "a")
+        spec = {
+            "domain": ["a", "b"], "predicates": {},
+            "relations": {"R": [["a", "b"], ["b", "a"]]},
+            "relation_arities": {"R": 2},
+            "relation_properties": {"R": ["symmetric"]},
+            "premises": [ab], "conclusion": ba,
+        }
+        steps = [
+            {"id": "ab", "formula": ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "sym", "formula": ba, "rule": "relation_symmetry",
+             "relation": "R", "from": ["ab"]},
+        ]
+        passed, reason = self._run(spec, steps)
+        self.assertTrue(passed, reason)
+        steps[-1]["formula"] = ab
+        passed, _ = self._run(spec, steps)
+        self.assertFalse(passed)
+
+    def test_transitivity_requires_matching_middle_individual(self):
+        ab, bc, ac = (self.atom("R", "a", "b"),
+                      self.atom("R", "b", "c"),
+                      self.atom("R", "a", "c"))
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": {"R": [["a", "b"], ["b", "c"], ["a", "c"]]},
+            "relation_arities": {"R": 2},
+            "relation_properties": {"R": ["transitive"]},
+            "premises": [ab, bc], "conclusion": ac,
+        }
+        steps = [
+            {"id": "ab", "formula": ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "bc", "formula": bc, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "ac", "formula": ac, "rule": "relation_transitivity",
+             "relation": "R", "from": ["ab", "bc"]},
+        ]
+        passed, reason = self._run(spec, steps)
+        self.assertTrue(passed, reason)
+        steps[1]["formula"] = self.atom("R", "c", "b")
+        passed, _ = self._run(spec, steps)
+        self.assertFalse(passed)
+
+    def test_inverse_rule_uses_only_the_declared_exact_inverse(self):
+        ab, inverse_ba = self.atom("R", "a", "b"), self.atom("R_inv", "b", "a")
+        spec = {
+            "domain": ["a", "b"], "predicates": {},
+            "relations": {"R": [["a", "b"]], "R_inv": [["b", "a"]]},
+            "relation_arities": {"R": 2, "R_inv": 2},
+            "relation_inverses": {"R_inv": "R"},
+            "premises": [ab], "conclusion": inverse_ba,
+        }
+        steps = [
+            {"id": "ab", "formula": ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "inverse", "formula": inverse_ba, "rule": "relation_inverse",
+             "relation": "R", "inverse": "R_inv", "from": ["ab"]},
+        ]
+        passed, reason = self._run(spec, steps)
+        self.assertTrue(passed, reason)
+        steps[-1]["inverse"] = "R"
+        passed, _ = self._run(spec, steps)
+        self.assertFalse(passed)
+
+    def test_composition_rule_checks_join_and_declared_result(self):
+        ab = self.atom("L", "a", "b")
+        bc = self.atom("R", "b", "c")
+        ac = self.atom("C", "a", "c")
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": {
+                "L": [["a", "b"]], "R": [["b", "c"]], "C": [["a", "c"]],
+            },
+            "relation_arities": {"L": 2, "R": 2, "C": 2},
+            "relation_compositions": [{"result": "C", "left": "L", "right": "R"}],
+            "premises": [ab, bc], "conclusion": ac,
+        }
+        steps = [
+            {"id": "ab", "formula": ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "bc", "formula": bc, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "ac", "formula": ac, "rule": "relation_composition",
+             "relation": "C", "left_relation": "L", "right_relation": "R",
+             "from": ["ab", "bc"]},
+        ]
+        passed, reason = self._run(spec, steps)
+        self.assertTrue(passed, reason)
+        steps[-1]["formula"] = self.atom("C", "a", "b")
+        passed, _ = self._run(spec, steps)
+        self.assertFalse(passed)
+
+    def test_inclusion_rule_requires_a_verified_subset_declaration(self):
+        ab = self.atom("S", "a", "b")
+        super_ab = self.atom("R", "a", "b")
+        spec = {
+            "domain": ["a", "b"], "predicates": {},
+            "relations": {"S": [["a", "b"]], "R": [["a", "b"], ["b", "a"]]},
+            "relation_arities": {"S": 2, "R": 2},
+            "relation_inclusions": [{"subrelation": "S", "superrelation": "R"}],
+            "premises": [ab], "conclusion": super_ab,
+        }
+        steps = [
+            {"id": "ab", "formula": ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "include", "formula": super_ab, "rule": "relation_inclusion",
+             "subrelation": "S", "superrelation": "R", "from": ["ab"]},
+        ]
+        passed, reason = self._run(spec, steps)
+        self.assertTrue(passed, reason)
+        spec["relations"]["R"] = [["b", "a"]]
+        passed, _ = self._run(spec, steps)
+        self.assertFalse(passed)
+
+    def test_declared_relation_laws_are_checked_against_entire_domain(self):
+        spec = {
+            "domain": ["a", "b"], "predicates": {},
+            "relations": {"R": [["a", "a"]]},
+            "relation_arities": {"R": 2},
+            "relation_properties": {"R": ["reflexive"]},
+            "premises": [{"equals": ["a", "a"]}],
+            "conclusion": {"equals": ["a", "a"]},
+        }
+        passed, reason = self._run(spec, [
+            {"id": "p", "formula": {"equals": ["a", "a"]},
+             "rule": "premise", "premise_index": 0, "from": []},
+        ])
+        self.assertFalse(passed)
+        self.assertIn("not reflexive", reason)
+
+    def test_declared_composition_must_match_full_finite_extensions(self):
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": {
+                "L": [["a", "b"]], "R": [["b", "c"]], "C": [["a", "b"]],
+            },
+            "relation_arities": {"L": 2, "R": 2, "C": 2},
+            "relation_compositions": [{"result": "C", "left": "L", "right": "R"}],
+            "premises": [{"equals": ["a", "a"]}],
+            "conclusion": {"equals": ["a", "a"]},
+        }
+        passed, reason = self._run(spec, [
+            {"id": "p", "formula": {"equals": ["a", "a"]},
+             "rule": "premise", "premise_index": 0, "from": []},
+        ])
+        self.assertFalse(passed)
+        self.assertIn("composition does not match", reason)
