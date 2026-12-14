@@ -6668,3 +6668,63 @@ class EqualityReplacementInputShapeTests(unittest.TestCase):
         }}
         with self.assertRaises(ValueError):
             _predicate_replace_term(formula, "a", "b")
+
+
+class MultiStepEqualityEliminationChainTests(unittest.TestCase):
+    """Sequential equality eliminations must compose without widening their scope."""
+
+    @staticmethod
+    def _fixture(second_equality=("b", "c"), final_term="c", reverse_refs=False):
+        atom = lambda left, right: {
+            "atom": {"predicate": "R", "args": [left, right]}
+        }
+        equality_ab = {"equals": ["a", "b"]}
+        equality_next = {"equals": list(second_equality)}
+        fact = atom("a", "d")
+        after_first = atom("b", "d")
+        final = atom(final_term, "d")
+        expected = {
+            "domain": ["a", "b", "c", "d", "e"],
+            "predicates": {},
+            "relations": {"R": [
+                ["a", "d"], ["b", "d"], ["c", "d"], ["e", "d"]
+            ]},
+            "relation_arities": {"R": 2},
+            "premises": [equality_ab, equality_next, fact],
+            "conclusion": final,
+        }
+        first_refs = ["fact", "eq_ab"] if reverse_refs else ["eq_ab", "fact"]
+        second_refs = ["first", "eq_next"] if reverse_refs else ["eq_next", "first"]
+        proof = {"steps": [
+            {"id": "eq_ab", "formula": equality_ab, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "eq_next", "formula": equality_next, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "fact", "formula": fact, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "first", "formula": after_first, "rule": "equality_elim",
+             "from": first_refs},
+            {"id": "second", "formula": final, "rule": "equality_elim",
+             "from": second_refs},
+        ]}
+        return expected, proof
+
+    def test_two_sequential_equality_eliminations_compose(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_chain_accepts_reversed_equality_orientation_and_reference_order(self):
+        expected, proof = self._fixture(second_equality=("c", "b"), reverse_refs=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_chain_rejects_a_second_equality_with_unrelated_endpoints(self):
+        expected, proof = self._fixture(second_equality=("d", "e"))
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed, "a disconnected equality was accepted as a rewrite step")
+
+    def test_chain_rejects_skipping_an_intermediate_term(self):
+        expected, proof = self._fixture(final_term="e")
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed, "equality chain skipped the required intermediate equality")
