@@ -836,3 +836,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - Diagnosis: the test reused the original exists_assumption line, whose witness term is intentionally outside the finite domain. The verifier correctly rejected the candidate formula at finite-domain validation before checking whether the source line was visible outside its closed scope.
 - Refined each subtest to insert a domain-valid equality_intro derivation inside the target scope, then attempt a later equality-elimination reference to that closed-scope line. This isolates the intended reference-visibility invariant from the earlier finite-domain guard.
 - Verifier implementation unchanged; this is a test-fixture correction. Commit: 188d03680ce30fac5914a7a113ad719b56638eaf. CI pending.
+
+
+## 2026-12-14 — 8段階スコープと128ステップ上限の複合境界監査
+- Added two tests that keep all eight existential witness scopes active while filling the proof trace with valid, witness-independent equality-reflexivity steps.
+- Exactly 128 steps must be accepted, including reverse-order discharge of all eight scopes; 129 steps must be rejected by the global proof-length guard.
+- This combines two independent resource boundaries in one trace shape and checks that scope closure remains valid at the maximum accepted trace length.
+- Test commit: 90935659667c8cc044f3397a294539609ff2ca28. CI pending.
