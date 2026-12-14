@@ -308,7 +308,7 @@ class PreparedDialogueTests(unittest.TestCase):
             source = root / "input.jsonl"
             source.write_text(
                 "".join(
-                    json.dumps(item, ensure_ascii=False) + "\\n"
+                    json.dumps(item, ensure_ascii=False) + "\n"
                     for item in sample_dialogues(12)
                 ),
                 encoding="utf-8",
