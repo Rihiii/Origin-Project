@@ -217,6 +217,10 @@ class ReasoningEngine:
             }
             for item in retrieved_memories
         ]
+        if required_claims:
+            planning_context["required_formal_claims"] = [
+                dict(item) for item in required_claims
+            ]
         plan = _validate_plan(self.planner(problem, planning_context))
         if required_claims:
             # The planner and solver see the caller's obligations, while the
