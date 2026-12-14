@@ -74,7 +74,7 @@ class ProofWorkflow:
             from .resolution_prover import ResolutionProver, verify_resolution_certificate
             strategies.append("propositional_resolution")
             result = ResolutionProver().prove(claim.get("premises"), claim.get("conclusion"))
-            if result.get("status") == "proved" and not verify_resolution_certificate(result):
+            if not verify_resolution_certificate(result):
                 result = {"status": "unknown", "reason": "resolution_certificate_replay_failed"}
             if result.get("status") == "unknown":
                 strategies.append("truth_table_fallback")
@@ -84,7 +84,7 @@ class ProofWorkflow:
             from .first_order_horn import FirstOrderHornProver, verify_first_order_horn_certificate
             strategies.append("first_order_sld_resolution")
             result = FirstOrderHornProver().prove(claim.get("clauses"), claim.get("query"))
-            if result.get("status") == "proved" and not verify_first_order_horn_certificate(result):
+            if not verify_first_order_horn_certificate(result):
                 result = {"status": "unknown", "reason": "first_order_certificate_replay_failed"}
         else:
             strategies.append("registered_claim_verifier")
