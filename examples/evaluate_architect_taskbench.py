@@ -14,6 +14,8 @@ import math
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+_MAX_SYMBOL_LENGTH = 128
+
 
 def _reject_duplicate_json_keys(pairs):
     """Reject ambiguous JSON objects instead of silently keeping the last value."""
@@ -61,6 +63,8 @@ def _logic_tree(source: str, _budget=None, _budget_limit=10000):
         if isinstance(node, ast.Expression):
             inspect(node.body, depth + 1)
         elif isinstance(node, ast.Name):
+            if len(node.id) > _MAX_SYMBOL_LENGTH:
+                raise ValueError("logic identifier exceeds the 128-character limit")
             names.add(node.id)
         elif isinstance(node, ast.Constant) and isinstance(node.value, bool):
             return
@@ -144,7 +148,7 @@ def _predicate_interpretation(raw_predicates, raw_relations, domain, raw_relatio
     total_relation_tuples = 0
     for name, members in raw_predicates.items():
         if (not isinstance(name, str) or not name.isidentifier()
-                or not isinstance(members, list) or len(members) > len(domain)):
+                or len(name) > _MAX_SYMBOL_LENGTH or not isinstance(members, list) or len(members) > len(domain)):
             raise ValueError("invalid predicate extension or unary extension exceeds the domain size")
         if any(not isinstance(member, str) or member not in domain for member in members):
             raise ValueError("predicate extension contains an unknown individual")
@@ -152,7 +156,7 @@ def _predicate_interpretation(raw_predicates, raw_relations, domain, raw_relatio
             raise ValueError("predicate extension contains duplicate individuals")
         predicates[name] = set(members)
     for name, tuples in raw_relations.items():
-        if (not isinstance(name, str) or not name.isidentifier()
+        if (not isinstance(name, str) or not name.isidentifier() or len(name) > _MAX_SYMBOL_LENGTH
                 or name in predicates or not isinstance(tuples, list) or len(tuples) > 256):
             raise ValueError("invalid or conflicting relation extension")
         total_relation_tuples += len(tuples)
@@ -334,15 +338,16 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
     operator, value = next(iter(formula.items()))
     if operator == "atom":
         if (not isinstance(value, dict) or set(value) != {"predicate", "args"}
-                or not isinstance(value.get("predicate"), str)):
-            raise ValueError("atom requires exactly predicate and args fields")
+                or not isinstance(value.get("predicate"), str)
+                or len(value.get("predicate", "")) > _MAX_SYMBOL_LENGTH):
+            raise ValueError("atom requires exactly a bounded predicate name and args fields")
         predicate = value["predicate"]
         if not predicate.isidentifier():
             raise ValueError("invalid predicate name")
         args = value.get("args")
         if (not isinstance(args, list) or not 1 <= len(args) <= 4
-                or any(not isinstance(term, str) for term in args)):
-            raise ValueError("predicate atoms require 1 to 4 string terms")
+                or any(not isinstance(term, str) or len(term) > _MAX_SYMBOL_LENGTH for term in args)):
+            raise ValueError("predicate atoms require 1 to 4 bounded string terms")
         individuals = tuple(environment.get(term, term) for term in args)
         if any(individual not in domain for individual in individuals):
             raise ValueError("predicate term is outside the finite domain")
@@ -362,8 +367,8 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
         return individuals in relations[predicate]
     if operator in ("equals", "not_equals"):
         if (not isinstance(value, list) or len(value) != 2
-                or any(not isinstance(term, str) for term in value)):
-            raise ValueError(f"{operator} requires exactly two string terms")
+                or any(not isinstance(term, str) or len(term) > _MAX_SYMBOL_LENGTH for term in value)):
+            raise ValueError(f"{operator} requires exactly two bounded string terms")
         terms = [environment.get(term, term) for term in value]
         if any(term not in domain for term in terms):
             raise ValueError("equality term is outside the finite domain")
@@ -388,7 +393,8 @@ def _predicate_formula_value(formula, predicates, domain, environment, relations
         return ((not left) or right) if operator == "implies" else left == right
     if operator in ("forall", "exists"):
         if (not isinstance(value, dict) or set(value) != {"var", "formula"}
-                or not isinstance(value.get("var"), str) or not value["var"].isidentifier()):
+                or not isinstance(value.get("var"), str) or not value["var"].isidentifier()
+                or len(value["var"]) > _MAX_SYMBOL_LENGTH):
             raise ValueError(f"{operator} requires exactly var and formula fields with an identifier variable")
         variable = value["var"]
         body = value.get("formula")
@@ -407,7 +413,7 @@ def _predicate_entails(spec):
     domain = spec.get("domain")
     if not isinstance(domain, list) or not domain or len(domain) > 8:
         raise ValueError("finite domain must contain between 1 and 8 individuals")
-    if any(not isinstance(item, str) or not item for item in domain) or len(set(domain)) != len(domain):
+    if any(not isinstance(item, str) or not item or len(item) > _MAX_SYMBOL_LENGTH for item in domain) or len(set(domain)) != len(domain):
         raise ValueError("domain individuals must be unique non-empty strings")
     predicates, relations, relation_arities = _predicate_interpretation(
         spec.get("predicates"), spec.get("relations", {}), domain, spec.get("relation_arities", {})
@@ -948,13 +954,14 @@ def _verify_predicate_proof(expected, observed):
         return _predicate_term_occurs(formula, witness)
 
     for position, step in enumerate(observed["steps"]):
-        if not isinstance(step, dict) or not isinstance(step.get("id"), str) or not step["id"].strip():
+        if (not isinstance(step, dict) or not isinstance(step.get("id"), str)
+                or not step["id"].strip() or len(step["id"]) > _MAX_SYMBOL_LENGTH):
             return False, f"step {position} requires a non-empty id"
         step_id = step["id"]
         if step_id in known:
             return False, "duplicate predicate proof step id"
         rule = step.get("rule")
-        if not isinstance(rule, str) or not rule.strip():
+        if not isinstance(rule, str) or not rule.strip() or len(rule) > 64:
             return False, f"step {step_id} requires a non-empty string rule"
         formula = step.get("formula")
         current_domain = list(domain) + [
@@ -973,7 +980,8 @@ def _verify_predicate_proof(expected, observed):
         except (ValueError, TypeError, KeyError) as error:
             return False, f"invalid formula in step {step_id}: {error}"
         refs = step.get("from")
-        if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
+        if (not isinstance(refs, list) or len(refs) > 128
+                or any(not isinstance(ref, str) or len(ref) > _MAX_SYMBOL_LENGTH for ref in refs)):
             return False, f"step {step_id} requires a from list"
         if len(set(refs)) != len(refs) or any(ref not in known for ref in refs):
             return False, f"step {step_id} references duplicate or unavailable earlier steps"
@@ -1611,7 +1619,8 @@ def _verify_logic_proof(expected, observed):
             return False, f"invalid formula in step {step_id}: {error}"
 
         refs = step.get("from")
-        if not isinstance(refs, list) or any(not isinstance(item, str) for item in refs):
+        if (not isinstance(refs, list) or len(refs) > 128
+                or any(not isinstance(item, str) or len(item) > _MAX_SYMBOL_LENGTH for item in refs)):
             return False, f"step {step_id} requires a from list"
         if len(set(refs)) != len(refs) or any(item not in known for item in refs):
             return False, f"step {step_id} references duplicate or unavailable earlier steps"
