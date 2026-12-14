@@ -3707,3 +3707,61 @@ class PredicateMixedQuantifierFiniteModelTests(unittest.TestCase):
         self.assertFalse(
             _predicate_formula_value(invalid_shortcut, predicates, domain, {})
         )
+
+
+class PredicateQuantifierNegationFiniteModelExpansionTests(unittest.TestCase):
+    @staticmethod
+    def _atom(predicate, term):
+        return {"atom": {"predicate": predicate, "args": [term]}}
+
+    def test_quantifier_negation_duality_for_unary_predicates_on_sizes_one_to_three(self):
+        forall_p = {"forall": {"var": "x", "formula": self._atom("P", "x")}}
+        exists_not_p = {"exists": {"var": "y", "formula": {
+            "not": self._atom("P", "y")
+        }}}
+        exists_p = {"exists": {"var": "x", "formula": self._atom("P", "x")}}
+        forall_not_p = {"forall": {"var": "y", "formula": {
+            "not": self._atom("P", "y")
+        }}}
+        dualities = [
+            {"iff": [forall_p, {"not": exists_not_p}]},
+            {"iff": [exists_p, {"not": forall_not_p}]},
+        ]
+
+        checked_models = 0
+        for size in (1, 2, 3):
+            domain = [f"d{index}" for index in range(size)]
+            for mask in range(1 << size):
+                extension = {
+                    domain[index] for index in range(size)
+                    if mask & (1 << index)
+                }
+                for formula in dualities:
+                    self.assertTrue(
+                        _predicate_formula_value(formula, {"P": extension}, domain, {}),
+                        msg=f"domain size={size}, P mask={mask}, formula={formula}",
+                    )
+                checked_models += 1
+        self.assertEqual(checked_models, 14)
+
+    def test_quantifier_negation_duality_detects_empty_and_full_extensions(self):
+        domain = ["a", "b", "c"]
+        cases = [
+            (set(), False, False),
+            ({"a"}, False, True),
+            ({"a", "b"}, False, True),
+            (set(domain), True, True),
+        ]
+        forall_p = {"forall": {"var": "x", "formula": self._atom("P", "x")}}
+        exists_p = {"exists": {"var": "x", "formula": self._atom("P", "x")}}
+        for extension, expected_forall, expected_exists in cases:
+            with self.subTest(extension=extension):
+                predicates = {"P": extension}
+                self.assertEqual(
+                    _predicate_formula_value(forall_p, predicates, domain, {}),
+                    expected_forall,
+                )
+                self.assertEqual(
+                    _predicate_formula_value(exists_p, predicates, domain, {}),
+                    expected_exists,
+                )
