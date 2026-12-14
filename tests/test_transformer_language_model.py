@@ -202,7 +202,7 @@ class TransformerLanguageModelTests(unittest.TestCase):
             "tokenizer_fit_split": "train",
         }
         with tempfile.TemporaryDirectory() as directory:
-            checkpoint = Path(directory) / "origin_v6.json"
+            checkpoint = Path(directory) / "origin_v7.json"
             model.save_checkpoint(checkpoint, self.tokenizer)
             payload = json.loads(checkpoint.read_text(encoding="utf-8"))
             restored, restored_tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint)
