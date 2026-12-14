@@ -6,6 +6,7 @@ but does not add semantic memory or role-specific attention to the underlying LM
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 from datetime import datetime, timezone
@@ -21,6 +22,14 @@ from .tokenizer import EOS_TOKEN, TokenizerProtocol
 
 def _timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+def _is_finite_real(value: object) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except (OverflowError, TypeError):
+        return False
 
 
 def _validate_turns(turns: Any) -> list[dict[str, str]]:
@@ -325,15 +334,23 @@ class ConversationSession:
             raise ValueError("stop_sequences must be a tuple of non-empty strings")
         if memory_store is not None and not isinstance(memory_store, MemoryStore):
             raise TypeError("memory_store must be a MemoryStore")
-        import math
-        if (not isinstance(temperature, (int, float)) or isinstance(temperature, bool)
-                or not math.isfinite(temperature) or temperature < 0):
+        if not _is_finite_real(temperature) or temperature < 0:
             raise ValueError("temperature must be a finite non-negative number")
         if top_k is not None and (
             not isinstance(top_k, int) or isinstance(top_k, bool)
             or top_k <= 0 or top_k > self.model.vocabulary_size
         ):
             raise ValueError("top_k must be between 1 and vocabulary_size")
+        if not _is_finite_real(repetition_penalty) or repetition_penalty < 1.0:
+            raise ValueError("repetition_penalty must be a finite number >= 1")
+        if (
+            not isinstance(repetition_window, int)
+            or isinstance(repetition_window, bool)
+            or repetition_window < 0
+        ):
+            raise ValueError("repetition_window must be a non-negative integer")
+        if seed is not None and (not isinstance(seed, int) or isinstance(seed, bool)):
+            raise ValueError("seed must be an integer or None")
 
         memories = (
             memory_store.search(user_message, limit=memory_limit)
