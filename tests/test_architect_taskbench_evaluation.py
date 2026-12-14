@@ -9375,6 +9375,28 @@ class PropositionalScopeBoundaryTests(unittest.TestCase):
         passed, reason = _verify_logic_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
 
+    def test_predicate_proof_cannot_reopen_a_discharged_scope_identifier(self):
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        target = {"implies": [atom, atom]}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": target,
+        }
+        steps = [
+            {"id": "assume-first", "formula": atom, "rule": "assumption",
+             "scope": "reused", "from": []},
+            {"id": "close-first", "formula": target,
+             "rule": "implication_intro", "discharge": "reused",
+             "from": ["assume-first", "assume-first"]},
+            {"id": "assume-second", "formula": atom, "rule": "assumption",
+             "scope": "reused", "from": []},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'assumption' derivation", reason)
+
     def test_logic_proof_cannot_reopen_a_discharged_scope_identifier(self):
         steps = [
             {"id": "premise", "formula": "p", "rule": "premise",
