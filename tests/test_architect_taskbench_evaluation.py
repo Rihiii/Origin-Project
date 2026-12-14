@@ -9628,6 +9628,24 @@ class PropositionalBiconditionalRuleTests(unittest.TestCase):
         )
         self.assertTrue(passed, reason)
 
+    def test_iff_elimination_accepts_reversed_reference_order(self):
+        forward = "(not p) or q"
+        backward = "(not q) or p"
+        equivalence = f"({forward}) and ({backward})"
+        steps = [
+            {"id": "equivalence", "formula": equivalence, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "source", "formula": "p", "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "result", "formula": "q", "rule": "iff_elim",
+             "from": ["source", "equivalence"]},
+        ]
+        passed, reason = _verify_logic_proof(
+            {"premises": [equivalence, "p"], "conclusion": "q"},
+            {"steps": steps},
+        )
+        self.assertTrue(passed, f"reversed iff/source references: {reason}")
+
     def test_iff_elimination_rejects_unrelated_source(self):
         forward = "(not p) or q"
         backward = "(not q) or p"
