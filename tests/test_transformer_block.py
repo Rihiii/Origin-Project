@@ -206,5 +206,40 @@ class TransformerBlockTests(unittest.TestCase):
             block.train_sequence(self.inputs, [[0.0] * 4], learning_rate=0.01)
 
 
+    def test_layer_normalize_rejects_non_finite_epsilon_and_affine_values(self):
+        for epsilon in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(epsilon=epsilon), self.assertRaises(ValueError):
+                layer_normalize(self.inputs, epsilon=epsilon)
+        with self.assertRaises(ValueError):
+            layer_normalize(self.inputs, gamma=[1.0, 1.0, float("nan"), 1.0])
+
+    def test_block_constructor_rejects_invalid_dimensions_and_epsilon(self):
+        for options in (
+            {"model_dimension": 0},
+            {"num_heads": 0},
+            {"num_heads": 1.5},
+            {"feed_forward_dimension": 2.5},
+            {"epsilon": float("nan")},
+        ):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                TransformerBlock(**({"model_dimension": 4} | options))
+
+    def test_train_sequence_rejects_non_finite_optimizer_values_without_mutation(self):
+        for options in (
+            {"learning_rate": float("nan")},
+            {"learning_rate": float("inf")},
+            {"max_gradient_norm": float("nan")},
+            {"max_gradient_norm": float("inf")},
+        ):
+            block = TransformerBlock(model_dimension=4, num_heads=2, seed=521)
+            before = copy.deepcopy(block.feed_forward_in)
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                block.train_sequence(
+                    self.inputs,
+                    [[0.1, -0.2, 0.3, -0.1] for _ in self.inputs],
+                    **options,
+                )
+            self.assertEqual(block.feed_forward_in, before)
+
 if __name__ == "__main__":
     unittest.main()
