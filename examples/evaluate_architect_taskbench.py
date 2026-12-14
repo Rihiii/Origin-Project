@@ -1183,9 +1183,9 @@ def _logic_implication_parts(tree):
 
 def _logic_disjunction_parts(tree):
     node = tree.body if isinstance(tree, ast.Expression) else tree
-    if not (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) == 2):
+    if not (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or) and len(node.values) >= 2):
         return None
-    return node.values[0], node.values[1]
+    return tuple(node.values)
 
 
 def _verify_logic_proof(expected, observed):
@@ -1334,25 +1334,28 @@ def _verify_logic_proof(expected, observed):
                     "discharged_formula": scope_assumptions[scope_id]["formula"],
                 }
                 continue
-        elif rule == "or_elim" and len(sources) == 3:
+        elif rule == "or_elim" and len(sources) >= 3:
             disjuncts = _logic_disjunction_parts(sources[0])
-            if disjuncts is not None:
-                left, right = disjuncts
-                left_implications = _logic_implication_parts(sources[1])
-                right_implications = _logic_implication_parts(sources[2])
-                left_case = known[refs[1]]
-                right_case = known[refs[2]]
-                if left_implications is not None and right_implications is not None:
-                    valid = (
-                        left_case.get("rule") == "implication_intro"
-                        and right_case.get("rule") == "implication_intro"
-                        and _logic_canonical(left_case.get("discharged_formula")) == _logic_canonical(left)
-                        and _logic_canonical(right_case.get("discharged_formula")) == _logic_canonical(right)
-                        and _logic_canonical(left_implications[0]) == _logic_canonical(left)
-                        and _logic_canonical(right_implications[0]) == _logic_canonical(right)
-                        and _logic_canonical(left_implications[1]) == _logic_canonical(formula)
-                        and _logic_canonical(right_implications[1]) == _logic_canonical(formula)
-                    )
+            if disjuncts is not None and len(sources) == len(disjuncts) + 1:
+                branch_antecedents = []
+                branch_consequents = []
+                branches_valid = True
+                for branch_ref, branch_formula in zip(refs[1:], sources[1:]):
+                    branch = known[branch_ref]
+                    parts = _logic_implication_parts(branch_formula)
+                    if (branch.get("rule") != "implication_intro" or parts is None
+                            or _logic_canonical(branch.get("discharged_formula")) != _logic_canonical(parts[0])
+                            or _logic_canonical(parts[1]) != _logic_canonical(formula)):
+                        branches_valid = False
+                        break
+                    branch_antecedents.append(_logic_canonical(parts[0]))
+                    branch_consequents.append(_logic_canonical(parts[1]))
+                valid = (
+                    branches_valid
+                    and sorted(branch_antecedents)
+                    == sorted(_logic_canonical(item) for item in disjuncts)
+                    and all(item == _logic_canonical(formula) for item in branch_consequents)
+                )
         elif rule == "or_intro" and len(sources) == 1:
             node = formula.body if isinstance(formula, ast.Expression) else formula
             source_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
