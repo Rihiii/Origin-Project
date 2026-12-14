@@ -10422,3 +10422,68 @@ class PropositionalFormulaComplexityLimitTests(unittest.TestCase):
         source = "not " * 5000 + "p"
         with self.assertRaises((ValueError, SyntaxError)):
             _logic_tree(source)
+
+
+class PropositionalAggregateParsingBudgetTests(unittest.TestCase):
+    """A single budget bounds all propositional formulas in a proof or entailment."""
+
+    @staticmethod
+    def _formula(atom_count):
+        return " or ".join(["p"] * atom_count)
+
+    @staticmethod
+    def _proof(formula, repeat_count):
+        steps = [{
+            "id": "premise",
+            "formula": formula,
+            "rule": "premise",
+            "premise_index": 0,
+            "from": [],
+        }]
+        previous = "premise"
+        for index in range(repeat_count):
+            step_id = f"copy-{index}"
+            steps.append({
+                "id": step_id,
+                "formula": formula,
+                "rule": "reiteration",
+                "from": [previous],
+            })
+            previous = step_id
+        return {
+            "premises": [formula],
+            "conclusion": formula,
+        }, {"steps": steps}
+
+    def test_proof_trace_within_aggregate_parse_budget_is_accepted(self):
+        formula = self._formula(500)
+        expected, proof = self._proof(formula, 80)
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_proof_trace_over_aggregate_parse_budget_is_rejected(self):
+        formula = self._formula(1000)
+        expected, proof = self._proof(formula, 100)
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("100000-node budget", reason)
+
+    def test_entailment_within_aggregate_parse_budget_is_evaluated(self):
+        from examples.evaluate_architect_taskbench import _logic_counterexample
+
+        formula = self._formula(500)
+        result = _logic_counterexample({
+            "premises": [formula] * 80,
+            "conclusion": "p",
+        })
+        self.assertIsNone(result)
+
+    def test_entailment_over_aggregate_parse_budget_is_rejected(self):
+        from examples.evaluate_architect_taskbench import _logic_counterexample
+
+        formula = self._formula(1000)
+        with self.assertRaisesRegex(ValueError, "100000-node budget"):
+            _logic_counterexample({
+                "premises": [formula] * 100,
+                "conclusion": "p",
+            })
