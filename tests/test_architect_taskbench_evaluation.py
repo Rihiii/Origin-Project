@@ -10859,3 +10859,117 @@ class PredicateRelationMetadataExactBoundaryTests(unittest.TestCase):
             {}, relations, ["a", "b"], arities
         )
         self.assertEqual(len(parsed), 128)
+
+
+class FormulaAndProofSymbolLengthLimitTests(unittest.TestCase):
+    """Identifiers, domain labels, and proof references have bounded lengths."""
+
+    def test_logic_identifier_at_limit_is_accepted(self):
+        from examples.evaluate_architect_taskbench import _logic_tree
+
+        tree, names = _logic_tree("p" * 128)
+        self.assertEqual(names, {"p" * 128})
+
+    def test_logic_identifier_over_limit_is_rejected(self):
+        from examples.evaluate_architect_taskbench import _logic_tree
+
+        with self.assertRaisesRegex(ValueError, "128-character limit"):
+            _logic_tree("p" * 129)
+
+    def test_predicate_formula_rejects_oversized_predicate_and_term_names(self):
+        from examples.evaluate_architect_taskbench import _predicate_formula_value
+
+        with self.assertRaisesRegex(ValueError, "predicate name"):
+            _predicate_formula_value(
+                {"atom": {"predicate": "P" * 129, "args": ["a"]}},
+                {}, ["a"], {}, {}, {},
+            )
+        with self.assertRaisesRegex(ValueError, "bounded string terms"):
+            _predicate_formula_value(
+                {"atom": {"predicate": "P", "args": ["a" * 129]}},
+                {}, ["a"], {}, {}, {},
+            )
+
+    def test_predicate_quantifier_rejects_oversized_binder(self):
+        from examples.evaluate_architect_taskbench import _predicate_formula_value
+
+        with self.assertRaisesRegex(ValueError, "identifier variable"):
+            _predicate_formula_value(
+                {"forall": {
+                    "var": "x" * 129,
+                    "formula": {"equals": ["a", "a"]},
+                }},
+                {}, ["a"], {}, {}, {},
+            )
+
+    def test_predicate_entailment_rejects_oversized_domain_label(self):
+        from examples.evaluate_architect_taskbench import _predicate_entails
+
+        with self.assertRaisesRegex(ValueError, "unique non-empty strings"):
+            _predicate_entails({
+                "domain": ["a" * 129],
+                "predicates": {},
+                "premises": [{"equals": ["a" * 129, "a" * 129]}],
+                "conclusion": {"equals": ["a" * 129, "a" * 129]},
+            })
+
+    def test_predicate_proof_rejects_oversized_step_ids_and_references(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom],
+            "conclusion": atom,
+        }
+        oversized_id = {
+            "steps": [{
+                "id": "s" * 129, "formula": atom, "rule": "premise",
+                "premise_index": 0, "from": [],
+            }]
+        }
+        passed, _ = _verify_predicate_proof(expected, oversized_id)
+        self.assertFalse(passed)
+
+        too_many_refs = {
+            "steps": [
+                {"id": "p", "formula": atom, "rule": "premise",
+                 "premise_index": 0, "from": []},
+                {"id": "repeat", "formula": atom, "rule": "reiteration",
+                 "from": ["p"] * 129},
+            ]
+        }
+        passed, _ = _verify_predicate_proof(expected, too_many_refs)
+        self.assertFalse(passed)
+
+    def test_logic_proof_rejects_oversized_step_metadata(self):
+        from examples.evaluate_architect_taskbench import _verify_logic_proof
+
+        expected = {"premises": ["p"], "conclusion": "p"}
+        for step in (
+            {"id": "s" * 129, "formula": "p", "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "p", "formula": "p", "rule": "r" * 65,
+             "premise_index": 0, "from": []},
+            {"id": "p", "formula": "p", "rule": "reiteration",
+             "from": ["x" * 129]},
+        ):
+            with self.subTest(step=step):
+                passed, _ = _verify_logic_proof(expected, {"steps": [step]})
+                self.assertFalse(passed)
+
+    def test_logic_proof_accepts_step_id_and_rule_at_limits(self):
+        from examples.evaluate_architect_taskbench import _verify_logic_proof
+
+        identifier = "s" * 128
+        expected = {"premises": ["p"], "conclusion": "p"}
+        proof = {"steps": [{
+            "id": identifier,
+            "formula": "p",
+            "rule": "premise",
+            "premise_index": 0,
+            "from": [],
+        }]}
+        passed, reason = _verify_logic_proof(expected, proof)
+        self.assertTrue(passed, reason)
