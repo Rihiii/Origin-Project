@@ -28,14 +28,32 @@ def discover_corpus_files(paths: Iterable[str | Path]) -> list[Path]:
 
 def _iter_text_paragraphs(path: Path) -> Iterator[str]:
     paragraph: list[str] = []
-    for line in path.open("r", encoding="utf-8-sig"):
-        if line.strip():
-            paragraph.append(line.rstrip("\r\n"))
-        elif paragraph:
-            yield "\n".join(paragraph)
-            paragraph = []
+    with path.open("r", encoding="utf-8-sig") as handle:
+        for line in handle:
+            if line.strip():
+                paragraph.append(line.rstrip("\r\n"))
+            elif paragraph:
+                yield "\n".join(paragraph)
+                paragraph = []
     if paragraph:
         yield "\n".join(paragraph)
+
+
+def _file_integrity(path: Path) -> dict:
+    """Return a streaming SHA-256 digest, byte size, and JSONL record count."""
+    digest = hashlib.sha256()
+    byte_count = 0
+    record_count = 0
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+            byte_count += len(chunk)
+            record_count += chunk.count(b"\n")
+    return {
+        "sha256": digest.hexdigest(),
+        "bytes": byte_count,
+        "records": record_count,
+    }
 
 
 def _iter_jsonl_documents(path: Path, counters: Counter) -> Iterator[str]:
@@ -164,6 +182,16 @@ def ingest_corpus(
 
     split_counts = {name: counters[name] for name in split_order}
     missing_splits = [name for name, count in split_counts.items() if count == 0]
+    artifacts = {
+        name: _file_integrity(final_paths[name])
+        for name in split_order
+    }
+    for name in split_order:
+        if artifacts[name]["records"] != split_counts[name]:
+            raise RuntimeError(
+                f"{name} artifact record count mismatch: "
+                f"{artifacts[name]['records']} != {split_counts[name]}"
+            )
     report = {
         "format": "origin-corpus-report",
         "version": 2,
@@ -177,6 +205,7 @@ def ingest_corpus(
             "ready_for_train_validation_test": not missing_splits,
         },
         "outputs": {name: str(path) for name, path in final_paths.items()},
+        "artifacts": artifacts,
         "tokenizer_guidance": "Fit the tokenizer using train.jsonl only. Never fit on validation.jsonl or test.jsonl.",
         "limitations": [
             "Heuristic filtering cannot determine factual accuracy, safety, copyright status, or semantic usefulness.",
