@@ -1,0 +1,15 @@
+# READ.ed — api/postgres_key_store.py
+
+役割: ホスト環境のSupabase PostgreSQLへ接続し、ORIGIN APIキーのハッシュ、利用回数、分単位レート制限を永続保存します。
+
+保存先: origin_private.api_keys / api_usage / api_rate_windows。これらはpublicスキーマではなく非公開スキーマに保存します。
+
+セキュリティ:
+- 生のAPIキーは発行時に一度だけ返し、DBにはSHA-256ハッシュだけを保存します。
+- DB接続URLはORIGIN_DATABASE_URL環境変数から取得します。Gitへ登録したり、Web/iOSアプリへ埋め込んだりしないでください。
+- TLS接続（sslmode=require）を必須にします。
+- SQLite版はローカル開発・既存テスト向けに残します。
+
+主な処理: create / is_valid / record_request / allow_request / usage / list_keys / revoke。
+
+確認: python -m unittest tests.test_api -v。PostgreSQL実接続テストはORIGIN_DATABASE_URLを設定した環境で別途実施します。

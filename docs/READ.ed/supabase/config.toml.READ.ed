@@ -1,0 +1,4 @@
+# READ.ed — supabase/config.toml
+
+Supabase CLIのプロジェクト識別子とEdge Function設定を記録する。
+origin-apiは独自の管理者キー/APIキーを関数内で検証するためGateway JWT検証を無効化している。関数内認証を削除したり、未認証DB操作を追加してはいけない。

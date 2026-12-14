@@ -1,0 +1,9 @@
+# READ.ed — api/app.py
+
+役割: 認証付きORIGIN HTTP APIと管理APIを提供します。
+
+保存先の選択: ORIGIN_DATABASE_URLが設定されていれば、PostgresAPIKeyStoreとPostgresAPIUserRuntimeStoreを使用します。APIキー、会話履歴、明示保存メモリをSupabase PostgreSQLへ保存します。ローカル開発やテストで未設定の場合はSQLiteとJSONファイルを使用します。
+
+セキュリティ: APIキーはSHA-256ハッシュで保存し、会話とメモリはAPIキーのハッシュ単位で分離します。Supabase接続文字列・管理者キーはサーバー環境変数にのみ設定してください。CORSは明示Originのみ許可します。
+
+モデル状態: チェックポイントが存在しない場合、モデルを利用可能と偽装せず503を返します。

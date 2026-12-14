@@ -1,0 +1,15 @@
+# READ.ed — origin_api_edge_key_rpcs.sql
+
+## 役割
+非公開スキーマorigin_privateのAPIキー関連テーブルをEdge Functionから操作するRPCを定義。
+
+## 関数
+- origin_api_create_key：ハッシュ・prefix・名称を登録。
+- origin_api_validate_key：有効なキーのハッシュを照合。
+- origin_api_consume_rate_limit：分単位制限と利用回数を原子的に更新。
+- origin_api_get_usage：利用状況を返す。
+- origin_api_list_keys：管理者向け一覧を返す。生キーは返さない。
+- origin_api_revoke_key：prefixで失効。
+
+## セキュリティ
+固定search_pathを指定したSECURITY DEFINER関数。PUBLIC・anon・authenticatedのEXECUTE権限を剥奪し、service_roleだけに許可する。

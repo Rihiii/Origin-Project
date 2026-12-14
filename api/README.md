@@ -221,3 +221,19 @@ update model weights, and is not semantic vector search. A retrieved record
 is reference context, not proof that the model has learned or correctly
 understood it. The PyTorch SFT API path is not yet connected to this knowledge
 retriever.
+
+
+## Supabase PostgreSQL persistent storage
+
+Set `ORIGIN_DATABASE_URL` only in the API host's secret environment. When configured, the API uses PostgreSQL for API-key hashes, per-key usage/rate counters, conversation history, and explicitly saved memories. Without it, local development continues to use SQLite and JSON files.
+
+The private `origin_private` schema contains:
+- `api_keys`, `api_usage`, and `api_rate_windows` for API-key authentication and usage.
+- `api_conversations` for bounded conversation turns stored as JSONB.
+- `api_memories` for explicitly registered memories, isolated by API-key digest.
+
+All five tables have RLS enabled and are revoked from `PUBLIC`, `anon`, and `authenticated`. The API connects directly from the trusted server using a TLS-required PostgreSQL connection. Never put the connection URL or admin secret in GitHub or a Web/iOS client.
+
+Conversation transcripts are retained as bounded session history. Long-term memories are not extracted automatically from ordinary chat; they are saved only through the authenticated memory endpoint. Revoking an API key cascades deletion of its per-key conversation and memory records.
+
+For Render Free, do not rely on the instance filesystem for persistent data. Confirm the service is Free in the provider UI before creating it; stop if any charge is shown. The model checkpoint is not included in this database setup, so chat inference still returns 503 until a trained ORIGIN checkpoint is deployed.
