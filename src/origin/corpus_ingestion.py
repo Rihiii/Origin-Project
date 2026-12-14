@@ -6,6 +6,8 @@ from contextlib import ExitStack
 import json
 import random
 import re
+import sqlite3
+import tempfile
 from collections import Counter
 from pathlib import Path
 from typing import Iterable, Iterator
@@ -95,6 +97,13 @@ def verify_corpus_artifacts(report: dict) -> dict:
 
     checked: list[str] = []
     mismatches: list[dict] = []
+    marker = Path(outputs["train"]).parent / ".corpus_ingestion_in_progress"
+    if marker.exists():
+        return {
+            "valid": False,
+            "checked": [],
+            "mismatches": [{"reason": "generation_in_progress"}],
+        }
     for split in ("train", "validation", "test"):
         output = outputs.get(split)
         expected = artifacts.get(split)
@@ -134,8 +143,9 @@ def ingest_corpus(
 ) -> dict:
     """Stream documents into deduplicated train/validation/test JSONL files.
 
-    Deduplication stores SHA-256 digests (not document bodies). A seeded online
-    split keeps the full corpus out of RAM. The first three accepted unique
+    Deduplication stores SHA-256 digests (not document bodies) in a temporary
+    SQLite index with a bounded page cache, not a corpus-sized Python set. A
+    seeded online split keeps the full corpus out of RAM. The first three accepted unique
     documents seed train, validation, and test respectively, ensuring that a
     minimally sized corpus has all three splits. Remaining documents use the
     requested seeded random ratios. Tokenizer fitting must use train.jsonl only.
@@ -154,68 +164,103 @@ def ingest_corpus(
     destination.mkdir(parents=True, exist_ok=True)
     temporary_paths = {name: destination / (name + ".jsonl.tmp") for name in ("train", "validation", "test")}
     final_paths = {name: destination / (name + ".jsonl") for name in ("train", "validation", "test")}
+    marker_path = destination / ".corpus_ingestion_in_progress"
+    marker_path.write_text("corpus generation started\\n", encoding="utf-8")
     counters: Counter = Counter()
-    seen: set[bytes] = set()
     rng = random.Random(seed)
     split_order = ("train", "validation", "test")
 
     try:
-        with ExitStack() as stack:
-            handles = {
-                name: stack.enter_context(path.open("w", encoding="utf-8", newline="\n"))
-                for name, path in temporary_paths.items()
-            }
-            for source in files:
-                counters["files"] += 1
-                try:
-                    rows = _iter_jsonl_documents(source, counters) if source.suffix.lower() == ".jsonl" else _iter_text_paragraphs(source)
-                    for raw in rows:
-                        counters["documents_seen"] += 1
-                        normalized = _normalize_document(raw)
-                        length = len(normalized)
-                        if length < min_characters:
-                            counters["too_short"] += 1
-                            continue
-                        if length > max_characters:
-                            counters["too_long"] += 1
-                            continue
-                        if "\ufffd" in normalized or "\x00" in normalized:
-                            counters["invalid_characters"] += 1
-                            continue
-                        compact = re.sub(r"\s+", "", normalized)
-                        if compact and len(set(compact)) / len(compact) < 0.02:
-                            counters["low_diversity"] += 1
-                            continue
-                        digest = hashlib.sha256(normalized.casefold().encode("utf-8")).digest()
-                        if digest in seen:
-                            counters["duplicates"] += 1
-                            continue
-                        seen.add(digest)
-
-                        accepted_index = counters["accepted_documents"]
-                        if accepted_index < len(split_order):
-                            # Seed each split once so small corpora do not silently
-                            # produce an unusable empty validation or test set.
-                            split = split_order[accepted_index]
-                        else:
-                            pick = rng.random()
-                            split = "train" if pick < train_ratio else (
-                                "validation" if pick < train_ratio + validation_ratio else "test"
+        # Keep only SQLite's bounded page cache in RAM; one digest per document
+        # is persisted to a temporary on-disk primary-key index.
+        with tempfile.TemporaryDirectory(
+            prefix=".origin-corpus-dedupe-", dir=destination
+        ) as dedupe_directory:
+            database_path = Path(dedupe_directory) / "seen.sqlite3"
+            with sqlite3.connect(database_path) as dedupe_db:
+                dedupe_db.execute("PRAGMA journal_mode = DELETE")
+                dedupe_db.execute("PRAGMA temp_store = FILE")
+                dedupe_db.execute("PRAGMA cache_size = -2048")
+                dedupe_db.execute(
+                    "CREATE TABLE seen_digests (digest BLOB PRIMARY KEY) WITHOUT ROWID"
+                )
+                with ExitStack() as stack:
+                    handles = {
+                        name: stack.enter_context(
+                            path.open("w", encoding="utf-8", newline="\\n")
+                        )
+                        for name, path in temporary_paths.items()
+                    }
+                    for source in files:
+                        counters["files"] += 1
+                        try:
+                            rows = (
+                                _iter_jsonl_documents(source, counters)
+                                if source.suffix.lower() == ".jsonl"
+                                else _iter_text_paragraphs(source)
                             )
-                        record = {"text": normalized, "source": source.name}
-                        handles[split].write(json.dumps(record, ensure_ascii=False) + "\n")
-                        counters[split] += 1
-                        counters["accepted_documents"] += 1
-                        counters["characters"] += length
-                except UnicodeDecodeError:
-                    counters["unreadable_files"] += 1
-            for handle in handles.values():
-                handle.flush()
+                            for raw in rows:
+                                counters["documents_seen"] += 1
+                                normalized = _normalize_document(raw)
+                                length = len(normalized)
+                                if length < min_characters:
+                                    counters["too_short"] += 1
+                                    continue
+                                if length > max_characters:
+                                    counters["too_long"] += 1
+                                    continue
+                                if "\\ufffd" in normalized or "\\x00" in normalized:
+                                    counters["invalid_characters"] += 1
+                                    continue
+                                compact = re.sub(r"\\s+", "", normalized)
+                                if compact and len(set(compact)) / len(compact) < 0.02:
+                                    counters["low_diversity"] += 1
+                                    continue
+
+                                digest = hashlib.sha256(
+                                    normalized.casefold().encode("utf-8")
+                                ).digest()
+                                inserted = dedupe_db.execute(
+                                    "INSERT OR IGNORE INTO seen_digests(digest) VALUES (?)",
+                                    (digest,),
+                                ).rowcount
+                                if not inserted:
+                                    counters["duplicates"] += 1
+                                    continue
+
+                                accepted_index = counters["accepted_documents"]
+                                if accepted_index < len(split_order):
+                                    # Seed each split once so small corpora do not silently
+                                    # produce an unusable empty validation or test set.
+                                    split = split_order[accepted_index]
+                                else:
+                                    pick = rng.random()
+                                    split = "train" if pick < train_ratio else (
+                                        "validation"
+                                        if pick < train_ratio + validation_ratio
+                                        else "test"
+                                    )
+                                record = {"text": normalized, "source": source.name}
+                                handles[split].write(
+                                    json.dumps(record, ensure_ascii=False) + "\\n"
+                                )
+                                counters[split] += 1
+                                counters["accepted_documents"] += 1
+                                counters["characters"] += length
+                        except UnicodeDecodeError:
+                            counters["unreadable_files"] += 1
+                    for handle in handles.values():
+                        handle.flush()
+                dedupe_db.commit()
+
+        # The marker protects readers while the three independent file renames
+        # are in progress. It is removed only after the new report is durable.
         for name in temporary_paths:
             temporary_paths[name].replace(final_paths[name])
     except Exception:
         for path in temporary_paths.values():
             path.unlink(missing_ok=True)
+        # Keep the marker: existing outputs may now be from mixed generations.
         raise
 
     split_counts = {name: counters[name] for name in split_order}
@@ -249,7 +294,8 @@ def ingest_corpus(
             "Heuristic filtering cannot determine factual accuracy, safety, copyright status, or semantic usefulness.",
             "Online random splitting is reproducible for the same ordered inputs and seed, but is not stratified.",
             "The first three accepted unique documents are assigned one per split to guarantee split coverage; this slightly changes the requested ratios for small corpora.",
-            "Deduplication retains one SHA-256 digest per accepted document in memory.",
+            "Deduplication hashes are stored in a temporary SQLite index with a bounded 2 MiB page cache; temporary index files are removed after ingestion.",
+            "The in-progress marker remains if split replacement or report persistence is interrupted; rerun ingestion to complete a new generation.",
         ],
     }
     report_path = destination / "corpus_report.json"
@@ -257,4 +303,5 @@ def ingest_corpus(
     temporary_report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary_report.replace(report_path)
     report["report_path"] = str(report_path)
+    marker_path.unlink(missing_ok=True)
     return report
