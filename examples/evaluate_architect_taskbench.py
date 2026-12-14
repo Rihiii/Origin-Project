@@ -42,8 +42,8 @@ def _logic_tree(source: str):
     """Parse bounded, non-executable propositional logic syntax."""
     if not isinstance(source, str) or not source.strip():
         raise ValueError("logic formula must be a non-empty string")
-    if len(source) > 16384:
-        raise ValueError("logic formula exceeds the 16384-character limit")
+    if len(source) > 65536:
+        raise ValueError("logic formula exceeds the 65536-character limit")
     tree = ast.parse(source, mode="eval")
     names = set()
     visited = [0]
