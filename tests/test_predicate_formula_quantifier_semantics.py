@@ -1574,6 +1574,47 @@ class NestedExistentialThreeWayDisjunctionCompositionTests(unittest.TestCase):
         self.assertFalse(passed)
 
 
+    def test_universal_instantiation_inside_each_disjunction_branch_is_accepted(self):
+        expected, proof = self._fixture()
+        steps = proof["steps"]
+        for instantiation_id, assumption_id in (
+            ("p-inst", "assume-p"),
+            ("q-inst", "assume-q"),
+            ("u-inst", "assume-u"),
+        ):
+            instantiation = next(step for step in steps if step["id"] == instantiation_id)
+            steps.remove(instantiation)
+            assumption_index = next(
+                index for index, step in enumerate(steps)
+                if step["id"] == assumption_id
+            )
+            steps.insert(assumption_index + 1, instantiation)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_branch_local_universal_instantiation_cannot_escape_closed_branch(self):
+        expected, proof = self._fixture()
+        steps = proof["steps"]
+        instantiation = next(step for step in steps if step["id"] == "p-inst")
+        steps.remove(instantiation)
+        assumption_index = next(
+            index for index, step in enumerate(steps) if step["id"] == "assume-p"
+        )
+        steps.insert(assumption_index + 1, instantiation)
+        merge_index = next(
+            index for index, step in enumerate(steps) if step["id"] == "merge-pq"
+        )
+        steps.insert(merge_index + 1, {
+            "id": "reuse-closed-branch-instantiation",
+            "formula": {"and": [expected["conclusion"], instantiation["formula"]]},
+            "rule": "and_intro",
+            "from": ["merge-pq", "p-inst"],
+        })
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
+
+
 class NestedExistentialFourWayDisjunctionCompositionTests(unittest.TestCase):
     def _four_way_fixture(self):
         expected, proof = NestedExistentialThreeWayDisjunctionCompositionTests()._fixture()
