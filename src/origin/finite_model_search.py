@@ -62,6 +62,7 @@ class FiniteModelSearchEngine:
         max_formula_tokens: int = 256,
         max_predicate_arity: int = 8,
         max_evaluation_steps_per_model: int = 20000,
+        max_total_evaluation_steps: int = 250000,
     ) -> None:
         limits = (
             ("max_domain_size", max_domain_size, 1, 16),
@@ -70,6 +71,7 @@ class FiniteModelSearchEngine:
             ("max_formula_tokens", max_formula_tokens, 16, 512),
             ("max_predicate_arity", max_predicate_arity, 1, 16),
             ("max_evaluation_steps_per_model", max_evaluation_steps_per_model, 32, 250000),
+            ("max_total_evaluation_steps", max_total_evaluation_steps, 32, 10000000),
         )
         for name, value, minimum, maximum in limits:
             if (not isinstance(value, int) or isinstance(value, bool)
@@ -83,6 +85,7 @@ class FiniteModelSearchEngine:
         self.max_formula_tokens = max_formula_tokens
         self.max_predicate_arity = max_predicate_arity
         self.max_evaluation_steps_per_model = max_evaluation_steps_per_model
+        self.max_total_evaluation_steps = max_total_evaluation_steps
 
     def search_formula(
         self,
@@ -209,6 +212,7 @@ class FiniteModelSearchEngine:
             max_predicate_arity=self.max_predicate_arity,
         )
         models_examined = 0
+        total_evaluation_steps = 0
         for mask in range(min(total_models, self.max_models)):
             extensions: dict[str, list[list[Any]]] = {
                 name: [] for name in signature
@@ -229,11 +233,13 @@ class FiniteModelSearchEngine:
             }
             evaluation = verifier.verify_formula(formula, structure)
             models_examined += 1
+            total_evaluation_steps += evaluation.get("evaluation_steps", 0)
             if evaluation["status"] == "unknown":
                 return unknown(
                     "model_evaluation_unknown:" + str(evaluation.get("reason", "unknown")),
                     models_examined=models_examined,
                     total_models=total_models,
+                    total_evaluation_steps=total_evaluation_steps,
                 )
             found_truth = evaluation["status"] == "verified_in_model"
             if found_truth is target_truth:
@@ -246,10 +252,13 @@ class FiniteModelSearchEngine:
                     "status": status,
                     "models_examined": models_examined,
                     "total_models": total_models,
+                    "total_evaluation_steps": total_evaluation_steps,
                     "complete_enumeration": models_examined == total_models,
                     "model": structure,
                     "model_certificate": evaluation,
                 })
+            if total_evaluation_steps >= self.max_total_evaluation_steps:
+                break
 
         complete = models_examined == total_models
         if not complete:
@@ -259,9 +268,14 @@ class FiniteModelSearchEngine:
                 "constants": dict(normalized_constants),
                 "predicate_arities": dict(sorted(signature.items())),
                 "status": "search_limit_exceeded",
-                "reason": "model_search_budget_exhausted",
+                "reason": (
+                    "total_evaluation_budget_exhausted"
+                    if total_evaluation_steps >= self.max_total_evaluation_steps
+                    else "model_search_budget_exhausted"
+                ),
                 "models_examined": models_examined,
                 "total_models": total_models,
+                "total_evaluation_steps": total_evaluation_steps,
                 "complete_enumeration": False,
             })
         return _seal({
@@ -276,6 +290,7 @@ class FiniteModelSearchEngine:
             "reason": "all_interpretations_for_the_supplied_domain_were_checked",
             "models_examined": models_examined,
             "total_models": total_models,
+            "total_evaluation_steps": total_evaluation_steps,
             "complete_enumeration": True,
         })
 
