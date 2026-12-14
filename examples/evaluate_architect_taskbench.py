@@ -1075,9 +1075,46 @@ def _verify_predicate_proof(expected, observed):
         elif rule == "or_intro" and len(refs) == 1:
             if isinstance(formula, dict) and len(formula) == 1 and "or" in formula:
                 parts = formula["or"]
-                valid = (isinstance(parts, list) and bool(parts)
+                valid = (isinstance(parts, list) and len(parts) >= 2
                          and any(_predicate_formula_key(item) == _predicate_formula_key(sources[0])
                                  for item in parts))
+        elif rule == "or_elim" and len(refs) >= 3:
+            disjunction = sources[0]
+            if (isinstance(disjunction, dict) and len(disjunction) == 1
+                    and "or" in disjunction and isinstance(disjunction["or"], list)
+                    and len(disjunction["or"]) >= 2
+                    and len(refs) == len(disjunction["or"]) + 1):
+                branch_antecedents = []
+                branch_consequents = []
+                branches_valid = True
+                assumptions_by_step = {
+                    item["step_id"]: item
+                    for item in scope_assumptions.values()
+                }
+                for branch_ref, branch_formula in zip(refs[1:], sources[1:]):
+                    branch = known[branch_ref]
+                    discharged = branch.get("discharged_assumption")
+                    assumption = assumptions_by_step.get(discharged)
+                    implication = (branch_formula.get("implies")
+                                  if isinstance(branch_formula, dict) and len(branch_formula) == 1
+                                  else None)
+                    if (branch.get("rule") != "implication_intro"
+                            or assumption is None
+                            or not isinstance(implication, list) or len(implication) != 2
+                            or _predicate_formula_key(assumption["formula"])
+                               != _predicate_formula_key(implication[0])
+                            or _predicate_formula_key(implication[1])
+                               != _predicate_formula_key(formula)):
+                        branches_valid = False
+                        break
+                    branch_antecedents.append(_predicate_formula_key(implication[0]))
+                    branch_consequents.append(_predicate_formula_key(implication[1]))
+                valid = (
+                    branches_valid
+                    and sorted(branch_antecedents)
+                    == sorted(_predicate_formula_key(item) for item in disjunction["or"])
+                    and all(item == _predicate_formula_key(formula) for item in branch_consequents)
+                )
         elif rule == "forall_elim" and len(refs) == 1:
             source = sources[0]
             if isinstance(source, dict) and len(source) == 1 and "forall" in source:
