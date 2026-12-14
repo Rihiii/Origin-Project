@@ -52,7 +52,7 @@ from .dialogue_data import (END_TURN_TEXT, validate_dialogues, format_dialogue_p
 from .dialogue_pipeline import split_dialogues, split_dialogue_file, train_dialogues
 from .corpus_ingestion import discover_corpus_files, ingest_corpus, verify_corpus_artifacts
 from .dialogue_workflow import train_dialogue_file
-from .prepared_dialogues import audit_prepared_dialogues, prepare_dialogue_splits, load_prepared_dialogue_splits
+from .prepared_dialogues import audit_prepared_dialogues, prepare_dialogue_splits, load_prepared_dialogue_splits, verify_prepared_dialogue_artifacts
 from .dialogue_sft import train_prepared_dialogues
 from .evaluation import evaluate_checkpoint_file, evaluate_dialogue_checkpoint
 from .tokenizer_analysis import analyze_tokenizer_efficiency
@@ -87,3 +87,5 @@ __all__ += ["FirstOrderHornProver", "verify_first_order_horn_certificate"]
 from .proof_workflow import ProofWorkflow, verify_proof_workflow_checkpoint
 
 __all__ += ["ProofWorkflow", "verify_proof_workflow_checkpoint"]
+
+__all__ += ["verify_prepared_dialogue_artifacts"]
