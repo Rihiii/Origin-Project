@@ -113,6 +113,7 @@ Architect 1.1で完成した学習・データ処理、Transformer、証明器�
 7. **コンテキスト予算の管理**
    - 記憶を追加した生成で、質問tokenを優先して保持する。
    - 記憶・質問の使用token数、上限、切り詰め状態を返し、memory on/off比較を実行できる。
+   - temperature / repetition penalty / seedはbool・NaN・Infinity・float範囲外の巨大整数を含め、生成前に安全に検証する。
    - 対応テスト：`tests/test_memory_generation.py`。
 
 8. **出典付き知識パック**
