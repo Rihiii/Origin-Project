@@ -4191,7 +4191,7 @@ class EqualityQuantifierProofPipelineAuditTests(unittest.TestCase):
     def test_pipeline_rejects_equality_rewrite_that_keeps_old_individual(self):
         expected, proof = self._fixture()
         proof["steps"][3]["formula"] = {
-            "atom": {"predicate": "R", "args": ["a", "c"]}
+            "atom": {"predicate": "R", "args": ["c", "b"]}
         }
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
@@ -4206,8 +4206,12 @@ class EqualityQuantifierProofPipelineAuditTests(unittest.TestCase):
 
     def test_pipeline_rejects_generalization_when_eigen_individual_occurs_in_premise(self):
         expected, proof = self._fixture()
-        expected["premises"][0] = {"equals": ["a", "c"]}
-        proof["steps"][0]["formula"] = expected["premises"][0]
+        extra_premise = {"equals": ["c", "c"]}
+        expected["premises"].append(extra_premise)
+        proof["steps"].insert(2, {
+            "id": "eigen-used-in-premise", "formula": extra_premise,
+            "rule": "premise", "premise_index": 2, "from": [],
+        })
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("invalid 'forall_intro' derivation", reason)
