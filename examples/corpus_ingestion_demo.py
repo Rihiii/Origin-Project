@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as folder:
     sources = root / "sources"
     sources.mkdir()
     documents = {
-        "source-a.txt": "ORIGINは文章を読み込み、文字列をトークンへ変換します。\\n\\n同じ元ファイルの段落は一つのsplitにまとめられます。",
+        "source-a.txt": "ORIGINは文章を読み込み、文字列をトークンへ変換します。\n\n同じ元ファイルの段落は一つのsplitにまとめられます。",
         "source-b.txt": "Transformerは次のトークンを予測するように学習します。",
         "source-c.txt": "日本語の学習データは出典単位で分けて評価します。",
     }
