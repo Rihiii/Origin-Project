@@ -6564,3 +6564,24 @@ class EqualityRewriteImplicationExistentialChainTests(unittest.TestCase):
         expected, proof = self._fixture(rewrite_consequent=True)
         passed, _ = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed, "equality chain accepted an unrelated consequent change")
+
+
+class EqualityRewriteShadowedTargetBinderTests(unittest.TestCase):
+    def test_rewrite_rejects_target_name_shadowed_at_a_deeper_binder(self):
+        from examples.evaluate_architect_taskbench import _predicate_equality_rewrite_matches
+
+        source = {"forall": {"var": "x", "formula": {
+            "forall": {"var": "y", "formula": {
+                "atom": {"predicate": "R", "args": ["x", "y"]}
+            }}
+        }}}
+        # The inner target binder shadows the outer target binder name.
+        target = {"forall": {"var": "z", "formula": {
+            "forall": {"var": "z", "formula": {
+                "atom": {"predicate": "R", "args": ["z", "z"]}
+            }}
+        }}}
+        self.assertFalse(
+            _predicate_equality_rewrite_matches(source, target, "a", "b"),
+            "alpha matching confused two target binders at different depths",
+        )
