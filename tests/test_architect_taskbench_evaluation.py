@@ -8635,6 +8635,47 @@ class PropositionalNaryDisjunctionEliminationTests(unittest.TestCase):
         self.assertIn("or_elim", reason)
 
 
+class PredicateBiconditionalEliminationTests(unittest.TestCase):
+    @staticmethod
+    def _fixture(reverse=False, mismatched_source=False):
+        atom = lambda name: {"atom": {"predicate": name, "args": ["a"]}}
+        p, q, r = atom("P"), atom("Q"), atom("R")
+        equivalence = {"iff": [p, q]}
+        source = r if mismatched_source else (q if reverse else p)
+        conclusion = q if mismatched_source or not reverse else p
+        expected = {
+            "premises": [equivalence, source],
+            "conclusion": conclusion,
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"], "R": ["a"]},
+        }
+        proof = {"steps": [
+            {"id": "prem-iff", "formula": equivalence, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "derive", "formula": conclusion, "rule": "iff_elim",
+             "from": ["prem-iff", "prem-source"]},
+        ]}
+        return expected, proof
+
+    def test_predicate_iff_elimination_derives_right_side_from_left(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_predicate_iff_elimination_derives_left_side_from_right(self):
+        expected, proof = self._fixture(reverse=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_predicate_iff_elimination_rejects_unrelated_source(self):
+        expected, proof = self._fixture(mismatched_source=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("iff_elim", reason)
+
+
 class PredicateNaryConjunctionTests(unittest.TestCase):
     @staticmethod
     def _fixture(include_all_sources=True):
