@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .truth_verification import TruthVerificationEngine, _canonical_digest, _seal
+from .truth_verification import TruthVerificationEngine, _canonical_digest
 
 _FORMAT = "origin-proof-workflow-checkpoint"
 
@@ -144,11 +144,12 @@ class ProofWorkflow:
             proof_status = "unknown"
         else:
             proof_status = "completed_with_scoped_results"
-        state = _seal({
+        state = {
             "format": _FORMAT, "version": 1,
             "claims": [dict(claim) for claim in claims],
             "cursor": cursor, "results": results,
-        })
+        }
+        state["checkpoint_sha256"] = _canonical_digest(state)
         return {
             "status": "paused" if paused else "completed",
             "proof_status": proof_status,
