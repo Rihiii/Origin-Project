@@ -329,7 +329,7 @@ class ReasoningEngine:
                         # Critique is advisory. A reviewer outage must not
                         # bypass or replace the trusted evaluator.
                         review["status"] = "unavailable"
-                        review["error"] = f"{type(error).__name__}: {error}"[:500]
+                        review["error_type"] = type(error).__name__
                 evaluation = _evaluate_candidate_safely(
                     self.evaluator, problem, dict(plan), dict(candidate)
                 )
