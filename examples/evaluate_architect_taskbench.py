@@ -890,18 +890,21 @@ def _verify_predicate_proof(expected, observed):
                 and _predicate_formula_key(source["not"]["not"]) == _predicate_formula_key(formula)
             )
         elif rule == "modus_tollens" and len(refs) == 2:
-            implication, negated_consequent = sources
-            if (isinstance(implication, dict) and len(implication) == 1
-                    and "implies" in implication and isinstance(implication["implies"], list)
-                    and len(implication["implies"]) == 2
-                    and isinstance(negated_consequent, dict) and len(negated_consequent) == 1
-                    and "not" in negated_consequent
-                    and isinstance(formula, dict) and len(formula) == 1 and "not" in formula):
-                antecedent, consequent = implication["implies"]
-                valid = (
-                    _predicate_formula_key(negated_consequent["not"]) == _predicate_formula_key(consequent)
-                    and _predicate_formula_key(formula["not"]) == _predicate_formula_key(antecedent)
-                )
+            # The implication and negated consequent may be cited in either order.
+            for implication, negated_consequent in (sources, sources[::-1]):
+                if (isinstance(implication, dict) and len(implication) == 1
+                        and "implies" in implication and isinstance(implication["implies"], list)
+                        and len(implication["implies"]) == 2
+                        and isinstance(negated_consequent, dict) and len(negated_consequent) == 1
+                        and "not" in negated_consequent
+                        and isinstance(formula, dict) and len(formula) == 1 and "not" in formula):
+                    antecedent, consequent = implication["implies"]
+                    valid = (
+                        _predicate_formula_key(negated_consequent["not"]) == _predicate_formula_key(consequent)
+                        and _predicate_formula_key(formula["not"]) == _predicate_formula_key(antecedent)
+                    )
+                    if valid:
+                        break
         elif rule == "iff_intro" and len(refs) == 2:
             if isinstance(formula, dict) and len(formula) == 1 and "iff" in formula:
                 parts = formula["iff"]
@@ -943,13 +946,19 @@ def _verify_predicate_proof(expected, observed):
                         and _predicate_formula_key(formula) == _predicate_formula_key(left))
                 )
         elif rule == "modus_ponens" and len(refs) == 2:
-            implication = sources[0]
-            if (isinstance(implication, dict) and len(implication) == 1
-                    and "implies" in implication and isinstance(implication["implies"], list)
-                    and len(implication["implies"]) == 2):
-                antecedent, consequent = implication["implies"]
-                valid = (_predicate_formula_key(antecedent) == _predicate_formula_key(sources[1])
-                         and _predicate_formula_key(consequent) == _predicate_formula_key(formula))
+            # Either source order is valid: one line supplies P -> Q,
+            # the other supplies P.
+            for implication, antecedent_source in (sources, sources[::-1]):
+                if (isinstance(implication, dict) and len(implication) == 1
+                        and "implies" in implication and isinstance(implication["implies"], list)
+                        and len(implication["implies"]) == 2):
+                    antecedent, consequent = implication["implies"]
+                    valid = (
+                        _predicate_formula_key(antecedent) == _predicate_formula_key(antecedent_source)
+                        and _predicate_formula_key(consequent) == _predicate_formula_key(formula)
+                    )
+                    if valid:
+                        break
         elif rule == "relation_reflexivity" and not refs:
             relation = step.get("relation")
             individual = step.get("individual")
