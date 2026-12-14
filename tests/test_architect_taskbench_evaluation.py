@@ -10414,3 +10414,11 @@ class PropositionalFormulaComplexityLimitTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "65536-character limit"):
             _logic_tree(" " + "p" * 65536)
+
+
+    def test_logic_parser_rejects_extreme_unary_nesting_without_recursion_leak(self):
+        from examples.evaluate_architect_taskbench import _logic_tree
+
+        source = "not " * 5000 + "p"
+        with self.assertRaises((ValueError, SyntaxError)):
+            _logic_tree(source)
