@@ -786,3 +786,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
   2. Existential elimination cannot discharge a scope identifier other than the active witness scope.
 - These tests target visibility and innermost-scope discharge boundaries; no verifier source implementation change was needed.
 - New tests are included in the next CI run. Completion percentage remains unchanged until the broader adversarial-coverage milestone is independently audited.
+
+
+## 2026-12-14 — 閉じたスコープの参照可視性テスト修正
+- Workflow #453 ran 397 tests; one newly added assertion failed because its candidate formula mentioned the now-out-of-domain witness. The verifier correctly rejected the formula during finite-domain validation before reaching reference-visibility validation.
+- Corrected the test formula to use only base-domain terms while retaining a reference to the closed witness-scope line. This isolates the intended visibility invariant instead of testing the earlier domain guard.
+- The second new test (rejecting discharge of a non-innermost/nonexistent scope identifier) did not cause the reported failure.
+- Correction commit: `f6358c317bf19f3c75e2492f88889f59b3cfda3e`; CI pending. This remains a test-fixture refinement, not a verifier source fix.
