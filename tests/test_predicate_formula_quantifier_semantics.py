@@ -5009,7 +5009,7 @@ class PredicateExistentialScopeEqualityRewriteAuditTests(unittest.TestCase):
         spec, steps = self._fixture()
         steps.append({
             "id": "post-close-rewrite",
-            "formula": {"atom": {"predicate": "R", "args": ["b", "scope_w"]}},
+            "formula": {"atom": {"predicate": "R", "args": ["b", "a"]}},
             "rule": "equality_elim",
             "from": ["equality-premise", "open-witness"],
         })
