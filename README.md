@@ -2556,3 +2556,33 @@ print(completed["proof_status"])  # proved
 **証明器v1の定義済み10項目は、実装・回帰テスト・CI成功まで完了しました。**
 
 ただし100%は、このREADMEに明示した証明器v1の範囲に対する完成度です。特に一階述語論理はHorn節に限定したSLD解消法であり、任意の一階論理式に対する完全な自動定理証明を意味しません。自然演繹も実装済み規則の範囲に限定されます。今後、より広い論理体系を実装する場合は、新しい評価項目と完了基準を追加して計測します。
+
+
+## 会話データ分割の再現性と整合性
+
+会話データは会話単位でTrain / Validation / Testに固定分割します。JSONLレコードの任意フィールド `group_id` に同じ元文書・同じ出典を示すIDを設定すると、関連する会話を同じsplitへまとめます。完全一致する会話が異なる `group_id` を介して複数の出典グループを結び付ける場合も、グループを統合してから分割します。 `group_id` は分割ファイル内にも保持されるため、個人情報や機密情報ではなく、非機密の不透明なIDを指定してください。
+
+分割後は `dialogue_split_manifest.json` に各ファイルのSHA-256、バイト数、レコード数を保存します。学習用splitを読み込む `load_prepared_dialogue_splits` は、マニフェストが存在する場合、ファイル改変や欠損を検出すると学習開始を拒否します。 分割の再生成中は中断マーカーを置き、処理が途中で止まったデータセットも学習時に拒否します。
+
+```python
+from src.origin import (
+    prepare_dialogue_splits,
+    verify_prepared_dialogue_artifacts,
+    load_prepared_dialogue_splits,
+)
+
+report = prepare_dialogue_splits(
+    "dialogues.jsonl",
+    "data/dialogue_splits",
+    seed=42,
+)
+print(report["artifact_verification"])
+
+verification = verify_prepared_dialogue_artifacts("data/dialogue_splits")
+if not verification["valid"]:
+    raise RuntimeError(verification["mismatches"])
+
+splits, audit = load_prepared_dialogue_splits("data/dialogue_splits")
+```
+
+マニフェストがない過去のsplitディレクトリは後方互換のため読み込み可能ですが、改変検証は未実施として監査結果に明示します。SHA-256はファイルの不整合検出用であり、データ作成者や出典の真正性を証明する電子署名ではありません。Tokenizerの語彙構築にはTrain splitだけを使用し、Validationはモデル選択、Testは最終評価専用とします。

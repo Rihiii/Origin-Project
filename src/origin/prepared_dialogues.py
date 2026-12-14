@@ -33,12 +33,114 @@ def _group_key(dialogue: Mapping, fingerprint: str) -> str:
     return f"group:{digest}"
 
 
-def audit_prepared_dialogues(directory: str | Path) -> dict:
+def _dialogue_artifact_metadata(path: Path) -> dict:
+    """Return a streaming integrity record for one UTF-8 JSONL split."""
+    digest = hashlib.sha256()
+    byte_count = 0
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+            byte_count += len(chunk)
+    record_count = 0
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                record_count += 1
+    return {
+        "sha256": digest.hexdigest(),
+        "bytes": byte_count,
+        "records": record_count,
+    }
+
+
+def verify_prepared_dialogue_artifacts(
+    directory: str | Path, *, allow_in_progress: bool = False
+) -> dict:
+    """Verify persisted dialogue split files against their atomic manifest."""
+    root = Path(directory)
+    if not allow_in_progress and (root / ".dialogue_split_in_progress").exists():
+        return {
+            "valid": False,
+            "checked": [],
+            "artifacts": {},
+            "mismatches": [{"reason": "generation_in_progress"}],
+        }
+    manifest_path = root / "dialogue_split_manifest.json"
+    if not manifest_path.is_file():
+        return {
+            "valid": False,
+            "checked": [],
+            "artifacts": {},
+            "mismatches": [{"reason": "missing_manifest"}],
+        }
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {
+            "valid": False,
+            "checked": [],
+            "artifacts": {},
+            "mismatches": [{"reason": "invalid_manifest"}],
+        }
+    if (
+        not isinstance(manifest, dict)
+        or manifest.get("format") != "origin-prepared-dialogue-manifest"
+        or manifest.get("version") != 1
+        or not isinstance(manifest.get("artifacts"), dict)
+    ):
+        return {
+            "valid": False,
+            "checked": [],
+            "artifacts": {},
+            "mismatches": [{"reason": "unsupported_manifest"}],
+        }
+
+    checked = []
+    verified_artifacts = {}
+    mismatches = []
+    artifacts = manifest["artifacts"]
+    for name in _SPLITS:
+        expected = artifacts.get(name)
+        if not isinstance(expected, dict):
+            mismatches.append({"split": name, "reason": "missing_manifest_entry"})
+            continue
+        path = root / f"{name}.jsonl"
+        if not path.is_file():
+            mismatches.append({"split": name, "reason": "missing_file"})
+            continue
+        try:
+            actual = _dialogue_artifact_metadata(path)
+        except (OSError, UnicodeDecodeError):
+            mismatches.append({"split": name, "reason": "unreadable_file"})
+            continue
+        checked.append(name)
+        verified_artifacts[name] = actual
+        for field in ("sha256", "bytes", "records"):
+            if actual[field] != expected.get(field):
+                mismatches.append({
+                    "split": name,
+                    "field": field,
+                    "expected": expected.get(field),
+                    "actual": actual[field],
+                })
+    return {
+        "valid": not mismatches,
+        "checked": checked,
+        "artifacts": verified_artifacts,
+        "mismatches": mismatches,
+    }
+
+
+def audit_prepared_dialogues(
+    directory: str | Path, *, allow_in_progress: bool = False
+) -> dict:
     """Audit prepared splits with disk-backed fingerprints and bounded RAM."""
     root = Path(directory)
     if not root.is_dir():
         raise FileNotFoundError(f"prepared dialogue directory not found: {root}")
     errors: list[str] = []
+    if not allow_in_progress and (root / ".dialogue_split_in_progress").exists():
+        errors.append("split_generation_incomplete")
     stats: dict[str, dict] = {}
     within_split_duplicates = []
     overlaps = []
@@ -161,6 +263,10 @@ def prepare_dialogue_splits(
 
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
+    # A crash during a refresh must not leave a partially replaced dataset
+    # looking like a valid legacy split directory.
+    generation_marker = destination / ".dialogue_split_in_progress"
+    generation_marker.write_text("split generation started\n", encoding="utf-8")
     temporary_files = []
     source_dialogues = 0
     duplicates_removed = 0
@@ -171,29 +277,101 @@ def prepare_dialogue_splits(
                 "CREATE TABLE dialogues (id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, group_key TEXT NOT NULL, payload TEXT NOT NULL)"
             )
             connection.execute(
-                "CREATE TABLE groups (group_key TEXT PRIMARY KEY, order_key TEXT NOT NULL)"
+                "CREATE TABLE group_roots (group_key TEXT PRIMARY KEY, parent_key TEXT NOT NULL)"
             )
+
+            def find_group_root(group_key: str) -> str:
+                connection.execute(
+                    "INSERT OR IGNORE INTO group_roots(group_key, parent_key) VALUES (?, ?)",
+                    (group_key, group_key),
+                )
+                trail = []
+                current_key = group_key
+                while True:
+                    row = connection.execute(
+                        "SELECT parent_key FROM group_roots WHERE group_key=?",
+                        (current_key,),
+                    ).fetchone()
+                    if row is None:
+                        raise RuntimeError("dialogue split group index is inconsistent")
+                    parent_key = row[0]
+                    if parent_key == current_key:
+                        break
+                    trail.append(current_key)
+                    current_key = parent_key
+                for item in trail:
+                    connection.execute(
+                        "UPDATE group_roots SET parent_key=? WHERE group_key=?",
+                        (current_key, item),
+                    )
+                return current_key
+
+            def merge_group_roots(left_key: str, right_key: str) -> str:
+                left_root = find_group_root(left_key)
+                right_root = find_group_root(right_key)
+                if left_root == right_root:
+                    return left_root
+                # Lexicographic root selection makes unions independent of input order.
+                root_key, child_key = sorted((left_root, right_root))
+                connection.execute(
+                    "UPDATE group_roots SET parent_key=? WHERE parent_key=?",
+                    (root_key, child_key),
+                )
+                connection.execute(
+                    "UPDATE group_roots SET parent_key=? WHERE group_key=?",
+                    (root_key, child_key),
+                )
+                return root_key
+
             for record in iter_dialogue_dataset(input_path):
                 source_dialogues += 1
                 fingerprint = _fingerprint(record)
                 group_key = _group_key(record, fingerprint)
-                order_key = hashlib.sha256(
-                    f"{seed}:{group_key}".encode("utf-8")
-                ).hexdigest()
-                inserted = connection.execute(
-                    "INSERT OR IGNORE INTO dialogues(fingerprint, group_key, payload) VALUES (?, ?, ?)",
-                    (
-                        fingerprint,
-                        group_key,
-                        json.dumps(record, ensure_ascii=False, separators=(",", ":")),
-                    ),
-                ).rowcount
-                if not inserted:
+                connection.execute(
+                    "INSERT OR IGNORE INTO group_roots(group_key, parent_key) VALUES (?, ?)",
+                    (group_key, group_key),
+                )
+                existing = connection.execute(
+                    "SELECT group_key FROM dialogues WHERE fingerprint=?",
+                    (fingerprint,),
+                ).fetchone()
+                if existing is not None:
+                    # Exact duplicate content links its provenance groups. This is
+                    # important when one identical dialogue bridges two source IDs.
+                    merge_group_roots(group_key, existing[0])
                     duplicates_removed += 1
                     continue
+                payload = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+                connection.execute(
+                    "INSERT INTO dialogues(fingerprint, group_key, payload) VALUES (?, ?, ?)",
+                    (fingerprint, group_key, payload),
+                )
+            connection.commit()
+
+            connection.execute(
+                "CREATE TABLE dialogue_groups (fingerprint TEXT PRIMARY KEY, group_key TEXT NOT NULL)"
+            )
+            connection.execute(
+                "CREATE TABLE groups (group_key TEXT PRIMARY KEY, order_key TEXT NOT NULL)"
+            )
+            for (original_group_key,) in connection.execute(
+                "SELECT DISTINCT group_key FROM dialogues ORDER BY group_key"
+            ):
+                root_key = find_group_root(original_group_key)
+                order_key = hashlib.sha256(
+                    f"{seed}:{root_key}".encode("utf-8")
+                ).hexdigest()
                 connection.execute(
                     "INSERT OR IGNORE INTO groups(group_key, order_key) VALUES (?, ?)",
-                    (group_key, order_key),
+                    (root_key, order_key),
+                )
+            for fingerprint, original_group_key in connection.execute(
+                "SELECT fingerprint, group_key FROM dialogues ORDER BY id"
+            ):
+                root_key = find_group_root(original_group_key)
+                connection.execute(
+                    "INSERT INTO dialogue_groups(fingerprint, group_key) VALUES (?, ?)",
+                    (fingerprint, root_key),
                 )
             connection.commit()
             group_count = connection.execute("SELECT COUNT(*) FROM groups").fetchone()[0]
@@ -232,9 +410,10 @@ def prepare_dialogue_splits(
                 temporary_files.append(temporary_path)
                 with temporary_path.open("w", encoding="utf-8", newline="\n") as handle:
                     rows = connection.execute(
-                        "SELECT d.payload FROM dialogues d JOIN assignments a "
-                        "ON a.group_key=d.group_key WHERE a.split=? "
-                        "ORDER BY a.order_key, d.id",
+                        "SELECT d.payload FROM dialogues d "
+                        "JOIN dialogue_groups dg ON dg.fingerprint=d.fingerprint "
+                        "JOIN assignments a ON a.group_key=dg.group_key "
+                        "WHERE a.split=? ORDER BY a.order_key, d.id",
                         (name,),
                     )
                     for (payload,) in rows:
@@ -248,9 +427,44 @@ def prepare_dialogue_splits(
                 except FileNotFoundError:
                     pass
 
-    audit = audit_prepared_dialogues(destination)
+    audit = audit_prepared_dialogues(destination, allow_in_progress=True)
     if not audit["ready_for_training_review"]:
         raise ValueError("prepared dialogue split audit failed: " + ", ".join(audit["errors"]))
+    artifacts = {
+        name: _dialogue_artifact_metadata(destination / f"{name}.jsonl")
+        for name in _SPLITS
+    }
+    manifest = {
+        "format": "origin-prepared-dialogue-manifest",
+        "version": 1,
+        "seed": seed,
+        "ratios": {
+            "train": train_ratio,
+            "validation": validation_ratio,
+            "test": 1.0 - train_ratio - validation_ratio,
+        },
+        "split_strategy": "disk_backed_seeded_hash_of_exact_dialogue_or_provenance_group",
+        "artifacts": artifacts,
+    }
+    manifest_path = destination / "dialogue_split_manifest.json"
+    temporary_manifest = destination / ".dialogue_split_manifest.json.tmp"
+    temporary_manifest.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    temporary_manifest.replace(manifest_path)
+    artifact_verification = verify_prepared_dialogue_artifacts(
+        destination, allow_in_progress=True
+    )
+    if not artifact_verification["valid"]:
+        raise RuntimeError(
+            "prepared dialogue artifact verification failed: "
+            + json.dumps(artifact_verification["mismatches"], ensure_ascii=False)
+        )
+    generation_marker.unlink(missing_ok=True)
+    audit["artifact_manifest"] = manifest
+    audit["artifact_verification"] = artifact_verification
+    audit["manifest_path"] = str(manifest_path)
     audit["seed"] = seed
     audit["requested_ratios"] = {
         "train": train_ratio,
@@ -265,9 +479,29 @@ def prepare_dialogue_splits(
 
 def load_prepared_dialogue_splits(directory: str | Path) -> tuple[dict[str, list[dict]], dict]:
     """Load audited splits exactly as stored; never reshuffle or re-split."""
-    audit = audit_prepared_dialogues(directory)
+    root = Path(directory)
+    if (root / ".dialogue_split_in_progress").exists():
+        raise ValueError(
+            "dialogue split generation is incomplete; rerun prepare_dialogue_splits"
+        )
+    audit = audit_prepared_dialogues(root)
     if not audit["ready_for_training_review"]:
         raise ValueError("prepared dialogue split audit failed: " + ", ".join(audit["errors"]))
-    root = Path(directory)
+    manifest_path = root / "dialogue_split_manifest.json"
+    if manifest_path.is_file():
+        verification = verify_prepared_dialogue_artifacts(root)
+        if not verification["valid"]:
+            raise ValueError(
+                "prepared dialogue artifact verification failed: "
+                + json.dumps(verification["mismatches"], ensure_ascii=False)
+            )
+        audit["artifact_verification"] = verification
+    else:
+        # Retain compatibility with split directories produced before manifests existed.
+        audit["artifact_verification"] = {
+            "valid": None,
+            "legacy_without_manifest": True,
+            "mismatches": [],
+        }
     splits = {name: load_dialogue_dataset(root / f"{name}.jsonl") for name in _SPLITS}
     return splits, audit
