@@ -1353,6 +1353,13 @@ def _verify_logic_proof(expected, observed):
                         and _logic_canonical(left_implications[1]) == _logic_canonical(formula)
                         and _logic_canonical(right_implications[1]) == _logic_canonical(formula)
                     )
+        elif rule == "or_intro" and len(sources) == 1:
+            node = formula.body if isinstance(formula, ast.Expression) else formula
+            source_node = sources[0].body if isinstance(sources[0], ast.Expression) else sources[0]
+            valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or)
+                     and len(node.values) >= 2
+                     and any(_logic_canonical(item) == _logic_canonical(source_node)
+                             for item in node.values))
         elif rule == "and_intro" and len(sources) >= 2:
             node = formula.body if isinstance(formula, ast.Expression) else formula
             valid = (isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And)
