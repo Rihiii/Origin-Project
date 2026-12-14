@@ -4,6 +4,7 @@ from src.origin.first_order_horn import (
     FirstOrderHornProver,
     verify_first_order_horn_certificate,
 )
+from src.origin.truth_verification import TruthVerificationEngine
 
 
 def atom(predicate, *terms):
@@ -111,6 +112,15 @@ class FirstOrderHornTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "unknown")
         self.assertIn("term_symbol", result["reason"])
+
+    def test_first_order_horn_is_available_through_formal_claim_dispatch(self):
+        result = TruthVerificationEngine().verify_claim({
+            "kind": "first_order_horn",
+            "clauses": [clause(atom("Human", const("socrates")))],
+            "query": atom("Human", const("socrates")),
+        })
+        self.assertEqual(result["status"], "proved")
+        self.assertEqual(result["kind"], "first_order_horn")
 
     def test_certificate_tampering_is_rejected_even_after_resealing(self):
         result = self.prover.prove(
