@@ -109,6 +109,14 @@ class MemoryStoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid record"):
             MemoryStore(self.path)
 
+    def test_legacy_schema_without_metadata_remains_readable(self):
+        saved = self.store.add("legacy memory")
+        payload = json.loads(self.path.read_text(encoding="utf-8"))
+        payload["memories"][0].pop("metadata")
+        self.path.write_text(json.dumps(payload), encoding="utf-8")
+        restored = MemoryStore(self.path)
+        self.assertEqual(restored.get(saved["id"])["metadata"], {})
+
     def test_metadata_rejects_non_finite_json_numbers(self):
         with self.assertRaisesRegex(TypeError, "finite JSON"):
             self.store.add("non finite", metadata={"score": float("nan")})
