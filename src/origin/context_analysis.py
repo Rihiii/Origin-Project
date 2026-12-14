@@ -39,7 +39,7 @@ def analyze_dialogue_context_coverage(
             prefix_ids = tokenizer.encode(ROLE_PREFIX[role])
             history.extend(prefix_ids)
             content_ids = tokenizer.encode(
-                message["content"] + ("\\n" if role != "assistant" else "")
+                message["content"] + ("\n" if role != "assistant" else "")
             )
             if role == "user":
                 start = len(history)
@@ -134,7 +134,7 @@ def analyze_dialogue_context_coverage_streaming(
                     role = message["role"]
                     history.extend(tokenizer.encode(ROLE_PREFIX[role]))
                     content_ids = tokenizer.encode(
-                        message["content"] + ("\\n" if role != "assistant" else "")
+                        message["content"] + ("\n" if role != "assistant" else "")
                     )
                     if role == "user":
                         start = len(history)
