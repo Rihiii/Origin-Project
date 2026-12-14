@@ -9187,3 +9187,30 @@ class PredicateExplicitEqualityRuleTests(unittest.TestCase):
         self.assertFalse(passed, "equality transitivity accepted disconnected pairs")
         self.assertIn("invalid 'equality_transitivity' derivation", reason)
 
+    def test_equality_transitivity_accepts_all_endpoint_orientations(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        for first in (["a", "b"], ["b", "a"]):
+            for second in (["b", "c"], ["c", "b"]):
+                for conclusion in (["a", "c"], ["c", "a"]):
+                    with self.subTest(first=first, second=second, conclusion=conclusion):
+                        first_formula = {"equals": first}
+                        second_formula = {"equals": second}
+                        target = {"equals": conclusion}
+                        expected = {
+                            "domain": ["a", "b", "c"],
+                            "predicates": {},
+                            "premises": [first_formula, second_formula],
+                            "conclusion": target,
+                        }
+                        steps = [
+                            {"id": "first", "formula": first_formula,
+                             "rule": "premise", "premise_index": 0, "from": []},
+                            {"id": "second", "formula": second_formula,
+                             "rule": "premise", "premise_index": 1, "from": []},
+                            {"id": "transitive", "formula": target,
+                             "rule": "equality_transitivity", "from": ["first", "second"]},
+                        ]
+                        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+                        self.assertTrue(passed, reason)
+
