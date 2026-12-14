@@ -4635,3 +4635,98 @@ class PredicateRelationInferenceRuleAuditTests(unittest.TestCase):
         ])
         self.assertFalse(passed)
         self.assertIn("composition does not match", reason)
+
+
+class PredicateRelationDeclarationBoundaryAuditTests(unittest.TestCase):
+    """Audit whole-extension law checks and malformed relation declarations."""
+
+    @staticmethod
+    def _base(relations, arities, **extra):
+        spec = {
+            "domain": ["a", "b", "c"], "predicates": {},
+            "relations": relations, "relation_arities": arities,
+            "premises": [{"equals": ["a", "a"]}],
+            "conclusion": {"equals": ["a", "a"]},
+        }
+        spec.update(extra)
+        return spec
+
+    @staticmethod
+    def _trivial_trace():
+        return {"steps": [
+            {"id": "p", "formula": {"equals": ["a", "a"]},
+             "rule": "premise", "premise_index": 0, "from": []}
+        ]}
+
+    def test_false_symmetric_declaration_is_rejected_for_missing_reverse_pair(self):
+        spec = self._base(
+            {"R": [["a", "b"]]}, {"R": 2},
+            relation_properties={"R": ["symmetric"]},
+        )
+        passed, reason = _verify_predicate_proof(spec, self._trivial_trace())
+        self.assertFalse(passed)
+        self.assertIn("not symmetric", reason)
+
+    def test_false_transitive_declaration_is_rejected_for_missing_closure_pair(self):
+        spec = self._base(
+            {"R": [["a", "b"], ["b", "c"]]}, {"R": 2},
+            relation_properties={"R": ["transitive"]},
+        )
+        passed, reason = _verify_predicate_proof(spec, self._trivial_trace())
+        self.assertFalse(passed)
+        self.assertIn("not transitive", reason)
+
+    def test_valid_symmetric_and_transitive_declarations_are_accepted(self):
+        extension = [["a", "a"], ["b", "b"], ["c", "c"], ["a", "b"], ["b", "a"]]
+        spec = self._base(
+            {"R": extension}, {"R": 2},
+            relation_properties={"R": ["reflexive", "symmetric", "transitive"]},
+        )
+        passed, reason = _verify_predicate_proof(spec, self._trivial_trace())
+        self.assertTrue(passed, reason)
+
+    def test_inverse_declaration_rejects_incorrect_reversed_extension(self):
+        spec = self._base(
+            {"R": [["a", "b"]], "R_inv": [["a", "b"]]},
+            {"R": 2, "R_inv": 2},
+            relation_inverses={"R_inv": "R"},
+        )
+        passed, reason = _verify_predicate_proof(spec, self._trivial_trace())
+        self.assertFalse(passed)
+        self.assertIn("reversed source extension", reason)
+
+    def test_inverse_declaration_rejects_arity_mismatch(self):
+        spec = self._base(
+            {"R": [["a", "b"]], "R_inv": [["b", "a", "c"]]},
+            {"R": 2, "R_inv": 3},
+            relation_inverses={"R_inv": "R"},
+        )
+        passed, reason = _verify_predicate_proof(spec, self._trivial_trace())
+        self.assertFalse(passed)
+        self.assertIn("matching arities", reason)
+
+    def test_duplicate_composition_declaration_is_rejected(self):
+        spec = self._base(
+            {"L": [["a", "b"]], "R": [["b", "c"]], "C": [["a", "c"]]},
+            {"L": 2, "R": 2, "C": 2},
+            relation_compositions=[
+                {"result": "C", "left": "L", "right": "R"},
+                {"result": "C", "left": "L", "right": "R"},
+            ],
+        )
+        passed, reason = _verify_predicate_proof(spec, self._trivial_trace())
+        self.assertFalse(passed)
+        self.assertIn("duplicate relation composition", reason)
+
+    def test_duplicate_inclusion_declaration_is_rejected(self):
+        spec = self._base(
+            {"S": [["a", "b"]], "R": [["a", "b"], ["b", "a"]]},
+            {"S": 2, "R": 2},
+            relation_inclusions=[
+                {"subrelation": "S", "superrelation": "R"},
+                {"subrelation": "S", "superrelation": "R"},
+            ],
+        )
+        passed, reason = _verify_predicate_proof(spec, self._trivial_trace())
+        self.assertFalse(passed)
+        self.assertIn("duplicate relation inclusion", reason)
