@@ -43,7 +43,7 @@ def sample_structure():
             },
             "EmptyRelation": {
                 "arity": 1,
-                "tuples": [],
+                "tuples": [[left, right] for left in range(1, 17) for right in range(1, 17)],
             },
         },
     }
