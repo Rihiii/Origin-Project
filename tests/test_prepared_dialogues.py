@@ -305,8 +305,11 @@ class PreparedDialogueTests(unittest.TestCase):
                 min_frequency=2,
             )
             expected_tokenizer.add_special_tokens([EOS_TOKEN])
-            _, checkpoint_tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint)
+            restored_model, checkpoint_tokenizer = TransformerLanguageModel.load_checkpoint(checkpoint)
             self.assertEqual(checkpoint_tokenizer.to_dict(), expected_tokenizer.to_dict())
+            self.assertEqual(restored_model.training_metadata["split_sha256"], report["split_sha256"])
+            self.assertEqual(restored_model.training_metadata["tokenizer_fit_split"], "train")
+            self.assertFalse(report["resume_data_fingerprint_verified"])
             self.assertGreater(report["training"]["train_target_tokens"], 0)
             self.assertGreater(report["training"]["test_target_tokens"], 0)
             self.assertTrue(checkpoint.is_file())
@@ -364,6 +367,7 @@ class PreparedDialogueTests(unittest.TestCase):
             second = train_prepared_dialogues(
                 split_dir, checkpoint, resume_from=checkpoint, **common
             )
+            self.assertTrue(second["resume_data_fingerprint_verified"])
             self.assertEqual(second["resume_from"], str(checkpoint))
             self.assertEqual(second["checkpoint_kind"], "candidate")
             rows = [json.loads(line) for line in audit_log.read_text(encoding="utf-8").splitlines()]
@@ -371,6 +375,61 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertIn("document_fingerprints", rows[1])
             self.assertIn("split_sha256", rows[1]["metadata"])
             self.assertEqual(first["split_sha256"], second["split_sha256"])
+
+    def test_sft_resume_rejects_split_fingerprint_mismatch(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in sample_dialogues(12)),
+                encoding="utf-8",
+            )
+            split_dir = root / "splits"
+            prepare_dialogue_splits(source, split_dir, seed=31)
+            checkpoint = root / "model.json"
+            common = dict(
+                report_path=root / "run.json",
+                seed=31,
+                vocab_size=270,
+                context_size=12,
+                model_dimension=4,
+                num_heads=2,
+                num_layers=1,
+                epochs=1,
+                batch_size=4,
+                learning_rate=0.001,
+                quality_gate=False,
+                audit_log_path=None,
+            )
+            train_prepared_dialogues(split_dir, checkpoint, **common)
+
+            # Change only the held-out test split so that the train-only tokenizer
+            # remains identical; resuming must still reject a different dataset.
+            test_file = split_dir / "test.jsonl"
+            with test_file.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write(json.dumps(sample_dialogues(13)[12], ensure_ascii=False) + "\n")
+            manifest_path = split_dir / "dialogue_split_manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            test_bytes = test_file.read_bytes()
+            manifest["artifacts"]["test"] = {
+                "sha256": hashlib.sha256(test_bytes).hexdigest(),
+                "bytes": len(test_bytes),
+                "records": sum(
+                    1 for line in test_bytes.decode("utf-8").splitlines() if line.strip()
+                ),
+            }
+            manifest_path.write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "data fingerprints"):
+                train_prepared_dialogues(
+                    split_dir, root / "resumed.json",
+                    resume_from=checkpoint, **common,
+                )
 
     def test_sft_resume_rejects_tokenizer_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:
