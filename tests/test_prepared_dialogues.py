@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from src.origin.dialogue_sft import (
     _ReiterableSampleBatches,
@@ -372,6 +373,58 @@ class PreparedDialogueTests(unittest.TestCase):
             self.assertIn("test_metrics", report["training"])
             stored = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(stored["checkpoint_kind"], "candidate")
+
+    def test_sft_does_not_publish_candidate_after_split_changes_during_training(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text(
+                "".join(
+                    json.dumps(item, ensure_ascii=False) + "\\n"
+                    for item in sample_dialogues(12)
+                ),
+                encoding="utf-8",
+            )
+            split_dir = root / "splits"
+            prepare_dialogue_splits(source, split_dir, seed=61)
+            checkpoint = root / "model.json"
+            test_file = split_dir / "test.jsonl"
+            baseline_bytes = []
+
+            def mutate_test_split(model, batches, **kwargs):
+                baseline_bytes.append(checkpoint.read_bytes())
+                with test_file.open("a", encoding="utf-8", newline="\\n") as handle:
+                    handle.write(
+                        json.dumps(sample_dialogues(13)[12], ensure_ascii=False) + "\\n"
+                    )
+                return [1.0]
+
+            with patch.object(
+                TransformerLanguageModel,
+                "train_streaming",
+                autospec=True,
+                side_effect=mutate_test_split,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "split files changed"):
+                    train_prepared_dialogues(
+                        split_dir,
+                        checkpoint,
+                        report_path=root / "run.json",
+                        seed=61,
+                        vocab_size=270,
+                        context_size=12,
+                        model_dimension=4,
+                        num_heads=2,
+                        num_layers=1,
+                        epochs=1,
+                        batch_size=4,
+                        learning_rate=0.001,
+                        quality_gate=False,
+                        audit_log_path=None,
+                    )
+
+            self.assertEqual(len(baseline_bytes), 1)
+            self.assertEqual(checkpoint.read_bytes(), baseline_bytes[0])
 
     def test_training_refuses_invalid_model_dimensions(self):
         with tempfile.TemporaryDirectory() as directory:
