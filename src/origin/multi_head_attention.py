@@ -114,8 +114,13 @@ class MultiHeadSelfAttention:
         self._validate(targets)
         if len(inputs) != len(targets):
             raise ValueError("inputs and targets must have equal sequence lengths")
-        if learning_rate <= 0:
-            raise ValueError("learning_rate must be positive")
+        if (
+            isinstance(learning_rate, bool)
+            or not isinstance(learning_rate, (int, float))
+            or not math.isfinite(learning_rate)
+            or learning_rate <= 0
+        ):
+            raise ValueError("learning_rate must be a finite positive number")
 
         length = len(inputs)
         prediction, all_weights = self.forward(inputs, causal=causal)
@@ -151,11 +156,11 @@ class MultiHeadSelfAttention:
         ]
 
         grad_output_weights = _matmul(_transpose(concatenated), output_delta)
-        concat_delta = _matmul(output_delta, _transpose(self.output_weights))
 
-        for i in range(self.model_dimension):
-            for j in range(self.model_dimension):
-                self.output_weights[i][j] -= learning_rate * grad_output_weights[i][j]
+        # Backpropagate through the projection using the same weights that
+        # produced this forward pass. Parameter updates happen only after every
+        # gradient has been computed (otherwise Q/K/V gradients use a newer W_o).
+        concat_delta = _matmul(output_delta, _transpose(self.output_weights))
 
         input_t = _transpose(inputs)
         scale = math.sqrt(self.head_dimension)
@@ -195,5 +200,10 @@ class MultiHeadSelfAttention:
                 for i in range(self.model_dimension):
                     for j in range(self.head_dimension):
                         parameters[i][j] -= learning_rate * gradient[i][j]
+
+        # Apply the output projection update after Q/K/V backpropagation.
+        for i in range(self.model_dimension):
+            for j in range(self.model_dimension):
+                self.output_weights[i][j] -= learning_rate * grad_output_weights[i][j]
 
         return loss
