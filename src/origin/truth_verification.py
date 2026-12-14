@@ -11,7 +11,6 @@ import ast
 import hashlib
 import itertools
 import json
-import math
 import operator
 import re
 from collections.abc import Callable, Mapping
@@ -229,9 +228,9 @@ class TruthVerificationEngine:
             raise TypeError("every premise must be text")
         if not isinstance(conclusion, str):
             raise TypeError("conclusion must be text")
-        parser_nodes = [_FormulaParser(item) for item in premises]
-        conclusion_parser = _FormulaParser(conclusion)
         try:
+            parser_nodes = [_FormulaParser(item) for item in premises]
+            conclusion_parser = _FormulaParser(conclusion)
             premise_asts = [parser.parse() for parser in parser_nodes]
             conclusion_ast = conclusion_parser.parse()
         except ValueError as error:
