@@ -673,5 +673,42 @@ class TransformerLanguageModelTests(unittest.TestCase):
             model.train([], epochs=1)
 
 
+    def test_constructor_rejects_non_integer_or_non_positive_dimensions(self):
+        invalid_options = (
+            {"vocabulary_size": 1},
+            {"context_size": 2.5},
+            {"context_size": True},
+            {"model_dimension": 4.5},
+            {"num_heads": 0},
+            {"num_heads": 1.5},
+            {"num_heads": True},
+            {"num_layers": 1.5},
+            {"feed_forward_dimension": 0},
+            {"feed_forward_dimension": 3.5},
+            {"feed_forward_dimension": True},
+        )
+        base = {
+            "vocabulary_size": self.tokenizer.vocabulary_size,
+            "context_size": 3,
+            "model_dimension": 4,
+            "num_heads": 2,
+        }
+        for options in invalid_options:
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                TransformerLanguageModel(**(base | options))
+
+    def test_train_and_fit_reject_non_integer_epochs(self):
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=3,
+            model_dimension=4, num_heads=2,
+        )
+        for epochs in (0, -1, 1.5, True):
+            with self.subTest(train_epochs=epochs), self.assertRaises(ValueError):
+                model.train(self.samples[:3], epochs=epochs)
+            with self.subTest(fit_epochs=epochs), self.assertRaises(ValueError):
+                model.fit(
+                    self.samples[:8], self.samples[8:], epochs=epochs,
+                )
+
 if __name__ == "__main__":
     unittest.main()
