@@ -7047,3 +7047,139 @@ class QuantifierSubstitutionInputShapeTests(unittest.TestCase):
             with self.subTest(operator=operator):
                 with self.assertRaises(ValueError):
                     _predicate_substitute({operator: [atom]}, "x", "a")
+
+
+class PredicateProofRuleCoverageGapTests(unittest.TestCase):
+    """Positive and negative coverage for remaining predicate proof rules."""
+
+    @staticmethod
+    def _spec(premises, conclusion, domain=("a", "b")):
+        return {
+            "domain": list(domain),
+            "predicates": {"P": ["a"], "Q": []},
+            "relations": {},
+            "premises": premises,
+            "conclusion": conclusion,
+        }
+
+    @staticmethod
+    def _atom(predicate="P", term="a"):
+        return {"atom": {"predicate": predicate, "args": [term]}}
+
+    def test_equality_symmetry_accepts_reversed_pair(self):
+        equality = {"equals": ["a", "b"]}
+        reversed_equality = {"equals": ["b", "a"]}
+        expected = self._spec([equality], reversed_equality)
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "reverse", "formula": reversed_equality,
+             "rule": "equality_symmetry", "from": ["eq"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_equality_symmetry_rejects_unrelated_endpoint(self):
+        equality = {"equals": ["a", "b"]}
+        unrelated = {"equals": ["b", "a"]}
+        expected = self._spec([equality], unrelated, domain=("a", "b", "c"))
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "wrong", "formula": {"equals": ["c", "a"]},
+             "rule": "equality_symmetry", "from": ["eq"]},
+        ]}
+        expected["conclusion"] = proof["steps"][-1]["formula"]
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_double_negation_intro_accepts_exact_formula(self):
+        proposition = self._atom()
+        doubled = {"not": {"not": proposition}}
+        expected = self._spec([proposition], doubled)
+        proof = {"steps": [
+            {"id": "p", "formula": proposition, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "dn", "formula": doubled,
+             "rule": "double_negation_intro", "from": ["p"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_double_negation_intro_rejects_a_changed_inner_formula(self):
+        proposition = self._atom()
+        wrong = {"not": {"not": self._atom("P", "b")}}
+        expected = self._spec([proposition], wrong)
+        proof = {"steps": [
+            {"id": "p", "formula": proposition, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "dn", "formula": wrong,
+             "rule": "double_negation_intro", "from": ["p"]},
+        ]}
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_double_negation_elim_accepts_exact_formula(self):
+        proposition = self._atom()
+        doubled = {"not": {"not": proposition}}
+        expected = self._spec([doubled], proposition)
+        proof = {"steps": [
+            {"id": "dn", "formula": doubled, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "p", "formula": proposition,
+             "rule": "double_negation_elim", "from": ["dn"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_double_negation_elim_rejects_a_changed_result(self):
+        proposition = self._atom()
+        doubled = {"not": {"not": proposition}}
+        wrong = self._atom("P", "b")
+        expected = self._spec([doubled], wrong)
+        proof = {"steps": [
+            {"id": "dn", "formula": doubled, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "wrong", "formula": wrong,
+             "rule": "double_negation_elim", "from": ["dn"]},
+        ]}
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_modus_tollens_accepts_both_reference_orders(self):
+        p = self._atom("P", "a")
+        q = self._atom("Q", "a")
+        implication = {"implies": [p, q]}
+        not_q = {"not": q}
+        not_p = {"not": p}
+        for refs in (["imp", "not-q"], ["not-q", "imp"]):
+            with self.subTest(refs=refs):
+                expected = self._spec([implication, not_q], not_p)
+                proof = {"steps": [
+                    {"id": "imp", "formula": implication, "rule": "premise",
+                     "premise_index": 0, "from": []},
+                    {"id": "not-q", "formula": not_q, "rule": "premise",
+                     "premise_index": 1, "from": []},
+                    {"id": "not-p", "formula": not_p,
+                     "rule": "modus_tollens", "from": refs},
+                ]}
+                passed, reason = _verify_predicate_proof(expected, proof)
+                self.assertTrue(passed, reason)
+
+    def test_modus_tollens_rejects_wrong_negated_consequent(self):
+        p = self._atom("P", "a")
+        q = self._atom("Q", "a")
+        implication = {"implies": [p, q]}
+        wrong_not_q = {"not": self._atom("Q", "b")}
+        not_p = {"not": p}
+        expected = self._spec([implication, wrong_not_q], not_p)
+        proof = {"steps": [
+            {"id": "imp", "formula": implication, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "not-q", "formula": wrong_not_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "not-p", "formula": not_p,
+             "rule": "modus_tollens", "from": ["imp", "not-q"]},
+        ]}
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
