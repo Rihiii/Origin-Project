@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from examples.train_origin import build_training_data, build_training_data_from_splits, load_corpus
-from src.origin.prepared_corpus import load_prepared_corpus_splits, read_jsonl_documents
+from examples.train_origin import (\n    build_training_data, build_training_data_from_splits,\n    build_training_data_from_prepared_files, load_corpus,\n)
+from src.origin.prepared_corpus import (\n    audit_prepared_corpus_splits, iter_cleaned_unique_documents,\n    iter_jsonl_documents, load_prepared_corpus_splits, read_jsonl_documents,\n)
 
 class TrainOriginTests(unittest.TestCase):
     def test_load_corpus_reads_and_deduplicates_utf8_documents(self):
@@ -57,6 +57,87 @@ class TrainOriginTests(unittest.TestCase):
             self.assertTrue(validation)
             self.assertTrue(test)
             self.assertEqual(tokenizer.to_dict()["type"], "byte_bpe")
+
+    def test_prepared_jsonl_iterators_match_compatibility_reader(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "train.jsonl"
+            rows = [
+                {"text": "First unique training document for ORIGIN."},
+                {"text": "Second unique training document for ORIGIN."},
+            ]
+            path.write_text(
+                "".join(json.dumps(row, ensure_ascii=False) + "\\n" for row in rows),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                list(iter_jsonl_documents(path)),
+                read_jsonl_documents(path),
+            )
+
+    def test_prepared_training_builder_uses_reopenable_streams(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            split_texts = {
+                "train": [
+                    "Train document alpha contains distinct content for model fitting.",
+                    "Train document beta contains another distinct learning passage.",
+                ],
+                "validation": [
+                    "Validation-only passage with content unseen in training corpus.",
+                ],
+                "test": [
+                    "Held-out testing passage remains separate from all training texts.",
+                ],
+            }
+            for split, documents in split_texts.items():
+                (root / f"{split}.jsonl").write_text(
+                    "".join(
+                        json.dumps({"text": text, "source": split}, ensure_ascii=False) + "\\n"
+                        for text in documents
+                    ),
+                    encoding="utf-8",
+                )
+
+            audit = audit_prepared_corpus_splits(root)
+            paths = {
+                name: root / f"{name}.jsonl"
+                for name in ("train", "validation", "test")
+            }
+            tokenizer, loader, validation_factory, test_factory, counts = (
+                build_training_data_from_prepared_files(
+                    paths,
+                    seed=41,
+                    vocab_size=270,
+                    context_size=4,
+                    batch_size=2,
+                    audit=audit,
+                )
+            )
+            self.assertEqual(tokenizer.to_dict()["type"], "byte_bpe")
+            self.assertIsNone(loader.documents)
+            self.assertEqual(counts, {
+                "train_documents": 2,
+                "validation_documents": 1,
+                "test_documents": 1,
+            })
+            self.assertTrue(list(loader))
+            self.assertTrue(list(loader))
+            self.assertTrue(list(validation_factory()))
+            self.assertTrue(list(test_factory()))
+
+    def test_prepared_streaming_deduplicates_within_split(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "train.jsonl"
+            path.write_text(
+                json.dumps({"text": "  A unique prepared training passage.  "}) + "\\n"
+                + json.dumps({"text": "a UNIQUE prepared training passage."}) + "\\n"
+                + json.dumps({"text": "A second unique prepared passage."}) + "\\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                list(iter_cleaned_unique_documents(path)),
+                ["A unique prepared training passage.", "A second unique prepared passage."],
+            )
 
     def test_prepared_split_audit_rejects_cross_split_duplicates(self):
         with tempfile.TemporaryDirectory() as directory:
