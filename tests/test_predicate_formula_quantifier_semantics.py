@@ -5981,3 +5981,70 @@ class TripleWitnessReductioImplicationDischargeAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
         self.assertIn("exists_elim", reason)
+
+
+class DisjunctionEqualityRewriteBranchCompositionAuditTests(unittest.TestCase):
+    """Compose equality rewriting independently inside both disjunction branches."""
+
+    @staticmethod
+    def _fixture(reuse_left_branch=False):
+        p = {"atom": {"predicate": "P", "args": ["a"]}}
+        q = {"atom": {"predicate": "Q", "args": ["a"]}}
+        disjunction = {"or": [p, q]}
+        equality = {"equals": ["a", "b"]}
+        source = {"atom": {"predicate": "R", "args": ["a"]}}
+        rewritten = {"atom": {"predicate": "R", "args": ["b"]}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [disjunction, equality, source],
+            "conclusion": rewritten,
+        }
+        steps = [
+            {"id": "cases", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "eq-ab", "formula": equality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "source-r-a", "formula": source, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "assume-p", "formula": p, "rule": "assumption",
+             "scope": "left-case", "from": []},
+            {"id": "rewrite-left", "formula": rewritten, "rule": "equality_elim",
+             "from": ["eq-ab", "source-r-a"]},
+            {"id": "close-left", "formula": {"implies": [p, rewritten]},
+             "rule": "implication_intro", "discharge": "left-case",
+             "from": ["assume-p", "rewrite-left"]},
+            {"id": "assume-q", "formula": q, "rule": "assumption",
+             "scope": "right-case", "from": []},
+        ]
+        if reuse_left_branch:
+            steps.append({
+                "id": "illegal-cross-branch-reuse", "formula": rewritten,
+                "rule": "equality_elim", "from": ["eq-ab", "rewrite-left"],
+            })
+            right_result_ref = "illegal-cross-branch-reuse"
+        else:
+            steps.append({
+                "id": "rewrite-right", "formula": rewritten,
+                "rule": "equality_elim", "from": ["eq-ab", "source-r-a"],
+            })
+            right_result_ref = "rewrite-right"
+        steps.extend([
+            {"id": "close-right", "formula": {"implies": [q, rewritten]},
+             "rule": "implication_intro", "discharge": "right-case",
+             "from": ["assume-q", right_result_ref]},
+            {"id": "combine-cases", "formula": rewritten, "rule": "or_elim",
+             "from": ["cases", "close-left", "close-right"]},
+        ])
+        return expected, {"steps": steps}
+
+    def test_equality_rewrite_is_valid_in_each_independent_case_branch(self):
+        expected, proof = self._fixture()
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_equality_rewrite_cannot_reuse_a_line_from_a_closed_sibling_branch(self):
+        expected, proof = self._fixture(reuse_left_branch=True)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+        self.assertIn("outside the active assumption scopes", reason)
