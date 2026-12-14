@@ -9377,19 +9377,26 @@ class PropositionalScopeBoundaryTests(unittest.TestCase):
 
     def test_predicate_proof_cannot_reopen_a_discharged_scope_identifier(self):
         atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        universal = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "P", "args": ["x"]}
+        }}}
         target = {"implies": [atom, atom]}
         expected = {
             "domain": ["a"],
             "predicates": {"P": ["a"]},
-            "premises": [atom],
+            "premises": [universal],
             "conclusion": target,
         }
         steps = [
+            {"id": "universal-premise", "formula": universal, "rule": "premise",
+             "premise_index": 0, "from": []},
             {"id": "assume-first", "formula": atom, "rule": "assumption",
              "scope": "reused", "from": []},
+            {"id": "branch-result", "formula": atom, "rule": "forall_elim",
+             "individual": "a", "from": ["universal-premise"]},
             {"id": "close-first", "formula": target,
              "rule": "implication_intro", "discharge": "reused",
-             "from": ["assume-first"]},
+             "from": ["assume-first", "branch-result"]},
             {"id": "assume-second", "formula": atom, "rule": "assumption",
              "scope": "reused", "from": []},
         ]
