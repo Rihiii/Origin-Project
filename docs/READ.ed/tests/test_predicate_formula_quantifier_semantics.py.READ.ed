@@ -677,3 +677,10 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - 2重の同名量化子、既存の `_origin_alpha_0` 識別子との衝突、3項関係を含む実際の `equality_elim` 証明トレースを対象とする。
 - 直前の二重存在スコープ監査4件（commit 20389bcc7efaa43289408b4722526df7caec8d5b）と合わせてCIで検証する。
 - 今回の追加commit 31ff844a568f24eb4941d369aff1d4dc61993d94。実装変更はまだ行わず、既存変換の境界条件を検査。
+
+
+## CI結果追記（Workflow #433 / #434）
+- Workflow #433（run 49229349879）：成功。ユニットテスト **359件成功**。Taskbench **19 scored / 19 passed / 0 failed / 2 skipped**。
+- Workflow #434（run 49229449370）：成功。ユニットテスト **362件成功**。Taskbench **19 scored / 19 passed / 0 failed / 2 skipped**。
+- #433では二重存在 witness のスコープ入れ子4件、#434では等号置換のネスト量化子・変数捕獲3件を含めて成功。
+- Taskbench 19/19は固定参照回答との一致であり、モデルの一般的な正確性・日本語品質・実用性を示すものではない。
