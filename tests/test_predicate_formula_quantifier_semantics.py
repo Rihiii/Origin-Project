@@ -4795,3 +4795,55 @@ class PredicateRelationCrossRuleCompositionAuditTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(spec, {"steps": steps})
         self.assertFalse(passed)
         self.assertIn("r_ac", reason)
+
+
+class PredicateProofResourceBoundaryAuditTests(unittest.TestCase):
+    """Pin the verifier's documented finite-domain and proof-length boundaries."""
+
+    @staticmethod
+    def _spec(domain):
+        return {
+            "domain": domain, "predicates": {},
+            "premises": [{"equals": [domain[0], domain[0]]}],
+            "conclusion": {"equals": [domain[0], domain[0]]},
+        }
+
+    @staticmethod
+    def _trace(count):
+        return {"steps": [
+            {"id": f"p{index}", "formula": {"equals": ["a", "a"]},
+             "rule": "premise", "premise_index": 0, "from": []}
+            for index in range(count)
+        ]}
+
+    def test_exactly_128_steps_are_accepted(self):
+        passed, reason = _verify_predicate_proof(
+            self._spec(["a"]), self._trace(128)
+        )
+        self.assertTrue(passed, reason)
+
+    def test_129_steps_are_rejected_before_rule_processing(self):
+        passed, reason = _verify_predicate_proof(
+            self._spec(["a"]), self._trace(129)
+        )
+        self.assertFalse(passed)
+        self.assertIn("128-step limit", reason)
+
+    def test_eight_individual_finite_domain_is_accepted(self):
+        domain = [f"i{index}" for index in range(8)]
+        passed, reason = _verify_predicate_proof(
+            self._spec(domain),
+            {"steps": [{
+                "id": "p", "formula": {"equals": ["i0", "i0"]},
+                "rule": "premise", "premise_index": 0, "from": [],
+            }]},
+        )
+        self.assertTrue(passed, reason)
+
+    def test_nine_individual_finite_domain_is_rejected(self):
+        passed, reason = _verify_predicate_proof(
+            self._spec([f"i{index}" for index in range(9)]),
+            self._trace(1),
+        )
+        self.assertFalse(passed)
+        self.assertIn("1 to 8 individuals", reason)
