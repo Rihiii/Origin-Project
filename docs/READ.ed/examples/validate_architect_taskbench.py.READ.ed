@@ -1,0 +1,5 @@
+This file validates Architect Taskbench records. Multi-argument predicate atoms must name a declared relation and match its inferred or explicitly declared arity; empty relation extensions therefore require relation_arities before use.
+
+## 双条件論理式のスキーマ
+- `iff` はちょうど2個の子論理式を持つリストとして許可する。
+- 子論理式は通常の述語論理式と同じ深さ・ノード数制限で検証する。片側欠落や余分なオペランドは拒否する。

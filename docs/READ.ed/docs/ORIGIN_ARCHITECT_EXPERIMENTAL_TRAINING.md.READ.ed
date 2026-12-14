@@ -1,0 +1,12 @@
+# READ.ed — ORIGIN_ARCHITECT_EXPERIMENTAL_TRAINING.md
+
+## 役割
+未レビューのテンプレート拡張済み会話コーパスから、実験用Architectチェックポイント候補を作成する手順を説明します。
+
+## 手順
+コーパスメタデータ監査、会話単位の固定split、PyTorch SFT、Validation Loss品質ゲート、greedy / sampling両方のTest split生成診断の順に実行します。次の実験では学習サンプル上限をtrain 16,384 / validation 4,096 / test 4,096へ拡張します。
+
+## 安全境界
+学習対象データは人間レビュー済みと偽装せず、候補を本番APIへ自動配置しません。Validation Lossや生成サンプルは限定的な診断であり、モデル能力・事実性・安全性の証明ではありません。Samplingの多様性も回答品質の証明ではありません。Unicode文字単位の参照回答との文字列類似度を診断値として記録しますが、意味的品質の評価ではありません。
+
+- 第23回の過学習傾向を踏まえ、次回はDropout 0.1のみを変更する比較実験を記録する。

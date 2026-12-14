@@ -1,0 +1,13 @@
+# READ.ed — test_architect_experimental_training.py
+
+## 役割
+実験用Architectコーパス監査とPyTorch生成診断の契約をテストします。
+
+## 検証内容
+- 合成ドラフト状態を実験専用として保持すること
+- review_statusの改変と重複IDを拒否すること
+- 生成診断がチェックポイントとTest splitのハッシュを記録すること
+- 診断結果が人間レビュー必要・自動承認なし・本番未対応のままであること
+
+## 制約
+生成器とモデルローダーはFakeを使用します。実チェックポイントの品質、PyTorch推論、Docker評価を検証するテストではありません。

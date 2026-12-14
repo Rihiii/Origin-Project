@@ -1,0 +1,1 @@
+Regression tests cover schema-level relation arity enforcement, including explicitly typed empty relation extensions, rejection of mismatched atom arity, and rejection of undeclared relation names.

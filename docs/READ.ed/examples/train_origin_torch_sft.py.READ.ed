@@ -1,0 +1,23 @@
+# READ.ed — train_origin_torch_sft.py
+
+## Purpose
+CLI entry point for ORIGIN assistant-only PyTorch supervised fine-tuning.
+
+## Inputs and controls
+- Reads audited train, validation, and test JSONL splits.
+- Builds the byte-BPE tokenizer from the training split.
+- Optional `--max-train-samples`, `--max-validation-samples`, and `--max-test-samples` apply deterministic reservoir sampling across the full split stream. This bounds CPU work without selecting only the earliest dialogues.
+- Omitting the limits preserves full-stream training behavior.
+
+## Outputs
+- Writes the PyTorch checkpoint and JSON training report.
+- Records the configured sample budgets and sampling method in the report.
+
+## Safety and interpretation
+- A bounded run is an experimental candidate, not a production model.
+- Validation loss is a training diagnostic, not proof of factuality, reasoning ability, Japanese fluency, or safety.
+- This CLI does not alter source review status or approve data/model quality.
+
+## Verification
+- Unit tests cover deterministic reservoir sampling, bounded output size, and rejection of non-positive limits.
+- The dedicated experimental workflow runs on CPU and does not deploy the checkpoint.

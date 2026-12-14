@@ -1,0 +1,14 @@
+# READ.ed — audit_architect_experimental_corpus.py
+
+## 役割
+Architectのテンプレート拡張済み基礎会話コーパスを、実験用学習の前に監査します。
+
+## 確認内容
+- JSONL形式と会話ロールの順序
+- レコードIDの存在・重複
+- topic/categoryメタデータ
+- 期待するsource、license、generation、review_statusの一致
+- コーパス全体のSHA-256
+
+## 重要な境界
+監査成功は構造と宣言メタデータの一致を示すだけです。事実性・安全性・会話品質・権利の実質的確認を証明しません。対象データは `synthetic_draft_requires_human_review` のまま保持し、実験用以外の学習・本番配置を承認しません。

@@ -1,0 +1,16 @@
+# READ.ed — tests/test_architect_corpus_diversity.py
+
+## 目的
+Architectコーパス多様性診断のテンプレート回答再利用検出と安全な分類を検証する。
+
+## テスト内容
+- 既知の定型導入文が異なる場合でも、回答本文が同一なら再利用として検出する。
+- 質問文・完全回答文・導入除去後回答のユニーク数を検証する。
+- 小数点6桁の許容精度で丸め済み再利用率を検証する。
+- 未知の導入文を勝手に削除しないことを検証する。
+- 品質承認・本番デプロイを自動許可しないことを検証する。
+
+## 実行例
+```powershell
+python -m unittest tests.test_architect_corpus_diversity -v
+```

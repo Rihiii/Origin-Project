@@ -1,0 +1,31 @@
+# READ.ed — test_architect_existential_scope_composition.py
+
+## Audit #333 — two existential witnesses with implication and reductio before ordered discharge
+
+Added a proof-trace regression that opens two nested existential witness scopes, derives a shared conjunction from both witness assumptions, instantiates a universally quantified implication at both witnesses, discharges an ordinary conjunction assumption through implication introduction, and derives the target. A nested negated-target assumption is then contradicted and discharged by proof by contradiction. The target formula itself contains neither witness, allowing the inner existential scope to close first and the outer scope second.
+
+Two adversarial mutations are included. The first attempts to discharge the outer witness while the inner witness scope remains active and must be rejected. The second attempts to reuse a derivation that depended on the inner witness after that witness scope has closed; the displayed target formula is witness-free, so rejection must be based on proof-line scope provenance rather than a textual scan of the conclusion alone.
+
+CI Audit #333 passed **179 tests** in **8.725s** (GitHub Actions run #333). The job completed successfully and both the test suite and corpus audit steps succeeded. Corpus structural audit: 21 records, 19 machine-verifiable and 2 non-machine-verifiable. Fixed-reference sanity: **19 passed / 0 failed / 2 skipped**. The reported 1.0 scored-task value is consistency with the fixed reference answers only; it is not ORIGIN model accuracy, intelligence, factuality, or language quality. Synthetic drafts remain human-review-required; automatic quality approval and production deployment remain disabled. No evaluator implementation change, model training, deployment, or Origin-Chat integration was performed. PR #8 remains Draft and unmerged.
+
+## Audit #334 — three-witness partial discharge and mixed ordinary/existential scopes
+
+Expanded the scope-composition suite with two end-to-end regressions.
+
+The three-witness trace opens w1, w2, and w3, then derives a result that depends only on w1. It discharges w3 while retaining the outer scopes, re-derives the result at the new scope depth, discharges w2, repackages the outer witness into an existential formula, and finally discharges w1. Negative mutations reject reuse of a proof line created under the now-closed w3 scope and reject an exists_elim result that still contains the discharged w2 witness.
+
+The mixed-scope trace opens an ordinary implication assumption first and an existential witness inside it. It repackages the witness-dependent atomic fact into a witness-independent existential result, discharges the existential scope, and only then discharges the outer implication assumption. A negative mutation attempts to close the outer ordinary assumption while its existential child remains active.
+
+Audit #334 passed **181 tests** in **9.428s** (GitHub Actions run #334). The workflow test and corpus-audit steps both completed successfully. Corpus structural audit: 21 records, 19 machine-verifiable and 2 non-machine-verifiable; exact-answer reuse ratio 0.095238, below the 0.25 threshold. Fixed-reference sanity: **19 passed / 0 failed / 2 skipped**. The reported 1.0 scored-task value is fixed-reference consistency only, not ORIGIN model accuracy or intelligence. Synthetic drafts remain human-review-required; automatic quality approval and production deployment remain disabled. No evaluator implementation change, model training, deployment, or Origin-Chat integration was performed. PR #8 remains Draft and unmerged.
+
+
+## 等号置換・双条件・背理法と入れ子証人の統合 — CI #356
+- 2つの存在証人を開いた状態で、等号 `a=b` による量化された双条件 `forall x (P(x) iff T(a))` の置換を検証。
+- 置換後の双条件を証人へ具体化し、`iff_elim` で命題を導出。
+- 否定仮定と矛盾を用いた `proof_by_contradiction` の後、内側の存在証人を閉じる。
+- 内側の証人が閉じた後、外側証人の範囲で証明を再導出して外側も閉じる。
+- 負例: 内側スコープ由来の証明行を閉鎖後に再利用すること、および内側を残して外側を先に閉じることを拒否。
+- Workflow #356: https://github.com/Rihiii/Origin-Project/actions/runs/49151903163
+- 結果: **219 tests passed in 23.122s**, failures 0, errors 0。
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。本番接続・デプロイ・再学習・Origin-Chat統合は未実施。

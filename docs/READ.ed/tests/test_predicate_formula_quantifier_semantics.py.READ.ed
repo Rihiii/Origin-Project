@@ -1,0 +1,877 @@
+# READ.ed — test_predicate_formula_quantifier_semantics.py
+
+## Purpose
+This test module adds exhaustive finite-model checks for alpha-renaming across three nested quantifier levels and a ternary relation.
+
+## Coverage
+- Compare alpha-equivalent formulas:
+  - Source: forall x (P(x) -> exists y (Q(y) and forall z R(x,y,z))).
+  - Renamed: forall u (P(u) -> exists v (Q(v) and forall w R(u,v,w))).
+- Exhaust all unary P and Q extensions over a two-individual domain and all 256 ternary R extensions: 4 × 4 × 256 = 4,096 finite interpretations.
+- Check semantic equality between the source and renamed formulas in every interpretation.
+- Confirm that changing the order of forall and exists is not treated as alpha-renaming, including with a free constant.
+
+## Validation
+- Workflow: ORIGIN Architect taskbench corpus audit, runs #338 and #339.
+- Run IDs: 49149113628 (#338) and 49149200039 (#339).
+- Result: success.
+- Full suite: 190 tests passed in 10.517 seconds (#338); #339 reran the expanded suite successfully.
+- Taskbench reference-answer sanity: 19 scored / 19 passed / 0 failed; 2 tasks are not machine-verifiable.
+- Run #339 also checks a concrete ternary countermodel: forall x exists y R(x,y,a) is true in the diagonal interpretation, while exists y forall x R(x,y,a) is false. This demonstrates that quantifier order is semantically significant, not merely structurally different.\n\nThe 1.0 score is fixed-reference consistency only, not model accuracy or semantic quality.
+
+## Scope and limitations
+This is exhaustive only for the stated two-individual finite domain and formula family. It does not prove general first-order logic completeness, model capability, or natural-language reasoning quality. The Taskbench corpus remains synthetic draft material requiring human review. Automatic quality approval and production deployment remain disabled.
+
+
+## Four-level extension — workflow run #340
+- Added an alternating forall/exists/forall/exists formula over a four-place relation.
+- Exhausted all 65,536 interpretations of the four-place relation on a two-individual domain.
+- Compared semantic truth values after renaming all four bound variables.
+- Added a four-level shadowing case where binder names repeat at outer and inner levels.
+- Verified that the free variable z remains free and that changing it to z2 changes the alpha-normalized key.
+- Added a negative alpha-equivalence check for a quantifier-order change.
+- Workflow run #340: https://github.com/Rihiii/Origin-Project/actions/runs/49149381256
+- Result: success; 193 tests passed in 16.088 seconds.
+- Taskbench reference sanity: 19 scored / 19 passed / 0 failed; 2 non-machine-verifiable.
+- This exhaustive result is restricted to the two-individual, four-place-relation formula family; it is not a completeness proof for first-order logic.
+
+
+## Four-level quantifier-order countermodel — workflow run #341
+- Added a concrete two-element finite interpretation for forall x exists y forall z exists w S(x,y,z,w).
+- Defined S(x,y,z,w) to hold when x=y and w=a; the original alternating formula is true, while the reordered exists y forall x forall z exists w formula is false.
+- This supplements the 65,536-model alpha-renaming sweep from run #340 with a concrete semantic counterexample to quantifier reordering.
+- Workflow run #341: https://github.com/Rihiii/Origin-Project/actions/runs/49149467137
+- Result: success; 194 tests passed.
+- Taskbench reference sanity: 19 scored / 19 passed / 0 failed; 2 non-machine-verifiable.
+- This countermodel illustrates one formula family and does not establish general proof-system completeness.
+
+## Equality replacement beneath repeated quantifier shadowing — workflow run #342
+- Added a capture-avoidance regression where replacing free term `a` with `y` crosses an outer `forall y` and a nested shadowing `exists y`.
+- Require both conflicting binders to be renamed to distinct fresh identifiers, while the inserted `y` remains free.
+- Exhaustively compare original and replaced formula truth values across all 16 binary-relation interpretations on a two-element domain, with the free target term assigned the same individual as the source term.
+- Added a guard that occurrences bound by a quantifier named as the source term are not rewritten.
+- Added structural coverage for replacement inside `equals`, `not_equals`, `not`, `or`, and `implies`.
+- Workflow run #342: https://github.com/Rihiii/Origin-Project/actions/runs/49149812370
+- Result: success; **197 tests passed in 12.039 seconds**. Taskbench reference sanity: **19 scored / 19 passed / 0 failed**, with 2 non-machine-verifiable records.
+- The exhaustive semantic check is limited to the stated finite domain and relation family. The 1.0 figure is fixed-reference consistency only, not model accuracy, natural-language quality, or proof-system completeness. Human review remains required; production deployment remains disabled.
+
+## Equality elimination through quantified formulas — workflow run #343
+- Added proof-checker integration tests for `equality_elim`, not only direct helper tests.
+- Positive case: from equality `a=b` and `forall b (P(a) -> Q(b))`, accept the capture-avoiding result `forall _origin_alpha_0 (P(b) -> Q(_origin_alpha_0))`.
+- Negative case: reject the incorrectly captured result `forall b (P(b) -> Q(b))`.
+- Shadowing case: confirm equality replacement does not rewrite occurrences bound by a quantifier whose variable matches the source term.
+- Workflow run #343: https://github.com/Rihiii/Origin-Project/actions/runs/49150073222
+- Result: success; **200 tests passed in 22.147 seconds**. Taskbench reference sanity: **19 scored / 19 passed / 0 failed**, with 2 non-machine-verifiable records.
+- These tests validate the bounded proof checker's equality-elimination behavior on the stated formulas. They do not prove completeness or soundness for unrestricted first-order logic. The fixed-reference 1.0 score is not model accuracy.
+
+
+## Biconditional connective and proof rules — workflow run #347
+- Add the predicate-formula operator `iff` with exactly two formula operands.
+- Finite semantics evaluates it as Boolean equivalence (both sides have the same truth value).
+- Carry the operator through alpha-normalization, alpha-renaming, equality replacement, quantifier substitution, universal generalization, and free-term occurrence checks.
+- Add bounded proof rules:
+  - `iff_intro`: derive A iff B from A implies B and B implies A, in that order.
+  - `iff_elim`: from A iff B and either side, derive the other side.
+- Add negative cases for an incorrect reverse implication, unrelated elimination input, and malformed operand arity; add finite truth-table and quantifier/transformer regressions.
+- This extends only the finite predicate formula/proof-trace language. It does not introduce unrestricted first-order theorem proving or establish model capability.
+
+
+- Workflow run #347: https://github.com/Rihiii/Origin-Project/actions/runs/49150638396
+- Code/test head: `d25b3d239ae337125cfb86a67a373aeb6f340f0c`.
+- Result: success; **207 tests passed in 14.889 seconds**. The audit and reference-answer sanity steps also completed successfully.
+- Reference-answer sanity: 19 scored / 19 passed / 0 failed; 2 non-machine-verifiable records skipped. The 1.0 score checks fixed reference consistency only, not model accuracy or intelligence.
+- The first integration run #346 failed because the new tests omitted helper imports and the reverse-direction proof fixture used the wrong premise index/formula. Both test-harness defects were corrected; #347 is the successful rerun.
+- The validator-only workflow run #93 also passed (20 tests). The main audit run #347 includes both evaluator and validator compilation plus the full combined test suite.
+- The feature is still a bounded finite predicate language. No ORIGIN inference runtime, model training, production deployment, or Origin-Chat integration was performed.
+
+
+## Biconditional full validation — workflow run #349
+- Added a two-element quantified finite-model sweep for `forall x (P(x) iff Q(x))`, exhausting all 16 pairs of unary predicate extensions.
+- Added schema validation coverage: a well-formed two-operand `iff` is accepted; a one-operand form is rejected.
+- Workflow run #349: https://github.com/Rihiii/Origin-Project/actions/runs/49150799433
+- Code/test head: `1d6022bc3d7c03eb961870477fa7245d10af489c`.
+- Result: success; **209 tests passed in 22.282 seconds**. No test failures or errors.
+- Taskbench reference-answer sanity: **19 scored / 19 passed / 0 failed**, 2 non-machine-verifiable tasks skipped. The 1.0 score is fixed-reference consistency only, not model accuracy or intelligence.
+- The separate validator workflow run #94 also succeeded: **21 tests passed**.
+- The earlier #346 failed on test-only import/fixture mistakes; the fixes were validated by #347 and the expanded #349 run.
+- The final code remains a bounded finite predicate evaluator and proof-trace checker. No inference runtime, training, deployment, or Origin-Chat integration was performed.
+
+
+## 双条件と存在証人スコープの統合監査
+- 単一の存在証人スコープ内で `forall_elim` → `iff_intro` → `iff_elim` → `exists_intro` → `exists_elim` を接続する肯定テストを追加。
+- 証人を含む双条件式をそのまま `exists_elim` の結論へ漏らす攻撃を拒否するテストを追加。
+- 証人スコープ終了後に、スコープ内で導出した双条件行を再利用する攻撃を拒否するテストを追加。
+- 独立した2つの証人スコープでそれぞれ別の双条件を構成し、個別に存在量化してから結合するケースを追加。外側証人を内側証人より先に閉じる誤った順序も拒否する。
+- これらは証明トレースのスコープ健全性を対象にした有限テストであり、完全な一階論理の健全性証明ではない。
+
+
+## 双条件と存在証人スコープ — 最終検証 #353
+- Workflow #350〜#352 では、テストの期待値や証人スコープの依存関係を修正。失敗は実装の成功として扱わず、#353で再検証。
+- #353で213テストが19.606秒で全件成功。失敗・エラーなし。
+- 単一証人の双条件導入・除去・存在導入・存在除去の連鎖を確認。
+- 双条件式への証人漏洩を拒否。
+- 証人に依存した双条件行を、証人スコープ終了後に再利用する試みを拒否。式自体は自由項のみでも、導出履歴のスコープ依存性によって拒否する。
+- 入れ子証人のケースでは、内側スコープの閉鎖後に外側スコープで必要な行を再導出し、証人に依存しない結果をまとめてから外側を閉じる。誤った外側先行の閉鎖は拒否。
+- Run #353: https://github.com/Rihiii/Origin-Project/actions/runs/49151435483
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみを表し、モデル能力の指標ではない。
+- 本機能は有限述語論理の証明トレース検証範囲。完全な一階論理の定理証明器やORIGIN推論ランタイムを意味しない。
+
+
+## 双条件と等号置換の統合 — 最終検証 #355
+- 量化された双条件式に対し、等号置換後も束縛変数を捕獲しないことを検証。
+- 等号置換した双条件を `forall_elim` で具体化し、`iff_elim` で結論を導く証明トレースを追加。
+- 逆向きの等号 `b=a` による `b -> a` 置換で、置換先 a と衝突する束縛変数をα改名するケースを追加。
+- 捕獲を起こす不正な結果式は拒否する。
+- 初回 #354 は逆向き置換テストの期待式が誤っていたため失敗。束縛変数の捕獲回避を正しく反映し、#355で再検証した。
+- Workflow #355: https://github.com/Rihiii/Origin-Project/actions/runs/49151692039
+- 結果: **216 tests passed in 21.397s**, failures 0, errors 0.
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- production_deployment_allowed=false。推論ランタイム接続・本番デプロイ・再学習・Origin-Chat統合は未実施。
+
+
+## 双条件規則とα同値な量化式の証明統合 — CI #359
+- `iff_elim` の入力側・出力側にある量化式について、束縛変数名だけが異なるα同値の式を受理する統合テストを追加。
+- `forall x exists y R(x,y)` と `exists y forall x R(x,y)` のように量化子順序が異なる式は、α同値ではないため `iff_elim` が拒否することを検証。
+- 初回 #357 は有限関係のテストfixtureが不完全で失敗。#358 でも関係名を単項述語と重複させたfixture不備が残ったため、関係拡張を正しいタプル形式に修正。証明器本体の不具合ではなく、テストデータ定義の問題として修正した。
+- Workflow #359: https://github.com/Rihiii/Origin-Project/actions/runs/49152103385
+- 結果: **221 tests passed in 21.868s**, failures 0, errors 0。
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
+
+
+## 双条件と選言除去の分岐統合 — CI #360
+- 選言 `P(a) or Q(a)` の各分岐で、異なる双条件 `P(a) iff R(a)` / `Q(a) iff R(a)` を使用し、共通結論 `R(a)` を導く証明を追加。
+- 各分岐で仮定を開き、`iff_elim` で結論を導き、`implication_intro` で分岐仮定を閉じ、最後に `or_elim` で再結合する。
+- 負例として、Q分岐でP用の双条件を誤用する証明、および分岐内の証明行を直接共通結論として流用する証明を拒否することを検証。
+- Workflow #360: https://github.com/Rihiii/Origin-Project/actions/runs/49152332368
+- 結果: **224 tests passed in 22.127s**, failures 0, errors 0。
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
+
+
+## 入れ子存在証人の双条件・選言分岐統合 — CI #361
+- 外側・内側の存在証人スコープを開き、内側の証人を使う選言 `P(w) or Q(w)` を処理。
+- それぞれ別の全称双条件 `forall x (P(x) iff R(a))` / `forall x (Q(x) iff R(a))` を `forall_elim` で具体化し、各分岐で `iff_elim` を実行。
+- `implication_intro` で分岐仮定を閉じ、`or_elim` で共通結論を再結合。存在証人は内側から外側の順に閉じる。
+- 負例: 内側証人を存在除去の結論へ漏らすケース、および内側スコープが残ったまま外側を先に閉じるケース。
+- Workflow #361: https://github.com/Rihiii/Origin-Project/actions/runs/49152565719
+- 結果: **227 tests passed in 20.165s**, failures 0, errors 0。
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
+
+
+## 入れ子存在証人の選言再結合におけるα同値監査 — CI #362
+- #361の入れ子存在証人・双条件・選言除去の統合証明を拡張し、各分岐の共通結論を量化式 `forall x S(x)` に変更。
+- 一方の分岐だけ束縛変数名を `x` から `y` に変更したα同値式でも、`iff_elim` と `or_elim` が正しく受理することを検証。
+- 反対に、同じ形の存在量化式 `exists y S(y)` を分岐結果に置いた場合はα同値ではないため拒否するテストを追加。
+- Workflow #362: https://github.com/Rihiii/Origin-Project/actions/runs/49152834383
+- 結果: **229 tests passed in 15.186s**, failures 0, errors 0。
+- Taskbench参照整合性: 19件評価 / 19成功 / 0失敗 / 2件は機械検証対象外。1.0は固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。本番デプロイ・再学習・Origin-Chat統合は未実施。
+
+
+## α同値な分岐結果における自由項保持 — CI #363
+- 入れ子の存在証人スコープ内で、分岐結果の束縛変数だけを `x` から `y` に変更した場合に、自由項 `a` を維持したα同値式として受理するテストを追加。
+- 自由項を `a` から `b` に変えた式は、束縛変数のα変換ではないため拒否する負例を追加。
+- Workflow #363: https://github.com/Rihiii/Origin-Project/actions/runs/49153056060
+- 結果: **231 tests passed in 11.327s**。Workflow/job は success。Taskbench参照整合性は **19 scored / 19 passed / 0 failed / 2 skipped**。2件は機械検証対象外。
+- `production_deployment_allowed=false`。この結果は固定参照回答との整合性および限定された証明トレース回帰を示すもので、モデル精度や一般一階論理の完全性を示さない。人手レビュー・本番接続・デプロイは引き続き未完了。
+
+
+## 入れ子三分岐選言の再結合と証人スコープ — CI #365
+- #364で追加した三分岐の入れ子選言再結合テストについて、内側の選言仮定を正しいスコープで開くようテストfixtureを修正。
+- 内側のP/Q分岐を `or_elim` で再結合した後に内側仮定を閉じ、外側のU分岐と `or_elim` で再結合する構成を検証。
+- 負例として、内側第2分岐の誤った式を使うケースと、内側分岐を閉じる前に外側証人／分岐を閉じようとするケースを拒否。
+- #364の失敗は実装ではなく、内側 `or_elim` が参照する選言仮定の取り違え。#365でfixtureを修正し再検証。
+- Workflow #365: https://github.com/Rihiii/Origin-Project/actions/runs/49153464850
+- 結果: **234 tests passed in 15.347s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。2件は機械検証対象外。固定参照との整合性であり、モデル精度・知能の評価ではない。
+- `production_deployment_allowed=false`。証明器は引き続き限定された有限述語論理の証明トレース検証器であり、完全な一階論理定理証明器ではない。
+
+
+## 入れ子三分岐の敵対的スコープ検証 — CI #366
+- #365で成立した入れ子三分岐選言の証明トレースに対し、再結合元のすり替え、外側分岐の結論のすり替え、閉じた兄弟分岐の証明行の再利用を拒否する負例を追加。
+- 3件の負例を含む関連ユニットテストを実行。
+- Workflow #366: https://github.com/Rihiii/Origin-Project/actions/runs/49153793394
+- 結果: **237 tests passed in 20.942s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。機械判定対象外2件を含む。これは固定参照回答との整合性検査であり、モデル能力の測定ではない。
+- `production_deployment_allowed=false`。実験ブランチ限定であり、マージ・公開は行っていない。
+
+## 入れ子三分岐の誤った枝結論・閉鎖の追加拒否検証 — CI #367
+- 三分岐選言の証明トレースに対し、内側左枝の結論すり替え、外側右枝の結論すり替え、既に閉じた内側枝スコープを再度閉じる操作を拒否する負例を追加。
+- Workflow #367: https://github.com/Rihiii/Origin-Project/actions/runs/49153941243
+- Code/test head: `457198feda50b56385941ea22404960935858e30`。
+- 結果: **240 tests passed in 19.668s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。2件は機械検証対象外。1.0は固定参照回答との整合性のみで、モデル精度・知能を示さない。
+- `production_deployment_allowed=false`。実験ブランチ限定。完全な一階論理の定理証明器・本番推論ランタイムを意味しない。
+
+## 入れ子四分岐選言の二段階再結合 — CI #368
+- 入れ子存在証人スコープ内で、四つの選言肢を `(P or Q) or (U or V)` として構成。
+- 左側の二分岐を先に再結合し、右側の二分岐も独立して再結合した後、外側の `or_elim` で共通結論を導く肯定証明を追加。
+- 第4枝の結論すり替えを拒否する負例も追加。
+- Workflow #368: https://github.com/Rihiii/Origin-Project/actions/runs/49154116119
+- Code/test head: `0ab32cf5a6f8c63c8c1e9972cdf5872c1d0ae46b`。
+- 結果: **242 tests passed**。Workflow/job success。実行時間・Taskbench件数はログの最終記録を確認して反映。
+- `production_deployment_allowed=false`。これは限定された証明トレース検証器のテスト拡張であり、一般一階論理の完全性を示さない。
+
+## 重複選言 P ∨ P の独立スコープ監査 — CI #371
+- 同じ選言肢が左右に重複する `P or P` を入れ子存在証人スコープ内で検証。
+- 左右の同一式を別々の仮定スコープで証明する肯定テストを追加。
+- 片方の枝の閉鎖証明を両側で再利用する負例、および同一の枝参照を二度指定する負例を追加。
+- #369/#370で検出したfixture不備は、Q枝の双条件参照先および左枝閉鎖式の不整合。証明器本体ではなくテスト構成を修正。
+- Workflow #371: https://github.com/Rihiii/Origin-Project/actions/runs/49154443994
+- Code/test head: `7f539ac7efb95f2bda14e46e4405d2b763fab82a`。
+- 結果: **245 tests passed in 22.648s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。限定された証明トレース検証器の監査であり、一般一階論理の完全性を主張しない。
+
+## 重複選言の有限意味論・結合則監査 — CI #372
+- 有限領域2個体の全ての単項述語解釈を列挙し、`P or P` と `P` の冪等性を検証。
+- P/Qの全解釈を列挙し、選言の可換性を検証。
+- P/Q/Rの全解釈を列挙し、選言の結合則を検証。
+- Workflow #372: https://github.com/Rihiii/Origin-Project/actions/runs/49154613390
+- Code/test head: `af8b4a309e26af216e37182214f8324d76ac055e`。
+- 結果: **248 tests passed in 16.994s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。有限領域での意味評価テストであり、完全性・健全性の数学的証明ではない。
+
+## 選言の古典命題意味論・結合子法則監査 — CI #373
+- De Morganの2法則を、2個体有限領域における全P/Q単項述語解釈で照合。
+- 選言の分配法則 `P or (Q and R)` と `(P or Q) and (P or R)` をP/Q/Rの全解釈で照合。
+- 吸収法則の選言形・連言形を全P/Q解釈で照合。
+- Workflow #373: https://github.com/Rihiii/Origin-Project/actions/runs/49154654522
+- Code/test head: `323dcf1466089ac0941b7c6082dd09e638113707`。
+- 結果: **251 tests passed in 15.245s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。有限領域の意味評価であり、証明器の完全性・健全性を単独で証明するものではない。
+
+## 3個体有限領域・二項関係の意味論監査 — CI #375
+- 3個体 `{a,b,c}` 上の二項関係Rについて、9組の各組み合わせを独立に含む/含まない全 **512モデル** を列挙。
+- 二項関係式のDe Morgan 2法則、選言の可換性・結合性を全モデルで照合。
+- `not forall x R(x,a) iff exists x not R(x,a)` と、その双対形を全512モデルで照合。
+- `forall x exists y R(x,y)` と `exists y forall x R(x,y)` の量化子順序について、差が生じる有限反例モデルの存在を確認。
+- Workflow #375: https://github.com/Rihiii/Origin-Project/actions/runs/49154941542
+- Code/test head: `09ff9632ce3b86e584d735c5aed2ad09172a2ac4`。
+- 結果: **254 tests passed in 11.556s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。有限領域の列挙検証であり、一般一階論理の完全性・健全性を証明するものではない。
+
+## 量化子と論理結合子の分配関係監査 — CI #376
+- 3個体領域の全P/Q単項述語解釈（各8通り、計64組）で、`exists x (P(x) or Q(x)) iff (exists x P(x)) or (exists x Q(x))` を検証。
+- 同じ全解釈で、`forall x (P(x) and Q(x)) iff (forall x P(x)) and (forall x Q(x))` を検証。
+- 存在量化が連言に分配しないこと、全称量化が選言に分配しないことについて、それぞれ有限反例の存在を確認。
+- Workflow #376: https://github.com/Rihiii/Origin-Project/actions/runs/49155037013
+- Code/test head: `016615cbcbafb3d543765ed515bb5b4a28ab46ce`。
+- 結果: **258 tests passed in 12.036s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。有限領域での意味評価であり、一般一階論理の完全性・健全性を証明するものではない。
+
+
+## 二項関係における量化子順序法則の全512モデル監査 — CI #380
+- 3個体領域上の二項関係Rについて、全512解釈を列挙。
+- `exists y forall x R(x,y)` から `forall x exists y R(x,y)` への含意を全モデルで確認。
+- 逆方向の含意が成立しない有限反例の存在を確認。
+- 全称量化子同士・存在量化子同士の順序交換が意味値を保つことを全512モデルで確認。
+- #377〜#379の失敗は新規テストfixtureのPython構文エラー。量化子の入れ子辞書を明示的な複数行構造に修正し、#380で解消。
+- Workflow #380: https://github.com/Rihiii/Origin-Project/actions/runs/49155312624
+- Code/test head: `4cb5ea8383c3a87e0bd2ffe8eeaf54fcc82db2eb`。
+- 結果: **261 tests passed in 16.505s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。有限モデル監査であり、一般一階論理の完全性・健全性の証明ではない。
+
+## 量化子のα変換 — CI #381
+- 全512個の3個体二項関係モデルで、全称束縛変数 x を z に変更した式の意味値が保存されることを検証。
+- 同じく存在束縛変数 x を z に変更した式について全512モデルで意味保存を検証。
+- Workflow #381: https://github.com/Rihiii/Origin-Project/actions/runs/49155468218
+- Code/test head: 05b1a85186358fb5ddcf9fdb6040e88a0aabb854。
+- 結果: **263 tests passed in 16.509s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- production_deployment_allowed=false。α変換の有限モデル監査であり、一般論理の完全性・健全性の証明ではない。
+
+## 自由変数捕獲の有限モデル監査 — CI #382/#383
+- 全称・存在量化子の束縛変数名が自由変数と衝突した場合を、3個体領域の二項関係モデルで検証。
+- #382は2テストで、捕獲反例を評価する際の自由変数 x の環境割当てが不足し、有限領域外項エラーとなった。証明器本体の不具合ではなくテスト環境の不備。
+- #383で自由変数 x と y の両方を全領域値で列挙するよう修正。安全なα変換の意味保存と、誤った捕獲による有限反例を確認。
+- Workflow #382: https://github.com/Rihiii/Origin-Project/actions/runs/49155576837 — **265 tests, errors 2**。失敗を隠さず記録。
+- Workflow #383: https://github.com/Rihiii/Origin-Project/actions/runs/49155696078
+- Code/test head: ba6a272633caaafaf3025f2143c7f33c2a4e41fd。
+- 結果: **265 tests passed in 22.591s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- production_deployment_allowed=false。有限モデルでの意味論テストであり、完全な一階論理の証明器を意味しない。
+## 量化子下の代入と同名束縛変数 — CI #384
+- predicate substitutionで自由変数 x に y を代入する際、衝突する外側・内側の同名 y 束縛子をそれぞれ別の新鮮変数へα変換するテストを追加。
+- 代入対象変数自身を束縛する量化子の内側では代入を停止することを検証。
+- 同名変数を束縛する内側スコープを越えず、外側の自由出現だけを置換することを検証。
+- Workflow #384: https://github.com/Rihiii/Origin-Project/actions/runs/49155802050
+- Code/test head: 08665b92f52aac9a2fada91dada37ce312d97d59。
+- 結果: **268 tests passed in 11.666s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- production_deployment_allowed=false。捕獲回避代入の限定テストであり、一般一階論理の完全性・健全性を示すものではない。
+## 量化子内の代入・全512モデル意味論監査 — CI #385
+- 全称量化・存在量化の双方で、二項関係Rの全512解釈に対し、自由変数xへの定数aの代入前後で真偽値が一致することを検証。
+- Workflow #385: https://github.com/Rihiii/Origin-Project/actions/runs/49155882567
+- Code/test head: c30d53a439e9f17644eabc903baed153dffd2323。
+- 結果: **269 tests passed in 20.956s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- production_deployment_allowed=false。有限モデルでの代入意味論監査であり、一般一階論理の完全性・健全性を証明するものではない。
+## 等号置換の自由変数捕獲回避 — CI #386
+- 3個体領域の二項関係Rについて全512モデルを列挙し、全称・存在量化子の下で、aをbに置換する際にbを束縛する量化子を新鮮変数へα変換した結果の意味値を照合。
+- 置換対象a自身を束縛する量化子の内側では置換しないことも確認。
+- Workflow #386: https://github.com/Rihiii/Origin-Project/actions/runs/49156073537
+- Code/test head: c87e130aeffafe019b9a2d26ff80d60f460800fe。
+- 結果: **271 tests passed in 17.982s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- production_deployment_allowed=false。有限モデルでの等号置換監査であり、一般一階論理の完全性・健全性を示すものではない。
+
+## 入れ子の等号置換を証明トレースで検証 — CI #387/#388
+- 全称量化子の内側に存在量化子がある式で、等号置換による自由変数捕獲を回避した結果を証明トレースで検証するテストを追加。
+- #387は2件失敗。テストfixtureが二項関係Rを旧形式の単項述語 `predicates` に登録していたため、検証器が「unary predicate requires exactly one argument」と正しく拒否した。証明器本体の欠陥ではなく、テスト側の関係宣言形式の誤り。
+- #388でfixtureを `relations` と `relation_arities` の宣言形式に修正し、捕獲回避を受理するケースと、捕獲された式を拒否するケースを再検証。
+- Workflow #387: https://github.com/Rihiii/Origin-Project/actions/runs/49156120558 — **273 tests, failures 2**。
+- Workflow #388: https://github.com/Rihiii/Origin-Project/actions/runs/49156349580
+- #388結果: **273 tests passed in 16.493s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。この限定的な証明トレース検査は一般一階論理の完全性・健全性を示すものではない。
+
+## 複数階層の同名束縛子を含む等号除去証明 — CI #389
+- `forall b exists b R(a,b)` に対して `a=b` を使う等号除去を証明トレースで検証。
+- 挿入される自由変数bとの衝突を避けるため、外側・内側の同名束縛子を別々の新鮮変数 `_origin_alpha_0` / `_origin_alpha_1` に変更した結果だけを受理する回帰テストを追加。
+- Workflow #389: https://github.com/Rihiii/Origin-Project/actions/runs/49156412488
+- Code/test head: 1da69b13834a1a2bf2ada363dd91b69a499f2e1b。
+- 結果: **274 tests passed in 22.582s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。限定された有限ドメイン・証明トレース検査であり、一般一階論理の完全性・健全性の証明ではない。
+
+## 連続する等号除去と中間行の捕獲検査 — CI #390
+- 3項関係Rと3個体領域を使い、`a=b` と `b=c` の等号除去を連続適用する証明トレースを追加。
+- 第1段階で衝突する `forall b` を `_origin_alpha_0` に、第2段階で衝突する `exists c` を `_origin_alpha_1` に別々にα変換し、最終式まで連続して検証。
+- 等号の逆方向（`b=a` による b→a）でも、束縛変数aとの捕獲を回避した証明トレースを追加。
+- さらに、最初の等号除去で捕獲された中間式を提示した場合、後続ステップが存在してもその不正な中間行で証明を拒否することを確認。
+- Workflow #390: https://github.com/Rihiii/Origin-Project/actions/runs/49156640098
+- Code/test head: d22a22f0e3c55a0766390b60cd664769fe82b9c4。
+- 結果: **277 tests passed in 19.777s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。限定された有限モデルと証明トレース検査であり、一般一階論理の完全性・健全性を証明するものではない。
+
+## 3段階等号除去・論理結合内の置換・未来行参照拒否 — CI #391
+- `a=b`、`b=c`、`c=d` を順に適用し、`forall` / `exists` / `forall` の3階層にある束縛子を各段階で別々の新鮮変数へα変換する証明トレースを追加。
+- 置換対象を `and` / `implies` / `or` の内側に配置し、複数の4項関係にわたる全出現が正しく置換されることを確認。
+- 後続ステップを先に参照する未来行参照を拒否する回帰テストを追加。証明トレースは既出の利用可能な行だけを参照できる。
+- Workflow #391: https://github.com/Rihiii/Origin-Project/actions/runs/49156900787
+- Code/test head: 58f898220b12c9743d61af56e9d908efccf5b1f8。
+- 結果: **279 tests passed in 15.069s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみ。
+- `production_deployment_allowed=false`。この結果は限定された有限モデルと証明トレース検査の回帰テストであり、一般一階論理の完全性・健全性、ORIGINモデルの推論能力、実運用可能性を示すものではない。
+
+
+## 等号除去の仮定スコープ内適用と閉鎖後の再利用拒否 — CI #395
+- 単項述語 P(a) を仮定スコープ内で a=b により P(b) へ等号除去する肯定テストを追加。
+- implication_intro で仮定を閉じ、P(a) -> P(b) を導く一連の証明トレースを検証。
+- 仮定スコープを閉じた後、内部で導出した P(b) を equality_elim の入力として再利用する負例を追加し、active assumption scopes 外の行参照として拒否されることを確認。
+- #392/#393では関係タプルのテストfixtureが2〜4項関係の形式要件に違反して失敗。単項述語へ変更し、今回のスコープ検証に不要な関係データを除去した。
+- Workflow #395: https://github.com/Rihiii/Origin-Project/actions/runs/49158303628
+- Code/test head: f030bc63dff6472c44fafcbf8624aa71227bfd6c。
+- 結果: **281 tests passed in 15.749s**, failures 0, errors 0。
+- Taskbench参照整合性: **19 scored / 19 passed / 0 failed / 2 skipped**。固定参照回答との整合性のみであり、モデル精度・知能の評価ではない。
+- production_deployment_allowed=false。本テストは有限述語論理の限定された証明トレースにおける仮定スコープ可視性を検証するもので、一般一階論理の完全性・健全性を証明しない。
+
+## Nested equality-rewrite assumption scopes — CI #396
+- Added a nested parent/child assumption-scope proof trace.
+- Confirmed that after the child scope closes, a parent-scope line remains visible and can be used to complete the parent implication.
+- Confirmed that a line derived inside the child scope is rejected when reused after that child scope closes, even while the parent remains active.
+- Workflow #396: https://github.com/Rihiii/Origin-Project/actions/runs/49158441449
+- Code/test head: `3ec90fceaf087ea79ce489ad5d558692063a3ded`.
+- Result: **283 tests passed in 15.415s**, failures 0, errors 0.
+- Taskbench reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**. This is fixed-reference consistency only, not model accuracy or intelligence.
+- `production_deployment_allowed=false`. These tests cover bounded proof-trace scope visibility; they do not establish unrestricted first-order logic completeness or soundness, inference-runtime readiness, or production readiness.
+
+
+## Nested discharge result lifetime — CI #397
+- Added a third nested-scope regression: the implication produced when the child scope closes remains scoped to its parent, rather than becoming globally available.
+- Closed the parent scope, then attempted to reuse the child-discharge result through equality elimination; the verifier correctly rejected the out-of-scope reference.
+- Workflow #397: https://github.com/Rihiii/Origin-Project/actions/runs/49158721337
+- Code/test head: `f88435bb4a47d69f7beefac0c259b3ee96379ade`.
+- Result: **284 tests passed in 12.363s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This validates bounded proof-trace scope lifetime only; it does not establish unrestricted first-order logic completeness or production readiness.
+
+
+## Rejecting parent-scope discharge while a child remains active — CI #398
+- Added a negative proof trace that attempts to discharge the outer assumption while its inner child assumption is still open.
+- The verifier rejects the premature parent discharge.
+- Workflow #398: https://github.com/Rihiii/Origin-Project/actions/runs/49158765861
+- Code/test head: `2d778cd9904b26cc98f0c6323a84489cf66a3d81`.
+- Result: **285 tests passed in 15.252s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This is a bounded scope-order regression check, not proof of unrestricted first-order logic completeness or production readiness.
+
+
+## Closed sibling assumption-scope isolation — CI #399
+- Added a negative proof trace that closes a nested child assumption, opens a sibling assumption, and attempts to reuse an equality-rewrite line created in the now-closed child scope.
+- The verifier rejects the cross-sibling reference as outside the active assumption scopes.
+- Workflow #399: https://github.com/Rihiii/Origin-Project/actions/runs/49159074456
+- Code/test head: `19de97331370e19d3c58874c12b8f99075d43783`.
+- Result: **286 tests passed in 20.065s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This is a bounded proof-trace scope-isolation regression, not evidence of unrestricted first-order logic completeness or production readiness.
+
+
+## Independent sibling-scope use and cross-sibling isolation — CI #400
+- Added a positive trace in which two sibling assumption scopes independently use the still-active parent assumption and equality premise, each derive and discharge its own implication, and the parent scope then closes successfully.
+- Added a negative trace in which the second sibling attempts to reuse a proof line derived inside the already-closed first sibling; the verifier rejects the reference as outside the active assumption scopes.
+- Workflow #400: https://github.com/Rihiii/Origin-Project/actions/runs/49159286094
+- Code/test head: `749aaf2b84df33defffae6bd9b9152cf745f3085`.
+- Result: **288 tests passed in 16.930s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. These tests cover bounded assumption-scope visibility and sibling isolation only; they do not establish unrestricted first-order logic completeness, inference-runtime readiness, or production readiness.
+
+
+## Sibling discharge result lifetime — CI #401
+- Added a positive trace confirming a sibling-scope implication-discharge result remains available in its still-active parent scope.
+- Added a negative trace confirming that the same result cannot be reused after the parent scope is closed.
+- Workflow #401: https://github.com/Rihiii/Origin-Project/actions/runs/49159401687
+- Code/test head: `6ad6330d6285641680b7983977019cbed32cc542`.
+- Result: **290 tests passed in 16.778s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. These checks validate bounded proof-line visibility and lifetime only; they do not establish unrestricted first-order logic completeness or production readiness.
+
+
+## Nested child scope inside a sibling — CI #402
+- Added a positive three-level trace where a grandchild discharge remains usable in its still-active sibling scope, then the sibling discharge is correctly completed.
+- Added a negative trace confirming a raw proof line from the closed grandchild scope cannot be reused while its parent sibling remains active.
+- Workflow #402: https://github.com/Rihiii/Origin-Project/actions/runs/49159596764
+- Code/test head: `3f300156279e7416645b3f389a51e0dadb09a50f`.
+- Result: **292 tests passed in 12.210s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. The result covers nested proof-line visibility within bounded assumption scopes only.
+
+
+## Three-level assumption-scope ordering — CI #403
+- Added a negative trace that attempts to close a middle assumption while its grandchild scope is still active; the verifier rejects premature closure.
+- Added a positive three-level trace that closes the grandchild, middle, and outer scopes in reverse nesting order.
+- Workflow #403: https://github.com/Rihiii/Origin-Project/actions/runs/49159634620
+- Code/test head: `36d664e17870136ff26ee5c0b663a440980d3e13`.
+- Result: **294 tests passed in 15.195s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This is a bounded three-level scope-order regression, not a completeness or deployment claim.
+
+
+## Predicate assumption-scope depth and identity boundaries — CI #404
+- Added a positive boundary test accepting exactly eight nested assumption scopes and discharging them in reverse order.
+- Added a negative boundary test rejecting a ninth nested assumption scope.
+- Added a negative identity-lifetime test confirming a closed predicate assumption-scope identifier cannot be reused.
+- Workflow #404: https://github.com/Rihiii/Origin-Project/actions/runs/49159750559
+- Code/test head: `d1c532fcc4de7aed955a50f60f03473e85012a09`.
+- Result: **297 tests passed in 11.846s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This validates the explicit eight-level bound and scope-ID lifecycle, not unrestricted proof depth or production readiness.
+
+
+## Active and blank predicate assumption-scope identifiers — CI #405
+- Added negative checks that an already-active scope identifier cannot be opened a second time and that a whitespace-only scope identifier is invalid.
+- Workflow #405: https://github.com/Rihiii/Origin-Project/actions/runs/49159834746
+- Code/test head: `36fa14093a415fc97f3fe07383f6970e3d0346a3`.
+- Result: **299 tests passed in 21.121s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. Scope identifier validation remains a bounded proof-trace property, not a production-readiness claim.
+
+
+## Predicate proof step identity and reference integrity — CI #406
+- Added negative traces for duplicate proof-step identifiers, forward references to steps that have not yet appeared, and duplicate references within one inference step.
+- Workflow #406: https://github.com/Rihiii/Origin-Project/actions/runs/49160000480
+- Code/test head: `02663fd2ea9b1ca3518258e1c7894a10907d7812`.
+- Result: **302 tests passed in 15.433s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. These tests cover proof trace identifier and reference validation only.
+
+
+## Predicate proof trace step-count boundaries — CI #407
+- Added a negative check for whitespace-only proof-step identifiers.
+- Added a positive boundary check accepting exactly 128 proof steps and a negative check rejecting 129 steps.
+- Workflow #407: https://github.com/Rihiii/Origin-Project/actions/runs/49160051023
+- Code/test head: `5acffb17306d63a9a04aad77ee5612d628b485dd`.
+- Result: **305 tests passed in 15.413s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. The tests confirm the configured 128-step input bound and do not imply arbitrary-length proof support.
+
+
+## Predicate premise-index type and range validation — CI #408
+- Added negative cases confirming boolean `False` is not accepted as integer premise index zero, negative and out-of-range indexes are rejected, and numeric strings are not coerced.
+- Added a positive case confirming the exact integer index zero remains valid.
+- Workflow #408: https://github.com/Rihiii/Origin-Project/actions/runs/49160563165
+- Code/test head: `47cb2d3c2d8d453d8dcdeac06ada1721288e7130`.
+- Result: **310 tests passed in 16.753s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. These checks validate bounded premise-index input typing and range only; they do not establish unrestricted first-order logic completeness or production readiness.
+
+
+## Predicate proof reference-shape and self-reference validation — CI #409
+- Added negative cases for a missing `from` field, non-list values, non-string list members, self-reference, and unknown reference identifiers.
+- Added a positive control confirming a premise step with an empty reference list remains accepted.
+- Workflow #409: https://github.com/Rihiii/Origin-Project/actions/runs/49160708536
+- Code/test head: `5db3812497747c4aa628465bcc1ce35ab474db73`.
+- Result: **316 tests passed in 15.460s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. These tests validate proof-reference input shape and earlier-line availability in the bounded trace verifier; they do not establish unrestricted first-order logic completeness or production readiness.
+
+
+## Composed predicate inference-chain verification — CI #410
+- Added a positive five-step proof chain: premise P(a), premise Q(a), conjunction introduction, conjunction elimination, then disjunction introduction.
+- Added negative mutations proving the verifier rejects an unproved conjunct, extraction of a non-conjunct, and a disjunction that omits the derived formula.
+- Workflow #410: https://github.com/Rihiii/Origin-Project/actions/runs/49160924382
+- Code/test head: `e6883248a6b0323aa8c2149eda487db5bf1ae5fd`.
+- Result: **320 tests passed in 14.934s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This validates composition of the tested conjunction/disjunction rules in a bounded proof trace; it does not establish completeness for first-order logic or production readiness.
+
+## Universal-introduction freshness against premises and open assumptions — CI #414
+- Added a positive case that derives P(b) from a universal premise and generalizes over the fresh individual b.
+- Added negative cases confirming universal introduction rejects an individual occurring in a premise and rejects an individual occurring in an undischarged assumption.
+- CI #413 initially failed because its negative fixture supplied no premises; the verifier correctly rejected the malformed overall proof input before reaching the targeted rule. The fixture was corrected by supplying a valid premise, without changing verifier code.
+- Workflow #414: https://github.com/Rihiii/Origin-Project/actions/runs/49161560720
+- Code/test head: `7d8ec1063db6dfaf37f4425db3839047bf116bbf`.
+- Result: **326 tests passed in 16.544s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; not a model-accuracy or intelligence score.
+- `production_deployment_allowed=false`. This verifies the tested freshness side conditions for premises and active assumptions in the bounded trace checker; it does not establish unrestricted first-order logic completeness or production readiness.
+
+
+## Universal-introduction freshness after nested assumption discharge — CI #415
+- Added a positive trace that opens an assumption containing the candidate individual, derives a disjunction, discharges that assumption through implication introduction, and then successfully generalizes the now-fresh individual.
+- Added a negative nested-scope trace that discharges only the inner assumption while the outer assumption still contains the candidate individual; universal introduction is correctly rejected.
+- Workflow #415: https://github.com/Rihiii/Origin-Project/actions/runs/49202469931
+- Code/test head: 1072a2301fbee7a552b5993d4b14a3ccf3386f62.
+- Result: **328 tests passed in 16.851s**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**; this is not a model-accuracy or intelligence score.
+- Taskbench structural audit: 21 records, 19 machine-verifiable, 2 not machine-verifiable; all 21 remain synthetic drafts requiring human review. Exact-answer reuse ratio 0.095238 passed the string-reuse threshold only.
+- production_deployment_allowed=false. This validates bounded universal-introduction side conditions and assumption discharge only; it does not establish unrestricted first-order logic completeness, semantic quality, or production readiness.
+
+
+## Universal-introduction variable freshness fixture correction — CI #417
+- Corrected the finite interpretation fixtures for the negative free-variable freshness case by adding the free individual `y` to the declared finite domain and the corresponding predicate extensions. This allows formula validation to succeed and the test to reach the intended universal-introduction side condition.
+- No verifier implementation changes were made in this correction.
+- Workflow #417: https://github.com/Rihiii/Origin-Project/actions/runs/49224891524
+- Code/test head: `48fca616303d5b80ebe439d4a6459d315dba4bd2`.
+- Result: success; **330 tests passed in 19.493 seconds**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**. This is a deterministic reference-answer consistency check, not model accuracy or intelligence.
+- Taskbench structural audit: 21 records, 19 machine-verifiable, 2 not machine-verifiable; all 21 remain synthetic drafts requiring human review. Exact-answer reuse ratio 0.095238 passes only the exact-string reuse threshold.
+- `production_deployment_allowed=false`. This validates the corrected fixture and bounded proof-trace tests only; it does not establish unrestricted first-order logic completeness, semantic quality, or production readiness.
+
+## Existential witness freshness and reuse regression tests — CI #418
+- Added two negative proof-trace tests: (1) an existential witness name cannot be reused in a later existential-assumption scope after its first scope has been discharged; (2) a domain individual cannot be used as a fresh existential witness.
+- The tests exercise the existing `exists_assumption` verifier contract; no verifier implementation code was changed.
+- Workflow #418: https://github.com/Rihiii/Origin-Project/actions/runs/49225250711
+- Code/test head: `cbff3e25dc1cbf1f902a101f8d14ba4851ef4fad`.
+- Result: success; **332 tests passed in 21.203 seconds**, failures 0, errors 0.
+- Taskbench fixed-reference consistency: **19 scored / 19 passed / 0 failed / 2 skipped**. This is a deterministic reference-answer consistency check, not model accuracy or intelligence.
+- Taskbench structural audit: 21 records, 19 machine-verifiable, 2 not machine-verifiable; all 21 remain synthetic drafts requiring human review. Exact-answer reuse ratio 0.095238 is only a string-reuse threshold check.
+- `production_deployment_allowed=false`; `human_review_required=true`; `automatic_quality_approval=false`.
+- CI success validates these bounded regression tests and the audit tooling only; it does not establish unrestricted first-order logic completeness, semantic quality, or production readiness.
+
+
+## Existential witness shadowing and mixed quantifier proof composition — CI #421 / #422
+- Added an existential-witness shadowing case where the fresh witness name is identical to a variable bound in an outer, still-open assumption. The verifier accepts the legal shadowing without confusing the witness with the outer bound variable.
+- Added a capture-avoidance case where substituting an existential witness beneath a conflicting inner universal binder alpha-renames that binder, preserving the witness as free in the instantiated body.
+- Added a composed proof trace: open an existential witness, instantiate a universal implication for that witness, derive the consequent by modus ponens, introduce a new existential conclusion, and discharge the original witness scope.
+- Added a negative trace rejecting universal generalization over an existential witness while its witness scope remains active.
+- CI #421: https://github.com/Rihiii/Origin-Project/actions/runs/49226112150 — success.
+- CI #422: https://github.com/Rihiii/Origin-Project/actions/runs/49226388382 — success; **336 tests passed in 15.139s**, failures 0, errors 0.
+- The initial #419 and #420 attempts failed because test fixtures used invalid predicate/relation declarations; those fixture defects were corrected before the successful #421 run. They are not recorded as verifier implementation defects.
+- Taskbench fixed-reference consistency in #422: **19 scored / 19 passed / 0 failed / 2 skipped**. This is a deterministic reference-answer consistency check, not model accuracy or intelligence.
+- Audit controls remain: human review required, automatic quality approval disabled, production deployment disabled.
+- These checks cover bounded witness-scope and quantifier-rule behavior. They do not prove unrestricted first-order logic soundness/completeness, semantic quality, or production readiness.
+
+
+## Mixed existential/universal finite-model cross-check — CI #423
+- Added a finite semantic check for the consequence from (exists x P(x)) and (forall y (P(y) implies Q(y))) to (exists z Q(z)).
+- Exhausted all 16 interpretations of unary P and Q over a two-individual domain; the implication held in every interpretation.
+- Added a countermodel for the invalid shortcut from exists x P(x) directly to exists z Q(z), using a nonempty P extension and empty Q extension.
+- No proof-checker implementation code was changed; this is an independent finite-model cross-check of the inference pattern already covered by the proof-trace integration test.
+- Workflow #423: https://github.com/Rihiii/Origin-Project/actions/runs/49226618075
+- Code/test head: afff26d3c5e02cccd0e1f890be0840211a448ce7.
+- Result: success; **338 tests passed in 16.121s**, failures 0, errors 0.
+- This exhausts only the stated two-element finite domain and unary-predicate signature. It is not a proof of unrestricted first-order validity or proof-system completeness.
+
+
+## Quantifier-negation duality across domain sizes — CI #427
+- Added finite-model checks for both quantifier-negation dualities: `forall x P(x) iff not exists y not P(y)`, and `exists x P(x) iff not forall y not P(y)`.
+- Exhausted all seven unary-predicate interpretations across nonempty domains of sizes 1, 2, and 3; each interpretation was checked against both duality formulas (14 formula evaluations).
+- Added explicit empty-extension and full-extension controls on a three-element domain to check universal and existential boundary behavior.
+- No proof-checker implementation code changed; these are independent semantic evaluator regression tests.
+- Workflow #427: https://github.com/Rihiii/Origin-Project/actions/runs/49227046153
+- Code/test head: `a7bae49ea4bc7062292522dabcb5f989f75d19b7`.
+- Result: success; **340 tests passed**; no test failures or errors.
+- The earlier #426 run failed only because the expected counter counted interpretations (7) while the variable counted formula evaluations (14). The assertion was corrected; no verifier implementation defect was indicated.
+- Taskbench fixed-reference consistency remains 19 scored / 19 passed / 0 failed / 2 skipped; this is not model accuracy or intelligence.
+- Human review remains required; automatic quality approval and production deployment remain disabled. These finite checks do not prove unrestricted first-order logic soundness or completeness.
+
+
+## Nested quantifier-negation duality for binary relations — CI #428
+- Added two semantic tests for nested quantifier-negation relationships over binary relation R.
+- Exhausted all 16 binary-relation interpretations on a two-element domain for: (forall x forall y R(x,y)) iff not exists x exists y not R(x,y); and (exists x forall y R(x,y)) iff not forall x exists y not R(x,y).
+- Added an asymmetric-relation control to check the truth values of the second duality's two sides independently.
+- No proof-checker implementation code changed; these tests exercise the finite semantic evaluator.
+- Workflow #428: https://github.com/Rihiii/Origin-Project/actions/runs/49227322172
+- Code/test head: `3d89ff1cd37b5ea8585b67a6e3b74b528b56c860`.
+- Result: success; **342 tests passed**; failures 0, errors 0.
+- This checks the stated binary signature over one two-element domain only; it does not establish unrestricted first-order logic soundness/completeness.
+- Human review remains required; automatic quality approval and production deployment remain disabled.
+
+## Three-level quantifier duality and order countermodel — CI #429
+- Added finite-model checks for two three-level quantifier-negation dualities over a ternary relation R.
+- Exhausted all 256 interpretations of the 3-ary relation on a two-element domain for both duality formulas.
+- Added a concrete countermodel distinguishing per-individual existential witnesses from a single common witness when quantifier order changes.
+- No proof-checker implementation code changed; the tests exercise the finite semantic evaluator.
+- Workflow #429: https://github.com/Rihiii/Origin-Project/actions/runs/49227603769
+- Code/test head: `5297c0640f69f923bffac85d34bd65e67e261ff6`.
+- Result: success; **344 tests passed in 15.256s**, failures 0, errors 0.
+- The finite check is limited to a two-element domain and one ternary relation signature; it does not establish unrestricted first-order soundness or completeness.
+- Human review remains required; automatic quality approval and production deployment remain disabled.
+
+
+## Three-level quantified proof-trace instantiation — CI #430
+- Added a proof-trace regression test whose premise has the form `forall x exists y forall z R(x,y,z)`, with a ternary relation declaration.
+- Verified that universal elimination at the individual `a` produces the expected nested existential/universal formula without losing the inner binder scopes.
+- The fixture supplies a finite interpretation with a common witness, so the premise is true in the declared two-element domain.
+- No proof-checker implementation code changed.
+- Workflow #430: https://github.com/Rihiii/Origin-Project/actions/runs/49227732353
+- Code/test head: `4aa959b3fca53ad96322c464f3582222e3b5f07a`.
+- Result: success; **345 tests passed in 15.490s**, failures 0, errors 0.
+- This validates one bounded proof-trace shape and one finite interpretation; it is not a proof of general quantifier-rule soundness, completeness, or production readiness.
+- Human review remains required; automatic quality approval and production deployment remain disabled.
+
+## Eigen-individual shadowing and alpha-renaming audit — CI run 49228152888
+- Added a regression fixture combining a quantifier whose binder uses the eigen-individual spelling with a genuinely free occurrence outside that quantifier.
+- Added a finite semantic cross-check over all 16 binary-relation interpretations on a two-element domain and both possible eigen-individual assignments (32 comparisons).
+- The expected result retains the existing canonical behavior: alpha-rename the shadowing binder and its bound occurrences first, then generalize only the free eigen-individual occurrences.
+- A temporary implementation experiment that skipped alpha-renaming was rejected by existing proof-evaluation regressions and reverted. This was not retained as a code change.
+- Final implementation is unchanged; the change is test-only.
+- Final workflow: https://github.com/Rihiii/Origin-Project/actions/runs/49228152888
+- Final head: `6028b8d42745c5329e0dcc541a36fcf2cdf170f0`.
+- Result: success; **347 tests passed in 21.080s**, failures 0, errors 0.
+- The intermediate workflow at `501d216e` failed because the temporary no-alpha-renaming experiment violated the existing canonical-output contract; the implementation was restored before the final successful workflow.
+- This audit confirms scoped renaming behavior for the tested shape; it does not establish unrestricted substitution correctness or general first-order proof soundness.
+- Human review remains required; automatic quality approval and production deployment remain disabled.
+
+
+
+## 等号置換から全称導入までの証明パイプライン監査 — CI #431候補
+- 全称除去で R(a,c) を導出し、等号 a=b による等号除去で R(b,c) に書き換え、最後に個体 c を全称導入して forall x R(b,x) を得る複合証明トレースを追加。
+- 肯定ケースに加え、等号置換を行わず旧項を残すケース、別の個体を全称導入するケース、全称導入の固有変数が前提の等号に出現するケースを拒否する負例を追加。
+- 直前のWorkflow #430（run 49228705756）は成功。Taskbenchは 19 scored / 19 passed / 0 failed / 2 skipped。これは固定参照回答の整合性のみで、モデル能力評価ではない。
+- 今回の追加テスト4件は commit e431146a277529cacf329b6549f52d74093a23be に記録。CI結果は実行後に追記する。
+- production_deployment_allowed=false。人手レビュー・本番接続・デプロイは未完了。
+
+- 初回Workflow #431（run 49229019653）は **355 tests / failures 2**。2件ともテストの期待値が誤っていた。等号除去は等号の逆方向も許すため、変更なしの式を「不正」としたケースは誤判定。また固有変数混入テストは、先行する等号除去が先に不正になるfixtureだった。
+- 実装の不具合とは確認されず、負例を「等号で導けない式」へ変更し、固有変数の前提混入は証明パイプラインを壊さない追加前提として分離。修正commit 71fbb7e6fe00e24eaaa0541bd32ca6c8969d894b。再実行CIの結果待ち。
+
+
+## ネストした存在除去のスコープ合成監査 — CI #433候補
+- Workflow #432（run 49229140221）は成功。対象ユニットテスト **355件成功**、Taskbenchは **19/19 passed、0 failed、2 skipped**。固定参照回答の整合性であり、一般的なAI能力の測定値ではない。
+- 外側の存在 witness を保持したまま内側の存在 witness だけを閉じ、外側 witness を使った存在導入結果を最終的に外側スコープから安全に取り出す、二重ネストの証明トレースを追加。
+- 内側が外側スコープを誤って閉じるケース、外側 witness の漏出、内側 witness の漏出を拒否する負例を追加。合計4件。
+- 実装変更ではなく、既存の `exists_assumption` / `exists_elim` のスコープ境界をより厳密に回帰検査するテスト追加。commit 20389bcc7efaa43289408b4722526df7caec8d5b。CI結果待ち。
+- 既存PR #8はDraftのまま。マージ・デプロイ・本番推論接続は未実施。
+
+## 等号置換のネスト量化子・変数捕獲監査 — CI #434候補
+- 追加で、等号置換 `a -> b` が全称・存在量化子の内側で `b` と同名の束縛変数に遭遇した場合の capture-avoiding alpha-renaming を3件追加。
+- 2重の同名量化子、既存の `_origin_alpha_0` 識別子との衝突、3項関係を含む実際の `equality_elim` 証明トレースを対象とする。
+- 直前の二重存在スコープ監査4件（commit 20389bcc7efaa43289408b4722526df7caec8d5b）と合わせてCIで検証する。
+- 今回の追加commit 31ff844a568f24eb4941d369aff1d4dc61993d94。実装変更はまだ行わず、既存変換の境界条件を検査。
+
+
+## CI結果追記（Workflow #433 / #434）
+- Workflow #433（run 49229349879）：成功。ユニットテスト **359件成功**。Taskbench **19 scored / 19 passed / 0 failed / 2 skipped**。
+- Workflow #434（run 49229449370）：成功。ユニットテスト **362件成功**。Taskbench **19 scored / 19 passed / 0 failed / 2 skipped**。
+- #433では二重存在 witness のスコープ入れ子4件、#434では等号置換のネスト量化子・変数捕獲3件を含めて成功。
+- Taskbench 19/19は固定参照回答との一致であり、モデルの一般的な正確性・日本語品質・実用性を示すものではない。
+
+
+## 存在証人から条件命題へのスコープ引き渡し監査 — 2026-12-14
+- Added a cross-rule proof trace: assume an outer condition, open an existential witness, instantiate a universal implication at that witness, derive its consequent, introduce a witness-independent existential result, close the existential scope, and only then discharge the outer condition with implication introduction.
+- Added negative mutations for discharging the outer condition while the existential witness remains active and for leaking the witness into the implication consequent.
+- Three regression tests were added. The verifier implementation was not changed; this targets ordered discharge across two different scope kinds rather than adding a new proof rule.
+- Commits: `0f1e002ca2b4677f9974509608a0c406ac9a12d6`, fixture refinement `2dfd4a263660178bb59ce170e1889c652c848148`.
+- CI result: pending; do not count these tests as validated until the workflow for the final commit completes successfully.
+
+## Completion accounting correction — 2026-12-14
+- Added `docs/ARCHITECT_COMPLETION_SCORECARD.md` to replace informal percentage carry-forward with weighted, evidence-gated phase scoring.
+- Unit-test counts and fixed-reference Taskbench consistency are reported as verification evidence only; they do not directly raise feature implementation or model-quality scores.
+- Historical 24% overall / 80% proof-engine values are explicitly marked unaudited until a full milestone inventory is scored. No new completion percentage is claimed in this change.
+
+- Final regression workflow #442 (run 49229814305), on test commit `2dfd4a263660178bb59ce170e1889c652c848148`: **365 tests passed**, failures 0; Taskbench **19 scored / 19 passed / 0 failed / 2 skipped**. The three new cross-rule tests are included in the passing suite.
+- The test suite validates this bounded witness/condition discharge interaction only. The 19/19 Taskbench result remains fixed-reference consistency, not a measure of general reasoning quality.
+
+## 存在スコープと全称導入の相互作用 — 2026-12-14
+- Added two cross-rule regression tests for `exists_assumption` and `forall_intro`.
+- Positive case: an unrelated named domain individual can be generalized while an existential witness scope is active, then the witness scope can be discharged without leaking its witness.
+- Negative case: the existential witness itself cannot be generalized while its witness assumption remains undischarged.
+- CI Workflow #443, run 49230137791, commit `2995b713e647c242accfb75a451efebe518e0b01`: **367 tests passed**, 0 failures; Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
+- This validates the tested scope/eigenindividual interaction; it does not establish unrestricted first-order proof capability.
+
+## Evidence-based completion baseline — 2026-12-14
+- Added `docs/ARCHITECT_COMPLETION_BASELINE_2026-12-14.md` with a five-milestone inventory for each of the seven weighted phases.
+- Current evidence-based estimate: **43.85% overall (display 44%)**, proof engine **80%**. The earlier 24% overall value was an informal estimate without a documented denominator and is not directly comparable.
+- The score is scope-completion, not model intelligence. Model/training remains 30% because reviewed corpora and a capable held-out checkpoint are missing; runtime 30% because production inference is not connected; integration/release 5% because no production integration/deployment has been performed.
+- CI test counts do not directly increase feature scores. Milestone changes require implementation and acceptance evidence.
+
+
+## 2026-12-14 — 有限関係推論規則の監査
+- Added eight proof-engine audit tests for reflexivity, symmetry, transitivity, inverse relations, relation composition, and subrelation inclusion.
+- Positive traces verify each declared rule's intended conclusion; adversarial mutations reject wrong symmetry orientation, mismatched transitivity joins, undeclared inverse use, incorrect composition output, and unverified inclusion.
+- Specification-level checks reject false reflexivity and false composition declarations against the complete finite relation extensions.
+- These tests exercise bounded finite-relation reasoning only; they do not establish unrestricted relation calculus or general theorem-prover completeness.
+- CI Workflow #444 (run `49230662177`) passed for exact commit `d7f902bae3f8d8c93f5f0aa29a915df2f1e83288`: **375 tests passed**; fixed-reference Taskbench **19 scored / 19 passed / 0 failed / 2 skipped**.
+
+
+## 2026-12-14 — 関係宣言の境界条件監査
+- Added seven boundary tests for relation-property and relation-operation declarations.
+- False symmetric and transitive declarations are rejected against the complete finite extension; valid reflexive/symmetric/transitive declarations are accepted.
+- Inverse declarations reject incorrect reversed extensions and arity mismatches.
+- Duplicate composition and inclusion declarations are rejected.
+- These are parser/specification boundary checks, not additional inference-rule breadth. Completion scoring remains unchanged until CI confirms this exact commit and the wider proof-rule interaction matrix advances.
+
+
+## 2026-12-14 — 関係推論規則の複合トレース
+- Added a positive five-step proof trace combining subrelation inclusion, transitivity, and symmetry.
+- Added an adversarial trace that swaps the transitivity inputs so the middle terms do not join; the invalid intermediate step must be rejected.
+- Added seven declaration-boundary checks in the same development batch: false symmetric/transitive laws, valid combined laws, malformed inverse extension/arity, and duplicate composition/inclusion declarations.
+- CI verification is pending for the latest test commit; completion percentage remains unchanged until exact-commit CI is successful and milestone evidence is reviewed.
+
+
+## 2026-12-14 — 証明器リソース境界監査
+- Added four boundary tests for the verifier's explicit resource limits.
+- Exactly 128 proof steps are accepted; 129 steps are rejected with the documented 128-step-limit diagnostic.
+- A finite domain of exactly eight individuals is accepted; nine individuals are rejected.
+- These tests pin existing contract boundaries and do not claim to expand the supported logic.
+- Workflow #447 passed for commit `7cf6cde4aec827ed8f4b8368d56e5af53484a8b3`: 384 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
+- CI for the new resource-boundary tests is pending; no completion score change is claimed.
+
+
+## 2026-12-14 — 量化子と関係推論の複合監査
+- Added a positive trace combining a universally quantified premise, universal elimination, and declared relation symmetry.
+- Added a mutation test that changes the final relation orientation and must be rejected.
+- The fixture uses a fully symmetric finite relation so the semantic declaration is independently checkable over the finite domain.
+- The resource-boundary tests were verified by Workflow #448: 388 unit tests passed; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
+- The two new cross-family tests are pending CI in the next workflow; no score change is claimed yet.
+
+
+## 2026-12-14 — 等号・量化子・関係推論の3系統統合
+- Added a three-rule-family proof trace: universal elimination derives R(a,c), equality elimination rewrites it to R(b,c), and relation symmetry derives R(c,b).
+- Added two adversarial mutations: retaining the old equality term and reversing the final symmetry result incorrectly.
+- The finite interpretation explicitly declares a symmetric binary relation and checks it over the full three-individual domain.
+- Workflow #449 passed: 390 unit tests; fixed-reference Taskbench 19 scored / 19 passed / 0 failed / 2 skipped.
+- Three new integration tests are pending CI. No capability score change is claimed.
+
+
+## 2026-12-14 — 複合監査の敵対的ケース修正
+- Workflow #450 ran 393 tests and exposed one test-fixture error; the verifier itself rejected the resulting invalid trace.
+- Diagnosis: the mutation replaced R(b,c) with R(a,c). Because equality elimination correctly permits substitution in either direction for a=b, R(a,c) was a valid result, so the test's expectation of rejection was wrong.
+- Corrected the mutation to R(c,a), which is neither permitted replacement of the source R(a,c) nor R(b,c).
+- Correction commit: `923452cb5febc4b219600aad0ce6b22b4b87d995`; CI is pending.
+- This is a test correction, not a verifier implementation change. No completion score change is claimed.
+
+
+## 2026-12-14 — 存在証人スコープ内の等号置換監査
+- Added a positive proof that opens an existential witness scope, applies equality elimination to a relation containing the witness, introduces a new existential conclusion, and safely discharges the original witness.
+- Added an adversarial mutation attempting to leak the witness into the discharged conclusion.
+- The first three-family pipeline CI exposed a flawed mutation expectation: equality substitution is symmetric, so the original mutation was actually a valid reverse substitution. The mutation was corrected to a term arrangement that is neither valid direction.
+- Workflow #450: 392 tests passed and one test assertion failed because of that fixture issue; no verifier defect was indicated.
+- Workflow #451 validates the corrected mutation. The new existential-scope tests are queued on the latest branch commit; no completion score change is claimed.
+
+
+## 2026-12-14 — 存在証人スコープ複合監査の拡張
+- Workflow #452 passed: 395 unit tests; Taskbench scored 19/19, passed 19, failed 0, skipped 2.
+- Added two further adversarial checks:
+  1. A closed existential witness line cannot be reused by a later equality-elimination step outside its scope.
+  2. Existential elimination cannot discharge a scope identifier other than the active witness scope.
+- These tests target visibility and innermost-scope discharge boundaries; no verifier source implementation change was needed.
+- New tests are included in the next CI run. Completion percentage remains unchanged until the broader adversarial-coverage milestone is independently audited.
+
+
+## 2026-12-14 — 閉じたスコープの参照可視性テスト修正
+- Workflow #453 ran 397 tests; one newly added assertion failed because its candidate formula mentioned the now-out-of-domain witness. The verifier correctly rejected the formula during finite-domain validation before reaching reference-visibility validation.
+- Corrected the test formula to use only base-domain terms while retaining a reference to the closed witness-scope line. This isolates the intended visibility invariant instead of testing the earlier domain guard.
+- The second new test (rejecting discharge of a non-innermost/nonexistent scope identifier) did not cause the reported failure.
+- Correction commit: `f6358c317bf19f3c75e2492f88889f59b3cfda3e`; CI pending. This remains a test-fixture refinement, not a verifier source fix.
+
+
+## 2026-12-14 — 3重存在証人スコープ監査
+- Workflow #454 passed: 397 unit tests; Taskbench scored 19/19, passed 19, failed 0, skipped 2.
+- Added a three-level nested existential witness proof, discharging inner → middle → outer scopes while deriving a conclusion independent of all three witnesses.
+- Added adversarial mutations for discharging the middle scope before the inner scope and leaking the innermost witness into the final existential result.
+- These are additional scope-depth and discharge-order checks; no verifier implementation change and no completion-score increase are claimed yet.
+- New tests are queued in Workflow #455.
+
+
+## 2026-12-14 — スコープ深度の資源境界監査
+- Added two boundary tests for nested existential scopes: exactly eight nested scopes must be accepted, while a ninth must be rejected by the documented scope-depth limit.
+- The accepted trace closes all scopes in reverse order and derives a conclusion independent of every witness.
+- This supplements the three-level semantic composition tests with an explicit resource-limit boundary.
+- Workflow #455 is still running for the triple-nested tests; Workflow #456 will include this new boundary pair.
+
+
+## 2026-12-14 — 3重スコープ監査テストの修正
+- Workflow #455 ran 400 tests and found one test-code error: the mutation test called a fixture-local helper outside its scope, causing a Python NameError. This was a test harness issue, not a verifier rejection or proof-rule defect.
+- Corrected the mutation to call the test class's static atom helper.
+- The eight/nine nested-scope boundary pair was added after #455's commit and is included in the next run.
+- Correction commit: `be6e57a758d20266bfd7bfdd76cf1e94cabc3156`; CI pending.
+
+
+## 2026-12-14 — 3重スコープ・深度境界テストの期待値修正
+- Workflow #457 ran 402 tests; two newly added assertions failed, while the other 400 tests passed.
+- Failure A: the ninth-scope guard rejects the ninth `exists_assumption` as an invalid derivation, but does not expose the internal phrase "scope nesting limit". The test now checks the stable public rejection category instead of an implementation-specific message.
+- Failure B: the witness-leak mutation changed the `exists_intro` step itself, so rejection correctly occurred before `exists_elim`. The mutation now preserves the valid introduction and injects the leak at the first discharge step, isolating the intended existential-scope check.
+- Correction commit: `14f59e7346b9e59c2555fcfd9a33cb47e4d64736`; CI pending.
+
+
+## 2026-12-14 — Workflow #458成功・8段階の閉鎖証人再利用監査
+- Workflow #458 / run `49232346624` completed successfully on commit `14f59e7346b9e59c2555fcfd9a33cb47e4d64736`.
+- Unit tests: 402 passed. Taskbench: 19 scored, 19 passed, 0 failed, 2 skipped. This remains fixed-reference consistency only.
+- Added a deeper post-discharge audit: after closing eight nested existential scopes, attempt equality-rule reuse of each of the eight former witness assumptions. Each target is tested independently and must be rejected as outside active assumption scopes.
+- Test commit: `e07dbb15918be6a9d13ed5f33a56218037d23049`; CI pending.
+
+
+## 2026-12-14 — 閉鎖スコープ参照監査のfixture修正
+- Workflow #459 ran 403 tests and exposed eight subtest assertion failures in the new eight-scope post-discharge visibility audit.
+- Diagnosis: the test reused the original exists_assumption line, whose witness term is intentionally outside the finite domain. The verifier correctly rejected the candidate formula at finite-domain validation before checking whether the source line was visible outside its closed scope.
+- Refined each subtest to insert a domain-valid equality_intro derivation inside the target scope, then attempt a later equality-elimination reference to that closed-scope line. This isolates the intended reference-visibility invariant from the earlier finite-domain guard.
+- Verifier implementation unchanged; this is a test-fixture correction. Commit: 188d03680ce30fac5914a7a113ad719b56638eaf. CI pending.
+
+
+## 2026-12-14 — 8段階スコープと128ステップ上限の複合境界監査
+- Added two tests that keep all eight existential witness scopes active while filling the proof trace with valid, witness-independent equality-reflexivity steps.
+- Exactly 128 steps must be accepted, including reverse-order discharge of all eight scopes; 129 steps must be rejected by the global proof-length guard.
+- This combines two independent resource boundaries in one trace shape and checks that scope closure remains valid at the maximum accepted trace length.
+- Test commit: 90935659667c8cc044f3397a294539609ff2ca28. CI pending.
+
+- Follow-up on Workflow #460: the first domain-valid probe was inserted immediately before the target open step because the test had inserted an extra equality premise at index 8. This left the probe outside the target scope, so the verifier correctly reached and rejected equality_elim for a different reason. Corrected the insertion offset to place the probe immediately after the selected open step. Commit: f6137980d4606d274b44335e12f570f63ff53ec5; subsequent CI pending.
+
+
+## 2026-12-14 — Workflow #462成功・8段階閉鎖参照監査
+- Workflow #462 / run 49232814917 passed on commit f6137980d4606d274b44335e12f570f63ff53ec5. The corrected domain-valid probe is now located inside each selected witness scope before attempting post-discharge reuse; this isolates reference visibility from finite-domain validation and earlier rule validation.
+- Added a further positive interaction test: while all eight existential scopes are active, derive a reflexive equality, apply equality elimination using a separate equality premise, then discharge all eight scopes inside-out with a witness-independent result.
+- The new positive cross-rule test is included in commit b1fc9ca30076a7371a99a34bf3d2d425ed8f7ba3. CI pending. This is test coverage, not a verifier source change or automatic completion-score increase.
+
+
+## 2026-12-14 — 8段階スコープ内の等式変形・複合テスト成功
+- Workflow #465 / run 49234230339 passed on commit 77f882704f498ea63212f1e1fd6b57682b5bb779.
+- Unit tests: 406 passed. Taskbench: 19 passed, 0 failed, 2 skipped.
+- The corrected eight-scope interaction test now uses the actual result of replacing both occurrences of `a` in `a=a` with `b`, namely `b=b`. The earlier `b=a` target was not a valid result of the implemented term substitution.
+- No verifier source change was needed; the failure was isolated to the test fixture's expected formula.
+- Added a further rule-order audit: universal generalization first, followed by equality elimination under the resulting universal quantifier. A paired negative test attempts an invalid target term.
+- New tests are queued in the next CI run. No capability milestone or completion percentage is claimed solely from this test addition.
+
+
+## 2026-12-14 — 存在スコープ内の全称導入・等号置換複合監査
+- Workflow #466 / run 49235345680 passed on commit 81aeefcb9549cc0c2868150f1d7e8095ab0e331f.
+- Unit tests: 408 passed. Taskbench: 19 passed, 0 failed, 2 skipped.
+- Added a three-way interaction fixture: open an existential witness scope, instantiate a quantified relation premise, generalize an unrelated domain individual, apply equality elimination under the universal quantifier, and discharge the existential scope.
+- Added negative mutations for witness generalization and an incorrect equality-rewrite target. These tests are queued for CI; no verifier implementation change is included.
+
+
+## 2026-12-14 — 存在スコープ内の全称導入・等号置換複合監査成功
+- Workflow #467 / run 49236025713 passed on commit 20f1bc56281101d46baffaefe1800845b9eb0201.
+- Unit tests: 411 passed. Taskbench: 19 passed, 0 failed, 2 skipped.
+- The three-way interaction trace now verifies existential witness scope opening, quantified premise instantiation, universal generalization of an unrelated domain individual, equality elimination under the universal quantifier, and final existential discharge.
+- Negative mutations confirm that the active witness cannot be generalized and that an incorrect equality target is rejected.
+- Added a follow-up boundary suite that pads this mixed trace to exactly 128 steps, checks rejection at 129, and confirms semantic rejection remains active at the 128-step boundary. CI pending; no verifier implementation change.

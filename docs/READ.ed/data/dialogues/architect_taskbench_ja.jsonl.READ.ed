@@ -1,0 +1,24 @@
+# READ.ed — data/dialogues/architect_taskbench_ja.jsonl
+
+## 目的
+Architect Taskbenchの初期ドラフト。算術、JSON形式、説明、比較の8件を収録し、回答の完全一致再利用を避けた小規模な形式確認用データ。
+
+## 内容
+- math: 4件（数値許容誤差による期待値付き）
+- structured_output: 2件（JSON期待値付き）
+- explanation: 1件（機械検証対象外）
+- comparison: 1件（機械検証対象外）
+
+## 出典とレビュー
+- 全件 synthetic_original。
+- 全件 synthetic_draft_requires_human_review。
+- CC0-1.0メタデータを付与。
+- 人間によるレビューや専門家確認が完了したデータではない。
+
+## 検証
+```powershell
+python -m examples.validate_architect_taskbench --input data/dialogues/architect_taskbench_ja.jsonl
+```
+
+## 注意
+この8件はデータ形式と検査器の動作確認用の小さなシードであり、学習に十分な規模でも、モデル品質を証明する評価セットでもない。検査器が確認するのは構造・出典メタデータ・完全一致再利用率のみ。

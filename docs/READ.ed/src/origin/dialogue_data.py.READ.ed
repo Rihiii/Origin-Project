@@ -1,0 +1,16 @@
+# READ.ed — src/origin/dialogue_data.py
+
+## 目的
+会話データの検証、役割ラベル付きプロンプトの整形、assistant発話だけを教師信号にする次トークンサンプル生成を担当する。
+
+## 入力形式
+- system / user / assistant の役割を検証する。
+- 役割プレフィックスは `ROLE_PREFIX` に集約する。
+- 学習時のsystem/user本文末尾は実際の改行文字（LF）を付与する。バックスラッシュ+nの文字列を付与してはならない。
+- assistant発話は専用EOSトークンで終端する。
+
+## 学習と推論の整合性
+`format_dialogue_prompt` と `iter_dialogue_samples` は同じ役割プレフィックスを使う。改行形式の不一致は入力分布を変えるため、`tests/test_architect_experimental_training.py` の `DialogueFormattingRegressionTests` で回帰確認する。
+
+## 注意
+このモジュールはデータ形式を整えるだけで、会話の正しさ・安全性・自然さを保証しない。学習データのレビュー状態や本番利用可否を変更しない。

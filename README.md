@@ -1,4 +1,4 @@
-# Project ORIGIN
+# Project ORIGIN（オリジン）
 
 独立したAIを、基礎から自分たちで作るプロジェクトです。
 
@@ -29,7 +29,7 @@ tests/
   test_perceptron.py
 ```
 
-### Windowsでの実行方法
+### Windowsでの実行での実行での実行方法
 
 リポジトリのフォルダでターミナルを開き、次を実行します。
 
@@ -230,12 +230,12 @@ python -m unittest discover -s tests -v
 `TransformerBlock` を追加し、Transformerの基本的な構成要素を1つの処理にまとめました。
 
 ### Blockの処理順
-1. Multi-Head Self-Attention
+1. マルチヘッド自己注意機構
 2. 入力との残差接続
-3. Layer Normalization
-4. Position-wise Feed Forward Network（Linear → ReLU → Linear）
+3. 層正規化
+4. 位置ごとの順伝播ネットワーク（線形変換 → ReLU → 線形変換）
 5. もう一度残差接続
-6. Layer Normalization
+6. 層正規化
 
 ### 追加したファイル
 - `src/origin/transformer_block.py`: Block本体とLayer Normalization
@@ -1256,7 +1256,7 @@ print(report["training"]["test_metrics"])
 - Python版と同じSin/Cos位置エンコーディング
 - Causal Multi-Head Self-Attention（未来位置を参照しないマスク）
 - 残差接続、Layer Normalization（epsilon=1e-5）
-- ReLU Feed Forward Network
+- ReLUを用いた順伝播ネットワーク
 - 出力Softmax相当のlogit最大値によるGreedy生成
 - EOSで生成終了
 - チャット画面から推論をバックグラウンド実行し、結果を表示
@@ -1273,57 +1273,57 @@ print(report["training"]["test_metrics"])
 **重要:** iOSアプリがByte BPE以外のチェックポイントを読み込めない場合は、Python側でByteBPETokenizerを使用して学習・保存してください。署名はXcode側で利用者自身のApple Developer設定を行ってください。
 
 
-## Held-out dialogue evaluation
+## 未使用対話データによる評価
 
-A saved checkpoint can be evaluated against a **separate held-out JSONL dataset**. This reports teacher-forced next-token loss/accuracy and character n-gram overlap diagnostics for generated answers. The lexical metrics are not measures of factuality, semantic correctness, helpfulness, or safety.
+保存済みチェックポイントは、**学習・検証用データとは別に確保したJSONLデータセット**で評価できます。正解トークンを逐次与える方式で次トークンの損失・正解率を測定し、生成回答については文字n-gramの重なりを診断指標として報告します。これらの表層的な指標は、事実性、意味上の正しさ、有用性、安全性を測るものではありません。
 
 ```powershell
 python -m examples.evaluate_origin --checkpoint checkpoints/origin_dialogue.json --dialogues data/heldout_dialogues.jsonl --output reports/origin_evaluation.json
 ```
 
-Keep the held-out file separate from training and validation data. Do not tune training settings against the held-out test set; use a validation set for model selection and reserve the held-out set for final evaluation. The evaluator does not update model weights.
+未使用データのファイルは、学習データおよび検証データから分離してください。未使用テストセットを使って学習設定を調整してはいけません。モデル選定には検証セットを使い、未使用データは最終評価用に残します。この評価器はモデル重みを更新しません。
 
 
-## Audit dialogue data before training
+## 学習前の対話データ監査
 
-Before training on a dialogue JSONL file, run the structural audit:
+対話JSONLファイルを使って学習する前に、次の構造監査を実行してください。
 
 ```powershell
 python -m examples.audit_origin_dialogues --input data/dialogues.jsonl --output reports/dialogue_audit.json
 ```
 
-The report includes dialogue/message counts, average lengths, exact duplicate conversations, and unusually short or long messages. These checks are only preparation signals; they cannot verify facts, meaning, safety, consent, or copyright. Review the dataset manually and remove private information and secrets before training. The audit does not modify the source dataset.
+レポートには、対話数・メッセージ数・平均長・完全重複した会話・極端に短いまたは長いメッセージが含まれます。これらは準備段階の確認指標にすぎず、事実、意味、安全性、同意、著作権を検証するものではありません。学習前にデータセットを人間が確認し、個人情報や秘密情報を削除してください。この監査は元データセットを変更しません。
 
 
-## Compare tokenizer efficiency on held-out Japanese text
+## 未使用の日本語テキストによるトークナイザー効率の比較
 
-ORIGIN already uses byte-level BPE in its corpus and dialogue training workflows. This analysis tool compares character, Unicode BPE, and byte-level BPE using a training-only fit and a held-out document split:
+ORIGINのコーパスおよび対話学習ワークフローでは、すでにバイトレベルBPEを使用しています。この分析ツールは、学習用データだけで構築し、文書単位で未使用データを分離したうえで、文字単位・Unicode BPE・バイトレベルBPEを比較します。
 
 ```powershell
 python -m examples.analyze_origin_tokenizer --corpus-dir data/corpus --vocab-size 512
 ```
 
-The JSON report includes tokens per character, UTF-8 bytes per token, token reduction versus raw UTF-8 bytes, unknown-token rate, and exact round-trip rate. The default output is `reports/tokenizer_analysis.json`; use `--output -` to print JSON only.
+JSONレポートには、1文字あたりのトークン数、1トークンあたりのUTF-8バイト数、生のUTF-8バイト列に対するトークン削減率、未知トークン率、完全な往復変換率が含まれます。既定の出力先は `reports/tokenizer_analysis.json` です。JSONだけを標準出力へ表示するには `--output -` を指定します。
 
-This is a tokenizer diagnostic, not model training or a language-quality benchmark. It does not change weights or checkpoints. A good compression score does not prove better Japanese understanding; use the held-out result alongside model loss and human review of generated answers.
+これはトークナイザーの診断であり、モデル学習や言語品質ベンチマークではありません。重みやチェックポイントは変更しません。圧縮率が高くても、日本語の理解力が優れている証明にはなりません。未使用データの結果を、モデル損失や生成回答の人間によるレビューと併せて確認してください。
 
 
-## Dialogue context-window coverage report
+## 対話コンテキスト窓のカバー率レポート
 
-The end-to-end dialogue trainer now includes `training_context_analysis` in its returned report. It measures the latest user prompt's token count (mean / p50 / p90 / p95 / max) and how much of that prompt remains visible after earlier conversation history is truncated to the configured `context_size`.
+対話学習器は、返却レポートに `training_context_analysis` を含めるようになりました。直近のユーザープロンプトのトークン数（平均／中央値／90パーセンタイル／95パーセンタイル／最大値）と、過去の会話履歴を設定済みの `context_size` に収まるよう切り詰めた後、プロンプトのどの程度が見える状態に残るかを測定します。
 
-Use the report to choose a context window based on your actual training conversations instead of guessing. If `fully_visible_rate` is low, increase `context_size` (while accounting for the extra CPU and memory cost) or review unusually long prompts. This is a visibility diagnostic only; it does not measure comprehension or answer quality.
+推測ではなく、実際の学習会話に基づいてコンテキスト窓を選ぶためにレポートを使用してください。`fully_visible_rate` が低い場合は、CPU・メモリ負荷の増加を考慮しながら `context_size` を大きくするか、極端に長いプロンプトを見直してください。これは可視範囲の診断にすぎず、理解力や回答品質を測るものではありません。
 
-The standalone function is also available:
+単独の関数としても利用できます。
 
 ```python
 from src.origin import analyze_dialogue_context_coverage
 ```
 
 
-## Repetition-aware generation
+## 繰り返しを考慮した文章生成
 
-The Transformer generator now supports an optional repetition penalty. It reduces the sampling probability of token IDs that appeared in the most recent generated-token window. The default settings preserve the previous behavior.
+Transformerの生成器は、任意の繰り返しペナルティに対応しました。直近の生成トークン窓に出現したトークンIDのサンプリング確率を下げます。既定設定では従来の動作を維持します。
 
 ```python
 from src.origin import generate_text
@@ -1340,47 +1340,47 @@ answer = generate_text(
 )
 ```
 
-The same `repetition_penalty` and `repetition_window` options are available on `TransformerLanguageModel.generate` and `ConversationSession.reply`. A penalty of 1.0 disables the adjustment; the window counts generated tokens, not characters. Excessive penalties can make answers unnatural or prevent useful repeated words. This is a decoding control, not a substitute for better training data or model quality.
+同じ `repetition_penalty` と `repetition_window` のオプションは、`TransformerLanguageModel.generate` と `ConversationSession.reply` でも利用できます。ペナルティを1.0にすると調整は無効になります。窓の長さは文字数ではなく生成トークン数で数えます。ペナルティが強すぎると、回答が不自然になったり、有用な語句の再使用まで妨げたりする場合があります。これはデコード時の制御であり、学習データやモデル品質を改善する代わりにはなりません。
 
 
-## UTF-8-safe ByteBPE generation
+## UTF-8の整合性を保つByteBPE生成
 
-`ByteBPETokenizer` now exposes the byte sequence represented by each ordinary token. `generate_text()` and `ConversationSession.reply()` detect this metadata and enable UTF-8-constrained decoding automatically when the tokenizer is ByteBPE.
+`ByteBPETokenizer` は、通常の各トークンが表すバイト列を公開するようになりました。`generate_text()` と `ConversationSession.reply()` はこのメタデータを検出し、トークナイザーがByteBPEの場合にUTF-8制約付きデコードを自動的に有効化します。
 
-- Candidate tokens that would create an invalid UTF-8 sequence are filtered before greedy or sampled selection.
-- EOS is allowed only at a UTF-8 character boundary.
-- The decoder looks ahead at the remaining token budget, avoiding a multi-byte character start that cannot be completed before generation ends.
-- The final generated token must leave a complete UTF-8 sequence; incomplete trailing characters are not returned.
-- CharacterTokenizer and Unicode BPETokenizer keep their existing generation path.
+- 不正なUTF-8列を作る候補トークンは、貪欲選択またはサンプリングの前に除外します。
+- EOS（系列終端トークン）は、UTF-8文字の境界にある場合だけ許可します。
+- デコーダーは残りのトークン予算を先読みし、生成終了までに完成できないマルチバイト文字の開始を避けます。
+- 最後に生成したトークンの時点でUTF-8列が完成していなければなりません。不完全な末尾文字は返しません。
+- `CharacterTokenizer` と `UnicodeBPETokenizer` は従来の生成経路を維持します。
 
-This prevents malformed byte sequences from being emitted by the ByteBPE decoder. It does **not** make the generated Japanese meaningful or grammatically correct, and it does not improve model weights. UTF-8 safety is a decoding-integrity guarantee, not a language-quality guarantee.
+これにより、ByteBPEデコーダーが不正なバイト列を出力することを防ぎます。ただし、生成される日本語の意味や文法が正しくなるわけではなく、モデル重みが改善するわけでもありません。UTF-8安全性はデコードの整合性に関する保証であり、言語品質の保証ではありません。
 
 
-## Compare Japanese generation settings on held-out dialogues
+## 未使用対話データによる日本語生成設定の比較
 
-Use the generation benchmark to run the same held-out prompts through greedy, balanced, and creative decoding profiles:
+生成ベンチマークを使用し、同じ未使用プロンプトを貪欲型・バランス型・創造型のデコード設定で実行します。
 
 ```powershell
 python -m examples.benchmark_origin_generation --checkpoint checkpoints/origin_dialogue.json --dialogues data/heldout_dialogues.jsonl --output reports/generation_benchmark.json
 ```
 
-The report stores each prompt, reference answer, generated answer, per-example metrics, profile averages, and elapsed generation time. It records output length, distinct-1/2/3, repetition rates, replacement-character rate, longest repeated character run, and character n-gram F1 against the reference. Use the same checkpoint, held-out dataset, and machine when comparing profiles.
+レポートには、各プロンプト、参照回答、生成回答、例ごとの指標、設定ごとの平均値、生成経過時間を保存します。出力長、distinct-1／2／3、繰り返し率、置換文字率、最長の文字反復区間、参照回答に対する文字n-gram F1を記録します。設定を比較するときは、同じチェックポイント、未使用データセット、同じマシンを使用してください。
 
-The benchmark does not train or modify model weights. Character n-gram F1 is only a surface-overlap diagnostic; the other automatic metrics are also proxies. They cannot reliably judge semantic relevance, factuality, grammar, helpfulness, or safety. Review the generated examples manually before choosing a profile. Keep the held-out dataset separate from training and validation data.
+このベンチマークは学習を行わず、モデル重みも変更しません。文字n-gram F1は表層的な重なりの診断にすぎず、その他の自動指標も代替的な目安です。意味上の関連性、事実性、文法、有用性、安全性を確実に判定することはできません。設定を選ぶ前に生成例を人間が確認してください。未使用データセットは学習・検証データから分離してください。
 
 
-## Prepare and audit a Japanese text corpus
+## 日本語テキストコーパスの準備と監査
 
-Place UTF-8 `.txt` or `.jsonl` files whose usage rights have been checked under `data/corpus/` (see `data/corpus/README.md`). Prepare deduplicated splits:
+利用条件を確認済みのUTF-8形式の `.txt` または `.jsonl` ファイルを `data/corpus/` に配置します（`data/corpus/README.md` を参照）。重複を除去したデータ分割を準備します。
 
 ```powershell
 python -m examples.prepare_origin_corpus data/corpus --output-dir data/processed --seed 42
 python -m examples.audit_origin_corpus --split-dir data/processed --report reports/corpus_audit.json
 ```
 
-The preparation step writes `train.jsonl`, `validation.jsonl`, `test.jsonl`, and a corpus report. The audit checks missing/empty splits, malformed records, invalid characters, exact duplicate documents across splits, and descriptive Japanese-script counts. A clean audit is only a technical preflight: it does not establish licensing, consent, privacy, factual accuracy, safety, Japanese fluency, or absence of paraphrase/source leakage. Human review and source records remain required.
+準備処理は `train.jsonl`、`validation.jsonl`、`test.jsonl` とコーパスレポートを書き出します。監査では、分割の欠落・空データ、不正なレコード、不正文字、分割間の完全重複文書、日本語文字種の参考集計を確認します。監査に合格しても技術的な事前確認にすぎず、ライセンス、同意、プライバシー、事実の正確性、安全性、日本語の自然さ、言い換えや出典に由来する情報漏えいがないことを証明しません。人間によるレビューと出典記録は引き続き必要です。
 
-**Data separation:** fit the tokenizer and train model weights using `train.jsonl` only. Use `validation.jsonl` for model selection. Do not train on `test.jsonl`; reserve it for the final evaluation.
+**データ分離：** トークナイザーの構築とモデル重みの学習には `train.jsonl` だけを使用します。モデル選定には `validation.jsonl` を使用します。`test.jsonl` では学習せず、最終評価用に残してください。
 
 
 ## ORIGINの実データ学習パイプライン
@@ -1615,7 +1615,7 @@ print(result["execution_status"], result["verified"])
 **重要:** 検証の信頼性はホストが用意するテストの品質に依存します。テスト合格は、そのテスト範囲での動作確認であり、全要件・セキュリティ・未知の入力に対する正しさを保証しません。実際のDocker実行はDockerが利用できるホストで行う必要があります。GitHub Actionsのテストでは、サンドボックス処理をモックして統合経路を検証します。
 
 
-## Phase 26 — Evidence-driven Reasoning Engine
+## Phase 26 — 証拠に基づく推論エンジン
 
 ORIGINに、計画・複数案生成・評価・限定的な再試行を統合するReasoning Engineを追加しました。
 
@@ -1649,18 +1649,18 @@ print(result["status"], result["answer"])
 - 試行回数と候補数には上限を設け、無制限ループを防止します。
 
 
-## Phase 27 — Reasoning Engine × Architect
+## Phase 27 — 推論エンジンとArchitectの統合
 
-`create_reasoning_architect_handler` connects the model-backed Architect to the bounded Reasoning Engine.
+`create_reasoning_architect_handler` により、モデルを使用するArchitectを、試行回数に上限を設けた推論エンジンへ接続します。
 
-- The model first returns a structured plan: objective, constraints, unknowns, acceptance criteria, and steps.
-- Architect generates multiple candidates using different implementation approaches.
-- Each candidate is checked against the host-provided trusted test harness through the configured evaluator (Docker polyglot sandbox by default).
-- Failed candidates receive concrete diagnostics as feedback for the next bounded attempt.
-- Infrastructure failures such as unavailable sandbox or resource-limit/timeout stop further candidate generation rather than trying to bypass controls.
-- The selected project, verification status, and concise decision trace are returned to the caller.
+- モデルは最初に、目的・制約・不明点・受け入れ基準・手順を含む構造化計画を返します。
+- Architectは異なる実装方針を用いて複数の候補を生成します。
+- 各候補は、設定された評価器（既定ではDockerによる複数言語対応サンドボックス）を通じて、ホストが提供する信頼済みテストハーネスと照合されます。
+- 失敗した候補には具体的な診断情報を返し、上限付きの次回試行へのフィードバックとして使用します。
+- サンドボックスが利用できない場合やリソース制限・タイムアウトなどの基盤障害が発生した場合、制御を回避して続行せず、候補生成を停止します。
+- 選択されたプロジェクト、検証状態、簡潔な判断記録を呼び出し元へ返します。
 
-Example:
+使用例：
 ```python
 from src.origin import create_reasoning_architect_handler
 
@@ -1670,7 +1670,7 @@ handler = create_reasoning_architect_handler(
 )
 ```
 
-The task provider must supply trusted tests. Passing those tests does not prove correctness outside their coverage. The planner and candidate quality remain dependent on the underlying model; this integration adds an inference-time workflow, not automatic model-weight learning.
+タスクプロバイダーは信頼済みテストを提供する必要があります。そのテストに合格しても、テスト範囲外の正しさは証明されません。プランナーと候補の品質は基盤となるモデルに依存します。この統合が追加するのは推論時のワークフローであり、モデル重みの自動学習ではありません。
 
 ## Phase 28 — 深い推論能力の測定基盤
 
@@ -2043,6 +2043,31 @@ result = assistant.handle("Pythonでこの機能を実装してください")
 この統合は推論時のコード改善ワークフローです。モデルの重みは更新しません。モデル自身の改善能力を主張するには、実チェックポイントでの固定ベンチマーク比較と、人手承認済みデータによる学習・品質ゲートが別途必要です。
 
 
-## Reasoning checkpoint registry
+## 推論チェックポイントの登録台帳
 
-Windowsでの基準モデル登録、候補チェックポイントの登録、人間による有効化、ロールバック、SHA-256監査の手順は [docs/ORIGIN_REASONING_CHECKPOINTS.md](docs/ORIGIN_REASONING_CHECKPOINTS.md) を参照してください。登録・有効化は管理台帳上の操作であり、APIやデスクトップアプリの実行モデルを自動で切り替えるものではありません。
+## Phase 31 — 有界証明トレース検証器の否定除去・量化スコープ統合
+
+Taskbenchの証明トレース評価器に、自然演繹で一般的な否定除去規則 `not_elim` を追加し、命題論理と有限領域述語論理で同じ規則名を使用できるようにしました。
+
+### 否定除去
+- `A` と `not(A)` から `false` を導出します。
+- 述語論理では、`equals(a,b)` と `not_equals(b,a)` のように項の順序が逆でも同じ組として判定します。
+- 従来の `contradiction` は後方互換エイリアスとして維持します。
+- 関係のない否定式や異なる等式ペアからの矛盾導出は拒否します。
+
+### スコープ・量化との組み合わせ
+- `forall_elim` で全称命題を存在証人へ適用できます。
+- `exists_assumption` で導入した局所証人と、否定仮定を同じスコープ内で検証します。
+- `not_elim` の結果を `exists_elim` で外側へ正しく閉じる複合証明を検証します。
+- 存在証人や仮定のスコープ外への漏出、不正な参照は引き続き拒否します。
+
+### 等式推論の明示的な規則
+- `equality_symmetry` により、`equals(a,b)` から `equals(b,a)` を直接導出できます。
+- `equality_transitivity` により、向きを考慮した等式の連鎖から同じ端点を結ぶ等式を導出できます。
+- 共有する項が存在しない等式ペアや、異なる端点を結ぶ不正な結論は拒否します。
+- 既存の `equality_elim` による置換機能は維持し、直接的な対称律・推移律を選べるようにします。
+
+### 制限と評価上の注意
+- これは有限領域・最大8個体、最大128ステップの証明トレース検査器です。一般目的の定理証明器ではありません。
+- 受理は実装済み規則とスコープ条件に照らしたトレース妥当性を意味し、任意の数学的命題の真理やモデル全体の推論能力を保証しません。
+- Taskbenchの固定参照回答一致率と、証明トレースの妥当性は別の評価軸として扱います。

@@ -1,6 +1,6 @@
-# ORIGIN 日本語学習コーパスの準備
+# ORIGIN日本語学習コーパスの準備
 
-このフォルダーには、利用条件を確認したうえで使用できる UTF-8 の `.txt` または `.jsonl` ファイルだけを置いてください。
+このフォルダーには、利用条件を確認したうえで使用できるUTF-8形式の `.txt` または `.jsonl` ファイルだけを置いてください。
 
 ## 収集時のルール
 
@@ -13,11 +13,11 @@
 
 ## ファイル形式
 
-### TXT
+### テキスト形式（TXT）
 空行で段落を区切ると、段落単位で取り込まれます。
 
-### JSONL
-1行につき1つの JSON オブジェクトを置き、`text` フィールドに本文を入れます。
+### JSON Lines形式（JSONL）
+1行につき1つのJSONオブジェクトを置き、`text` フィールドに本文を入れます。
 
 ```json
 {"text":"ここに利用条件を確認した文章を入れます。"}
@@ -26,9 +26,9 @@
 ## 推奨ワークフロー
 
 1. 原文と出典情報を別途保管する。
-2. `examples/prepare_origin_corpus.py` で重複除去と train/validation/test 分割を行う。
+2. `examples/prepare_origin_corpus.py` で重複除去とtrain／validation／test分割を行う。
 3. `examples/audit_origin_corpus.py` で分割漏れ・空データ・日本語文字種の概況を確認する。
-4. validation/test の内容を人間が確認し、学習データと混ざっていないことを確認する。
-5. tokenizer は train のみから作成し、validation はモデル選択、test は最終評価だけに使う。
+4. validation／testの内容を人間が確認し、学習データと混ざっていないことを確認する。
+5. tokenizerはtrainのみから作成し、validationはモデル選択、testは最終評価だけに使う。
 
 自動監査は完全な重複を検出しますが、言い換え・近似重複・同一資料由来の情報漏えいは完全には検出できません。文字種の集計も、日本語としての自然さや正確さを保証しません。

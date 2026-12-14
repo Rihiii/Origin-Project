@@ -3,11 +3,33 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
 from src.origin.dialogue_data import EOS_TOKEN, ROLE_PREFIX, iter_dialogue_dataset, iter_dialogue_samples
 from src.origin.prepared_dialogues import audit_prepared_dialogues
 from src.origin.torch_backend import train_torch_sft
+
+
+def _bounded_sample_stream(samples, limit: int | None, seed: int):
+    """Reservoir-sample a reproducible bounded subset across the full stream."""
+    if limit is None:
+        return samples
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit <= 0:
+        raise ValueError("sample limits must be positive integers")
+    rng = random.Random(seed)
+    reservoir = []
+    for index, sample in enumerate(samples):
+        if index < limit:
+            reservoir.append(sample)
+        else:
+            slot = rng.randrange(index + 1)
+            if slot < limit:
+                reservoir[slot] = sample
+    rng.shuffle(reservoir)
+    if not reservoir:
+        raise ValueError("sample limit produced an empty dataset")
+    return reservoir
 
 
 def main() -> None:
@@ -34,6 +56,9 @@ def main() -> None:
     parser.add_argument("--gradient-accumulation-steps", type=int, default=1)
     parser.add_argument("--precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto")
     parser.add_argument("--resume-from")
+    parser.add_argument("--max-train-samples", type=int)
+    parser.add_argument("--max-validation-samples", type=int)
+    parser.add_argument("--max-test-samples", type=int)
     parser.add_argument("--no-quality-gate", action="store_true")
     args = parser.parse_args()
 
@@ -54,14 +79,17 @@ def main() -> None:
         training_text_stream(), vocab_size=args.vocab_size, min_frequency=2
     )
     tokenizer.add_special_tokens([EOS_TOKEN])
-    train_samples = iter_dialogue_samples(
-        tokenizer, iter_dialogue_dataset(split_dir / "train.jsonl"), args.context_size
+    train_samples = _bounded_sample_stream(
+        iter_dialogue_samples(tokenizer, iter_dialogue_dataset(split_dir / "train.jsonl"), args.context_size),
+        args.max_train_samples, args.seed,
     )
-    validation_samples = iter_dialogue_samples(
-        tokenizer, iter_dialogue_dataset(split_dir / "validation.jsonl"), args.context_size
+    validation_samples = _bounded_sample_stream(
+        iter_dialogue_samples(tokenizer, iter_dialogue_dataset(split_dir / "validation.jsonl"), args.context_size),
+        args.max_validation_samples, args.seed + 1,
     )
-    test_samples = iter_dialogue_samples(
-        tokenizer, iter_dialogue_dataset(split_dir / "test.jsonl"), args.context_size
+    test_samples = _bounded_sample_stream(
+        iter_dialogue_samples(tokenizer, iter_dialogue_dataset(split_dir / "test.jsonl"), args.context_size),
+        args.max_test_samples, args.seed + 2,
     )
     result = train_torch_sft(
         train_samples, validation_samples, test_samples, tokenizer, args.checkpoint,
@@ -77,6 +105,7 @@ def main() -> None:
         precision=args.precision, resume_from=args.resume_from,
         quality_gate=not args.no_quality_gate,
     )
+    result["sample_budgets"] = {"train": args.max_train_samples, "validation": args.max_validation_samples, "test": args.max_test_samples, "sampling": "deterministic_reservoir"}
     result["split_audit"] = audit
     result["split_counts"] = {name: values["dialogues"] for name, values in audit["splits"].items()}
     rendered = json.dumps(result, ensure_ascii=False, indent=2)

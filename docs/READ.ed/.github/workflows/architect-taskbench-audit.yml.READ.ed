@@ -1,0 +1,1 @@
+The audit workflow compiles the evaluator, runs the evaluator/validator unit tests plus the standalone predicate proof scope-identity regressions, and audits the synthetic draft Taskbench corpus. Scope identity tests verify that scope IDs cannot be reused while active or after closure. The workflow does not enable automatic quality approval or production deployment.
