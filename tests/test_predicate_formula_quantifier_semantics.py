@@ -7729,3 +7729,99 @@ class PredicateAndEliminationIndexTests(unittest.TestCase):
         expected, proof = self._fixture(True)
         passed, _ = _verify_predicate_proof(expected, proof)
         self.assertFalse(passed)
+
+
+class PredicateNotElimRuleCoverageTests(unittest.TestCase):
+    """The explicit not_elim rule covers formula and equality complements."""
+
+    def test_not_elim_derives_false_from_a_and_not_a_in_reverse_order(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        atom = {"atom": {"predicate": "P", "args": ["a"]}}
+        negated = {"not": atom}
+        falsity = {"false": True}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"]},
+            "premises": [atom, negated],
+            "conclusion": falsity,
+        }
+        proof = {"steps": [
+            {"id": "p", "formula": atom, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "not-p", "formula": negated, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "false", "formula": falsity, "rule": "not_elim",
+             "from": ["not-p", "p"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_not_elim_rejects_unrelated_negation(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        p = {"atom": {"predicate": "P", "args": ["a"]}}
+        not_q = {"not": {"atom": {"predicate": "Q", "args": ["a"]}}}
+        falsity = {"false": True}
+        expected = {
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+            "premises": [p, not_q],
+            "conclusion": falsity,
+        }
+        proof = {"steps": [
+            {"id": "p", "formula": p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "not-q", "formula": not_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "false", "formula": falsity, "rule": "not_elim",
+             "from": ["p", "not-q"]},
+        ]}
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_not_elim_accepts_symmetric_equality_inequality_pair(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        equality = {"equals": ["a", "b"]}
+        inequality = {"not_equals": ["b", "a"]}
+        falsity = {"false": True}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "premises": [equality, inequality],
+            "conclusion": falsity,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "neq", "formula": inequality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "false", "formula": falsity, "rule": "not_elim",
+             "from": ["neq", "eq"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_not_elim_rejects_non_complementary_equalities(self):
+        from examples.evaluate_architect_taskbench import _verify_predicate_proof
+
+        equality = {"equals": ["a", "b"]}
+        inequality = {"not_equals": ["a", "a"]}
+        falsity = {"false": True}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {},
+            "premises": [equality, inequality],
+            "conclusion": falsity,
+        }
+        proof = {"steps": [
+            {"id": "eq", "formula": equality, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "neq", "formula": inequality, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "false", "formula": falsity, "rule": "not_elim",
+             "from": ["eq", "neq"]},
+        ]}
+        passed, _ = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
