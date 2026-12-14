@@ -137,11 +137,12 @@ def verify_prepared_corpus_artifacts(
         raise ValueError("prepared corpus report is missing split output paths")
     for name in ("train", "validation", "test"):
         actual_output = outputs.get(name)
-        expected_output = (root / f"{name}.jsonl").resolve()
+        split_path = root / f"{name}.jsonl"
+        expected_output = split_path.resolve()
         if (
             not isinstance(actual_output, str)
             or Path(actual_output) != expected_output
-            or expected_output.is_symlink()
+            or split_path.is_symlink()
         ):
             raise ValueError(
                 f"prepared corpus report {name} output does not match "
