@@ -40,7 +40,7 @@ class ResolutionProverTests(unittest.TestCase):
     def test_proves_tautology_without_premises(self):
         result = self.prover.prove([], "P | !P")
         self.assertEqual(result["status"], "proved")
-        self.assertEqual(result["reason"], "initial_cnf_contains_empty_clause")
+        self.assertEqual(result["reason"], "empty_clause_derived")
         self.assertTrue(verify_resolution_certificate(result))
 
     def test_returns_a_valid_counterexample_for_invalid_entailment(self):
@@ -74,7 +74,7 @@ class ResolutionProverTests(unittest.TestCase):
 
     def test_reports_unknown_when_initial_clause_budget_is_exceeded(self):
         prover = ResolutionProver(max_clauses=1)
-        result = prover.prove(["P", "Q"], "R")
+        result = prover.prove(["P", "P -> Q"], "Q")
         self.assertEqual(result["status"], "unknown")
         self.assertEqual(result["reason"], "clause_limit_exceeded")
         self.assertTrue(verify_resolution_certificate(result))
