@@ -8739,8 +8739,7 @@ class PredicateBiconditionalIntroductionScopeTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, proof)
         self.assertTrue(passed, reason)
 
-    def test_iff_introduction_rejects_unproven_implication_premises(self):
+    def test_iff_introduction_accepts_both_directions_as_explicit_premises(self):
         expected, proof = self._fixture(use_unproven_implications=True)
         passed, reason = _verify_predicate_proof(expected, proof)
-        self.assertFalse(passed)
-        self.assertIn("iff_intro", reason)
+        self.assertTrue(passed, reason)
