@@ -639,3 +639,16 @@ This is exhaustive only for the stated two-individual finite domain and formula 
 - This validates one bounded proof-trace shape and one finite interpretation; it is not a proof of general quantifier-rule soundness, completeness, or production readiness.
 - Human review remains required; automatic quality approval and production deployment remain disabled.
 
+## Eigen-individual shadowing and alpha-renaming audit — CI run 49228152888
+- Added a regression fixture combining a quantifier whose binder uses the eigen-individual spelling with a genuinely free occurrence outside that quantifier.
+- Added a finite semantic cross-check over all 16 binary-relation interpretations on a two-element domain and both possible eigen-individual assignments (32 comparisons).
+- The expected result retains the existing canonical behavior: alpha-rename the shadowing binder and its bound occurrences first, then generalize only the free eigen-individual occurrences.
+- A temporary implementation experiment that skipped alpha-renaming was rejected by existing proof-evaluation regressions and reverted. This was not retained as a code change.
+- Final implementation is unchanged; the change is test-only.
+- Final workflow: https://github.com/Rihiii/Origin-Project/actions/runs/49228152888
+- Final head: `6028b8d42745c5329e0dcc541a36fcf2cdf170f0`.
+- Result: success; **347 tests passed in 21.080s**, failures 0, errors 0.
+- The intermediate workflow at `501d216e` failed because the temporary no-alpha-renaming experiment violated the existing canonical-output contract; the implementation was restored before the final successful workflow.
+- This audit confirms scoped renaming behavior for the tested shape; it does not establish unrestricted substitution correctness or general first-order proof soundness.
+- Human review remains required; automatic quality approval and production deployment remain disabled.
+
