@@ -1318,6 +1318,57 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
 
+    def test_predicate_or_elimination_accepts_branches_with_nested_scopes(self):
+        atoms = [
+            {"atom": {"predicate": "Option", "args": [name]}}
+            for name in ("a", "b")
+        ]
+        target_atom = {"atom": {"predicate": "Valid", "args": ["z"]}}
+        not_target = {"not": target_atom}
+        result = {"not": not_target}
+        disjunction = {"or": atoms}
+        expected = {
+            "domain": ["a", "b", "z"],
+            "predicates": {"Option": ["a", "b"], "Valid": ["z"]},
+            "premises": [disjunction, not_target],
+            "conclusion": result,
+        }
+        steps = [
+            {"id": "nested-cases", "formula": disjunction, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "not-valid", "formula": not_target, "rule": "premise",
+             "premise_index": 1, "from": []},
+        ]
+        branch_ids = []
+        for index, atom in enumerate(atoms):
+            outer_scope = f"outer-{index}"
+            inner_scope = f"inner-{index}"
+            outer_assumption = f"assume-option-{index}"
+            inner_assumption = f"assume-valid-{index}"
+            contradiction = f"contradiction-{index}"
+            inner_close = f"close-inner-{index}"
+            outer_close = f"close-outer-{index}"
+            steps.extend([
+                {"id": outer_assumption, "formula": atom, "rule": "assumption",
+                 "scope": outer_scope, "from": []},
+                {"id": inner_assumption, "formula": target_atom, "rule": "assumption",
+                 "scope": inner_scope, "from": []},
+                {"id": contradiction, "formula": {"false": True}, "rule": "contradiction",
+                 "from": ["not-valid", inner_assumption]},
+                {"id": inner_close, "formula": result, "rule": "not_intro",
+                 "discharge": inner_scope, "from": [contradiction]},
+                {"id": outer_close, "formula": {"implies": [atom, result]},
+                 "rule": "implication_intro", "discharge": outer_scope,
+                 "from": [outer_assumption, inner_close]},
+            ])
+            branch_ids.append(outer_close)
+        steps.append({
+            "id": "merge-nested-cases", "formula": result, "rule": "or_elim",
+            "from": ["nested-cases", *reversed(branch_ids)],
+        })
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertTrue(passed, reason)
+
     def test_predicate_nary_or_elimination_rejects_incomplete_or_invalid_branches(self):
         atoms = [
             {"atom": {"predicate": "Member", "args": [name]}}
