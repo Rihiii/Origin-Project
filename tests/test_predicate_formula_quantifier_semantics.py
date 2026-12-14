@@ -3465,3 +3465,66 @@ class PredicateUniversalIntroductionVariableFreshnessTests(unittest.TestCase):
         ]
         passed, reason = _verify_predicate_proof(expected, {"steps": steps})
         self.assertTrue(passed, reason)
+
+
+class PredicateExistentialWitnessFreshnessTests(unittest.TestCase):
+    @staticmethod
+    def _atom(predicate, term):
+        return {"atom": {"predicate": predicate, "args": [term]}}
+
+    def test_existential_witness_cannot_be_reused_after_scope_discharge(self):
+        p_x = self._atom("P", "x")
+        q_x = self._atom("Q", "x")
+        p_w = self._atom("P", "w")
+        q_w = self._atom("Q", "w")
+        r_a = self._atom("R", "a")
+        exists_p = {"exists": {"var": "x", "formula": p_x}}
+        exists_q = {"exists": {"var": "x", "formula": q_x}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"], "Q": ["b"], "R": ["a"]},
+            "premises": [exists_p, exists_q, r_a],
+            "conclusion": r_a,
+        }
+        combined = {"and": [p_w, r_a]}
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-q", "formula": exists_q, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "prem-r", "formula": r_a, "rule": "premise",
+             "premise_index": 2, "from": []},
+            {"id": "open-first", "formula": p_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "first-witness", "from": ["prem-p"]},
+            {"id": "combine", "formula": combined, "rule": "and_intro",
+             "from": ["open-first", "prem-r"]},
+            {"id": "recover-r", "formula": r_a, "rule": "and_elim",
+             "from": ["combine"]},
+            {"id": "close-first", "formula": r_a, "rule": "exists_elim",
+             "discharge": "first-witness", "from": ["prem-p", "recover-r"]},
+            {"id": "reuse-w", "formula": q_w, "rule": "exists_assumption",
+             "witness": "w", "scope": "second-witness", "from": ["prem-q"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_assumption' derivation", reason)
+
+    def test_existential_witness_must_not_be_a_domain_individual(self):
+        p_x = self._atom("P", "x")
+        p_a = self._atom("P", "a")
+        exists_p = {"exists": {"var": "x", "formula": p_x}}
+        expected = {
+            "domain": ["a", "b"],
+            "predicates": {"P": ["a"]},
+            "premises": [exists_p],
+            "conclusion": p_a,
+        }
+        steps = [
+            {"id": "prem-p", "formula": exists_p, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "open-a", "formula": p_a, "rule": "exists_assumption",
+             "witness": "a", "scope": "domain-witness", "from": ["prem-p"]},
+        ]
+        passed, reason = _verify_predicate_proof(expected, {"steps": steps})
+        self.assertFalse(passed)
+        self.assertIn("invalid 'exists_assumption' derivation", reason)
