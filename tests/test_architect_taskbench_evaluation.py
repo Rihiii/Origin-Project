@@ -1270,6 +1270,7 @@ class ArchitectTaskbenchEvaluationTests(unittest.TestCase):
 
     def test_predicate_proof_supports_universal_intro_with_eigenvariable_checks(self):
         human_a = {"atom": {"predicate": "Human", "args": ["a"]}}
+        human_b = {"atom": {"predicate": "Human", "args": ["b"]}}
         human_x = {"atom": {"predicate": "Human", "args": ["x"]}}
         human_y = {"atom": {"predicate": "Human", "args": ["y"]}}
         universal_x = {"forall": {"var": "x", "formula": human_x}}
