@@ -10123,7 +10123,7 @@ class PredicateNaryDisjunctionCaptureRegressionTests(unittest.TestCase):
              "premise_index": 0, "from": []},
         ]
         for index, (antecedent, implication, name) in enumerate(
-            zip((p, q, s), implications, ("p", "q", "s")), start=1
+            zip(branch_antecedents, implications, ("p", "q", "s")), start=1
         ):
             steps.extend([
                 {"id": f"implication-{name}", "formula": implication,
