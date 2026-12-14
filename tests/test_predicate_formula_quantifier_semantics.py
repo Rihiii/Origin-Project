@@ -5602,6 +5602,10 @@ class TripleWitnessReductioImplicationDischargeAuditTests(unittest.TestCase):
     def test_antecedent_scope_cannot_close_before_existential_witness_scopes(self):
         expected, proof = self._fixture()
         close = proof["steps"].pop()
+        # Attempt to discharge the outer antecedent while the innermost
+        # existential witness scope is still active. Both references exist,
+        # so the rejection must come from implication-scope validation.
+        close["from"] = ["assume-a", "combine-a-and-exists-r"]
         close_index = next(i for i, step in enumerate(proof["steps"]) if step["id"] == "close-inner")
         proof["steps"].insert(close_index, close)
         passed, reason = _verify_predicate_proof(expected, proof)
