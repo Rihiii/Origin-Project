@@ -323,8 +323,12 @@ class PreparedDialogueTests(unittest.TestCase):
         )
         self.assertEqual(list(resumed), epochs[2])
         self.assertEqual(list(resumed), epochs[3])
-        self.assertEqual(len({tuple(sample[1] for batch in epoch for sample in batch)
-                              for epoch in epochs}), 1)  # every epoch retains all samples
+        expected_targets = sorted(sample[1] for sample in samples)
+        for epoch in epochs:
+            self.assertEqual(
+                sorted(sample[1] for batch in epoch for sample in batch),
+                expected_targets,
+            )
         self.assertNotEqual(epochs[0], epochs[1])
         self.assertNotEqual(epochs[1], epochs[2])
 
