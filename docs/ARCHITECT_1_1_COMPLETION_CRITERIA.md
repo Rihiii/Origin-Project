@@ -65,6 +65,7 @@ ORIGINの基礎機能を、定義した範囲で検証可能な完成状態に�
 ### 今回の検証・強化
 
 - Transformer Block単体は全12パラメータ群、モデル全体はEmbedding・出力層・2層Transformerの全12群×2層を中心差分で照合する回帰テストを追加。繰り返し出現するTokenのEmbedding勾配集約と、3層までの勾配伝播も確認する。
+- 独立したMulti-Head Attentionの学習経路についても、Query / Key / Value / Output各射影の全要素を中心差分で照合する。逆伝播が完了する前に出力射影を更新しない順序を保証し、非有限・不正な学習率を拒否する。
 - Transformer checkpointをversion 7へ更新。SHA-256チェックサムでパラメータ・Tokenizer・Optimizer状態・学習履歴・学習データメタデータの偶発的破損を検出する。
 - チェックポイントは同じディレクトリに一時ファイルを書き、flush・fsync後に原子的に置き換える。置換失敗時に既存ファイルを保持する回帰テストを追加。
 - 学習履歴とTrain / Validation / Testのデータ指紋、Tokenizer学習split、学習設定をcheckpointへ保存・復元。再開時にsplitが差し替えられていた場合、Tokenizer語彙が同じでも学習を拒否する。
