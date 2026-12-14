@@ -6518,22 +6518,22 @@ class EqualityRewriteImplicationExistentialChainTests(unittest.TestCase):
     @staticmethod
     def _fixture(rewrite_consequent=False):
         equality = {"equals": ["a", "b"]}
-        atom = lambda name, term: {"atom": {"predicate": name, "args": [term]}}
+        atom = lambda name, left, right: {"atom": {"predicate": name, "args": [left, right]}}
         universal = {"forall": {"var": "x", "formula": {
-            "implies": [atom("R", "a"), atom("P", "x")]
+            "implies": [atom("R", "a", "c"), atom("P", "x", "c")]
         }}}
-        instantiated = {"implies": [atom("R", "a"), atom("P", "c")]}
+        instantiated = {"implies": [atom("R", "a", "c"), atom("P", "c", "c")]}
         rewritten = {"implies": [
-            atom("R", "b"),
-            atom("Q" if rewrite_consequent else "P", "c"),
+            atom("R", "b", "c"),
+            atom("Q" if rewrite_consequent else "P", "c", "c"),
         ]}
-        result = {"exists": {"var": "w", "formula": atom("P", "w")}}
-        fact = atom("R", "b")
+        result = {"exists": {"var": "w", "formula": atom("P", "w", "c")}}
+        fact = atom("R", "b", "c")
         expected = {
             "domain": ["a", "b", "c"],
-            "predicates": {"P": ["c"], "Q": []},
-            "relations": {"R": [["a", "c"], ["b", "c"]]},
-            "relation_arities": {"R": 2},
+            "predicates": {},
+            "relations": {"R": [["a", "c"], ["b", "c"]], "P": [["c", "c"]], "Q": []},
+            "relation_arities": {"R": 2, "P": 2, "Q": 2},
             "premises": [equality, universal, fact],
             "conclusion": result,
         }
@@ -6548,7 +6548,7 @@ class EqualityRewriteImplicationExistentialChainTests(unittest.TestCase):
              "individual": "c", "from": ["all"]},
             {"id": "rewrite", "formula": rewritten, "rule": "equality_elim",
              "from": ["eq", "instantiate"]},
-            {"id": "derive", "formula": atom("P", "c"), "rule": "modus_ponens",
+            {"id": "derive", "formula": atom("P", "c", "c"), "rule": "modus_ponens",
              "from": ["rewrite", "fact"]},
             {"id": "exist", "formula": result, "rule": "exists_intro",
              "individual": "c", "from": ["derive"]},
