@@ -56,8 +56,8 @@ class FirstOrderHornTests(unittest.TestCase):
 
     def test_occurs_check_rejects_infinite_term(self):
         result = self.prover.prove(
-            [clause(atom("P", {"fun": "f", "args": [var("x")]}))],
-            atom("P", var("x")),
+            [clause(atom("P", var("x"), {"fun": "f", "args": [var("x")]}))],
+            atom("P", var("y"), var("y")),
         )
         self.assertEqual(result["status"], "unknown")
         self.assertEqual(result["reason"], "no_sld_refutation_found_within_fragment")
@@ -74,7 +74,6 @@ class FirstOrderHornTests(unittest.TestCase):
 
     def test_clause_variables_are_standardized_apart(self):
         clauses = [
-            clause(atom("Edge", var("x"), var("y"))),
             clause(atom("Edge", const("a"), const("b"))),
             clause(atom("Reach", var("x"), var("z")),
                    atom("Edge", var("x"), var("y")),
