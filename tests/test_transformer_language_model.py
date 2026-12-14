@@ -626,6 +626,10 @@ class TransformerLanguageModelTests(unittest.TestCase):
             {"learning_rate": float("nan")},
             {"learning_rate": float("inf")},
             {"learning_rate": float("-inf")},
+            {"learning_rate": 0.0},
+            {"learning_rate": -0.1},
+            {"learning_rate": True},
+            {"learning_rate": "0.01"},
         )
         base = {"context_size": 3, "model_dimension": 4, "num_heads": 2}
         for options in invalid_options:
@@ -638,9 +642,17 @@ class TransformerLanguageModelTests(unittest.TestCase):
         for options in (
             {"learning_rate": float("nan")},
             {"learning_rate": float("inf")},
+            {"learning_rate": 0.0},
+            {"learning_rate": -0.1},
+            {"learning_rate": True},
+            {"learning_rate": "0.01"},
             {"max_gradient_norm": float("nan")},
             {"max_gradient_norm": float("inf")},
             {"max_gradient_norm": float("-inf")},
+            {"max_gradient_norm": 0.0},
+            {"max_gradient_norm": -1.0},
+            {"max_gradient_norm": True},
+            {"max_gradient_norm": "1.0"},
             {"epochs": 1.5},
             {"epochs": True},
         ):
@@ -664,8 +676,10 @@ class TransformerLanguageModelTests(unittest.TestCase):
             {"learning_rate": float("nan")},
             {"max_gradient_norm": float("inf")},
             {"plateau_factor": float("nan")},
+            {"min_learning_rate": float("nan")},
             {"min_learning_rate": float("inf")},
             {"min_delta": float("nan")},
+            {"min_delta": float("inf")},
             {"epochs": True},
         )
         before = copy.deepcopy(model._trainable_parameter_groups())
