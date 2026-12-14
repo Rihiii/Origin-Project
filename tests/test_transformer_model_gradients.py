@@ -52,12 +52,12 @@ class TransformerModelGradientTests(unittest.TestCase):
 
         cases = []
         global_parameters = (
-            ("embedding", model.embeddings, analytical_groups[0]),
-            ("output_weights", model.output_weights, analytical_groups[1]),
-            ("output_biases", model.output_biases, analytical_groups[2]),
+            ("embedding", model.embeddings, (1, 0), analytical_groups[0]),
+            ("output_weights", model.output_weights, (target, 0), analytical_groups[1]),
+            ("output_biases", model.output_biases, (target,), analytical_groups[2]),
         )
-        for name, parameter, gradient in global_parameters:
-            cases.append((name, parameter, _first_scalar_path(parameter), gradient))
+        for name, parameter, path, gradient in global_parameters:
+            cases.append((name, parameter, path, gradient))
 
         offset = 3
         for block_index, block in enumerate(model.blocks):
