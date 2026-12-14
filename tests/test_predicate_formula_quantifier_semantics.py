@@ -1780,6 +1780,116 @@ class NestedExistentialFiveWayDisjunctionCompositionTests(unittest.TestCase):
         self.assertFalse(passed)
 
 
+class ArbitraryArityNestedDisjunctionProofAuditTests(unittest.TestCase):
+    @staticmethod
+    def _atom(name):
+        return {"atom": {"predicate": name, "args": ["a"]}}
+
+    @staticmethod
+    def _balanced_tree(items):
+        if len(items) == 1:
+            return items[0]
+        midpoint = len(items) // 2
+        return {"or": [
+            ArbitraryArityNestedDisjunctionProofAuditTests._balanced_tree(items[:midpoint]),
+            ArbitraryArityNestedDisjunctionProofAuditTests._balanced_tree(items[midpoint:]),
+        ]}
+
+    def _proof_fixture(self, arity=6):
+        names = [f"P{i}" for i in range(arity)]
+        leaves = [self._atom(name) for name in names]
+        target = self._atom("R")
+        disjunction = self._balanced_tree(leaves)
+        equivalences = [
+            {"iff": [leaf, target]} for leaf in leaves
+        ]
+        expected = {
+            "premises": [disjunction, *equivalences],
+            "conclusion": target,
+            "domain": ["a"],
+            "predicates": {**{name: ["a"] for name in names}, "R": ["a"]},
+        }
+        steps = [{
+            "id": "root-disjunction", "formula": disjunction,
+            "rule": "premise", "premise_index": 0, "from": [],
+        }]
+        for index, equivalence in enumerate(equivalences):
+            steps.append({
+                "id": f"equiv-{index}", "formula": equivalence,
+                "rule": "premise", "premise_index": index + 1, "from": [],
+            })
+
+        serial = 0
+
+        def prove_implication(node, label):
+            nonlocal serial
+            serial += 1
+            scope = f"scope-{serial}"
+            assumption_id = f"assume-{serial}"
+            result_id = f"result-{serial}"
+            steps.append({
+                "id": assumption_id, "formula": node,
+                "rule": "assumption", "scope": scope, "from": [],
+            })
+            if "or" not in node:
+                leaf_index = names.index(node["atom"]["predicate"])
+                steps.append({
+                    "id": result_id, "formula": target, "rule": "iff_elim",
+                    "from": [f"equiv-{leaf_index}", assumption_id],
+                })
+            else:
+                left, right = node["or"]
+                left_imp = prove_implication(left, f"{label}-L")
+                right_imp = prove_implication(right, f"{label}-R")
+                steps.append({
+                    "id": result_id, "formula": target, "rule": "or_elim",
+                    "from": [assumption_id, left_imp, right_imp],
+                })
+            implication_id = f"imp-{serial}"
+            steps.append({
+                "id": implication_id, "formula": {"implies": [node, target]},
+                "rule": "implication_intro", "discharge": scope,
+                "from": [assumption_id, result_id],
+            })
+            return implication_id
+
+        left_imp = prove_implication(disjunction["or"][0], "root-L")
+        right_imp = prove_implication(disjunction["or"][1], "root-R")
+        steps.append({
+            "id": "final-merge", "formula": target, "rule": "or_elim",
+            "from": ["root-disjunction", left_imp, right_imp],
+        })
+        return expected, {"steps": steps}
+
+    def test_six_leaf_balanced_disjunction_proof_is_accepted(self):
+        expected, proof = self._proof_fixture(6)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_seven_leaf_unbalanced_disjunction_proof_is_accepted(self):
+        expected, proof = self._proof_fixture(7)
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+    def test_six_leaf_proof_rejects_cross_branch_equivalence_evidence(self):
+        expected, proof = self._proof_fixture(6)
+        wrong = next(step for step in proof["steps"] if step["id"] == "result-9")
+        wrong["from"] = ["equiv-0", "assume-9"]
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+    def test_six_leaf_proof_rejects_reuse_of_closed_leaf_assumption(self):
+        expected, proof = self._proof_fixture(6)
+        proof["steps"].append({
+            "id": "reuse-closed-assumption",
+            "formula": expected["conclusion"],
+            "rule": "iff_elim",
+            "from": ["equiv-5", "assume-8"],
+        })
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertFalse(passed)
+
+
 class DuplicateDisjunctOrEliminationAuditTests(unittest.TestCase):
     def _duplicate_fixture(self):
         expected, proof = NestedExistentialThreeWayDisjunctionCompositionTests()._fixture()
