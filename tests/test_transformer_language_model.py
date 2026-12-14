@@ -627,15 +627,14 @@ class TransformerLanguageModelTests(unittest.TestCase):
             {"learning_rate": float("inf")},
             {"learning_rate": float("-inf")},
         )
+        base = {
+            "context_size": 3,
+            "model_dimension": 4,
+            "num_heads": 2,
+        }
         for options in invalid_options:
             with self.subTest(options=options), self.assertRaises(ValueError):
-                TransformerLanguageModel(
-                    self.tokenizer.vocabulary_size,
-                    context_size=3,
-                    model_dimension=4,
-                    num_heads=2,
-                    **options,
-                )
+                TransformerLanguageModel(self.tokenizer.vocabulary_size, **(base | options))
 
     def test_train_rejects_non_finite_learning_rate_and_clip_before_updates(self):
         import copy
@@ -674,12 +673,16 @@ class TransformerLanguageModelTests(unittest.TestCase):
             {"epochs": True},
         )
         before = copy.deepcopy(model._trainable_parameter_groups())
+        base = {
+            "epochs": 2,
+            "plateau_patience": None,
+            "early_stopping_patience": None,
+        }
         for options in invalid:
             with self.subTest(options=options), self.assertRaises(ValueError):
                 model.fit(
-                    self.samples[:8], self.samples[8:], epochs=2,
-                    plateau_patience=None, early_stopping_patience=None,
-                    **options,
+                    self.samples[:8], self.samples[8:],
+                    **(base | options),
                 )
             self.assertEqual(model._trainable_parameter_groups(), before)
 
