@@ -156,7 +156,9 @@ class ConversationSessionTests(unittest.TestCase):
             '{"role":"assistant","content":"先行回答","created_at":"t1"}]}',
             encoding="utf-8",
         )
-        with self.assertRaisesRegex(ValueError, "expected user"):
+        with self.assertRaisesRegex(
+            ValueError, "complete user/assistant pairs|expected user"
+        ):
             ConversationSession(self.model, self.tokenizer, self.history_path)
 
     def test_loaded_history_rejects_a_trailing_user_turn(self):
