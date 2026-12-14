@@ -29,7 +29,7 @@ tests/
   test_perceptron.py
 ```
 
-### Windowsでの実行での実行方法
+### Windowsでの実行での実行での実行方法
 
 リポジトリのフォルダでターミナルを開き、次を実行します。
 
@@ -230,12 +230,12 @@ python -m unittest discover -s tests -v
 `TransformerBlock` を追加し、Transformerの基本的な構成要素を1つの処理にまとめました。
 
 ### Blockの処理順
-1. Multi-Head Self-Attention
+1. マルチヘッド自己注意機構
 2. 入力との残差接続
-3. Layer Normalization
-4. Position-wise Feed Forward Network（Linear → ReLU → Linear）
+3. 層正規化
+4. 位置ごとの順伝播ネットワーク（線形変換 → ReLU → 線形変換）
 5. もう一度残差接続
-6. Layer Normalization
+6. 層正規化
 
 ### 追加したファイル
 - `src/origin/transformer_block.py`: Block本体とLayer Normalization
@@ -1256,7 +1256,7 @@ print(report["training"]["test_metrics"])
 - Python版と同じSin/Cos位置エンコーディング
 - Causal Multi-Head Self-Attention（未来位置を参照しないマスク）
 - 残差接続、Layer Normalization（epsilon=1e-5）
-- ReLU Feed Forward Network
+- ReLUを用いた順伝播ネットワーク
 - 出力Softmax相当のlogit最大値によるGreedy生成
 - EOSで生成終了
 - チャット画面から推論をバックグラウンド実行し、結果を表示
@@ -2045,7 +2045,7 @@ result = assistant.handle("Pythonでこの機能を実装してください")
 
 ## 推論チェックポイントの登録台帳
 
-undefined
+（この節に追加の説明はありません）
 
 
 ## Phase 31 — 有界証明トレース検証器の否定除去・量化スコープ統合
