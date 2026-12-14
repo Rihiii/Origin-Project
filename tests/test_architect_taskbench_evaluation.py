@@ -8676,6 +8676,38 @@ class PredicateBiconditionalEliminationTests(unittest.TestCase):
         self.assertIn("iff_elim", reason)
 
 
+    def test_predicate_iff_elimination_respects_quantifier_alpha_equivalence(self):
+        universal_p = {"forall": {"var": "x", "formula": {
+            "atom": {"predicate": "P", "args": ["x"]}
+        }}}
+        universal_q = {"forall": {"var": "y", "formula": {
+            "atom": {"predicate": "Q", "args": ["y"]}
+        }}}
+        source = {"forall": {"var": "z", "formula": {
+            "atom": {"predicate": "P", "args": ["z"]}
+        }}}
+        conclusion = {"forall": {"var": "w", "formula": {
+            "atom": {"predicate": "Q", "args": ["w"]}
+        }}}
+        equivalence = {"iff": [universal_p, universal_q]}
+        expected = {
+            "premises": [equivalence, source],
+            "conclusion": conclusion,
+            "domain": ["a"],
+            "predicates": {"P": ["a"], "Q": ["a"]},
+        }
+        proof = {"steps": [
+            {"id": "prem-iff", "formula": equivalence, "rule": "premise",
+             "premise_index": 0, "from": []},
+            {"id": "prem-source", "formula": source, "rule": "premise",
+             "premise_index": 1, "from": []},
+            {"id": "derive", "formula": conclusion, "rule": "iff_elim",
+             "from": ["prem-iff", "prem-source"]},
+        ]}
+        passed, reason = _verify_predicate_proof(expected, proof)
+        self.assertTrue(passed, reason)
+
+
 class PredicateNaryConjunctionTests(unittest.TestCase):
     @staticmethod
     def _fixture(include_all_sources=True):
