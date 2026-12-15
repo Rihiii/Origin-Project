@@ -245,6 +245,65 @@ class TorchConversationSessionTests(unittest.TestCase):
         self.assertEqual(built["history_turns_retrieved"], 0)
 
 
+
+    def test_explicit_topic_change_suppresses_old_retrieval(self):
+        model = FakeModel()
+        model.context_size = 1400
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+            generator=echo_answer, max_history_turns=100,
+        )
+        exchanges = [
+            ("Pythonの非同期処理について勉強しています。", "asyncとawaitを使います。"),
+            ("今日はいい天気でした。", "散歩日和ですね。"),
+            ("夕食はうどんでした。", "温かいうどんもいいですね。"),
+            ("週末は映画を見ました。", "楽しめてよかったですね。"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+
+        built = session.build_prompt(
+            "話は変わるけど、Pythonの別の話題として型ヒントを教えて。"
+        )
+        self.assertTrue(built["topic_change_detected"])
+        self.assertTrue(built["context_retrieval_suppressed"])
+        self.assertEqual(built["history_turns_retrieved"], 0)
+        self.assertNotIn("Pythonの非同期処理について", built["prompt"])
+        self.assertIn("話題を切り替えています", built["prompt"])
+
+    def test_latest_corrected_amount_supersedes_older_amount_context(self):
+        model = FakeModel()
+        model.context_size = 1500
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+            generator=echo_answer, max_history_turns=100,
+        )
+        exchanges = [
+            ("旅行計画の予算は20万円です。", "当初の予算は20万円ですね。"),
+            ("昨日は読書をしました。", "どんな本を読みましたか。"),
+            ("旅行計画の予算は15万円で決定しました。", "15万円を上限に考えます。"),
+            ("今日は少し忙しいです。", "無理せず休憩してください。"),
+            ("明日は早起きします。", "今夜は早めに休みましょう。"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+
+        built = session.build_prompt(
+            "条件を訂正します。旅行計画の予算は8万円に変更してください。"
+        )
+        self.assertTrue(built["correction_detected"])
+        self.assertTrue(built["constraint_update_detected"])
+        self.assertEqual(built["latest_slot_history_matches"].get("amount"), 2)
+        self.assertIn("旅行計画の予算は15万円で決定しました", built["prompt"])
+        self.assertNotIn("旅行計画の予算は20万円です", built["prompt"])
+        self.assertIn("最新の訂正内容を古い発言より優先", built["prompt"])
+
     def test_drops_oversized_recent_history_but_keeps_current_question(self):
         model = FakeModel()
         model.context_size = 96

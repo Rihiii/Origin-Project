@@ -17,6 +17,7 @@ from .instruction_tuning import format_instruction_prompt
 from .memory import MemoryStore
 from .knowledge import KnowledgeStore
 from .reasoning_policy import classify_response_mode
+from .conversation_signals import analyze_dialogue_signals, build_dialogue_guidance
 from .tokenizer import EOS_TOKEN, TokenizerProtocol
 
 
@@ -183,6 +184,8 @@ class ConversationSession:
         selected_memories = [dict(item) for item in memories]
         selected_knowledge = [dict(item) for item in (knowledge or [])]
         system_prompt_text = self.system_prompt
+        dialogue_signals = analyze_dialogue_signals(user_message)
+        dialogue_guidance = build_dialogue_guidance(dialogue_signals)
 
         def compose(history, memory_items, knowledge_items, *, compact_instruction=False):
             sections = ["### システム指示:\n" + system_prompt_text]
@@ -211,6 +214,8 @@ class ConversationSession:
                 if compact_instruction
                 else "会話の流れを踏まえて、ユーザーの最新の発言に返答してください。"
             )
+            if dialogue_guidance:
+                instruction += dialogue_guidance
             if not compact_instruction and response_mode == "reasoning":
                 instruction += (
                     "知識検索に依存せず、まず問題を自分で整理して考えてください。"

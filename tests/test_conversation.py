@@ -63,6 +63,25 @@ class ConversationSessionTests(unittest.TestCase):
         self.assertIn("今日は何をしよう？", prompt)
         self.assertFalse(trimmed)
 
+
+    def test_correction_guidance_prioritizes_new_conditions(self):
+        session = ConversationSession(
+            self.model, self.tokenizer, system_prompt="ORIGIN"
+        )
+        prompt, _, _ = session._build_prompt(
+            "予算は10万円ではなく8万円に訂正します。", []
+        )
+        self.assertIn("最新の訂正内容を古い発言より優先", prompt)
+
+    def test_topic_change_guidance_avoids_unrelated_old_topics(self):
+        session = ConversationSession(
+            self.model, self.tokenizer, system_prompt="ORIGIN"
+        )
+        prompt, _, _ = session._build_prompt(
+            "話は変わるけど、別件について相談したい。", []
+        )
+        self.assertIn("明示的に話題を切り替えています", prompt)
+
     def test_custom_system_prompt_is_used_and_validated(self):
         session = ConversationSession(
             self.model, self.tokenizer, system_prompt="You are a concise helpful assistant."
