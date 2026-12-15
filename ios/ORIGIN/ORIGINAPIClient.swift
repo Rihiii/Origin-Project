@@ -180,6 +180,7 @@ struct ORIGINAPIClient {
         baseURL: String,
         apiKey: String,
         messages: [ORIGINAPIMessage],
+        conversationID: String? = nil,
         maxTokens: Int = 128,
         temperature: Double = 0.7,
         onDelta: (String) -> Void
@@ -210,6 +211,7 @@ struct ORIGINAPIClient {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(
             ORIGINChatRequest(
+                conversation_id: conversationID,
                 messages: messages,
                 max_tokens: maxTokens,
                 temperature: temperature,
