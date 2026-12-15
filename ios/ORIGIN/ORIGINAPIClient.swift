@@ -55,6 +55,15 @@ private struct ORIGINStreamChunk: Decodable {
 
 private struct ORIGINAPIErrorBody: Decodable {
     let detail: String?
+    let error: String?
+    let message: String?
+
+    var displayMessage: String? {
+        if let message, !message.isEmpty { return message }
+        if let detail, !detail.isEmpty { return detail }
+        if let error, !error.isEmpty { return error }
+        return nil
+    }
 }
 
 private struct ORIGINModelsResponse: Decodable {
@@ -91,14 +100,16 @@ struct ORIGINAPIClient {
             let body = try? JSONDecoder().decode(ORIGINAPIErrorBody.self, from: data)
             throw ORIGINAPIError.server(
                 status: http.statusCode,
-                message: body?.detail ?? (String(data: data, encoding: .utf8) ?? "Unknown server error")
+                message: body?.displayMessage ?? (String(data: data, encoding: .utf8) ?? "Unknown server error")
             )
         }
-        guard let models = try? JSONDecoder().decode(ORIGINModelsResponse.self, from: data),
-              models.data.contains(where: { $0.id == "origin" }) else {
+        guard let models = try? JSONDecoder().decode(ORIGINModelsResponse.self, from: data) else {
             throw ORIGINAPIError.invalidResponse
         }
-        return "接続成功：ORIGINモデルを確認しました。"
+        if models.data.contains(where: { ["origin", "origin-architect"].contains($0.id) }) {
+            return "接続成功：Supabase認証とORIGINモデルを確認しました。"
+        }
+        return "Supabase接続成功：APIキー認証は通過しました。ただし現在のモデル一覧は空です。推論ランタイムの接続が必要です。"
     }
 
     func send(
@@ -152,7 +163,7 @@ struct ORIGINAPIClient {
         guard (200..<300).contains(http.statusCode) else {
             let body = try? JSONDecoder().decode(ORIGINAPIErrorBody.self, from: data)
             let fallback = String(data: data, encoding: .utf8) ?? "Unknown server error"
-            throw ORIGINAPIError.server(status: http.statusCode, message: body?.detail ?? fallback)
+            throw ORIGINAPIError.server(status: http.statusCode, message: body?.displayMessage ?? fallback)
         }
         guard let decoded = try? JSONDecoder().decode(ORIGINChatResponse.self, from: data),
               let answer = decoded.choices.first?.message.content else {
@@ -212,7 +223,7 @@ struct ORIGINAPIClient {
             for try await byte in bytes { errorData.append(byte) }
             let body = try? JSONDecoder().decode(ORIGINAPIErrorBody.self, from: errorData)
             let fallback = String(data: errorData, encoding: .utf8) ?? "Unknown server error"
-            throw ORIGINAPIError.server(status: http.statusCode, message: body?.detail ?? fallback)
+            throw ORIGINAPIError.server(status: http.statusCode, message: body?.displayMessage ?? fallback)
         }
 
         var answer = ""

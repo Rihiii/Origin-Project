@@ -65,3 +65,16 @@ Chat requests support both the default JSON response and OpenAI-compatible Serve
 - Restrict the admin endpoints at the network layer as well as with the admin secret.
 - Configure backups, monitoring, request limits, and key rotation before inviting external users.
 - Do not assume a successful local API test means the service is publicly deployed. A public HTTPS endpoint and a trained checkpoint must be configured separately.
+
+## Existing Supabase Edge Function (ORIGIN iOS)
+
+The ORIGIN Supabase project already provides the `origin-api` Edge Function at:
+
+`https://wxwcirlohijvzsxyrwpt.supabase.co/functions/v1/origin-api`
+
+The iOS app uses this as its default base URL when no prior URL has been saved. It does not need the Supabase publishable key or secret key. The app only stores the client-specific `org_live_...` ORIGIN key in iOS Keychain.
+
+The existing iPhone Shortcut issues that client key through `POST /admin/v1/api-keys` using the private `X-ORIGIN-Admin-Key` header. Keep the admin key inside the owner's Shortcut and never place it in the app, Xcode project, or GitHub repository. Paste the one-time returned `org_live_...` value into the ORIGIN app's API settings.
+
+The app's connection test calls authenticated `GET /v1/models`. An empty model list still confirms that the Edge Function recognized the client key; the UI reports separately that inference is not connected. This distinction is intentional: the current deployed Edge Function validates keys and returns HTTP 503 `inference_runtime_not_connected` for `POST /v1/chat/completions`. Wiring the iOS screen to Supabase does not itself deploy or run the Python ORIGIN model. A reachable inference runtime must be connected to that Edge Function before generated replies can work.
+
