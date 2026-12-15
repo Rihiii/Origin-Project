@@ -1,0 +1,92 @@
+"""Regression tests for shared conversational history selection."""
+import unittest
+
+from src.origin.conversation_signals import select_relevant_history
+
+
+def make_turns(*pairs):
+    turns = []
+    for index, (user, assistant) in enumerate(pairs):
+        turns.extend([
+            {"role": "user", "content": user, "created_at": f"user-{index}"},
+            {"role": "assistant", "content": assistant, "created_at": f"assistant-{index}"},
+        ])
+    return turns
+
+
+class SharedConversationHistoryTests(unittest.TestCase):
+    def test_old_relevant_japanese_topic_is_retrieved_with_recent_context(self):
+        turns = make_turns(
+            ("Pythonのジェネレーターを勉強しています。", "yieldを使うと値を順番に返せます。"),
+            ("今日は天気がよかったです。", "散歩日和でしたね。"),
+            ("夕食はそばでした。", "温かいそばもおいしいですね。"),
+            ("週末は映画を見ました。", "楽しい時間になりましたね。"),
+        )
+        result = select_relevant_history(
+            turns,
+            "前に話したPythonのジェネレーターについて、もう少し教えて。",
+        )
+        self.assertEqual(result["selected_pair_indices"], [0, 2, 3])
+        self.assertEqual(result["history_turns_retrieved"], 1)
+        self.assertIn("Pythonのジェネレーターを勉強しています。",
+                      [turn["content"] for turn in result["history"]])
+        self.assertNotIn("今日は天気がよかったです。",
+                         [turn["content"] for turn in result["history"]])
+
+    def test_latest_corrected_amount_supersedes_earlier_amount(self):
+        turns = make_turns(
+            ("旅行計画の予算は20万円です。", "当初の予算は20万円ですね。"),
+            ("昨日は読書をしました。", "どんな本を読みましたか。"),
+            ("旅行計画の予算は15万円で決定しました。", "15万円を上限に考えます。"),
+            ("今日は少し忙しいです。", "無理せず休憩してください。"),
+        )
+        result = select_relevant_history(
+            turns,
+            "条件を訂正します。旅行計画の予算は8万円に変更してください。",
+        )
+        self.assertNotIn(0, result["selected_pair_indices"])
+        self.assertIn(2, result["selected_pair_indices"])
+        self.assertEqual(result["latest_slot_history_matches"]["amount"], 2)
+
+    def test_explicit_topic_switch_never_adds_an_older_relevant_pair(self):
+        turns = make_turns(
+            ("Pythonの非同期処理について勉強しています。", "asyncとawaitを使います。"),
+            ("今日は天気がよかったです。", "散歩日和でしたね。"),
+            ("夕食はそばでした。", "温かいそばもおいしいですね。"),
+            ("週末は映画を見ました。", "楽しい時間になりましたね。"),
+        )
+        result = select_relevant_history(
+            turns,
+            "話は変わるけど、Pythonの型ヒントについて教えて。",
+        )
+        self.assertEqual(result["selected_pair_indices"], [2, 3])
+        self.assertTrue(result["context_retrieval_suppressed"])
+        self.assertEqual(result["history_turns_retrieved"], 0)
+
+    def test_selected_history_uses_complete_pairs_only(self):
+        turns = make_turns(
+            ("古い話題です。", "古い話題への回答です。"),
+            ("新しい話題です。", "新しい話題への回答です。"),
+        )
+        result = select_relevant_history(turns, "新しい話題について続けて。")
+        self.assertEqual(len(result["history"]) % 2, 0)
+        self.assertEqual(
+            [item["role"] for item in result["history"]],
+            ["user", "assistant"] * (len(result["history"]) // 2),
+        )
+
+    def test_selector_rejects_incomplete_history_and_invalid_limits(self):
+        with self.assertRaises(ValueError):
+            select_relevant_history(
+                [{"role": "user", "content": "質問", "created_at": "now"}],
+                "続きは？",
+            )
+        turns = make_turns(("質問です。", "回答です。"))
+        with self.assertRaises(ValueError):
+            select_relevant_history(turns, "続きは？", recent_pairs=-1)
+        with self.assertRaises(ValueError):
+            select_relevant_history(turns, "続きは？", max_retrieved_pairs=-1)
+
+
+if __name__ == "__main__":
+    unittest.main()
