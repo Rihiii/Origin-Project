@@ -64,7 +64,7 @@ def build_dialogue_guidance(signals: dict[str, bool]) -> str:
     return "".join(guidance)
 
 
-_HISTORY_CJK_RUN = re.compile(r"[\\u3040-\\u30ff\\u3400-\\u9fff]+")
+_HISTORY_CJK_RUN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]+")
 _HISTORY_ENGLISH_WORD = re.compile(r"[a-z0-9_]{3,}", re.IGNORECASE)
 _HISTORY_STOP_TERMS = {
     "です", "ます", "した", "する", "こと", "から", "して", "ので",
@@ -76,13 +76,13 @@ _HISTORY_QUERY_SLOTS = (
     (
         "date",
         re.compile(r"いつ|何日|何月|何年|何時|何曜日|日付|日程"),
-        re.compile(r"\\d{1,4}年|\\d{1,2}月|\\d{1,2}日|\\d{1,2}時|開催日|予定日|日程|日時|曜日"),
+        re.compile(r"\d{1,4}年|\d{1,2}月|\d{1,2}日|\d{1,2}時|開催日|予定日|日程|日時|曜日"),
         0.70,
     ),
     (
         "amount",
         re.compile(r"いくら|何円|何万円|予算|値段|価格|金額|費用|料金"),
-        re.compile(r"\\d+(?:,\\d{3})*(?:円|万円|億円)|予算|価格|値段|金額|費用|料金"),
+        re.compile(r"\d+(?:,\d{3})*(?:円|万円|億円)|予算|価格|値段|金額|費用|料金"),
         0.65,
     ),
     (
@@ -150,7 +150,7 @@ def select_relevant_history(
     if contextual_reference and not signals["topic_change"]:
         for _index, user_turn, assistant_turn in recent:
             contextual_terms.update(
-                _history_terms(user_turn["content"] + "\\n" + assistant_turn["content"])
+                _history_terms(user_turn["content"] + "\n" + assistant_turn["content"])
             )
         contextual_terms.difference_update(query_terms)
 
@@ -169,7 +169,7 @@ def select_relevant_history(
     scored = []
     slot_matches: dict[int, set[str]] = {}
     for pair_index, user_turn, assistant_turn in pairs:
-        pair_text = user_turn["content"] + "\\n" + assistant_turn["content"]
+        pair_text = user_turn["content"] + "\n" + assistant_turn["content"]
         pair_terms = _history_terms(pair_text)
         direct_overlap = len(query_terms & pair_terms) / max(len(query_terms), 1)
         contextual_overlap = (
