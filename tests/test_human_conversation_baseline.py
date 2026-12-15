@@ -41,21 +41,17 @@ class HumanConversationBaselineTests(unittest.TestCase):
 
 
     def test_human_baseline_comparison_rejects_blank_answers(self):
-        from src.origin.conversation_benchmark import (
-            REVIEW_FIELDS, compare_reviewed_human_baseline,
-        )
-        origin = benchmark_conversations(
-            FakeModel(), FakeTokenizer(), self.dialogues[:1],
-            generator=fake_generator,
-        )
-        human = benchmark_conversations(
-            FakeModel(), FakeTokenizer(), self.dialogues[:1],
-            generator=fake_generator,
-        )
+        origin = build_human_baseline_template(self.dialogues)
+        human = copy.deepcopy(origin)
         human["answer_source"] = "human"
-        for report in (origin, human):
-            for turn in report["conversations"][0]["turns"]:
-                turn["review"] = {**{field: 4 for field in REVIEW_FIELDS}, "notes": ""}
+        for report, answer in ((origin, "ORIGINの回答"), (human, "人間の回答")):
+            for conversation in report["conversations"]:
+                for turn in conversation["turns"]:
+                    turn["generated"] = answer
+                    turn["review"] = {
+                        **{field: 4 for field in REVIEW_FIELDS},
+                        "notes": "",
+                    }
         human["conversations"][0]["turns"][0]["generated"] = "   "
         with self.assertRaisesRegex(ValueError, "human answer is empty"):
             compare_reviewed_human_baseline(origin, human)
