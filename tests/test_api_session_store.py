@@ -40,6 +40,31 @@ class APIUserRuntimeStoreTests(unittest.TestCase):
             self.assertNotIn("second-secret", str(second.history_path))
             self.assertEqual(store.max_history_turns, 100)
 
+
+    def test_native_conversation_ids_isolate_transcripts_for_the_same_api_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = APIUserRuntimeStore(directory)
+            model, tokenizer = FakeModel(), FakeTokenizer()
+            first = store.conversation(
+                "org_live_same-native-user", model, tokenizer,
+                conversation_id="homework",
+            )
+            first.record_exchange("数学の質問", "式を整理しましょう。")
+            second = store.conversation(
+                "org_live_same-native-user", model, tokenizer,
+                conversation_id="travel",
+            )
+            self.assertEqual(second.export_history(), [])
+
+            reopened = APIUserRuntimeStore(directory)
+            restored = reopened.conversation(
+                "org_live_same-native-user", model, tokenizer,
+                conversation_id="homework",
+            )
+            self.assertEqual(restored.export_history(), first.export_history())
+            self.assertNotEqual(restored.history_path, second.history_path)
+            self.assertNotIn("homework", str(restored.history_path))
+
     def test_memories_are_persistent_and_isolated_per_api_key(self):
         with tempfile.TemporaryDirectory() as directory:
             store = APIUserRuntimeStore(directory)

@@ -96,42 +96,38 @@ Endpoints:
 - `GET /admin/v1/api-keys` — admin-only key inventory and request counts.
 - `POST /admin/v1/api-keys/revoke` — admin-only revocation by key prefix.
 
-## Persistent API conversations and explicit memories
+## 会話履歴と長期記憶
 
-The native Transformer backend now maintains server-side conversation history and
-memory separately for each API key. Data is stored below
-`ORIGIN_API_USER_DATA_DIR` (default: `data/api_users`). Each client directory
-uses a SHA-256 digest of its API key; the raw key is not used as a path.
+APIは、ネイティブTransformerとPyTorch SFTの両方で、サーバー側の会話履歴を保持します。保存先は `ORIGIN_API_USER_DATA_DIR`（既定値: `data/api_users`）です。
+
+会話リクエストには任意の `conversation_id` を指定できます。同じチャットでは同じIDを送り、別のチャットでは別のIDを使ってください。これにより、同じAPIキーを使っても別スレッドの会話履歴が混ざりません。`conversation_id` を省略した場合は、既存クライアントとの互換性のため、従来のAPIキー単位の既定スレッドを使用します。
 
 ```powershell
-$env:ORIGIN_API_USER_DATA_DIR = "data/api_users"
+$body = @{
+  model = "origin"
+  conversation_id = "study-session-001"
+  messages = @(@{ role = "user"; content = "前の続きから話そう。" })
+  max_tokens = 96
+  temperature = 0.7
+} | ConvertTo-Json -Depth 8
 ```
 
-The API provides authenticated memory-management endpoints:
+APIキーと会話IDはいずれもSHA-256で識別子化し、生の値をファイル名には使用しません。各スレッドの履歴は最大100往復を保持し、モデルのコンテキスト上限に合わせて関連する過去のやり取りを選択します。
 
-- `GET /v1/memories` — list the calling key's saved memories.
-- `POST /v1/memories` — explicitly save a memory. The JSON body accepts
-  `content`, optional `category`, `tags`, and `importance`.
-- `DELETE /v1/memories/{memory_id}` — delete one of the calling key's memories.
+長期記憶はAPIキー単位で共有され、会話スレッドごとの履歴とは分離されます。記憶はチャット内容から自動抽出せず、明示的なメモリ作成要求があった場合だけ保存します。
 
-Memories are never automatically extracted from chat. They are written only
-through an explicit authenticated memory-creation request. Conversation history
-and memory are isolated per API key. Back up this data directory securely and
-restrict filesystem access to the API service account.
+- `GET /v1/memories` — 呼び出し元APIキーの保存済み記憶を一覧表示します。
+- `POST /v1/memories` — 記憶を明示的に保存します。JSON bodyは `content`、任意の `category`、`tags`、`importance` を受け取ります。
+- `DELETE /v1/memories/{memory_id}` — 呼び出し元APIキーの記憶を削除します。
 
-The first persistent conversation integration applies to the native
-`ORIGINEngine` backend. The PyTorch SFT engine continues to use the messages
-provided in each request and does not yet persist server-side conversation
-history or retrieve API memory. The API still does not automatically route
-programming requests through the trusted-test Architect reasoning pipeline;
-that requires a host-supplied task provider and language-specific test harness.
+履歴と記憶を含むデータディレクトリは安全にバックアップし、APIサービスの実行ユーザー以外が読み書きできないようにしてください。
 
 ## Current limitations
 
 - This is the first API foundation, not a public production launch.
 - The API is synchronous and serializes inference through one model lock; one model instance is loaded per process.
 - API keys can be created, listed, and revoked. Request counts are tracked per key; token-accurate billing, daily/monthly quotas, distributed multi-host rate limiting, and user accounts are not implemented yet. The current fixed-minute request limit is coordinated by the shared SQLite database and is suitable for a single-host deployment, not a multi-region service. Streaming uses Server-Sent Events (SSE) for chat completion responses.
-- Native-backend conversation history is persisted per API key. The PyTorch SFT backend still relies on request-supplied history.
+- Conversation history is persisted per thread when `conversation_id` is supplied; explicit memories are shared only within the calling API key.
 - The API requires a trained ORIGIN checkpoint. An untrained model will not produce useful conversations.
 - Add HTTPS, deployment secrets, monitoring, backups, and abuse controls before public exposure.
 
