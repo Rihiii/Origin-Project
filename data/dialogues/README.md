@@ -39,3 +39,8 @@ See `architect_foundation_manifest.json` for machine-readable counts and limitat
 ## 自然会話コーパスとの連携
 
 自然会話用データは `NATURAL_CONVERSATION_JA.md` と `natural_conversation_ja.jsonl` を参照してください。コーパスは120会話で、追加20会話には評価用の `scenario_tags` が付いています。タグはベンチマークでテスト範囲を分類するためのものであり、タグ数や生成成功数を会話品質スコアとは見なしません。
+
+
+## 独立した会話能力テスト
+
+`conversation_capability_eval_ja.jsonl` は学習コーパスへ追加しない独立した未学習評価セットです。12会話を使い、話題切替・訂正・曖昧な参照・条件追跡・話題再開・口調調整・不確実性・安全判断などを確認します。会話学習ワークフローはcheckpointの学習後にこのファイルを別途評価し、通常のheld-out benchmarkとは別のレポートに保存します。

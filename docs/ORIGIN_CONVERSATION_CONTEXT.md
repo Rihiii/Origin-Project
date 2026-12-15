@@ -95,3 +95,8 @@ python -m examples.compare_origin_human_baseline \
 ```
 
 100%は、そのテストセットでORIGINと人間の対照回答が同じ平均評価を得たことを意味します。全人類に対する普遍的な能力値ではなく、複数の人間回答者・複数の話題で評価を重ねる必要があります。
+
+
+## 学習データと独立評価データの分離
+
+`natural_conversation_ja.jsonl` は学習用です。`conversation_capability_eval_ja.jsonl` は12会話からなる独立評価用で、学習データの作成処理には渡しません。学習後に同じcheckpointで別途推論し、能力別タグごとの評価レポートを作成します。これにより、学習に使った会話を同じ試験で採点するデータ漏洩を避けます。

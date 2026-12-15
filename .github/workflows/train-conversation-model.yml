@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths:
       - "data/dialogues/natural_conversation_ja.jsonl"
+      - "data/dialogues/conversation_capability_eval_ja.jsonl"
       - "src/origin/dialogue_sft.py"
       - "examples/train_origin_torch_sft.py"
       - "examples/prepare_sft_general_ja.py"
@@ -141,6 +142,18 @@ jobs:
             --top-k 32 \
             --seed 42 \
             --minimum-user-turns 2
+      - name: Evaluate held-out conversational capabilities
+        run: |
+          python -m examples.benchmark_origin_conversation \
+            --checkpoint artifacts/origin-conversation.pt \
+            --dialogues data/dialogues/conversation_capability_eval_ja.jsonl \
+            --output artifacts/conversation-capability-benchmark.json \
+            --device cpu \
+            --max-new-tokens 96 \
+            --temperature 0.7 \
+            --top-k 32 \
+            --seed 20261215 \
+            --minimum-user-turns 2
       - name: Validate all experiment reports as JSON
         run: |
           python -m json.tool artifacts/oasst2-ja-manifest.json > /dev/null
@@ -150,6 +163,7 @@ jobs:
           python -m json.tool artifacts/split-audit.json > /dev/null
           python -m json.tool artifacts/torch-sft-report.json > /dev/null
           python -m json.tool artifacts/multi-turn-benchmark.json > /dev/null
+          python -m json.tool artifacts/conversation-capability-benchmark.json > /dev/null
       - name: Upload experimental checkpoint and review reports
         uses: actions/upload-artifact@v4
         with:
