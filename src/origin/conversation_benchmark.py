@@ -23,7 +23,7 @@ def benchmark_conversations(
     temperature: float = 0.7,
     top_k: int | None = 40,
     seed: int = 42,
-    max_history_turns: int = 12,
+    max_history_turns: int = 100,
     max_dialogues: int | None = None,
     system_prompt: str | None = None,
     generator: Callable[..., str] | None = None,
@@ -53,6 +53,7 @@ def benchmark_conversations(
     prompt_tokens = []
     generation_times = []
     dropped_history_turns = 0
+    retrieved_history_turns = 0
     failed_turns = 0
     total_turns = 0
 
@@ -108,6 +109,7 @@ def benchmark_conversations(
             prompt_tokens.append(result["prompt_tokens"])
             generation_times.append(elapsed)
             dropped_history_turns += result["dropped_history_turns"]
+            retrieved_history_turns += result["history_turns_retrieved"]
             total_turns += 1
             dialogue_turns.append({
                 "user": user_message,
@@ -117,6 +119,8 @@ def benchmark_conversations(
                 "prompt_tokens": result["prompt_tokens"],
                 "context_capacity": result["context_capacity"],
                 "history_turns_in_prompt": result["history_turns_in_prompt"],
+                "history_turns_retrieved": result["history_turns_retrieved"],
+                "max_history_turns": result["max_history_turns"],
                 "dropped_history_turns": result["dropped_history_turns"],
                 "retrieved_memories": [
                     item["content"] for item in result["retrieved_memories"]
@@ -157,6 +161,8 @@ def benchmark_conversations(
             "max_prompt_tokens": max(prompt_tokens, default=0),
             "context_capacity": model.context_size,
             "dropped_history_turns": dropped_history_turns,
+            "retrieved_history_turns": retrieved_history_turns,
+            "max_history_turns": max_history_turns,
         },
         "human_review_guide": {
             "rating_scale": "1=poor, 2=weak, 3=acceptable, 4=good, 5=excellent",

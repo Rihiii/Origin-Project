@@ -26,7 +26,7 @@ def main() -> None:
     parser.add_argument("--top-k", type=int, default=40)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-dialogues", type=int)
-    parser.add_argument("--max-history-turns", type=int, default=12)
+    parser.add_argument("--max-history-turns", type=int, default=100)
     parser.add_argument("--minimum-user-turns", type=int, default=2)
     args = parser.parse_args()
 

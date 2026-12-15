@@ -51,6 +51,8 @@ class ConversationBenchmarkTests(unittest.TestCase):
         self.assertEqual(report["summary"]["dialogues_completed"], 2)
         self.assertEqual(report["summary"]["generated_turns"], 4)
         self.assertEqual(report["summary"]["failed_turns"], 0)
+        self.assertEqual(report["summary"]["max_history_turns"], 100)
+        self.assertIn("history_turns_retrieved", report["conversations"][0]["turns"][1])
         self.assertIn("intent_fulfilled", report["conversations"][0]["turns"][0]["review"])
         self.assertIn("human_review_guide", report)
 
