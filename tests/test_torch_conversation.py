@@ -200,6 +200,50 @@ class TorchConversationSessionTests(unittest.TestCase):
         self.assertIn("100往復後の確認", final_prompt["prompt"])
         self.assertLessEqual(final_prompt["prompt_tokens"], self.model.context_size)
 
+
+    def test_retrieves_relevant_exchange_from_old_history(self):
+        model = FakeModel()
+        model.context_size = 1000
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+            generator=echo_answer, max_history_turns=100,
+        )
+        exchanges = [
+            ("東京旅行の予算は15万円です。", "東京旅行の予算は15万円ですね。"),
+            ("今日は天気がいいです。", "散歩に向いていそうですね。"),
+            ("Pythonの関数を勉強しています。", "小さな関数から試しましょう。"),
+            ("好きな映画は何ですか。", "ジャンルによっておすすめが変わります。"),
+            ("夕食はカレーでした。", "カレーはおいしいですね。"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+        built = session.build_prompt("前に話した東京旅行の予算はいくらだった？")
+        self.assertIn("東京旅行の予算は15万円です", built["prompt"])
+        self.assertIn("夕食はカレーでした", built["prompt"])
+        self.assertGreaterEqual(built["history_turns_retrieved"], 1)
+        self.assertEqual(built["history_turns_available"], 5)
+        self.assertLessEqual(built["prompt_tokens"], model.context_size)
+
+    def test_unrelated_old_history_is_not_injected_when_no_keyword_overlap(self):
+        model = FakeModel()
+        model.context_size = 1000
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+            generator=echo_answer, max_history_turns=100,
+        )
+        for index in range(8):
+            session.turns.extend([
+                {"role": "user", "content": f"過去の話題番号{index}について説明する。", "created_at": f"u{index}"},
+                {"role": "assistant", "content": f"過去の話題番号{index}の説明です。", "created_at": f"a{index}"},
+            ])
+        built = session.build_prompt("量子コンピューターの誤り訂正について知りたい。")
+        self.assertIn("過去の話題番号7", built["prompt"])
+        self.assertNotIn("過去の話題番号0", built["prompt"])
+        self.assertEqual(built["history_turns_retrieved"], 0)
+
     def test_invalid_options_are_rejected(self):
         with self.assertRaises(ValueError):
             TorchConversationSession(
