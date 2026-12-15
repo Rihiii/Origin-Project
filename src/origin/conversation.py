@@ -18,8 +18,12 @@ from .memory import MemoryStore
 from .knowledge import KnowledgeStore
 from .reasoning_policy import classify_response_mode
 from .conversation_signals import (
-    analyze_dialogue_signals, build_dialogue_guidance, history_retrieval_limit,
-    select_relevant_history,
+    analyze_dialogue_signals, build_dialogue_guidance, build_response_style_guidance,
+    history_retrieval_limit, select_relevant_history,
+)
+from .conversation_memory import (
+    render_topic_memory, select_topic_memories, update_topic_memories,
+    validate_topic_memories,
 )
 from .tokenizer import EOS_TOKEN, TokenizerProtocol
 
@@ -105,6 +109,7 @@ class ConversationSession:
         self.max_history_turns = max_history_turns
         self.system_prompt = system_prompt.strip()
         self.turns: list[dict[str, str]] = []
+        self.topic_memories: list[dict] = []
         if self.history_path is not None and self.history_path.exists():
             self._load()
 
@@ -117,6 +122,7 @@ class ConversationSession:
                 or payload.get("schema_version") != self.SCHEMA_VERSION):
             raise ValueError("unsupported conversation history schema")
         self.turns = _validate_turns(payload.get("turns"))
+        self.topic_memories = validate_topic_memories(payload.get("topic_memories"))
         bounded = _trim_turns(self.turns, self.max_history_turns)
         if len(bounded) != len(self.turns):
             self.turns = bounded
@@ -134,7 +140,11 @@ class ConversationSession:
             ) as handle:
                 temporary_name = handle.name
                 json.dump(
-                    {"schema_version": self.SCHEMA_VERSION, "turns": self.turns},
+                    {
+                        "schema_version": self.SCHEMA_VERSION,
+                        "turns": self.turns,
+                        "topic_memories": self.topic_memories,
+                    },
                     handle, ensure_ascii=False, indent=2,
                 )
                 handle.write("\n")
@@ -148,11 +158,14 @@ class ConversationSession:
     def clear(self) -> None:
         """Clear this conversation and persist the empty history."""
         previous_turns = self.turns
+        previous_topic_memories = self.topic_memories
         self.turns = []
+        self.topic_memories = []
         try:
             self._save()
         except Exception:
             self.turns = previous_turns
+            self.topic_memories = previous_topic_memories
             raise
 
     def add_memory(self, memory_store: MemoryStore, content: str, *,
@@ -209,6 +222,12 @@ class ConversationSession:
         system_prompt_text = self.system_prompt
         dialogue_signals = analyze_dialogue_signals(user_message)
         dialogue_guidance = build_dialogue_guidance(dialogue_signals)
+        style_guidance = build_response_style_guidance(user_message)
+        selected_topic_memories = select_topic_memories(
+            self.topic_memories, user_message, limit=2
+        )
+        original_topic_memory_count = len(selected_topic_memories)
+        topic_memories_trimmed = False
 
         def compose(history, memory_items, knowledge_items, *, compact_instruction=False):
             sections = ["### システム指示:\n" + system_prompt_text]
@@ -225,6 +244,14 @@ class ConversationSession:
                         for item in knowledge_items
                     )
                 )
+            if selected_topic_memories:
+                sections.append(
+                    "### 話題別の過去会話メモ（発言の抜粋。正しさを保証しない。"
+                    "矛盾時は最新のユーザー発言を優先）:\n"
+                    + "\n".join(
+                        render_topic_memory(item) for item in selected_topic_memories
+                    )
+                )
             if history:
                 transcript = []
                 for turn in history:
@@ -237,8 +264,8 @@ class ConversationSession:
                 if compact_instruction
                 else "会話の流れを踏まえて、ユーザーの最新の発言に返答してください。"
             )
-            if dialogue_guidance:
-                instruction += dialogue_guidance
+            if dialogue_guidance or style_guidance:
+                instruction += dialogue_guidance + style_guidance
             if not compact_instruction and response_mode == "reasoning":
                 instruction += (
                     "知識検索に依存せず、まず問題を自分で整理して考えてください。"
@@ -263,6 +290,10 @@ class ConversationSession:
         knowledge_trimmed = False
         minimal_prompt_used = False
         prompt = compose([], [], [])
+        while selected_topic_memories and len(self.tokenizer.encode(prompt)) > context_budget:
+            selected_topic_memories.pop()
+            topic_memories_trimmed = True
+            prompt = compose([], [], [])
         # System instructions may be shortened when a small byte-level context
         # cannot hold the full persona. The latest user message is never sliced.
         while len(self.tokenizer.encode(prompt)) > context_budget and system_prompt_text:
@@ -284,6 +315,8 @@ class ConversationSession:
             selected_history = []
             selected_memories = []
             selected_knowledge = []
+            selected_topic_memories = []
+            topic_memories_trimmed = topic_memories_trimmed or bool(original_topic_memory_count)
             system_prompt_compacted = True
             compact_instruction = True
             minimal_prompt_used = True
@@ -315,6 +348,14 @@ class ConversationSession:
             selected_pair_indices.remove(victim)
             selected_history = flatten_history()
             history_trimmed = True
+            prompt = compose(
+                selected_history, selected_memories, selected_knowledge,
+                compact_instruction=compact_instruction,
+            )
+
+        while selected_topic_memories and token_count(prompt) > context_budget:
+            selected_topic_memories.pop()
+            topic_memories_trimmed = True
             prompt = compose(
                 selected_history, selected_memories, selected_knowledge,
                 compact_instruction=compact_instruction,
@@ -353,6 +394,14 @@ class ConversationSession:
             "prompt_tokens": prompt_tokens,
             "context_budget": context_budget,
             "history_retrieval_limit": retrieval_limit,
+            "topic_memories_used": len(selected_topic_memories),
+            "topic_memories_trimmed": topic_memories_trimmed or (
+                len(selected_topic_memories) < original_topic_memory_count
+            ),
+            "retrieved_topic_memories": [
+                {key: value for key, value in item.items() if key != "relevance_score"}
+                for item in selected_topic_memories
+            ],
             "history_turns_available": history_selection["history_turns_available"],
             "history_turns_in_prompt": len(selected_pair_indices),
             "history_turns_retrieved": sum(
@@ -370,7 +419,8 @@ class ConversationSession:
         }
         return prompt, (
             history_trimmed or memory_trimmed or knowledge_trimmed
-            or system_prompt_compacted or compact_instruction or minimal_prompt_used
+            or topic_memories_trimmed or system_prompt_compacted
+            or compact_instruction or minimal_prompt_used
         ), selected_knowledge
 
     def reply(
@@ -382,7 +432,7 @@ class ConversationSession:
         knowledge_store: KnowledgeStore | None = None,
         knowledge_limit: int = 3,
         knowledge_mode: str = "auto",
-        max_new_tokens: int = 80,
+        max_new_tokens: int = 128,
         temperature: float = 0.7,
         top_k: int | None = None,
         seed: int | None = None,
@@ -528,6 +578,7 @@ class ConversationSession:
         if not answer:
             answer = "（回答を生成できませんでした）"
         previous_turns = self.turns
+        previous_topic_memories = self.topic_memories
         updated_turns = previous_turns + [
             {
                 "role": "user", "content": user_message.strip(),
@@ -539,10 +590,14 @@ class ConversationSession:
             },
         ]
         self.turns = _trim_turns(updated_turns, self.max_history_turns)
+        self.topic_memories = update_topic_memories(
+            previous_topic_memories, user_message, answer
+        )
         try:
             self._save()
         except Exception:
             self.turns = previous_turns
+            self.topic_memories = previous_topic_memories
             raise
         return {
             "answer": answer,
@@ -559,6 +614,8 @@ class ConversationSession:
             "memory_was_truncated": prompt_metadata["memory_trimmed"],
             "knowledge_was_truncated": prompt_metadata["knowledge_trimmed"],
             "history_was_truncated": prompt_metadata["history_trimmed"],
+            "topic_memories_used": prompt_metadata["topic_memories_used"],
+            "topic_memories_trimmed": prompt_metadata["topic_memories_trimmed"],
             "system_prompt_was_compacted": prompt_metadata["system_prompt_compacted"],
             "instruction_was_compacted": prompt_metadata["instruction_compacted"],
             "minimal_prompt_used": prompt_metadata["minimal_prompt_used"],
@@ -577,6 +634,7 @@ class ConversationSession:
         if not isinstance(assistant_message, str) or not assistant_message.strip():
             raise ValueError("assistant_message must be a non-empty string")
         previous_turns = self.turns
+        previous_topic_memories = self.topic_memories
         updated_turns = previous_turns + [
             {
                 "role": "user", "content": user_message.strip(),
@@ -588,10 +646,14 @@ class ConversationSession:
             },
         ]
         self.turns = _trim_turns(updated_turns, self.max_history_turns)
+        self.topic_memories = update_topic_memories(
+            previous_topic_memories, user_message, assistant_message
+        )
         try:
             self._save()
         except Exception:
             self.turns = previous_turns
+            self.topic_memories = previous_topic_memories
             raise
 
     def export_history(self) -> list[dict[str, str]]:

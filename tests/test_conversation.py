@@ -64,6 +64,24 @@ class ConversationSessionTests(unittest.TestCase):
         self.assertFalse(trimmed)
 
 
+    def test_topic_memory_is_included_for_a_matching_old_topic(self):
+        model = self.model
+        model.context_size = 1200
+        session = ConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN"
+        )
+        from src.origin.conversation_memory import update_topic_memories
+        session.topic_memories = update_topic_memories(
+            [], "ORIGINの会話履歴を改善しています。", "履歴を整理します。",
+            updated_at="t1",
+        )
+        prompt, _, _ = session._build_prompt(
+            "ORIGINの会話履歴について続きを相談したい。", []
+        )
+        self.assertIn("話題別の過去会話メモ", prompt)
+        self.assertIn("ORIGINの会話履歴を改善しています", prompt)
+        self.assertEqual(session._last_prompt_metadata["topic_memories_used"], 1)
+
     def test_correction_guidance_prioritizes_new_conditions(self):
         session = ConversationSession(
             self.model, self.tokenizer, system_prompt="ORIGIN"

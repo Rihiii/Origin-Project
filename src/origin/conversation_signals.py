@@ -71,6 +71,26 @@ def build_dialogue_guidance(signals: dict[str, bool]) -> str:
     return "".join(guidance)
 
 
+_RESPONSE_DETAIL = re.compile(r"詳しく|詳細に|掘り下げ|丁寧に|手順|ステップ|比較して|理由も含め")
+_RESPONSE_BRIEF = re.compile(r"簡潔に|短く|一言で|要点だけ|結論だけ|ざっくり")
+_RESPONSE_EMPATHY = re.compile(r"疲れた|つらい|辛い|不安|悲しい|困って|心配|焦って|落ち込ん)
+
+
+def build_response_style_guidance(text: str) -> str:
+    """Adapt answer depth and tone to explicit wording and clear emotional cues."""
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+    normalized = _normalize_history_text(text)
+    guidance = []
+    if _RESPONSE_DETAIL.search(normalized):
+        guidance.append("今回は詳しい説明を求めています。背景・理由・具体例や手順を含め、必要な深さで説明してください。")
+    elif _RESPONSE_BRIEF.search(normalized):
+        guidance.append("今回は簡潔な回答を求めています。結論と重要な要点に絞り、不要な前置きは省いてください。")
+    if _RESPONSE_EMPATHY.search(normalized):
+        guidance.append("困りごとや感情が含まれています。まず気持ちや状況を自然に受け止め、決めつけずに実行しやすい支援をしてください。")
+    return "".join(guidance)
+
+
 _HISTORY_CJK_RUN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]+")
 _HISTORY_ENGLISH_WORD = re.compile(r"[a-z0-9_]{3,}", re.IGNORECASE)
 _HISTORY_STOP_TERMS = {

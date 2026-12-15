@@ -76,6 +76,37 @@ class TorchConversationSessionTests(unittest.TestCase):
         self.assertEqual(payload["schema_version"], 1)
         self.assertEqual(len(payload["turns"]), 2)
 
+    def test_topic_memories_persist_and_retrieve_old_topics(self):
+        model = FakeModel()
+        model.context_size = 2000
+        session = TorchConversationSession(
+            model, self.tokenizer, self.history_path, generator=echo_answer
+        )
+        session.reply("Pythonのデータベース接続を設計しています。")
+        session.reply("話は変わるけど、旅行の荷物を考えたい。")
+        self.assertEqual(len(session.topic_memories), 2)
+
+        restored = TorchConversationSession(
+            model, self.tokenizer, self.history_path, generator=echo_answer
+        )
+        self.assertEqual(restored.topic_memories, session.topic_memories)
+        built = restored.build_prompt("Pythonのデータベース接続の設計を続けたい。")
+        self.assertIn("Pythonのデータベース接続", built["prompt"])
+        self.assertEqual(built["topic_memories_used"], 1)
+
+    def test_topic_memories_are_removed_when_session_is_cleared(self):
+        session = TorchConversationSession(
+            self.model, self.tokenizer, self.history_path, generator=echo_answer
+        )
+        session.reply("ORIGINの会話記憶を改善したい。")
+        self.assertTrue(session.topic_memories)
+        session.clear()
+        self.assertEqual(session.topic_memories, [])
+        restored = TorchConversationSession(
+            self.model, self.tokenizer, self.history_path, generator=echo_answer
+        )
+        self.assertEqual(restored.topic_memories, [])
+
     def test_generation_failure_does_not_append_partial_turn(self):
         def fail(*_args, **_kwargs):
             raise RuntimeError("generation failed")

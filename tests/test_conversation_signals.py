@@ -2,7 +2,7 @@
 import unittest
 
 from src.origin.conversation_signals import (
-    history_retrieval_limit, select_relevant_history,
+    build_response_style_guidance, history_retrieval_limit, select_relevant_history,
 )
 
 
@@ -120,6 +120,12 @@ class SharedConversationHistoryTests(unittest.TestCase):
         )
         self.assertIn("version", result["query_slots_detected"])
         self.assertIn(0, result["selected_pair_indices"])
+
+    def test_response_style_guidance_follows_explicit_depth_and_tone_cues(self):
+        self.assertIn("詳しい説明", build_response_style_guidance("詳しく解説して"))
+        self.assertIn("簡潔な回答", build_response_style_guidance("要点だけ短く教えて"))
+        self.assertIn("気持ちや状況", build_response_style_guidance("今日は不安で困っています"))
+        self.assertEqual(build_response_style_guidance("こんにちは"), "")
 
     def test_retrieval_candidate_limit_scales_with_context_capacity(self):
         self.assertEqual(history_retrieval_limit(64), 3)
