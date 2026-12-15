@@ -81,3 +81,17 @@ python -m examples.review_origin_conversation --report artifacts/multi-turn-benc
 ```
 
 全生成ターン・全12項目の採点が揃わない間、総合点は未採点のままです。ここでの0〜100点は共通ルーブリックによる人手品質評価であり、平均的な人間と同等であることを自動的に意味しません。人間との比較を主張するには、同じ質問に人間が回答した対照データにも同じ採点を行う必要があります。
+
+
+## 人間との相対比較
+
+「人間を100」とする比較には、人間が同じ質問へ独立に回答した対照レポートを別途用意します。ORIGINレポートと人間レポートの両方に、同じ会話ID・同じ質問・全12軸の人手採点が揃った場合だけ比較できます。基準となる人間レポートがなければ、人間相対スコアは算出しません。
+
+```bash
+python -m examples.compare_origin_human_baseline \
+  --origin-report artifacts/origin-reviewed.json \
+  --human-report artifacts/human-reviewed.json \
+  --output artifacts/human-parity.json
+```
+
+100%は、そのテストセットでORIGINと人間の対照回答が同じ平均評価を得たことを意味します。全人類に対する普遍的な能力値ではなく、複数の人間回答者・複数の話題で評価を重ねる必要があります。

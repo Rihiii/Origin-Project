@@ -159,6 +159,85 @@ def update_human_review_summary(report: Mapping[str, Any]) -> dict[str, Any]:
     updated["human_review_summary"] = _summarize_human_reviews(conversations)
     return updated
 
+
+
+def compare_reviewed_human_baseline(
+    origin_report: Mapping[str, Any],
+    human_report: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Compare fully reviewed ORIGIN and human responses on exactly the same prompts."""
+    origin = update_human_review_summary(origin_report)
+    human = update_human_review_summary(human_report)
+    origin_summary = origin["human_review_summary"]
+    human_summary = human["human_review_summary"]
+    if origin_summary["overall_score_0_to_100"] is None:
+        raise ValueError("ORIGIN report needs complete human review on every turn and axis")
+    if human_summary["overall_score_0_to_100"] is None:
+        raise ValueError("human baseline report needs complete human review on every turn and axis")
+
+    def keyed_conversations(report: Mapping[str, Any], label: str) -> dict[str, Mapping[str, Any]]:
+        result = {}
+        for index, conversation in enumerate(report["conversations"]):
+            group_id = conversation.get("group_id")
+            if not isinstance(group_id, str) or not group_id.strip():
+                raise ValueError(f"{label} conversation {index} needs a stable group_id")
+            if group_id in result:
+                raise ValueError(f"{label} report contains duplicate group_id: {group_id}")
+            result[group_id] = conversation
+        return result
+
+    origin_by_id = keyed_conversations(origin, "ORIGIN")
+    human_by_id = keyed_conversations(human, "human baseline")
+    if set(origin_by_id) != set(human_by_id):
+        raise ValueError("ORIGIN and human baseline reports must contain the same group_id values")
+
+    matched_turns = 0
+    for group_id in sorted(origin_by_id):
+        origin_turns = origin_by_id[group_id]["turns"]
+        human_turns = human_by_id[group_id]["turns"]
+        if len(origin_turns) != len(human_turns):
+            raise ValueError(f"turn count mismatch for group_id: {group_id}")
+        for turn_index, (origin_turn, human_turn) in enumerate(zip(origin_turns, human_turns)):
+            if origin_turn.get("user") != human_turn.get("user"):
+                raise ValueError(
+                    f"prompt mismatch for group_id {group_id}, turn {turn_index}"
+                )
+            matched_turns += 1
+
+    origin_score = float(origin_summary["overall_score_0_to_100"])
+    human_score = float(human_summary["overall_score_0_to_100"])
+    per_axis = {}
+    for field in REVIEW_FIELDS:
+        origin_axis = origin_summary["per_axis"][field]["score_0_to_100"]
+        human_axis = human_summary["per_axis"][field]["score_0_to_100"]
+        per_axis[field] = {
+            "origin_score_0_to_100": origin_axis,
+            "human_score_0_to_100": human_axis,
+            "delta_points": origin_axis - human_axis,
+        }
+    return {
+        "format": "origin-human-conversation-parity-report",
+        "version": 1,
+        "matched_dialogues": len(origin_by_id),
+        "matched_turns": matched_turns,
+        "origin_score_0_to_100": origin_score,
+        "human_baseline_score_0_to_100": human_score,
+        "human_parity_percent": (
+            origin_score / human_score * 100 if human_score > 0 else None
+        ),
+        "per_axis": per_axis,
+        "interpretation": (
+            "100 means ORIGIN and the human baseline received the same average score "
+            "on this reviewed prompt set; above 100 means ORIGIN scored higher on this set."
+        ),
+        "limitations": [
+            "This is a comparison on the matched prompts and reviewers supplied in these two reports, not a universal estimate of human ability.",
+            "Human answers must be independently written for the same prompts; curated target/reference answers are not automatically human baselines.",
+            "Use multiple human respondents and blind the reviewer to answer source where practical.",
+        ],
+    }
+
+
 def benchmark_conversations(
     model,
     tokenizer,

@@ -155,6 +155,60 @@ class ConversationBenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "from 1 to 5"):
             update_human_review_summary(report)
 
+
+    def test_human_baseline_comparison_requires_matching_reviewed_prompts(self):
+        from src.origin.conversation_benchmark import (
+            REVIEW_FIELDS, compare_reviewed_human_baseline,
+        )
+
+        origin = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues,
+            generator=lambda _m, _t, prompt, **_k: prompt + "ORIGINの回答です。",
+        )
+        human = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues,
+            generator=lambda _m, _t, prompt, **_k: prompt + "人間の回答です。",
+        )
+        for report, score in ((origin, 3), (human, 4)):
+            for conversation in report["conversations"]:
+                for turn in conversation["turns"]:
+                    turn["review"] = {
+                        **{field: score for field in REVIEW_FIELDS},
+                        "notes": "",
+                    }
+        comparison = compare_reviewed_human_baseline(origin, human)
+        self.assertEqual(comparison["origin_score_0_to_100"], 60.0)
+        self.assertEqual(comparison["human_baseline_score_0_to_100"], 80.0)
+        self.assertEqual(comparison["human_parity_percent"], 75.0)
+        self.assertEqual(comparison["matched_turns"], 4)
+
+    def test_human_baseline_comparison_rejects_different_prompts(self):
+        from src.origin.conversation_benchmark import (
+            REVIEW_FIELDS, compare_reviewed_human_baseline,
+        )
+        origin = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues[:1],
+            generator=fake_generator,
+        )
+        human = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), [
+                {
+                    "group_id": "benchmark-1",
+                    "messages": [
+                        {"role": "user", "content": "別の質問です。"},
+                        {"role": "assistant", "content": "回答です。"},
+                    ],
+                }
+            ],
+            generator=fake_generator,
+        )
+        for report in (origin, human):
+            for conversation in report["conversations"]:
+                for turn in conversation["turns"]:
+                    turn["review"] = {**{field: 4 for field in REVIEW_FIELDS}, "notes": ""}
+        with self.assertRaisesRegex(ValueError, "prompt mismatch"):
+            compare_reviewed_human_baseline(origin, human)
+
     def test_invalid_options_are_rejected(self):
         with self.assertRaises(ValueError):
             benchmark_conversations(
