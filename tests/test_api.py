@@ -244,6 +244,26 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertIsNotNone(observed["memory_store"])
         self.assertFalse(response.json()["data"]["verified"])
 
+    def test_streaming_chat_uses_persistent_runtime_and_forwards_conversation_id(self):
+        engine = PersistentRuntimeFakeEngine()
+        client = TestClient(create_app(engine=engine, key_store=self.store))
+        try:
+            response = client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {self.key}"},
+                json={
+                    "model": "origin-architect",
+                    "conversation_id": "ios-thread-001",
+                    "stream": True,
+                    "messages": [{"role": "user", "content": "こんにちは"}],
+                },
+            )
+        finally:
+            client.close()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("persistent runtime response", response.text)
+        self.assertEqual(engine.last_conversation_id, "ios-thread-001")
+
     def test_chat_requires_api_key(self):
         response = self.client.post(
             "/v1/chat/completions",
