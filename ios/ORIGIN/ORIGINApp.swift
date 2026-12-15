@@ -71,6 +71,7 @@ final class ChatViewModel: ObservableObject {
     @Published var apiKey = ORIGINAPIKeychain.load() ?? ""
 
     private let apiClient = ORIGINAPIClient()
+    private let conversationID = UUID().uuidString
     private var runtime: ORIGINRuntime?
 
     var apiConfigured: Bool {
@@ -184,6 +185,7 @@ final class ChatViewModel: ObservableObject {
                     baseURL: configuredURL,
                     apiKey: configuredKey,
                     messages: requestMessages,
+                    conversationID: conversationID,
                     maxTokens: 128,
                     temperature: 0.7
                 ) { delta in
