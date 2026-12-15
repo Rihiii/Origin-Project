@@ -38,9 +38,9 @@ jobs:
           python-version: "3.11"
       - name: Install ORIGIN API dependencies
         run: python -m pip install -r requirements-api.txt
-      - name: Install NumPy and CPU-only PyTorch
+      - name: Install NumPy, datasets and CPU-only PyTorch
         run: |
-          python -m pip install numpy
+          python -m pip install numpy 'datasets>=3.6,<5'
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Download pinned Japanese SFT shard and license attribution
         run: |
@@ -75,18 +75,44 @@ jobs:
           if any(report["splits"][name]["dialogues"] < 3 for name in ("train", "validation", "test")):
               raise SystemExit("Every split must contain at least three dialogues.")
           PY
+      - name: Prepare a licensed Japanese Wikipedia pretraining sample
+        run: |
+          python -m examples.prepare_origin_torch_pretraining_corpus \
+            --output-dir /tmp/origin-japanese-pretraining \
+            --max-documents 600 \
+            --min-documents 300 \
+            --seed 42
+          cp /tmp/origin-japanese-pretraining/pretraining_manifest.json artifacts/pretraining-corpus-manifest.json
+      - name: Pretrain the Japanese base language model
+        run: |
+          python -m examples.train_origin_torch_pretrain \
+            --split-dir /tmp/origin-japanese-pretraining \
+            --checkpoint artifacts/origin-japanese-pretrain.pt \
+            --report artifacts/pretraining-report.json \
+            --vocab-size 2048 \
+            --context-size 256 \
+            --model-dimension 64 \
+            --heads 4 \
+            --layers 2 \
+            --epochs 2 \
+            --batch-size 16 \
+            --stride 64 \
+            --learning-rate 0.0003 \
+            --seed 42 \
+            --device cpu
       - name: Train experimental ORIGIN conversation checkpoint
         run: |
           python -m examples.train_origin_torch_sft \
             --split-dir /tmp/origin-natural-dialogues \
             --checkpoint artifacts/origin-conversation.pt \
             --report artifacts/torch-sft-report.json \
-            --vocab-size 768 \
+            --vocab-size 2048 \
             --context-size 256 \
             --model-dimension 64 \
             --heads 4 \
             --layers 2 \
             --epochs "$TRAIN_EPOCHS" \
+            --resume-from artifacts/origin-japanese-pretrain.pt \
             --batch-size 16 \
             --learning-rate 0.0003 \
             --seed 42 \
@@ -105,6 +131,8 @@ jobs:
             --minimum-user-turns 2
       - name: Validate all experiment reports as JSON
         run: |
+          python -m json.tool artifacts/pretraining-corpus-manifest.json > /dev/null
+          python -m json.tool artifacts/pretraining-report.json > /dev/null
           python -m json.tool artifacts/third-party-data-manifest.json > /dev/null
           python -m json.tool artifacts/split-audit.json > /dev/null
           python -m json.tool artifacts/torch-sft-report.json > /dev/null

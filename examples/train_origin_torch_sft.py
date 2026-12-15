@@ -7,7 +7,7 @@ import json
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
 from src.origin.dialogue_data import EOS_TOKEN, ROLE_PREFIX, iter_dialogue_dataset, iter_dialogue_samples
 from src.origin.prepared_dialogues import audit_prepared_dialogues
-from src.origin.torch_backend import train_torch_sft
+from src.origin.torch_backend import train_torch_sft, load_torch_checkpoint
 
 
 def main() -> None:
@@ -50,10 +50,26 @@ def main() -> None:
                     "\n" if message["role"] != "assistant" else ""
                 )
 
-    tokenizer = ByteBPETokenizer.from_stream(
-        training_text_stream(), vocab_size=args.vocab_size, min_frequency=2
-    )
-    tokenizer.add_special_tokens([EOS_TOKEN])
+    if args.resume_from:
+        base_model, tokenizer = load_torch_checkpoint(args.resume_from, device=args.device)
+        expected = {
+            "vocabulary_size": args.vocab_size,
+            "context_size": args.context_size,
+        }
+        actual = {
+            "vocabulary_size": base_model.vocabulary_size,
+            "context_size": base_model.context_size,
+        }
+        if actual != expected:
+            raise ValueError(
+                "pretraining checkpoint tokenizer/context configuration does not match "
+                f"the requested SFT settings: expected {expected}, received {actual}"
+            )
+    else:
+        tokenizer = ByteBPETokenizer.from_stream(
+            training_text_stream(), vocab_size=args.vocab_size, min_frequency=2
+        )
+        tokenizer.add_special_tokens([EOS_TOKEN])
     train_samples = iter_dialogue_samples(
         tokenizer, iter_dialogue_dataset(split_dir / "train.jsonl"), args.context_size
     )
