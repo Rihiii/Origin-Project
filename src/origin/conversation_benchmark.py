@@ -115,6 +115,64 @@ def _summarize_scenarios(conversations: list[dict]) -> dict[str, Any]:
 
 
 
+
+
+def _summarize_scenario_reviews(conversations: list[dict]) -> dict[str, Any]:
+    """Summarize human scores per scenario; incomplete scenarios stay unscored."""
+    buckets: dict[str, dict[str, Any]] = {}
+    for conversation in conversations:
+        for tag in conversation.get("scenario_tags", []):
+            bucket = buckets.setdefault(tag, {
+                "dialogues": 0,
+                "total_turns": 0,
+                "reviewed_turns": 0,
+                "ratings": {field: [] for field in REVIEW_FIELDS},
+            })
+            bucket["dialogues"] += 1
+            for turn in conversation["turns"]:
+                bucket["total_turns"] += 1
+                review = turn.get("review", {})
+                complete = True
+                for field in REVIEW_FIELDS:
+                    rating = review.get(field)
+                    if (
+                        isinstance(rating, (int, float))
+                        and not isinstance(rating, bool)
+                        and 1 <= rating <= 5
+                    ):
+                        bucket["ratings"][field].append(float(rating))
+                    else:
+                        complete = False
+                bucket["reviewed_turns"] += int(complete)
+
+    result = {}
+    for tag, bucket in buckets.items():
+        axis_scores = {
+            field: {
+                "ratings": len(scores),
+                "mean_1_to_5": mean(scores) if scores else None,
+                "score_0_to_100": mean(scores) * 20 if scores else None,
+            }
+            for field, scores in bucket["ratings"].items()
+        }
+        all_scores = [
+            score for scores in bucket["ratings"].values() for score in scores
+        ]
+        fully_reviewed = (
+            bucket["total_turns"] > 0
+            and bucket["reviewed_turns"] == bucket["total_turns"]
+            and len(all_scores) == bucket["total_turns"] * len(REVIEW_FIELDS)
+        )
+        result[tag] = {
+            "dialogues": bucket["dialogues"],
+            "total_turns": bucket["total_turns"],
+            "reviewed_turns": bucket["reviewed_turns"],
+            "review_complete": fully_reviewed,
+            "overall_score_0_to_100": mean(all_scores) * 20 if fully_reviewed else None,
+            "per_axis": axis_scores,
+        }
+    return result
+
 def update_human_review_summary(report: Mapping[str, Any]) -> dict[str, Any]:
     """Validate reviewer-entered ratings and refresh the human-only score summary."""
     if not isinstance(report, Mapping):
@@ -157,6 +215,7 @@ def update_human_review_summary(report: Mapping[str, Any]) -> dict[str, Any]:
                 )
     updated = dict(report)
     updated["human_review_summary"] = _summarize_human_reviews(conversations)
+    updated["scenario_review_summary"] = _summarize_scenario_reviews(conversations)
     return updated
 
 
@@ -384,6 +443,7 @@ def benchmark_conversations(
             "max_history_turns": max_history_turns,
         },
         "scenario_summary": _summarize_scenarios(conversations),
+        "scenario_review_summary": _summarize_scenario_reviews(conversations),
         "human_review_summary": _summarize_human_reviews(conversations),
         "human_review_guide": {
             "rating_scale": "1=poor, 2=weak, 3=acceptable, 4=good, 5=excellent",

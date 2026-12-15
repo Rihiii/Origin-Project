@@ -234,6 +234,42 @@ class ConversationBenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "human answer is empty"):
             compare_reviewed_human_baseline(origin, human)
 
+
+    def test_scenario_scores_remain_unscored_until_every_turn_is_reviewed(self):
+        from src.origin.conversation_benchmark import (
+            REVIEW_FIELDS, update_human_review_summary,
+        )
+        report = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues,
+            generator=fake_generator,
+        )
+        initial = report["scenario_review_summary"]["context_follow_up"]
+        self.assertEqual(initial["total_turns"], 2)
+        self.assertEqual(initial["reviewed_turns"], 0)
+        self.assertIsNone(initial["overall_score_0_to_100"])
+
+        tagged = report["conversations"][1]
+        tagged["turns"][0]["review"] = {
+            **{field: 4 for field in REVIEW_FIELDS},
+            "notes": "",
+        }
+        partial = update_human_review_summary(report)
+        partial_score = partial["scenario_review_summary"]["context_follow_up"]
+        self.assertEqual(partial_score["reviewed_turns"], 1)
+        self.assertFalse(partial_score["review_complete"])
+        self.assertIsNone(partial_score["overall_score_0_to_100"])
+
+        tagged["turns"][1]["review"] = {
+            **{field: 5 for field in REVIEW_FIELDS},
+            "notes": "",
+        }
+        complete = update_human_review_summary(report)
+        final_score = complete["scenario_review_summary"]["context_follow_up"]
+        self.assertEqual(final_score["reviewed_turns"], 2)
+        self.assertTrue(final_score["review_complete"])
+        self.assertEqual(final_score["overall_score_0_to_100"], 90.0)
+        self.assertEqual(final_score["per_axis"]["natural_japanese"]["ratings"], 2)
+
     def test_invalid_options_are_rejected(self):
         with self.assertRaises(ValueError):
             benchmark_conversations(
