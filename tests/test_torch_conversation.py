@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from src.origin.torch_conversation import TorchConversationSession
+from src.origin.memory import MemoryStore
 
 
 class FakeTokenizer:
@@ -126,6 +127,50 @@ class TorchConversationSessionTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "complete user/assistant pairs"):
             TorchConversationSession(self.model, self.tokenizer, self.history_path)
+
+
+    def test_explicit_memory_is_retrieved_when_relevant(self):
+        store = MemoryStore(Path(self.temp.name) / "memory.json")
+        store.add(
+            "ユーザーは日本語での回答を希望している",
+            category="preferences", tags=["日本語", "回答"],
+        )
+        session = TorchConversationSession(
+            self.model, self.tokenizer, memory_store=store,
+            generator=echo_answer,
+        )
+        result = session.reply("回答は何語にする？")
+        self.assertTrue(result["retrieved_memories"])
+        self.assertIn("日本語での回答", result["prompt"])
+
+    def test_memory_is_only_saved_after_explicit_request(self):
+        store = MemoryStore(Path(self.temp.name) / "memory.json")
+        session = TorchConversationSession(
+            self.model, self.tokenizer, memory_store=store,
+            generator=echo_answer,
+        )
+        session.reply("私は朝型です。")
+        self.assertEqual(len(store), 0)
+        saved = session.add_memory(
+            "ユーザーは朝型の生活を好む",
+            category="preferences", importance=4,
+        )
+        self.assertEqual(len(store), 1)
+        self.assertTrue(saved["id"])
+        self.assertIn("朝型", store.list_memories()[0]["content"])
+
+    def test_memory_can_be_omitted_when_context_is_tight(self):
+        store = MemoryStore(Path(self.temp.name) / "memory.json")
+        store.add("長い保存済み記憶" * 30, category="general")
+        model = FakeModel()
+        model.context_size = 100
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+            memory_store=store, generator=echo_answer,
+        )
+        built = session.build_prompt("質問です。")
+        self.assertIn("質問です。", built["prompt"])
+        self.assertLessEqual(built["prompt_tokens"], model.context_size)
 
     def test_invalid_options_are_rejected(self):
         with self.assertRaises(ValueError):

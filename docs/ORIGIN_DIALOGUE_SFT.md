@@ -71,4 +71,4 @@ PyTorchチェックポイント用の対話CLIは、会話履歴を完全なユ�
 python -m examples.chat_origin_torch --checkpoint checkpoints/origin-torch-sft.pt
 ```
 
-既定の会話履歴は `data/origin_torch_chat_history.json` に保存されます。`/reset` で履歴を消去し、`/exit` で終了できます。履歴はローカルファイルなので、共有端末ではファイルの取り扱いに注意してください。
+既定の会話履歴は `data/origin_torch_chat_history.json` に保存されます。`/reset` で履歴を消去し、`/exit` で終了できます。履歴はローカルファイルなので、共有端末ではファイルの取り扱いに注意してください。\n\nPyTorch版CLIでは、必要な事実だけを `/remember 内容` で明示保存し、関連する質問で参考情報として検索します。`/memories` で保存一覧を確認できます。通常の会話は自動的に長期記憶へ保存されません。長期記憶ファイルは `data/origin_torch_memory.json` です。
