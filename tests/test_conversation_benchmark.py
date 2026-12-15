@@ -197,6 +197,8 @@ class ConversationBenchmarkTests(unittest.TestCase):
                     "messages": [
                         {"role": "user", "content": "別の質問です。"},
                         {"role": "assistant", "content": "回答です。"},
+                        {"role": "user", "content": "二つ目の質問です。"},
+                        {"role": "assistant", "content": "二つ目の回答です。"},
                     ],
                 }
             ],
