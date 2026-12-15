@@ -25,7 +25,8 @@ struct ORIGINAPIMessage: Encodable {
 }
 
 private struct ORIGINChatRequest: Encodable {
-    let model = "origin"
+    let model = "origin-architect"
+    let conversation_id: String?
     let messages: [ORIGINAPIMessage]
     let max_tokens: Int
     let temperature: Double
@@ -116,6 +117,7 @@ struct ORIGINAPIClient {
         baseURL: String,
         apiKey: String,
         messages: [ORIGINAPIMessage],
+        conversationID: String? = nil,
         maxTokens: Int = 128,
         temperature: Double = 0.7
     ) async throws -> String {
@@ -149,6 +151,7 @@ struct ORIGINAPIClient {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(
             ORIGINChatRequest(
+                conversation_id: conversationID,
                 messages: messages,
                 max_tokens: maxTokens,
                 temperature: temperature,
