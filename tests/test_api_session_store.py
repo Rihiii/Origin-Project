@@ -162,7 +162,7 @@ class APIUserRuntimeStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = APIUserRuntimeStore(directory)
             model, tokenizer = FakeModel(), FakeTokenizer()
-            for invalid in ("", "  ", "x" * 129, "bad\\nthread"):
+            for invalid in ("", "  ", "x" * 129, "bad" + chr(10) + "thread"):
                 with self.subTest(invalid=invalid):
                     with self.assertRaises(ValueError):
                         store.conversation(

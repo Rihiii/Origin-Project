@@ -621,7 +621,11 @@ class ORIGINAPITests(unittest.TestCase):
                 return {"answer": "会話を続けられます。"}
 
         class FakeRuntimeStore:
-            def torch_conversation(self, api_key, model, tokenizer, *, system_prompt=None):
+            def torch_conversation(
+                self, api_key, model, tokenizer, *, system_prompt=None,
+                conversation_id=None,
+            ):
+                observed["conversation_id"] = conversation_id
                 observed["api_key"] = api_key
                 observed["system_prompt"] = system_prompt
                 return FakeSession()
