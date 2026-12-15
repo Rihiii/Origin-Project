@@ -1,4 +1,5 @@
 """Tests for multi-turn conversational evaluation and review reports."""
+import json
 import unittest
 
 from src.origin.conversation_benchmark import benchmark_conversations
