@@ -19,7 +19,7 @@ class APIUserRuntimeStore:
     """Create isolated persistent runtime stores for authenticated API clients."""
 
     def __init__(self, data_directory: str | Path = "data/api_users", *,
-                 max_history_turns: int = 8, max_memory_entries: int = 500):
+                 max_history_turns: int = 100, max_memory_entries: int = 500):
         if not isinstance(max_history_turns, int) or isinstance(max_history_turns, bool) or max_history_turns < 1:
             raise ValueError("max_history_turns must be a positive integer")
         if not isinstance(max_memory_entries, int) or isinstance(max_memory_entries, bool) or max_memory_entries < 1:
@@ -29,6 +29,7 @@ class APIUserRuntimeStore:
         self.max_memory_entries = max_memory_entries
         self._lock = threading.RLock()
         self._sessions: dict[str, ConversationSession] = {}
+        self._torch_sessions: dict[str, Any] = {}
         self._memories: dict[str, MemoryStore] = {}
 
     @staticmethod
@@ -65,3 +66,35 @@ class APIUserRuntimeStore:
             elif system_prompt and system_prompt.strip():
                 self._sessions[key_id].system_prompt = system_prompt.strip()
             return self._sessions[key_id]
+
+    def torch_conversation(
+        self,
+        api_key: str,
+        model: Any,
+        tokenizer: Any,
+        *,
+        system_prompt: str | None = None,
+        generator=None,
+    ) -> Any:
+        """Return the persistent PyTorch conversation and explicit memory for one API key."""
+        from src.origin.torch_conversation import TorchConversationSession
+
+        key_id = self._key_id(api_key)
+        with self._lock:
+            if key_id not in self._torch_sessions:
+                path = self.data_directory / key_id / "torch_conversation.json"
+                options = {
+                    "max_history_turns": self.max_history_turns,
+                    "memory_store": self.memory_store(api_key),
+                    "memory_limit": 3,
+                }
+                if system_prompt and system_prompt.strip():
+                    options["system_prompt"] = system_prompt.strip()
+                if generator is not None:
+                    options["generator"] = generator
+                self._torch_sessions[key_id] = TorchConversationSession(
+                    model, tokenizer, history_path=path, **options,
+                )
+            elif system_prompt and system_prompt.strip():
+                self._torch_sessions[key_id].system_prompt = system_prompt.strip()
+            return self._torch_sessions[key_id]

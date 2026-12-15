@@ -313,6 +313,8 @@ def _fit_torch_dialogue_prompt(tokenizer, context_size: int, messages: list[dict
 class TorchORIGINEngine:
     """Loads and serves a locally trained ORIGIN PyTorch SFT checkpoint."""
 
+    supports_persistent_runtime = True
+
     def __init__(self, checkpoint_path: str | Path, device: str = "auto"):
         from src.origin.torch_backend import load_torch_checkpoint
 
@@ -356,6 +358,51 @@ class TorchORIGINEngine:
             tail = pending.strip()
             if tail:
                 yield tail
+
+    def reply_with_runtime(
+        self, messages: list[dict], *, max_tokens: int, temperature: float,
+        runtime_store: APIUserRuntimeStore, api_key: str,
+    ) -> str:
+        """Generate with per-key persistent history and explicitly saved memories."""
+        system_text = "\\n".join(
+            item["content"] for item in messages if item["role"] == "system"
+        )
+        turns = [
+            item for item in messages
+            if item["role"] in {"user", "assistant"}
+        ]
+        if not turns or turns[-1]["role"] != "user":
+            raise ValueError("the last message must have role 'user'")
+        session = runtime_store.torch_conversation(
+            api_key, self.model, self.tokenizer,
+            system_prompt=system_text or None,
+        )
+        # Import client-provided history once when this server-side session is new.
+        # Existing per-key history always wins on subsequent requests.
+        if not session.turns and len(turns) > 1:
+            previous = turns[:-1]
+            if len(previous) % 2:
+                raise ValueError("prior chat history must contain complete user/assistant pairs")
+            for index in range(0, len(previous), 2):
+                if previous[index]["role"] != "user" or previous[index + 1]["role"] != "assistant":
+                    raise ValueError("prior chat history must alternate user and assistant roles")
+            session.turns = [
+                {
+                    "role": item["role"],
+                    "content": item["content"],
+                    "created_at": _utc_now(),
+                }
+                for item in previous
+            ][-session.max_history_turns * 2:]
+        with self._inference_lock:
+            result = session.reply(
+                turns[-1]["content"],
+                max_new_tokens=max_tokens,
+                temperature=temperature,
+                top_k=40,
+                seed=int(time.time_ns() % (2**31)),
+            )
+        return result["answer"]
 
     def reply(self, messages: list[dict], *, max_tokens: int, temperature: float) -> str:
         return "".join(self.stream_reply(
@@ -720,7 +767,8 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             )
 
         if request.stream:
-            stream_method = getattr(active_engine, "stream_reply", None)
+            persistent_runtime = getattr(type(active_engine), "supports_persistent_runtime", False) is True
+            stream_method = None if persistent_runtime else getattr(active_engine, "stream_reply", None)
             if stream_method is None:
                 try:
                     answer = generate_answer()

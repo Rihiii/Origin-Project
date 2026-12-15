@@ -92,3 +92,16 @@ ORIGIN独自の複数ターン会話教材に加え、[OysterCoreAI/SFT-General-
 学習ワークフローは固定リビジョンの5,000件シャードを取得します。日本語、2ターン構造、公開データセットの品質チェック、全品質スコア4/5以上、行単位のApache-2.0出典を確認し、条件を満たさないレコードを除外します。100件のORIGIN独自の複数ターン会話と統合してから、会話単位で学習・検証・テストに分割します。
 
 実験アーティファクトには元データのLICENSE、ATTRIBUTION、取得したシャードのSHA-256、変換件数を記録します。元データは合成を含む指示・応答データであり、人間同士の自然な複数ターン雑談とは異なります。品質スコアも個々の事実の正しさを保証しません。自然さや文脈の一貫性は、別途生成結果を人手で評価します。
+
+
+## 11. APIからPyTorch会話モデルを使う
+
+PyTorch学習済みチェックポイントはAPIの既存ルーターから利用できます。実験アーティファクトの `origin-conversation.pt` をサーバーのチェックポイント領域へ配置し、環境変数を次のように設定します。
+
+```text
+ORIGIN_CHECKPOINT_PATH=checkpoints/origin-conversation.pt
+ORIGIN_BACKEND=pytorch
+ORIGIN_TORCH_DEVICE=cpu
+```
+
+APIは拡張子から自動選択もできますが、検証中は `ORIGIN_BACKEND=pytorch` を明示します。PyTorch APIの会話履歴と記憶はAPIキーごとに分離され、履歴は最大100往復を保存します。各リクエストの入力にはモデルのcontext token上限に収まる最近の完全な往復だけを渡します。長期記憶は `POST /v1/memories` による明示保存であり、通常会話は自動保存しません。

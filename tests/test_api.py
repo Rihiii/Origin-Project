@@ -449,6 +449,33 @@ class ORIGINAPITests(unittest.TestCase):
         finally:
             client.close()
 
+    def test_streaming_torch_runtime_uses_saved_session_instead_of_stateless_streamer(self):
+        class PersistentTorchStreamingFakeEngine(PersistentRuntimeFakeEngine):
+            def stream_reply(self, messages, *, max_tokens, temperature):
+                raise AssertionError("persistent streaming must use the session-aware runtime")
+
+        client = TestClient(create_app(
+            engine=PersistentTorchStreamingFakeEngine(), key_store=self.store
+        ))
+        try:
+            response = client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {self.key}"},
+                json={
+                    "stream": True,
+                    "messages": [{"role": "user", "content": "keep this conversation"}],
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("data: [DONE]", response.text)
+            memories = client.get(
+                "/v1/memories",
+                headers={"Authorization": f"Bearer {self.key}"},
+            ).json()["data"]
+            self.assertEqual(memories[0]["content"], "runtime dispatch marker")
+        finally:
+            client.close()
+
     def test_explicit_memory_api_is_authenticated_and_persists(self):
         headers = {"Authorization": f"Bearer {self.key}"}
         created = self.client.post(
