@@ -132,6 +132,22 @@ def _history_terms(text: str) -> set[str]:
     return terms - _HISTORY_STOP_TERMS
 
 
+def history_retrieval_limit(context_size: int) -> int:
+    """Scale old-history retrieval candidates with the model's context capacity.
+
+    The prompt builders still enforce the exact token budget and remove the
+    lowest-ranked exchanges first. This limit only prevents the selector from
+    overlooking useful candidates before prompt fitting begins.
+    """
+    if (
+        not isinstance(context_size, int)
+        or isinstance(context_size, bool)
+        or context_size <= 0
+    ):
+        raise ValueError("context_size must be a positive integer")
+    return min(12, max(3, context_size // 64))
+
+
 def select_relevant_history(
     turns: list[dict[str, str]],
     user_message: str,

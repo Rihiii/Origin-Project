@@ -1,7 +1,9 @@
 """Regression tests for shared conversational history selection."""
 import unittest
 
-from src.origin.conversation_signals import select_relevant_history
+from src.origin.conversation_signals import (
+    history_retrieval_limit, select_relevant_history,
+)
 
 
 def make_turns(*pairs):
@@ -118,6 +120,35 @@ class SharedConversationHistoryTests(unittest.TestCase):
         )
         self.assertIn("version", result["query_slots_detected"])
         self.assertIn(0, result["selected_pair_indices"])
+
+    def test_retrieval_candidate_limit_scales_with_context_capacity(self):
+        self.assertEqual(history_retrieval_limit(64), 3)
+        self.assertEqual(history_retrieval_limit(256), 4)
+        self.assertEqual(history_retrieval_limit(512), 8)
+        self.assertEqual(history_retrieval_limit(1024), 12)
+        self.assertEqual(history_retrieval_limit(4096), 12)
+        for invalid in (0, -1, True, 256.0):
+            with self.subTest(context_size=invalid):
+                with self.assertRaises(ValueError):
+                    history_retrieval_limit(invalid)
+
+    def test_selector_can_retrieve_more_than_three_relevant_old_exchanges(self):
+        relevant = [
+            (f"Pythonデータベース設計の話題その{index}です。", "Pythonデータベース設計を続けます。")
+            for index in range(6)
+        ]
+        turns = make_turns(
+            *relevant,
+            ("今日は散歩をしました。", "気分転換になりましたね。"),
+            ("夕食はうどんでした。", "温かいうどんもいいですね。"),
+        )
+        result = select_relevant_history(
+            turns,
+            "前に話したPythonデータベース設計の方針をまとめて。",
+            max_retrieved_pairs=8,
+        )
+        self.assertEqual(result["history_turns_retrieved"], 6)
+        self.assertTrue(set(range(6)).issubset(result["selected_pair_indices"]))
 
     def test_selector_rejects_incomplete_history_and_invalid_limits(self):
         with self.assertRaises(ValueError):

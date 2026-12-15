@@ -16,7 +16,7 @@ from .dialogue_data import format_dialogue_prompt
 from .torch_backend import generate_torch_text
 from .memory import MemoryStore
 from .conversation_signals import (
-    analyze_dialogue_signals, build_dialogue_guidance,
+    analyze_dialogue_signals, build_dialogue_guidance, history_retrieval_limit,
     select_relevant_history,
 )
 
@@ -153,7 +153,10 @@ class TorchConversationSession:
             raise ValueError("user_message must be a non-empty string")
 
         history_window = self.turns[-self.max_history_turns * 2:]
-        history_selection = select_relevant_history(history_window, user_message)
+        retrieval_limit = history_retrieval_limit(self.model.context_size)
+        history_selection = select_relevant_history(
+            history_window, user_message, max_retrieved_pairs=retrieval_limit
+        )
         selected_indices = set(history_selection["selected_pair_indices"])
         recent_indices = set(history_selection["recent_pair_indices"])
         score_by_index = history_selection["pair_scores"]
@@ -258,6 +261,7 @@ class TorchConversationSession:
         self._last_prompt_metadata = {
             "prompt_tokens": prompt_tokens,
             "context_capacity": self.model.context_size,
+            "history_retrieval_limit": retrieval_limit,
             "dropped_history_turns": dropped_turns,
             "history_turns_available": history_selection["history_turns_available"],
             "history_turns_in_prompt": len(selected_indices),

@@ -18,7 +18,7 @@ from .memory import MemoryStore
 from .knowledge import KnowledgeStore
 from .reasoning_policy import classify_response_mode
 from .conversation_signals import (
-    analyze_dialogue_signals, build_dialogue_guidance,
+    analyze_dialogue_signals, build_dialogue_guidance, history_retrieval_limit,
     select_relevant_history,
 )
 from .tokenizer import EOS_TOKEN, TokenizerProtocol
@@ -184,7 +184,10 @@ class ConversationSession:
             raise ValueError("context_budget must be within the model context size")
 
         history_window = self.turns[-self.max_history_turns * 2:]
-        history_selection = select_relevant_history(history_window, user_message)
+        retrieval_limit = history_retrieval_limit(context_budget)
+        history_selection = select_relevant_history(
+            history_window, user_message, max_retrieved_pairs=retrieval_limit
+        )
         selected_pair_indices = set(history_selection["selected_pair_indices"])
         recent_pair_indices = set(history_selection["recent_pair_indices"])
         history_score_by_index = history_selection["pair_scores"]
@@ -349,6 +352,7 @@ class ConversationSession:
             "minimal_prompt_used": minimal_prompt_used,
             "prompt_tokens": prompt_tokens,
             "context_budget": context_budget,
+            "history_retrieval_limit": retrieval_limit,
             "history_turns_available": history_selection["history_turns_available"],
             "history_turns_in_prompt": len(selected_pair_indices),
             "history_turns_retrieved": sum(
