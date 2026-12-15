@@ -899,3 +899,9 @@ reflection, generated tests, test discovery hooks, dependency injection and runt
 behavior can hide dependencies. The result always sets `full_suite_required=true`
 and `safe_to_skip_unselected_tests=false`; the complete trusted test suite must still
 run before accepting a change.
+
+## ORIGIN 推論レベル3
+
+依存関係付きマルチステップ推論の実行層を src/origin/reasoning_workflow.py に追加しました。工程計画をDAGとして検査し、安定したトポロジカル順序で実行します。直接依存する工程の結果は、信頼されたverifierに合格した場合だけ後続工程へ渡します。独立枝の続行、失敗依存枝のブロック、上限付き出力、機械可読な実行証跡を備えています。詳細は docs/ORIGIN_REASONING_LEVEL_3.md を参照してください。
+
+この機能は既存のReasoningEngineを補完する制御レイヤーです。実際の推論品質は注入するモデル・executor・独立verifierに依存します。

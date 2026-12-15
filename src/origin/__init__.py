@@ -27,6 +27,7 @@ from .memory_generation import generate_memory_augmented_response, compare_memor
 from .conversation import ConversationSession
 from .request_router import route_request
 from .reasoning import ReasoningEngine
+from .reasoning_workflow import (ReasoningWorkflowEngine, validate_reasoning_workflow_plan, topological_reasoning_step_order)
 from .truth_verification import (TruthVerificationEngine, create_formal_verification_evaluator, verify_arithmetic_certificate, verify_propositional_certificate)
 from .finite_model_verification import FiniteModelVerificationEngine, verify_finite_model_certificate
 from .finite_model_search import FiniteModelSearchEngine, verify_finite_model_search_certificate
@@ -98,3 +99,5 @@ from .proof_workflow import ProofWorkflow, verify_proof_workflow_checkpoint
 __all__ += ["ProofWorkflow", "verify_proof_workflow_checkpoint"]
 
 __all__ += ["verify_prepared_dialogue_artifacts"]
+
+__all__ += ["ReasoningWorkflowEngine", "validate_reasoning_workflow_plan", "topological_reasoning_step_order"]
