@@ -291,6 +291,60 @@ class TorchConversationSessionTests(unittest.TestCase):
         self.assertIn("展示会の開催日は11月12日です", built["prompt"])
         self.assertIn("展示会にはチケットが必要ですか？", built["prompt"])
 
+
+    def test_temporal_follow_up_retrieves_old_date_after_unrelated_turns(self):
+        model = FakeModel()
+        model.context_size = 1400
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+            generator=echo_answer, max_history_turns=100,
+        )
+        exchanges = [
+            ("展示会の開催日は11月12日です。", "展示会は11月12日開催ですね。"),
+            ("昨日は雨でした。", "傘が必要な天気だったね。"),
+            ("Pythonの辞書を勉強しています。", "キーと値の組み合わせでデータを管理するよ。"),
+            ("夕食はパスタでした。", "いいね、何のソースだった？"),
+            ("週末は映画を見ました。", "どんなジャンルを見たの？"),
+            ("今日は散歩しました。", "気分転換になったかな。"),
+            ("最近は本を読んでいます。", "どんな本を読んでいるの？"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+
+        built = session.build_prompt("それは何日だった？")
+        self.assertIn("date", built["query_slots_detected"])
+        self.assertGreaterEqual(built["intent_slot_history_matches"], 1)
+        self.assertIn("展示会の開催日は11月12日です", built["prompt"])
+
+    def test_amount_follow_up_retrieves_older_budget_detail(self):
+        model = FakeModel()
+        model.context_size = 1400
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+            generator=echo_answer, max_history_turns=100,
+        )
+        exchanges = [
+            ("旅行の予算は15万円です。", "旅行予算は15万円ですね。"),
+            ("今日は天気がいいです。", "散歩に向いていそうですね。"),
+            ("Pythonの関数を練習しています。", "短い関数から試しましょう。"),
+            ("昼食はそばでした。", "そばもいいですね。"),
+            ("好きな映画は何ですか。", "ジャンルによっておすすめが変わります。"),
+            ("最近は運動しています。", "無理のないペースがいいですね。"),
+            ("週末の予定は未定です。", "ゆっくり決めてもよさそうです。"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+
+        built = session.build_prompt("それはいくらだった？")
+        self.assertIn("amount", built["query_slots_detected"])
+        self.assertIn("旅行の予算は15万円です。", built["prompt"])
+
     def test_new_topic_does_not_expand_retrieval_from_unrelated_recent_context(self):
         model = FakeModel()
         model.context_size = 1200

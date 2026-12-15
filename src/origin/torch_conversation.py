@@ -33,6 +33,27 @@ _CONTEXT_REFERENCE = re.compile(
     r"その方法|その点|何日|何時|どの部分"
 )
 
+_QUERY_SLOT_HINTS = (
+    (
+        "date",
+        re.compile(r"いつ|何日|何月|何年|何時|何曜日|日付|日程"),
+        re.compile(r"\d{1,4}年|\d{1,2}月|\d{1,2}日|\d{1,2}時|開催日|予定日|日程|日時|曜日"),
+        0.70,
+    ),
+    (
+        "amount",
+        re.compile(r"いくら|何円|何万円|予算|値段|価格|金額|費用|料金"),
+        re.compile(r"\d+(?:,\d{3})*(?:円|万円|億円)|予算|価格|値段|金額|費用|料金"),
+        0.65,
+    ),
+    (
+        "location",
+        re.compile(r"どこ|どちら|何処|場所|会場|住所"),
+        re.compile(r"場所|会場|住所|駅前|最寄り|所在地|集合場所"),
+        0.60,
+    ),
+)
+
 
 def _lexical_terms(text: str) -> set[str]:
     """Extract deterministic Japanese bigrams and English words."""
@@ -195,19 +216,38 @@ class TorchConversationSession:
                 )
             contextual_terms.difference_update(query_terms)
 
+        query_slots = [
+            (name, evidence_pattern, weight)
+            for name, query_pattern, evidence_pattern, weight in _QUERY_SLOT_HINTS
+            if query_pattern.search(user_message)
+        ]
         scored_pairs = []
+        intent_slot_matches = 0
         for pair_index, user_turn, assistant_turn in all_pairs:
-            pair_terms = _lexical_terms(
-                user_turn["content"] + "\n" + assistant_turn["content"]
-            )
+            pair_text = user_turn["content"] + chr(10) + assistant_turn["content"]
+            pair_terms = _lexical_terms(pair_text)
             direct_overlap = len(query_terms & pair_terms) / max(len(query_terms), 1)
             contextual_overlap = (
                 len(contextual_terms & pair_terms) / max(len(contextual_terms), 1)
                 if contextual_terms else 0.0
             )
-            # Explicit words in the current message remain the strongest signal.
-            # Nearby context helps only when the user refers back elliptically.
-            score = direct_overlap + (0.45 * contextual_overlap if contextual_reference else 0.0)
+            intent_bonus = max(
+                (
+                    weight for _name, evidence_pattern, weight in query_slots
+                    if evidence_pattern.search(pair_text)
+                ),
+                default=0.0,
+            )
+            if intent_bonus:
+                intent_slot_matches += 1
+            # Explicit words stay strongest; recent context supports ellipsis.
+            # Date/amount/location hints recover older answers when the follow-up
+            # asks for a value whose wording differs from the original exchange.
+            score = (
+                direct_overlap
+                + (0.45 * contextual_overlap if contextual_reference else 0.0)
+                + intent_bonus
+            )
             scored_pairs.append((pair_index, user_turn, assistant_turn, score))
 
         recent_count = min(2, len(scored_pairs))
@@ -324,6 +364,8 @@ class TorchConversationSession:
             "history_was_truncated": history_trimmed,
             "contextual_reference_detected": contextual_reference,
             "contextual_terms_used": len(contextual_terms),
+            "query_slots_detected": [name for name, _pattern, _weight in query_slots],
+            "intent_slot_history_matches": intent_slot_matches,
             "system_prompt_compacted": system_compacted,
             "system_prompt_included": include_system,
             "retrieved_memories": [dict(item) for item in selected_memories],
