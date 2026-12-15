@@ -72,6 +72,8 @@ _HISTORY_STOP_TERMS = {
     "と思", "でき", "あり", "くだ", "お願い", "教え", "ください",
     "ですか", "ますか", "れは", "のは", "とは", "には", "では", "ますね",
 }
+_MIN_HISTORY_RELEVANCE_SCORE = 0.05
+
 _HISTORY_QUERY_SLOTS = (
     (
         "date",
@@ -210,7 +212,7 @@ def select_relevant_history(
     candidates = [
         pair for pair in scored
         if pair[0] not in recent_indices
-        and pair[3] > 0
+        and pair[3] >= _MIN_HISTORY_RELEVANCE_SCORE
         and not signals["topic_change"]
         and not superseded(pair[0])
     ]
