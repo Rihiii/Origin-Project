@@ -61,9 +61,4 @@ def build_dialogue_guidance(signals: dict[str, bool]) -> str:
             "追加・変更された条件を回答に反映し、すでに示された他の条件と両立するか確認してください。"
             "両立しない場合は矛盾点を明示してください。"
         )
-    if signals.get("contextual_reference") and not signals.get("topic_change"):
-        guidance.append(
-            "指示語や省略された参照先は会話履歴から判断してください。"
-            "候補が複数あり回答が変わる場合だけ、一点を確認してください。"
-        )
     return "".join(guidance)

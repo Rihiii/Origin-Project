@@ -290,8 +290,8 @@ class TorchConversationSession:
                 and not (
                     correction_detected
                     and any(
-                        latest_slot_pair_indices.get(slot_name, pair_index) > pair_index
-                        for slot_name in slot_matches_by_pair.get(pair_index, set())
+                        latest_slot_pair_indices.get(slot_name, item[0]) > item[0]
+                        for slot_name in slot_matches_by_pair.get(item[0], set())
                     )
                 )
             ),
