@@ -40,7 +40,7 @@ class PrepareSFTGeneralJATests(unittest.TestCase):
             {"role": "user", "content": "次に何を確認しますか？"},
             {"role": "assistant", "content": "最後に結果と条件が一致するか確認します。"},
         ]}
-        self.multiturn.write_text(json.dumps(multi, ensure_ascii=False) + "\\n", encoding="utf-8")
+        self.multiturn.write_text(json.dumps(multi, ensure_ascii=False) + "\n", encoding="utf-8")
         report = prepare_sft_general_ja(
             self.source, self.curated, self.output, self.manifest,
             multiturn_path=self.multiturn, minimum_records=2, maximum_records=5,
