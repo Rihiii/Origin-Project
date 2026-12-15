@@ -73,7 +73,7 @@ def build_dialogue_guidance(signals: dict[str, bool]) -> str:
 
 _RESPONSE_DETAIL = re.compile(r"詳しく|詳細に|掘り下げ|丁寧に|手順|ステップ|比較して|理由も含め")
 _RESPONSE_BRIEF = re.compile(r"簡潔に|短く|一言で|要点だけ|結論だけ|ざっくり")
-_RESPONSE_EMPATHY = re.compile(r"疲れた|つらい|辛い|不安|悲しい|困って|心配|焦って|落ち込ん)
+_RESPONSE_EMPATHY = re.compile(r"疲れた|つらい|辛い|不安|悲しい|困って|心配|焦って|落ち込ん")
 
 
 def build_response_style_guidance(text: str) -> str:
