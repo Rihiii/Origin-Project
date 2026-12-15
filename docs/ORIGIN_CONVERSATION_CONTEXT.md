@@ -105,3 +105,16 @@ python -m examples.compare_origin_human_baseline \
 ## 表記ゆれを含む履歴検索
 
 検索前にUnicode NFKC正規化を行い、全角数字と半角数字の違いで候補を見失わないようにします。検索スロットは日付・金額・場所に加えて、人数や個数などの数量、ソフトウェア等のバージョンを対象にします。表記正規化は検索の補助であり、数値や版の正しさを検証するものではありません。
+
+
+## 人間の対照回答テンプレート
+
+未学習評価の質問だけを出力し、ORIGINや教師用の参考回答を含めない人間回答用テンプレートを作成できます。
+
+```bash
+python -m examples.create_human_conversation_baseline \
+  --dialogues data/dialogues/conversation_capability_eval_ja.jsonl \
+  --output artifacts/human-conversation-baseline-template.json
+```
+
+各ターンの `generated` に人間が独立して作成した回答を入力し、全12項目を1〜5で採点します。会話IDや質問文は変更しません。採点後に人間レポートとORIGINレポートを比較するときは、採点担当者に回答元を知らせない運用が望まれます。
