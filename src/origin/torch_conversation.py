@@ -237,12 +237,12 @@ class TorchConversationSession:
         memories_trimmed = False
 
         def trim_one_history_pair() -> bool:
-            """Drop the lowest-value pair while protecting the newest exchange."""
+            """Drop the lowest-value prior pair while preserving the current question."""
             removable = selected_indices - recent_indices
             if not removable:
-                removable = selected_indices - {
-                    max(selected_indices) if selected_indices else -1
-                }
+                # The current user message is always appended separately, so even
+                # the newest previous exchange may be dropped when it is too large.
+                removable = set(selected_indices)
             if not removable:
                 return False
             victim = min(removable, key=lambda index: (score_by_index[index], index))

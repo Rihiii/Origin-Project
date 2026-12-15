@@ -244,6 +244,24 @@ class TorchConversationSessionTests(unittest.TestCase):
         self.assertNotIn("過去の話題番号0", built["prompt"])
         self.assertEqual(built["history_turns_retrieved"], 0)
 
+
+    def test_drops_oversized_recent_history_but_keeps_current_question(self):
+        model = FakeModel()
+        model.context_size = 96
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+            generator=echo_answer,
+        )
+        session.turns = [
+            {"role": "user", "content": "古い発言" * 20, "created_at": "u"},
+            {"role": "assistant", "content": "長い回答" * 20, "created_at": "a"},
+        ]
+        built = session.build_prompt("これは絶対に残す最新の質問です。")
+        self.assertIn("これは絶対に残す最新の質問です。", built["prompt"])
+        self.assertEqual(built["history_turns_in_prompt"], 0)
+        self.assertGreater(built["dropped_history_turns"], 0)
+        self.assertLessEqual(built["prompt_tokens"], model.context_size)
+
     def test_invalid_options_are_rejected(self):
         with self.assertRaises(ValueError):
             TorchConversationSession(
