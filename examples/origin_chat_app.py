@@ -77,7 +77,7 @@ class OriginChatApp:
         try:
             model, tokenizer = TransformerLanguageModel.load_checkpoint(path)
             history = Path("data") / "origin_chat_history.json"
-            self.session = ConversationSession(model, tokenizer, history, max_history_turns=4)
+            self.session = ConversationSession(model, tokenizer, history, max_history_turns=100)
             self.model_label.configure(text=f"読み込み済み: {Path(path).name}")
             self.status.set(f"準備完了 / context {model.context_size} / vocab {model.vocabulary_size}")
             self._append("system", f"モデルを読み込みました: {path}")

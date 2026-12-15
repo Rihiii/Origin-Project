@@ -81,7 +81,7 @@ class ConversationSession:
         tokenizer: TokenizerProtocol,
         history_path: str | Path | None = None,
         *,
-        max_history_turns: int = 8,
+        max_history_turns: int = 100,
         system_prompt: str = (
             "あなたはORIGINです。日本語・英語で挨拶、雑談、質問、相談、学習を支援する。"
             "履歴を踏まえ自然に答え、不明点は質問し、知らないことは断定しない。"

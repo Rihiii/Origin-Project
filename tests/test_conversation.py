@@ -430,6 +430,25 @@ class ConversationSessionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     session.reply("有効な質問", max_new_tokens=1, **options)
 
+
+    def test_default_history_retains_one_hundred_complete_exchanges(self):
+        session = ConversationSession(self.model, self.tokenizer)
+        self.assertEqual(session.max_history_turns, 100)
+        session.turns = [
+            {
+                "role": role,
+                "content": f"{'質問' if role == 'user' else '回答'}{index}",
+                "created_at": f"t{index}-{role}",
+            }
+            for index in range(100)
+            for role in ("user", "assistant")
+        ]
+        session.record_exchange("質問100", "回答100")
+        self.assertEqual(len(session.export_history()), 200)
+        self.assertEqual(session.export_history()[0]["content"], "質問1")
+        self.assertEqual(session.export_history()[-2]["content"], "質問100")
+        self.assertEqual(session.export_history()[-1]["content"], "回答100")
+
     def test_invalid_message_and_options_are_rejected(self):
         session = ConversationSession(self.model, self.tokenizer)
         with self.assertRaises(ValueError):
