@@ -22,6 +22,7 @@ class PrepareSFTGeneralJATests(unittest.TestCase):
         root = Path(self.temp.name)
         self.source, self.curated = root / "source.jsonl", root / "curated.jsonl"
         self.output, self.manifest = root / "combined.jsonl", root / "manifest.json"
+        self.multiturn = root / "oasst.jsonl"
 
     def test_keeps_only_rows_passing_quality_and_provenance_gates(self):
         rows = [make_row("good-1"), make_row("good-2", quality_score=5),
@@ -33,14 +34,25 @@ class PrepareSFTGeneralJATests(unittest.TestCase):
             {"role": "user", "content": "今日はどう？"}, {"role": "assistant", "content": "元気だよ。"},
             {"role": "user", "content": "よかった。"}, {"role": "assistant", "content": "ありがとう。"}]}
         self.curated.write_text(json.dumps(curated, ensure_ascii=False) + "\n", encoding="utf-8")
-        report = prepare_sft_general_ja(self.source, self.curated, self.output, self.manifest, minimum_records=2, maximum_records=5)
+        multi = {"group_id": "oasst2-test-1", "messages": [
+            {"role": "user", "content": "この仕組みをもう少し詳しく教えてください。"},
+            {"role": "assistant", "content": "順番に説明します。まず入力を確認します。"},
+            {"role": "user", "content": "次に何を確認しますか？"},
+            {"role": "assistant", "content": "最後に結果と条件が一致するか確認します。"},
+        ]}
+        self.multiturn.write_text(json.dumps(multi, ensure_ascii=False) + "\\n", encoding="utf-8")
+        report = prepare_sft_general_ja(
+            self.source, self.curated, self.output, self.manifest,
+            multiturn_path=self.multiturn, minimum_records=2, maximum_records=5,
+        )
         self.assertEqual(report["counts"]["source_records_selected"], 2)
         self.assertEqual(report["counts"]["source_records_rejected"], 3)
         self.assertEqual(report["counts"]["curated_multiturn_dialogues_added"], 1)
-        self.assertEqual(report["counts"]["oasst2_multiturn_dialogues_added"], 0)
+        self.assertEqual(report["counts"]["oasst2_multiturn_dialogues_added"], 1)
         saved = [json.loads(line) for line in self.output.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(len(saved), 3)
+        self.assertEqual(len(saved), 4)
         self.assertTrue(any(item.get("group_id") == "curated-1" for item in saved))
+        self.assertTrue(any(item.get("group_id") == "oasst2-test-1" for item in saved))
         self.assertEqual(json.loads(self.manifest.read_text(encoding="utf-8"))["source"]["license"], "Apache-2.0")
 
     def test_rejects_source_with_too_few_approved_examples(self):

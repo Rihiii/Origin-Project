@@ -15,8 +15,6 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from datasets import load_dataset
-from huggingface_hub import HfApi
 
 DATASET_ID = "kunishou/oasst2-chat-68k-ja"
 UPSTREAM_DATASET = "kunishou/oasst2-135k-ja"
@@ -202,6 +200,11 @@ def prepare_oasst2_multiturn(
 
 
 def load_huggingface_oasst2(output_path, manifest_path, *, max_dialogues, minimum_dialogues, seed):
+    try:
+        from datasets import load_dataset
+        from huggingface_hub import HfApi
+    except ImportError as error:
+        raise RuntimeError("Install the optional datasets and huggingface_hub packages to download OASST2.") from error
     revision = HfApi().dataset_info(DATASET_ID, revision="main").sha
     if not isinstance(revision, str) or len(revision) < 20:
         raise RuntimeError("could not resolve the immutable OASST2 Japanese dataset revision")

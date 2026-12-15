@@ -42,7 +42,7 @@ def _quality_gated_record(record: Any) -> dict | None:
         "messages": messages,
     }])[0]
 
-def prepare_sft_general_ja(source_path, curated_path, output_path, manifest_path, *, minimum_records=4000, maximum_records=5000):
+def prepare_sft_general_ja(source_path, curated_path, output_path, manifest_path, *, multiturn_path=None, minimum_records=1000, maximum_records=1200):
     if not isinstance(minimum_records, int) or isinstance(minimum_records, bool) or minimum_records < 1:
         raise ValueError("minimum_records must be a positive integer")
     if not isinstance(maximum_records, int) or isinstance(maximum_records, bool) or maximum_records < minimum_records:
@@ -75,15 +75,26 @@ def prepare_sft_general_ja(source_path, curated_path, output_path, manifest_path
             selected.append(normalized)
     if len(selected) < minimum_records:
         raise ValueError(f"only {len(selected)} quality-gated records found; at least {minimum_records} required")
-    curated_dialogues = list(iter_dialogue_dataset(curated_path))
+    source_records_selected = len(selected)
     multiturn_dialogues = list(iter_dialogue_dataset(multiturn_path)) if multiturn_path else []
-    for dialogue in [*multiturn_dialogues, *curated_dialogues]:
+    curated_dialogues = list(iter_dialogue_dataset(curated_path))
+    multiturn_added = curated_added = 0
+    for dialogue in multiturn_dialogues:
         fingerprint = hashlib.sha256(json.dumps(dialogue["messages"], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
         if fingerprint in seen:
             duplicates += 1
             continue
         seen.add(fingerprint)
         selected.append(dialogue)
+        multiturn_added += 1
+    for dialogue in curated_dialogues:
+        fingerprint = hashlib.sha256(json.dumps(dialogue["messages"], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        if fingerprint in seen:
+            duplicates += 1
+            continue
+        seen.add(fingerprint)
+        selected.append(dialogue)
+        curated_added += 1
     count = save_dialogue_dataset(output_path, selected)
     report = {
         "format": "origin-combined-ja-dialogue-corpus", "version": 1,
@@ -101,9 +112,9 @@ def prepare_sft_general_ja(source_path, curated_path, output_path, manifest_path
             "source_license_must_be_apache_2_0": True, "maximum_message_characters": 12000,
         },
         "counts": {
-            "source_rows_seen": rows_seen, "source_records_selected": len(selected) - len(curated_dialogues),
+            "source_rows_seen": rows_seen, "source_records_selected": source_records_selected,
             "source_records_rejected": rejected, "exact_duplicates_removed": duplicates,
-            "oasst2_multiturn_dialogues_added": len(multiturn_dialogues), "curated_multiturn_dialogues_added": len(curated_dialogues), "combined_dialogues": count,
+            "oasst2_multiturn_dialogues_added": multiturn_added, "curated_multiturn_dialogues_added": curated_added, "combined_dialogues": count,
         },
         "output": str(output_path),
         "limitations": [
