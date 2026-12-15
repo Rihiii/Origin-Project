@@ -206,8 +206,9 @@ class ORIGINEngine:
     def reply_with_runtime(
         self, messages: list[dict], *, max_tokens: int, temperature: float,
         runtime_store: APIUserRuntimeStore, api_key: str,
+        conversation_id: str | None = None,
     ) -> str:
-        """Generate using the API client's server-persisted history and explicit memories."""
+        """Generate in a per-thread transcript with explicit memories shared by the API key."""
         system_text = "\n".join(
             item["content"] for item in messages if item["role"] == "system"
         )
@@ -220,6 +221,7 @@ class ORIGINEngine:
         session = runtime_store.conversation(
             api_key, self.model, self.tokenizer,
             system_prompt=system_text or None,
+            conversation_id=conversation_id,
         )
         # Seed a new server-side session once for clients that send prior history.
         if not session.turns and len(turns) > 1:
@@ -362,8 +364,9 @@ class TorchORIGINEngine:
     def reply_with_runtime(
         self, messages: list[dict], *, max_tokens: int, temperature: float,
         runtime_store: APIUserRuntimeStore, api_key: str,
+        conversation_id: str | None = None,
     ) -> str:
-        """Generate with per-key persistent history and explicitly saved memories."""
+        """Generate with per-thread history and per-key explicitly saved memories."""
         system_text = "\n".join(
             item["content"] for item in messages if item["role"] == "system"
         )
@@ -376,6 +379,7 @@ class TorchORIGINEngine:
         session = runtime_store.torch_conversation(
             api_key, self.model, self.tokenizer,
             system_prompt=system_text or None,
+            conversation_id=conversation_id,
         )
         # Import client-provided history once when this server-side session is new.
         # Existing per-key history always wins on subsequent requests.
@@ -418,6 +422,10 @@ class ChatMessage(BaseModel):
 class ChatCompletionRequest(BaseModel):
     model: str = "origin-architect"
     messages: list[ChatMessage] = Field(min_length=1, max_length=64)
+    conversation_id: str | None = Field(
+        default=None, min_length=1, max_length=128,
+        description="Optional client-generated ID that isolates this chat's transcript.",
+    )
     max_tokens: int = Field(default=96, ge=1, le=128)
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     stream: bool = False
@@ -761,6 +769,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                     messages, max_tokens=request.max_tokens,
                     temperature=request.temperature,
                     runtime_store=runtime_store, api_key=api_key,
+                    conversation_id=request.conversation_id,
                 )
             return active_engine.reply(
                 messages, max_tokens=request.max_tokens, temperature=request.temperature

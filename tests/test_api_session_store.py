@@ -97,6 +97,54 @@ class APIUserRuntimeStoreTests(unittest.TestCase):
             self.assertTrue(str(native.history_path).endswith("conversation.json"))
             self.assertTrue(str(torch_session.history_path).endswith("torch_conversation.json"))
 
+
+    def test_conversation_ids_isolate_transcripts_but_share_user_memory(self):
+        def generator(_model, _tokenizer, prompt, **_kwargs):
+            return prompt + "独立した会話です。"
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = APIUserRuntimeStore(directory)
+            model, tokenizer = FakeModel(), FakeTokenizer()
+            first = store.torch_conversation(
+                "org_live_same-user", model, tokenizer,
+                conversation_id="study-thread", generator=generator,
+            )
+            first.add_memory("ユーザーは日本語で話したい", category="preferences")
+            first.reply("会話Aの質問", max_new_tokens=8, temperature=0, top_k=1)
+
+            second = store.torch_conversation(
+                "org_live_same-user", model, tokenizer,
+                conversation_id="travel-thread", generator=generator,
+            )
+            self.assertEqual(second.export_history(), [])
+            self.assertEqual(len(second.memory_store.list_memories()), 1)
+
+            reopened = APIUserRuntimeStore(directory)
+            restored_first = reopened.torch_conversation(
+                "org_live_same-user", model, tokenizer,
+                conversation_id="study-thread", generator=generator,
+            )
+            restored_second = reopened.torch_conversation(
+                "org_live_same-user", model, tokenizer,
+                conversation_id="travel-thread", generator=generator,
+            )
+            self.assertEqual(restored_first.export_history(), first.export_history())
+            self.assertEqual(restored_second.export_history(), [])
+            self.assertNotIn("study-thread", str(restored_first.history_path))
+            self.assertNotEqual(restored_first.history_path, restored_second.history_path)
+
+    def test_conversation_ids_are_validated_before_creating_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = APIUserRuntimeStore(directory)
+            model, tokenizer = FakeModel(), FakeTokenizer()
+            for invalid in ("", "  ", "x" * 129, "bad\\nthread"):
+                with self.subTest(invalid=invalid):
+                    with self.assertRaises(ValueError):
+                        store.conversation(
+                            "org_live_user", model, tokenizer,
+                            conversation_id=invalid,
+                        )
+
     def test_rejects_empty_api_key(self):
         with tempfile.TemporaryDirectory() as directory:
             store = APIUserRuntimeStore(directory)

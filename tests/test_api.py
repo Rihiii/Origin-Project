@@ -27,7 +27,8 @@ class StreamingFakeEngine(FakeEngine):
 class PersistentRuntimeFakeEngine(FakeEngine):
     supports_persistent_runtime = True
 
-    def reply_with_runtime(self, messages, *, max_tokens, temperature, runtime_store, api_key):
+    def reply_with_runtime(self, messages, *, max_tokens, temperature, runtime_store, api_key, conversation_id=None):
+        self.last_conversation_id = conversation_id
         runtime_store.memory_store(api_key).add(
             "runtime dispatch marker", category="test"
         )
@@ -376,6 +377,44 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertEqual(second.status_code, 429)
         self.assertIn("Retry-After", second.headers)
         limited_client.close()
+
+
+    def test_chat_completion_passes_conversation_id_to_persistent_runtime(self):
+        class ConversationIDEngine(PersistentRuntimeFakeEngine):
+            def reply_with_runtime(self, messages, *, max_tokens, temperature, runtime_store, api_key, conversation_id=None):
+                self.received_conversation_id = conversation_id
+                return "thread isolated"
+
+        engine = ConversationIDEngine()
+        client = TestClient(create_app(engine=engine, key_store=self.store))
+        try:
+            response = client.post(
+                "/v1/chat/completions",
+                headers={"Authorization": f"Bearer {self.key}"},
+                json={
+                    "conversation_id": "project-chat-01",
+                    "messages": [{"role": "user", "content": "続きから話そう"}],
+                },
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(
+                response.json()["choices"][0]["message"]["content"],
+                "thread isolated",
+            )
+            self.assertEqual(engine.received_conversation_id, "project-chat-01")
+        finally:
+            client.close()
+
+    def test_chat_completion_rejects_invalid_conversation_id(self):
+        response = self.client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {self.key}"},
+            json={
+                "conversation_id": "",
+                "messages": [{"role": "user", "content": "こんにちは"}],
+            },
+        )
+        self.assertEqual(response.status_code, 422)
 
     def test_pytorch_checkpoint_extension_selects_torch_engine(self):
         with tempfile.TemporaryDirectory() as directory:
