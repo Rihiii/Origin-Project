@@ -24,7 +24,7 @@ jobs:
       - name: Install ORIGIN API test dependencies
         run: python -m pip install -r requirements-api.txt
       - name: Check optional PyTorch backend syntax
-        run: python -m py_compile src/origin/torch_backend.py examples/train_origin_torch_sft.py examples/chat_origin_torch.py tests/test_torch_backend.py
+        run: python -m py_compile src/origin/torch_backend.py examples/train_origin_torch_sft.py examples/chat_origin_torch.py src/origin/torch_conversation.py tests/test_torch_conversation.py tests/test_torch_backend.py
       - name: Check ORIGIN hardware diagnostics syntax
         run: python -m py_compile examples/inspect_origin_hardware.py src/origin/hardware.py
       - name: Check desktop chat app syntax

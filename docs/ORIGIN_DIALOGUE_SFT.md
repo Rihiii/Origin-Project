@@ -61,3 +61,14 @@ The report contains full generated examples and lexical/repetition/speed diagnos
     python -m examples.train_origin_sft --split-dir data/dialogues/processed --checkpoint checkpoints/origin-sft-smoke.json --report reports/origin-sft-smoke.json --vocab-size 270 --context-size 16 --model-dimension 8 --heads 2 --layers 1 --epochs 1 --batch-size 2 --no-quality-gate
 
 A smoke run proves that the code path executes; it does not meaningfully train Japanese conversational ability. For actual quality work, use a larger, carefully reviewed dataset and compare checkpoints on the same untouched evaluation set.
+
+
+## 8. PyTorch版の会話セッション
+
+PyTorchチェックポイント用の対話CLIは、会話履歴を完全なユーザー/ORIGINのペアで保存します。既定では直近12往復を保存し、実際にプロンプトへ入れる履歴はモデルのcontext token数に合わせて古い往復から削ります。最新のユーザー発言は途中で切り詰めず、contextに収まらない場合は明示的に入力を短くするよう伝えます。
+
+```bash
+python -m examples.chat_origin_torch --checkpoint checkpoints/origin-torch-sft.pt
+```
+
+既定の会話履歴は `data/origin_torch_chat_history.json` に保存されます。`/reset` で履歴を消去し、`/exit` で終了できます。履歴はローカルファイルなので、共有端末ではファイルの取り扱いに注意してください。

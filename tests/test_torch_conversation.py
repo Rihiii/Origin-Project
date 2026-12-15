@@ -1,0 +1,142 @@
+"""Tests for context-safe, persistent PyTorch conversation sessions."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from src.origin.torch_conversation import TorchConversationSession
+
+
+class FakeTokenizer:
+    vocabulary_size = 512
+
+    def encode(self, text):
+        return [ord(character) % 256 for character in text]
+
+
+class FakeModel:
+    vocabulary_size = 512
+    context_size = 500
+
+
+def echo_answer(_model, _tokenizer, prompt, **_kwargs):
+    return prompt + "なるほど。もう少し詳しく聞かせてください。"
+
+
+class TorchConversationSessionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.history_path = Path(self.temp.name) / "history.json"
+        self.model = FakeModel()
+        self.tokenizer = FakeTokenizer()
+
+    def test_reply_uses_system_prompt_and_prior_exchange(self):
+        session = TorchConversationSession(
+            self.model, self.tokenizer, self.history_path, generator=echo_answer
+        )
+        first = session.reply("今日は少し疲れた。")
+        self.assertIn("あなたはORIGIN", first["prompt"])
+        self.assertEqual(first["answer"], "なるほど。もう少し詳しく聞かせてください。")
+        second = session.reply("そうなんだ。")
+        self.assertIn("今日は少し疲れた。", second["prompt"])
+        self.assertIn("なるほど。もう少し詳しく聞かせてください。", second["prompt"])
+        self.assertEqual(second["history_turns"], 2)
+
+    def test_prompt_trims_whole_exchanges_and_preserves_latest_message(self):
+        model = FakeModel()
+        model.context_size = 260
+        session = TorchConversationSession(
+            model, self.tokenizer, max_history_turns=8,
+            system_prompt="ORIGINです。", generator=echo_answer
+        )
+        for index in range(3):
+            session.turns.extend([
+                {"role": "user", "content": f"古い質問{index}" * 10, "created_at": "t"},
+                {"role": "assistant", "content": f"古い回答{index}" * 10, "created_at": "t"},
+            ])
+        built = session.build_prompt("これは最新の質問です。")
+        self.assertIn("これは最新の質問です。", built["prompt"])
+        self.assertNotIn("古い質問0", built["prompt"])
+        self.assertEqual(len(session.turns), 6)
+        self.assertGreater(built["dropped_history_turns"], 0)
+        self.assertLessEqual(built["prompt_tokens"], model.context_size)
+
+    def test_history_persists_and_reloads_complete_pairs(self):
+        session = TorchConversationSession(
+            self.model, self.tokenizer, self.history_path, generator=echo_answer
+        )
+        session.reply("最初の質問")
+        restored = TorchConversationSession(
+            self.model, self.tokenizer, self.history_path, generator=echo_answer
+        )
+        self.assertEqual(restored.export_history(), session.export_history())
+        payload = json.loads(self.history_path.read_text(encoding="utf-8"))
+        self.assertEqual(payload["schema_version"], 1)
+        self.assertEqual(len(payload["turns"]), 2)
+
+    def test_generation_failure_does_not_append_partial_turn(self):
+        def fail(*_args, **_kwargs):
+            raise RuntimeError("generation failed")
+
+        session = TorchConversationSession(
+            self.model, self.tokenizer, self.history_path, generator=fail
+        )
+        with self.assertRaisesRegex(RuntimeError, "generation failed"):
+            session.reply("質問")
+        self.assertEqual(session.export_history(), [])
+        self.assertFalse(self.history_path.exists())
+
+    def test_empty_generation_does_not_append_partial_turn(self):
+        session = TorchConversationSession(
+            self.model, self.tokenizer, generator=lambda *_args, **_kwargs: ""
+        )
+        with self.assertRaisesRegex(RuntimeError, "non-empty answer"):
+            session.reply("質問")
+        self.assertEqual(session.export_history(), [])
+
+    def test_oversized_latest_message_is_rejected_without_truncation(self):
+        model = FakeModel()
+        model.context_size = 32
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN", generator=echo_answer
+        )
+        with self.assertRaisesRegex(ValueError, "latest user message exceeds"):
+            session.build_prompt("最新の質問" * 20)
+        self.assertEqual(session.export_history(), [])
+
+    def test_history_is_trimmed_to_whole_pairs_on_save(self):
+        session = TorchConversationSession(
+            self.model, self.tokenizer, self.history_path,
+            max_history_turns=2, generator=echo_answer
+        )
+        for index in range(3):
+            session.reply(f"質問{index}")
+        roles = [turn["role"] for turn in session.export_history()]
+        self.assertEqual(roles, ["user", "assistant", "user", "assistant"])
+        self.assertEqual(session.export_history()[0]["content"], "質問1")
+
+    def test_corrupt_or_incomplete_history_is_rejected(self):
+        self.history_path.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "turns": [{"role": "user", "content": "未回答", "created_at": "t"}],
+            }),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "complete user/assistant pairs"):
+            TorchConversationSession(self.model, self.tokenizer, self.history_path)
+
+    def test_invalid_options_are_rejected(self):
+        with self.assertRaises(ValueError):
+            TorchConversationSession(
+                self.model, self.tokenizer, max_history_turns=0
+            )
+        with self.assertRaises(ValueError):
+            TorchConversationSession(
+                self.model, self.tokenizer, system_prompt=" "
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
