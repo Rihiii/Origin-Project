@@ -169,6 +169,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
             FakeModel(), FakeTokenizer(), self.dialogues,
             generator=lambda _m, _t, prompt, **_k: prompt + "人間の回答です。",
         )
+        human["answer_source"] = "human"
         for report, score in ((origin, 3), (human, 4)):
             for conversation in report["conversations"]:
                 for turn in conversation["turns"]:
@@ -204,11 +205,33 @@ class ConversationBenchmarkTests(unittest.TestCase):
             ],
             generator=fake_generator,
         )
+        human["answer_source"] = "human"
         for report in (origin, human):
             for conversation in report["conversations"]:
                 for turn in conversation["turns"]:
                     turn["review"] = {**{field: 4 for field in REVIEW_FIELDS}, "notes": ""}
         with self.assertRaisesRegex(ValueError, "prompt mismatch"):
+            compare_reviewed_human_baseline(origin, human)
+
+
+    def test_human_baseline_comparison_rejects_blank_answers(self):
+        from src.origin.conversation_benchmark import (
+            REVIEW_FIELDS, compare_reviewed_human_baseline,
+        )
+        origin = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues[:1],
+            generator=fake_generator,
+        )
+        human = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues[:1],
+            generator=fake_generator,
+        )
+        human["answer_source"] = "human"
+        for report in (origin, human):
+            for turn in report["conversations"][0]["turns"]:
+                turn["review"] = {**{field: 4 for field in REVIEW_FIELDS}, "notes": ""}
+        human["conversations"][0]["turns"][0]["generated"] = "   "
+        with self.assertRaisesRegex(ValueError, "human answer is empty"):
             compare_reviewed_human_baseline(origin, human)
 
     def test_invalid_options_are_rejected(self):

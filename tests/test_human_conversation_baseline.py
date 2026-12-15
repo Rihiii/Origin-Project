@@ -39,6 +39,27 @@ class HumanConversationBaselineTests(unittest.TestCase):
         self.assertNotIn("二つ目の参考回答です", serialized)
         self.assertEqual(set(turns[0]["review"]), set(REVIEW_FIELDS) | {"notes"})
 
+
+    def test_human_baseline_comparison_rejects_blank_answers(self):
+        from src.origin.conversation_benchmark import (
+            REVIEW_FIELDS, compare_reviewed_human_baseline,
+        )
+        origin = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues[:1],
+            generator=fake_generator,
+        )
+        human = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues[:1],
+            generator=fake_generator,
+        )
+        human["answer_source"] = "human"
+        for report in (origin, human):
+            for turn in report["conversations"][0]["turns"]:
+                turn["review"] = {**{field: 4 for field in REVIEW_FIELDS}, "notes": ""}
+        human["conversations"][0]["turns"][0]["generated"] = "   "
+        with self.assertRaisesRegex(ValueError, "human answer is empty"):
+            compare_reviewed_human_baseline(origin, human)
+
     def test_duplicate_or_missing_group_ids_are_rejected(self):
         duplicate = [self.dialogues[0], self.dialogues[0]]
         with self.assertRaisesRegex(ValueError, "duplicate group_id"):

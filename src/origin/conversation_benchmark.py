@@ -166,6 +166,8 @@ def compare_reviewed_human_baseline(
     human_report: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Compare fully reviewed ORIGIN and human responses on exactly the same prompts."""
+    if not isinstance(human_report, Mapping) or human_report.get("answer_source") != "human":
+        raise ValueError("human baseline report must declare answer_source='human'")
     origin = update_human_review_summary(origin_report)
     human = update_human_review_summary(human_report)
     origin_summary = origin["human_review_summary"]
@@ -201,6 +203,14 @@ def compare_reviewed_human_baseline(
             if origin_turn.get("user") != human_turn.get("user"):
                 raise ValueError(
                     f"prompt mismatch for group_id {group_id}, turn {turn_index}"
+                )
+            if not isinstance(origin_turn.get("generated"), str) or not origin_turn["generated"].strip():
+                raise ValueError(
+                    f"ORIGIN answer is empty for group_id {group_id}, turn {turn_index}"
+                )
+            if not isinstance(human_turn.get("generated"), str) or not human_turn["generated"].strip():
+                raise ValueError(
+                    f"human answer is empty for group_id {group_id}, turn {turn_index}"
                 )
             matched_turns += 1
 
