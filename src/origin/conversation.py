@@ -183,11 +183,24 @@ class ConversationSession:
         ):
             raise ValueError("context_budget must be within the model context size")
 
-        history_selection = select_relevant_history(
-            self.turns[-self.max_history_turns * 2:],
-            user_message,
-        )
-        selected_history = history_selection["history"]
+        history_window = self.turns[-self.max_history_turns * 2:]
+        history_selection = select_relevant_history(history_window, user_message)
+        selected_pair_indices = set(history_selection["selected_pair_indices"])
+        recent_pair_indices = set(history_selection["recent_pair_indices"])
+        history_score_by_index = history_selection["pair_scores"]
+        history_pair_by_index = {
+            index // 2: (index // 2, history_window[index], history_window[index + 1])
+            for index in range(0, len(history_window), 2)
+        }
+
+        def flatten_history() -> list[dict[str, str]]:
+            return [
+                dict(turn)
+                for pair_index in sorted(selected_pair_indices)
+                for turn in history_pair_by_index[pair_index][1:3]
+            ]
+
+        selected_history = flatten_history()
         selected_memories = [dict(item) for item in memories]
         selected_knowledge = [dict(item) for item in (knowledge or [])]
         system_prompt_text = self.system_prompt
@@ -264,6 +277,7 @@ class ConversationSession:
             history_trimmed = bool(selected_history)
             memory_trimmed = bool(selected_memories)
             knowledge_trimmed = bool(selected_knowledge)
+            selected_pair_indices.clear()
             selected_history = []
             selected_memories = []
             selected_knowledge = []
@@ -286,7 +300,17 @@ class ConversationSession:
             return len(self.tokenizer.encode(value))
 
         while selected_history and token_count(prompt) > context_budget:
-            selected_history = selected_history[2:]
+            removable = selected_pair_indices - recent_pair_indices
+            if not removable:
+                removable = set(selected_pair_indices)
+            if not removable:
+                break
+            victim = min(
+                removable,
+                key=lambda index: (history_score_by_index[index], index),
+            )
+            selected_pair_indices.remove(victim)
+            selected_history = flatten_history()
             history_trimmed = True
             prompt = compose(
                 selected_history, selected_memories, selected_knowledge,
@@ -326,9 +350,14 @@ class ConversationSession:
             "prompt_tokens": prompt_tokens,
             "context_budget": context_budget,
             "history_turns_available": history_selection["history_turns_available"],
-            "history_turns_in_prompt": len(selected_history) // 2,
-            "history_turns_retrieved": history_selection["history_turns_retrieved"],
+            "history_turns_in_prompt": len(selected_pair_indices),
+            "history_turns_retrieved": sum(
+                1 for index in selected_pair_indices if index not in recent_pair_indices
+            ),
             "contextual_reference_detected": history_selection["contextual_reference_detected"],
+            "contextual_terms_used": history_selection["contextual_terms_used"],
+            "query_slots_detected": history_selection["query_slots_detected"],
+            "intent_slot_history_matches": history_selection["intent_slot_history_matches"],
             "topic_change_detected": history_selection["topic_change_detected"],
             "correction_detected": history_selection["correction_detected"],
             "constraint_update_detected": history_selection["constraint_update_detected"],

@@ -233,4 +233,10 @@ def select_relevant_history(
         "constraint_update_detected": signals["constraint_update"],
         "context_retrieval_suppressed": signals["topic_change"],
         "latest_slot_history_matches": dict(latest_slot_indices),
+        "selected_pair_indices": sorted(selected),
+        "recent_pair_indices": sorted(recent_indices),
+        "pair_scores": {index: score for index, _user, _assistant, score in scored},
+        "contextual_terms_used": len(contextual_terms),
+        "query_slots_detected": [name for name, _evidence, _weight in query_slots],
+        "intent_slot_history_matches": sum(1 for matches in slot_matches.values() if matches),
     }

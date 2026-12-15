@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,56 +15,10 @@ from typing import Callable
 from .dialogue_data import format_dialogue_prompt
 from .torch_backend import generate_torch_text
 from .memory import MemoryStore
-from .conversation_signals import analyze_dialogue_signals, build_dialogue_guidance
-
-_CJK_RUN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]+")
-_ENGLISH_WORD = re.compile(r"[a-z0-9_]{3,}", re.IGNORECASE)
-_STOP_TERMS = {
-    "です", "ます", "した", "する", "こと", "から", "して",
-    "ので", "その", "これ", "それ", "あれ", "など", "ため",
-    "ように", "もの", "と思", "でき", "あり", "くだ",
-    "お願い", "教え", "ください", "ですか", "ますか",
-    "れは", "のは", "とは", "には", "では", "ますね",
-}
-_CONTEXT_REFERENCE = re.compile(
-    r"それ|その|あれ|あの|さっき|先ほど|前の|前者|後者|"
-    r"どっち|どちら|どれ|なぜ|どうして|どういう|もう少し|"
-    r"具体的|続き|同じ|その場合|その考え|この案|その案|"
-    r"その方法|その点|何日|何時|どの部分"
+from .conversation_signals import (
+    analyze_dialogue_signals, build_dialogue_guidance,
+    select_relevant_history,
 )
-
-_QUERY_SLOT_HINTS = (
-    (
-        "date",
-        re.compile(r"いつ|何日|何月|何年|何時|何曜日|日付|日程"),
-        re.compile(r"\d{1,4}年|\d{1,2}月|\d{1,2}日|\d{1,2}時|開催日|予定日|日程|日時|曜日"),
-        0.70,
-    ),
-    (
-        "amount",
-        re.compile(r"いくら|何円|何万円|予算|値段|価格|金額|費用|料金"),
-        re.compile(r"\d+(?:,\d{3})*(?:円|万円|億円)|予算|価格|値段|金額|費用|料金"),
-        0.65,
-    ),
-    (
-        "location",
-        re.compile(r"どこ|どちら|何処|場所|会場|住所"),
-        re.compile(r"場所|会場|住所|駅前|最寄り|所在地|集合場所"),
-        0.60,
-    ),
-)
-
-
-def _lexical_terms(text: str) -> set[str]:
-    """Extract deterministic Japanese bigrams and English words."""
-    terms = {word.casefold() for word in _ENGLISH_WORD.findall(text)}
-    for run in _CJK_RUN.findall(text.casefold()):
-        if len(run) == 1:
-            terms.add(run)
-        else:
-            terms.update(run[index:index + 2] for index in range(len(run) - 1))
-    return terms - _STOP_TERMS
-
 
 def _timestamp() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -199,110 +152,17 @@ class TorchConversationSession:
         if not isinstance(user_message, str) or not user_message.strip():
             raise ValueError("user_message must be a non-empty string")
 
-        all_pairs = [
-            (index // 2, self.turns[index], self.turns[index + 1])
-            for index in range(0, len(self.turns), 2)
-        ]
-        query_terms = _lexical_terms(user_message)
-        dialogue_signals = analyze_dialogue_signals(user_message)
-        contextual_reference = (
-            dialogue_signals["contextual_reference"]
-            or dialogue_signals["correction"]
-            or dialogue_signals["constraint_update"]
-        )
-        topic_change_detected = dialogue_signals["topic_change"]
-        correction_detected = dialogue_signals["correction"]
-        contextual_terms: set[str] = set()
-        if contextual_reference and not topic_change_detected and all_pairs:
-            # Resolve elliptical follow-ups against the two most recent exchanges.
-            # This is deliberately lexical and bounded; it never invents a fact.
-            for _pair_index, prior_user, prior_assistant in all_pairs[-2:]:
-                contextual_terms.update(
-                    _lexical_terms(
-                        prior_user["content"] + "\n" + prior_assistant["content"]
-                    )
-                )
-            contextual_terms.difference_update(query_terms)
-
-        query_slots = [
-            (name, evidence_pattern, weight)
-            for name, query_pattern, evidence_pattern, weight in _QUERY_SLOT_HINTS
-            if query_pattern.search(user_message)
-        ]
-        if dialogue_signals["constraint_update"]:
-            query_slots.append((
-                "constraint",
-                re.compile(r"条件|制約|要件|必須|優先|対象|人数|期限|形式|追加|除外|避け|使わない|予算"),
-                0.55,
-            ))
-        scored_pairs = []
-        intent_slot_matches = 0
-        slot_matches_by_pair: dict[int, set[str]] = {}
-        for pair_index, user_turn, assistant_turn in all_pairs:
-            pair_text = user_turn["content"] + chr(10) + assistant_turn["content"]
-            pair_terms = _lexical_terms(pair_text)
-            direct_overlap = len(query_terms & pair_terms) / max(len(query_terms), 1)
-            contextual_overlap = (
-                len(contextual_terms & pair_terms) / max(len(contextual_terms), 1)
-                if contextual_terms else 0.0
-            )
-            matched_slots = {
-                name for name, evidence_pattern, _weight in query_slots
-                if evidence_pattern.search(pair_text)
-            }
-            slot_matches_by_pair[pair_index] = matched_slots
-            intent_bonus = max(
-                (
-                    weight for name, _evidence_pattern, weight in query_slots
-                    if name in matched_slots
-                ),
-                default=0.0,
-            )
-            if matched_slots:
-                intent_slot_matches += 1
-            # Explicit words stay strongest; recent context supports ellipsis.
-            # Date/amount/location hints recover older answers when the follow-up
-            # asks for a value whose wording differs from the original exchange.
-            score = (
-                direct_overlap
-                + (0.45 * contextual_overlap if contextual_reference else 0.0)
-                + intent_bonus
-            )
-            scored_pairs.append((pair_index, user_turn, assistant_turn, score))
-
-        recent_count = min(2, len(scored_pairs))
-        recent_pairs = scored_pairs[-recent_count:] if recent_count else []
-        recent_indices = {item[0] for item in recent_pairs}
-        latest_slot_pair_indices = {
-            slot_name: max(
-                pair_index for pair_index, matched in slot_matches_by_pair.items()
-                if slot_name in matched
-            )
-            for slot_name, _pattern, _weight in query_slots
-            if any(slot_name in matched for matched in slot_matches_by_pair.values())
+        history_window = self.turns[-self.max_history_turns * 2:]
+        history_selection = select_relevant_history(history_window, user_message)
+        selected_indices = set(history_selection["selected_pair_indices"])
+        recent_indices = set(history_selection["recent_pair_indices"])
+        score_by_index = history_selection["pair_scores"]
+        pair_by_index = {
+            index // 2: (index // 2, history_window[index], history_window[index + 1])
+            for index in range(0, len(history_window), 2)
         }
-        relevant_candidates = sorted(
-            (
-                item for item in scored_pairs
-                if item[0] not in recent_indices
-                and item[3] > 0
-                and not topic_change_detected
-                and not (
-                    correction_detected
-                    and any(
-                        latest_slot_pair_indices.get(slot_name, item[0]) > item[0]
-                        for slot_name in slot_matches_by_pair.get(item[0], set())
-                    )
-                )
-            ),
-            key=lambda item: (item[3], item[0]),
-            reverse=True,
-        )
-        selected_indices = set(recent_indices)
-        selected_indices.update(item[0] for item in relevant_candidates[:3])
-        score_by_index = {item[0]: item[3] for item in scored_pairs}
-        pair_by_index = {item[0]: item for item in scored_pairs}
-
+        all_pairs_count = history_selection["history_turns_available"]
+        dialogue_signals = analyze_dialogue_signals(user_message)
         system_text = self.system_prompt
         dialogue_guidance = build_dialogue_guidance(dialogue_signals)
         if dialogue_guidance:
@@ -340,7 +200,7 @@ class TorchConversationSession:
             )
 
         prompt = compose(True)
-        dropped_turns = len(all_pairs) - len(selected_indices)
+        dropped_turns = all_pairs_count - len(selected_indices)
         history_trimmed = dropped_turns > 0
         memories_trimmed = False
 
@@ -399,21 +259,19 @@ class TorchConversationSession:
             "prompt_tokens": prompt_tokens,
             "context_capacity": self.model.context_size,
             "dropped_history_turns": dropped_turns,
-            "history_turns_available": len(all_pairs),
+            "history_turns_available": history_selection["history_turns_available"],
             "history_turns_in_prompt": len(selected_indices),
             "history_turns_retrieved": retrieved_history_turns,
             "history_was_truncated": history_trimmed,
-            "contextual_reference_detected": contextual_reference,
-            "contextual_terms_used": len(contextual_terms),
-            "query_slots_detected": [name for name, _pattern, _weight in query_slots],
-            "intent_slot_history_matches": intent_slot_matches,
-            "latest_slot_history_matches": {
-                name: index for name, index in latest_slot_pair_indices.items()
-            },
-            "correction_detected": correction_detected,
-            "constraint_update_detected": dialogue_signals["constraint_update"],
-            "topic_change_detected": topic_change_detected,
-            "context_retrieval_suppressed": topic_change_detected,
+            "contextual_reference_detected": history_selection["contextual_reference_detected"],
+            "contextual_terms_used": history_selection["contextual_terms_used"],
+            "query_slots_detected": history_selection["query_slots_detected"],
+            "intent_slot_history_matches": history_selection["intent_slot_history_matches"],
+            "latest_slot_history_matches": history_selection["latest_slot_history_matches"],
+            "correction_detected": history_selection["correction_detected"],
+            "constraint_update_detected": history_selection["constraint_update_detected"],
+            "topic_change_detected": history_selection["topic_change_detected"],
+            "context_retrieval_suppressed": history_selection["context_retrieval_suppressed"],
             "system_prompt_compacted": system_compacted,
             "system_prompt_included": include_system,
             "retrieved_memories": [dict(item) for item in selected_memories],
