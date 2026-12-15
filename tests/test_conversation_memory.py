@@ -51,7 +51,10 @@ class TopicMemoryTests(unittest.TestCase):
         )
         self.assertEqual(len(memories), 2)
         self.assertEqual(memories[-1]["updated_at"], "t3")
-        self.assertIn("その続きも教えて", [n["content"] for n in memories[-1]["notes"]])
+        self.assertTrue(any(
+            "その続きも教えて" in note["content"]
+            for note in memories[-1]["notes"]
+        ))
 
     def test_old_topic_is_retrieved_after_other_topics_and_topic_switch_suppresses_it(self):
         memories = update_topic_memories(
@@ -68,6 +71,19 @@ class TopicMemoryTests(unittest.TestCase):
         self.assertEqual(select_topic_memories(
             memories, "ところで、夕食の献立を考えよう。"
         ), [])
+
+    def test_short_acknowledgement_stays_with_the_current_topic(self):
+        memories = update_topic_memories(
+            [], "ORIGINの会話記憶を改善したい。", "記憶機能を整理します。",
+            updated_at="t1",
+        )
+        memories = update_topic_memories(
+            memories, "ありがとう！", "どういたしまして。",
+            updated_at="t2",
+        )
+        self.assertEqual(len(memories), 1)
+        self.assertEqual(memories[0]["updated_at"], "t2")
+        self.assertTrue(any("ありがとう" in note["content"] for note in memories[0]["notes"]))
 
     def test_topic_memory_snippets_are_rendered_with_attribution(self):
         memories = update_topic_memories(

@@ -107,6 +107,10 @@ def update_topic_memories(
     if current and not signals["topic_change"]:
         if signals["contextual_reference"]:
             target_index = len(current) - 1
+        elif len(query_terms) <= 2:
+            # Short acknowledgements and lightweight follow-ups usually belong
+            # to the current topic rather than creating a new one.
+            target_index = len(current) - 1
         elif query_terms:
             candidates = []
             for index, topic in enumerate(current):
