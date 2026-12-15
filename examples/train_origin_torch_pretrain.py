@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
-from src.origin.torch_backend import train_torch_sft, load_torch_checkpoint
+from src.origin.torch_backend import train_torch_sft
 from src.origin.torch_language_modeling import iter_next_token_samples
 from src.origin.tokenizer import EOS_TOKEN
 

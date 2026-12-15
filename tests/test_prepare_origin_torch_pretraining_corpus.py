@@ -33,7 +33,7 @@ class PrepareOriginPretrainingCorpusTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             manifest = prepare_corpus_from_rows(
                 rows, directory, dataset_revision="a" * 40,
-                max_documents=30, min_documents=20, seed=7,
+                max_documents=40, min_documents=20, seed=7,
             )
             self.assertEqual(manifest["counts"]["documents_selected"], 30)
             self.assertEqual(manifest["counts"]["duplicate_texts_removed"], 1)

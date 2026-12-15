@@ -17,6 +17,10 @@ on:
       - "examples/train_origin_torch_sft.py"
       - "examples/benchmark_origin_conversation.py"
       - "examples/prepare_sft_general_ja.py"
+      - "examples/prepare_origin_torch_pretraining_corpus.py"
+      - "examples/train_origin_torch_pretrain.py"
+      - "src/origin/torch_language_modeling.py"
+      - ".github/workflows/train-conversation-model.yml"
 
 concurrency:
   group: origin-conversation-training-${{ github.ref }}

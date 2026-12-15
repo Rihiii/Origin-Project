@@ -145,6 +145,8 @@ def prepare_corpus_from_rows(
             "sha256": hasher.hexdigest(),
             "path": str(destination),
             "source_ids": [record["source_id"] for record in records],
+            "source_titles": [record["source_title"] for record in records],
+            "source_urls": [record["source_url"] for record in records],
         }
 
     manifest = {
