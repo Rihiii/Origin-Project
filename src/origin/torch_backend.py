@@ -388,7 +388,11 @@ def train_torch_sft(
     use_kv_cache: bool = True,
     shuffle_buffer_size: int = 65536,
 ) -> dict[str, Any]:
-    """Train assistant-only next-token samples; save best validation checkpoint."""
+    """Train bounded next-token samples and save the best validation checkpoint.
+
+    The caller chooses the target stream: assistant spans for SFT or all text
+    tokens for autoregressive language-model pretraining.
+    """
     torch, nn, DataLoader, TensorDataset = _torch()
     if epochs <= 0 or batch_size <= 0 or num_workers < 0:
         raise ValueError("epochs/batch_size must be positive and num_workers non-negative")

@@ -115,7 +115,7 @@ jobs:
             --model-dimension 64 \
             --heads 4 \
             --layers 2 \
-            --epochs "$TRAIN_EPOCHS" \
+            --epochs "$((2 + TRAIN_EPOCHS))" \
             --resume-from artifacts/origin-japanese-pretrain.pt \
             --batch-size 16 \
             --learning-rate 0.0003 \

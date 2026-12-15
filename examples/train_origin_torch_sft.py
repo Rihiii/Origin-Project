@@ -52,14 +52,8 @@ def main() -> None:
 
     if args.resume_from:
         base_model, tokenizer = load_torch_checkpoint(args.resume_from, device=args.device)
-        expected = {
-            "vocabulary_size": args.vocab_size,
-            "context_size": args.context_size,
-        }
-        actual = {
-            "vocabulary_size": base_model.vocabulary_size,
-            "context_size": base_model.context_size,
-        }
+        expected = {"context_size": args.context_size}
+        actual = {"context_size": base_model.context_size}
         if actual != expected:
             raise ValueError(
                 "pretraining checkpoint tokenizer/context configuration does not match "
