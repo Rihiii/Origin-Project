@@ -605,7 +605,7 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertEqual(answer, "会話を続けられます。")
         self.assertEqual(
             observed["system_prompt"],
-            "自然な日本語で話してください。\\n不明点は一つだけ確認してください。",
+            "自然な日本語で話してください。\n不明点は一つだけ確認してください。",
         )
         self.assertEqual(observed["user_message"], "こんにちは")
 
