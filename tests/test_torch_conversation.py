@@ -236,10 +236,10 @@ class TorchConversationSessionTests(unittest.TestCase):
         )
         for index in range(8):
             session.turns.extend([
-                {"role": "user", "content": f"過去の話題番号{index}について説明する。", "created_at": f"u{index}"},
-                {"role": "assistant", "content": f"過去の話題番号{index}の説明です。", "created_at": f"a{index}"},
+                {"role": "user", "content": f"過去の話題番号{index}と概要を説明する。", "created_at": f"u{index}"},
+                {"role": "assistant", "content": f"過去の話題番号{index}の概要です。", "created_at": f"a{index}"},
             ])
-        built = session.build_prompt("量子コンピューターの誤り訂正について知りたい。")
+        built = session.build_prompt("動物園のペンギンの生態を知りたい。")
         self.assertIn("過去の話題番号7", built["prompt"])
         self.assertNotIn("過去の話題番号0", built["prompt"])
         self.assertEqual(built["history_turns_retrieved"], 0)
