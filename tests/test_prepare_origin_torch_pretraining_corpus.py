@@ -9,8 +9,8 @@ from examples.prepare_origin_torch_pretraining_corpus import prepare_corpus_from
 
 def row(index, *, japanese=True, source_url=None, text=None):
     body = text or (
-        f"日本語の学習用資料{index}。これは自然言語処理の研究と文章理解に関する説明です。"
-        "文章の内容や表現を分析し、語彙や文法の関係を学習するために使用します。"
+        (f"日本語の学習用資料{index}。これは自然言語処理の研究と文章理解に関する説明です。"
+         "文章の内容や表現を分析し、語彙や文法の関係を学習するために使用します。") * 4
     )
     return {
         "text": body if japanese else "This is English text used for a test fixture only.",
