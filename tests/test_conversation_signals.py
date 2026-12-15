@@ -75,6 +75,50 @@ class SharedConversationHistoryTests(unittest.TestCase):
             ["user", "assistant"] * (len(result["history"]) // 2),
         )
 
+
+    def test_fullwidth_amount_is_retrieved_from_old_history(self):
+        turns = make_turns(
+            ("イベントの予算は２０万円です。", "当初の予算は２０万円ですね。"),
+            ("昨日は読書をしました。", "どんな本を読みましたか。"),
+            ("今日は少し忙しいです。", "無理せず休憩してください。"),
+            ("明日は早起きします。", "今夜は早めに休みましょう。"),
+        )
+        result = select_relevant_history(
+            turns,
+            "前に決めたイベントの予算はいくらだった？",
+        )
+        self.assertIn("amount", result["query_slots_detected"])
+        self.assertIn(0, result["selected_pair_indices"])
+        self.assertGreater(result["pair_scores"][0], 0.05)
+
+    def test_quantity_slot_recovers_fullwidth_participant_count(self):
+        turns = make_turns(
+            ("セミナーの参加者は２５人です。", "参加者は２５人ですね。"),
+            ("昨日は読書をしました。", "どんな本を読みましたか。"),
+            ("今日は少し忙しいです。", "無理せず休憩してください。"),
+            ("明日は早起きします。", "今夜は早めに休みましょう。"),
+        )
+        result = select_relevant_history(
+            turns,
+            "前に話したセミナーの参加者は何人だった？",
+        )
+        self.assertIn("quantity", result["query_slots_detected"])
+        self.assertIn(0, result["selected_pair_indices"])
+
+    def test_version_slot_recovers_older_version_number(self):
+        turns = make_turns(
+            ("アプリの最新版はv2.4です。", "現在の最新版はv2.4です。"),
+            ("昨日は読書をしました。", "どんな本を読みましたか。"),
+            ("今日は少し忙しいです。", "無理せず休憩してください。"),
+            ("明日は早起きします。", "今夜は早めに休みましょう。"),
+        )
+        result = select_relevant_history(
+            turns,
+            "前に話したアプリのバージョンはどれ？",
+        )
+        self.assertIn("version", result["query_slots_detected"])
+        self.assertIn(0, result["selected_pair_indices"])
+
     def test_selector_rejects_incomplete_history_and_invalid_limits(self):
         with self.assertRaises(ValueError):
             select_relevant_history(

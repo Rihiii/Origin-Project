@@ -6,6 +6,12 @@ understanding and must never be treated as proof of facts or user intent.
 from __future__ import annotations
 
 import re
+import unicodedata
+
+
+def _normalize_history_text(text: str) -> str:
+    """Normalize width variants and case before deterministic lexical matching."""
+    return unicodedata.normalize("NFKC", text).casefold()
 
 
 _CONTEXT_REFERENCE = re.compile(
@@ -34,11 +40,12 @@ def analyze_dialogue_signals(text: str) -> dict[str, bool]:
     """Classify explicit conversational cues without inferring hidden facts."""
     if not isinstance(text, str):
         raise TypeError("text must be a string")
+    normalized = _normalize_history_text(text)
     return {
-        "contextual_reference": bool(_CONTEXT_REFERENCE.search(text)),
-        "correction": bool(_CORRECTION.search(text)),
-        "constraint_update": bool(_CONSTRAINT_UPDATE.search(text)),
-        "topic_change": bool(_TOPIC_CHANGE.search(text)),
+        "contextual_reference": bool(_CONTEXT_REFERENCE.search(normalized)),
+        "correction": bool(_CORRECTION.search(normalized)),
+        "constraint_update": bool(_CONSTRAINT_UPDATE.search(normalized)),
+        "topic_change": bool(_TOPIC_CHANGE.search(normalized)),
     }
 
 
@@ -93,12 +100,31 @@ _HISTORY_QUERY_SLOTS = (
         re.compile(r"場所|会場|住所|駅前|最寄り|所在地|集合場所"),
         0.60,
     ),
+    (
+        "quantity",
+        re.compile(
+            r"何人|何個|何回|何枚|何本|何台|何時間|何分|何件|何冊|"
+            r"何文字|いくつ|どれくらい|どのくらい"
+        ),
+        re.compile(
+            r"\d+(?:\.\d+)?(?:人|個|回|枚|本|台|時間|分|件|冊|文字|週間)|"
+            r"人数|数量|回数|冊数|枚数|本数|台数"
+        ),
+        0.65,
+    ),
+    (
+        "version",
+        re.compile(r"バージョン|どの版|何版|版数|新版|旧版"),
+        re.compile(r"\d{4}年版|v\d+(?:\.\d+)*|バージョン|版数|新版|旧版"),
+        0.60,
+    ),
 )
 
 
 def _history_terms(text: str) -> set[str]:
-    terms = {word.casefold() for word in _HISTORY_ENGLISH_WORD.findall(text)}
-    for run in _HISTORY_CJK_RUN.findall(text.casefold()):
+    normalized = _normalize_history_text(text)
+    terms = set(_HISTORY_ENGLISH_WORD.findall(normalized))
+    for run in _HISTORY_CJK_RUN.findall(normalized):
         if len(run) == 1:
             terms.add(run)
         else:
@@ -142,6 +168,7 @@ def select_relevant_history(
     recent_count = min(recent_pairs, len(pairs))
     recent = pairs[-recent_count:] if recent_count else []
     recent_indices = {pair[0] for pair in recent}
+    normalized_user_message = _normalize_history_text(user_message)
     query_terms = _history_terms(user_message)
     contextual_reference = (
         signals["contextual_reference"]
@@ -159,7 +186,7 @@ def select_relevant_history(
     query_slots = [
         (name, evidence, weight)
         for name, query, evidence, weight in _HISTORY_QUERY_SLOTS
-        if query.search(user_message)
+        if query.search(normalized_user_message)
     ]
     if signals["constraint_update"]:
         query_slots.append((
@@ -180,7 +207,7 @@ def select_relevant_history(
         )
         matched = {
             name for name, evidence, _weight in query_slots
-            if evidence.search(pair_text)
+            if evidence.search(_normalize_history_text(pair_text))
         }
         slot_matches[pair_index] = matched
         bonus = max(
