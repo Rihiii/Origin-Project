@@ -1,0 +1,51 @@
+name: Publish ORIGIN experimental conversation checkpoint
+
+on:
+  push:
+    branches:
+      - feature/api-cors-for-chat
+    paths:
+      - ".github/workflows/publish-model-checkpoint.yml"
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish-checkpoint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the successful training artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: origin-conversation-experiment-1
+          path: incoming
+          repository: ${{ github.repository }}
+          run-id: 49481586033
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify and prepare checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE="$(find incoming -type f -name 'origin-conversation.pt' -print -quit)"
+          test -n "$SOURCE"
+          mkdir -p release-assets
+          cp "$SOURCE" release-assets/origin-conversation-experimental.pt
+          ACTUAL="$(sha256sum release-assets/origin-conversation-experimental.pt | cut -d' ' -f1)"
+          EXPECTED="6feb7cbdad1a6b35f97f798120b25dcb9853daa3d9d5192c988e18a2dac8b34f"
+          test "$ACTUAL" = "$EXPECTED"
+          test "$(stat -c '%s' release-assets/origin-conversation-experimental.pt)" -gt 1000000
+          echo "Verified checkpoint SHA-256: $ACTUAL"
+
+      - name: Publish versioned checkpoint asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: origin-conversation-experimental-2026-12-15-v1
+          target_commitish: feature/api-cors-for-chat
+          name: ORIGIN Conversation Experimental v1
+          prerelease: true
+          make_latest: false
+          files: release-assets/origin-conversation-experimental.pt
+          fail_on_unmatched_files: true
