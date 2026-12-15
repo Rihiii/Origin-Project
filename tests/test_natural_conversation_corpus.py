@@ -14,7 +14,7 @@ CORPUS = ROOT / "data" / "dialogues" / "natural_conversation_ja.jsonl"
 class NaturalConversationCorpusTests(unittest.TestCase):
     def test_corpus_has_unique_multiturn_dialogues(self):
         records = list(iter_dialogue_dataset(CORPUS))
-        self.assertEqual(len(records), 20)
+        self.assertEqual(len(records), 21)
         digests = {
             hashlib.sha256(json.dumps(item["messages"], ensure_ascii=False, sort_keys=True).encode()).hexdigest()
             for item in records
