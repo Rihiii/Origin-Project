@@ -89,7 +89,7 @@ jobs:
       - name: Check ORIGIN Japanese pretraining syntax
         run: python -m py_compile src/origin/torch_language_modeling.py examples/prepare_origin_torch_pretraining_corpus.py examples/train_origin_torch_pretrain.py tests/test_prepare_origin_torch_pretraining_corpus.py tests/test_torch_language_modeling.py
       - name: Check ORIGIN multi-turn conversation benchmark syntax
-        run: python -m py_compile src/origin/conversation_benchmark.py examples/benchmark_origin_conversation.py tests/test_conversation_benchmark.py examples/prepare_sft_general_ja.py tests/test_prepare_sft_general_ja.py
+        run: python -m py_compile src/origin/conversation_benchmark.py examples/benchmark_origin_conversation.py tests/test_conversation_benchmark.py examples/prepare_sft_general_ja.py tests/test_prepare_sft_general_ja.py examples/prepare_oasst2_multiturn_ja.py tests/test_prepare_oasst2_multiturn_ja.py
       - name: Check ORIGIN Level 3 reasoning workflow syntax
         run: python -m py_compile src/origin/reasoning_workflow.py examples/reasoning_workflow_demo.py tests/test_reasoning_workflow.py
       - name: Run unit tests

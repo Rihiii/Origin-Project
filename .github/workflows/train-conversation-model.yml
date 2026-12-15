@@ -17,6 +17,7 @@ on:
       - "examples/train_origin_torch_sft.py"
       - "examples/benchmark_origin_conversation.py"
       - "examples/prepare_sft_general_ja.py"
+      - "examples/prepare_oasst2_multiturn_ja.py"
       - "examples/prepare_origin_torch_pretraining_corpus.py"
       - "examples/train_origin_torch_pretrain.py"
       - "src/origin/torch_language_modeling.py"
@@ -55,6 +56,14 @@ jobs:
           mkdir -p artifacts/third-party
           cp /tmp/origin-third-party/LICENSE /tmp/origin-third-party/ATTRIBUTION.md artifacts/third-party/
           sha256sum /tmp/origin-third-party/train-00000-of-00012.jsonl
+      - name: Prepare filtered Japanese OpenAssistant multi-turn dialogues
+        run: |
+          python -m examples.prepare_oasst2_multiturn_ja \
+            --output /tmp/origin-oasst2-ja.jsonl \
+            --manifest artifacts/oasst2-ja-manifest.json \
+            --max-dialogues 1000 \
+            --minimum-dialogues 500 \
+            --seed 42
       - name: Prepare quality-gated Japanese instruction and multi-turn corpus
         run: |
           python -m examples.prepare_sft_general_ja \
@@ -62,6 +71,7 @@ jobs:
             --curated data/dialogues/natural_conversation_ja.jsonl \
             --output /tmp/origin-combined-ja.jsonl \
             --manifest artifacts/third-party-data-manifest.json \
+            --multiturn /tmp/origin-oasst2-ja.jsonl \
             --minimum-records 1000 \
             --maximum-records 1200
           python -m examples.prepare_origin_dialogues /tmp/origin-combined-ja.jsonl --output-dir /tmp/origin-natural-dialogues --train-ratio 0.8 --validation-ratio 0.1 --seed 42
@@ -135,6 +145,7 @@ jobs:
             --minimum-user-turns 2
       - name: Validate all experiment reports as JSON
         run: |
+          python -m json.tool artifacts/oasst2-ja-manifest.json > /dev/null
           python -m json.tool artifacts/pretraining-corpus-manifest.json > /dev/null
           python -m json.tool artifacts/pretraining-report.json > /dev/null
           python -m json.tool artifacts/third-party-data-manifest.json > /dev/null

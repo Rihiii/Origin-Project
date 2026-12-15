@@ -37,6 +37,7 @@ class PrepareSFTGeneralJATests(unittest.TestCase):
         self.assertEqual(report["counts"]["source_records_selected"], 2)
         self.assertEqual(report["counts"]["source_records_rejected"], 3)
         self.assertEqual(report["counts"]["curated_multiturn_dialogues_added"], 1)
+        self.assertEqual(report["counts"]["oasst2_multiturn_dialogues_added"], 0)
         saved = [json.loads(line) for line in self.output.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(len(saved), 3)
         self.assertTrue(any(item.get("group_id") == "curated-1" for item in saved))

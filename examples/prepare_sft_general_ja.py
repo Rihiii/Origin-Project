@@ -76,7 +76,8 @@ def prepare_sft_general_ja(source_path, curated_path, output_path, manifest_path
     if len(selected) < minimum_records:
         raise ValueError(f"only {len(selected)} quality-gated records found; at least {minimum_records} required")
     curated_dialogues = list(iter_dialogue_dataset(curated_path))
-    for dialogue in curated_dialogues:
+    multiturn_dialogues = list(iter_dialogue_dataset(multiturn_path)) if multiturn_path else []
+    for dialogue in [*multiturn_dialogues, *curated_dialogues]:
         fingerprint = hashlib.sha256(json.dumps(dialogue["messages"], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
         if fingerprint in seen:
             duplicates += 1
@@ -102,7 +103,7 @@ def prepare_sft_general_ja(source_path, curated_path, output_path, manifest_path
         "counts": {
             "source_rows_seen": rows_seen, "source_records_selected": len(selected) - len(curated_dialogues),
             "source_records_rejected": rejected, "exact_duplicates_removed": duplicates,
-            "curated_multiturn_dialogues_added": len(curated_dialogues), "combined_dialogues": count,
+            "oasst2_multiturn_dialogues_added": len(multiturn_dialogues), "curated_multiturn_dialogues_added": len(curated_dialogues), "combined_dialogues": count,
         },
         "output": str(output_path),
         "limitations": [
@@ -123,10 +124,11 @@ def main():
     parser.add_argument("--curated", default="data/dialogues/natural_conversation_ja.jsonl")
     parser.add_argument("--output", default="/tmp/origin-combined-ja.jsonl")
     parser.add_argument("--manifest", default="artifacts/third-party-data-manifest.json")
+    parser.add_argument("--multiturn", help="Optional quality-filtered multi-turn conversation JSONL.")
     parser.add_argument("--minimum-records", type=int, default=1000)
     parser.add_argument("--maximum-records", type=int, default=1200)
     args = parser.parse_args()
-    report = prepare_sft_general_ja(args.source, args.curated, args.output, args.manifest, minimum_records=args.minimum_records, maximum_records=args.maximum_records)
+    report = prepare_sft_general_ja(args.source, args.curated, args.output, args.manifest, multiturn_path=args.multiturn, minimum_records=args.minimum_records, maximum_records=args.maximum_records)
     print(json.dumps(report["counts"], ensure_ascii=False, indent=2))
 
 if __name__ == "__main__":
