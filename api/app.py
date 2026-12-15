@@ -396,6 +396,76 @@ class CreateMemoryRequest(BaseModel):
     importance: int = Field(default=3, ge=1, le=5)
 
 
+def _ensure_remote_checkpoint(
+    checkpoint_path: str | Path,
+    *,
+    url_env: str,
+    sha256_env: str,
+) -> None:
+    """Download a pinned checkpoint at startup when it is not already present."""
+    import urllib.error
+    import urllib.request
+
+    download_url = os.getenv(url_env, "").strip()
+    if not download_url:
+        return
+
+    checkpoint = Path(checkpoint_path).expanduser()
+    expected_sha256 = os.getenv(sha256_env, "").strip().lower()
+
+    def file_sha256(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    if checkpoint.is_file():
+        if not expected_sha256 or hmac.compare_digest(file_sha256(checkpoint), expected_sha256):
+            return
+
+    checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = checkpoint.with_name(checkpoint.name + ".download")
+    last_error: Exception | None = None
+
+    for attempt in range(6):
+        try:
+            request = urllib.request.Request(
+                download_url,
+                headers={"User-Agent": "ORIGIN-API-checkpoint-loader/1.0"},
+            )
+            digest = hashlib.sha256()
+            with urllib.request.urlopen(request, timeout=60) as response:
+                with temporary_path.open("wb") as destination:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        digest.update(chunk)
+                        destination.write(chunk)
+
+            actual_sha256 = digest.hexdigest()
+            if expected_sha256 and not hmac.compare_digest(actual_sha256, expected_sha256):
+                raise ValueError(
+                    f"{url_env} checkpoint SHA-256 mismatch: expected "
+                    f"{expected_sha256}, received {actual_sha256}"
+                )
+            os.replace(temporary_path, checkpoint)
+            return
+        except ValueError:
+            temporary_path.unlink(missing_ok=True)
+            raise
+        except (OSError, urllib.error.URLError, TimeoutError) as error:
+            last_error = error
+            temporary_path.unlink(missing_ok=True)
+            if attempt < 5:
+                time.sleep(min(2 ** attempt, 8))
+
+    raise RuntimeError(
+        f"Could not download checkpoint configured by {url_env}: {last_error}"
+    )
+
+
 def create_app(engine=None, key_store: APIKeyStore | None = None, architect_handler_factory=None, architect_plan_generator=None) -> FastAPI:
     architect_checkpoint = os.getenv(
         "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
@@ -406,6 +476,16 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         "origin-architect": architect_checkpoint,
         "origin-oracle": oracle_checkpoint,
     }
+    _ensure_remote_checkpoint(
+        architect_checkpoint,
+        url_env="ORIGIN_ARCHITECT_CHECKPOINT_URL",
+        sha256_env="ORIGIN_ARCHITECT_CHECKPOINT_SHA256",
+    )
+    _ensure_remote_checkpoint(
+        oracle_checkpoint,
+        url_env="ORIGIN_ORACLE_CHECKPOINT_URL",
+        sha256_env="ORIGIN_ORACLE_CHECKPOINT_SHA256",
+    )
     database_path = os.getenv("ORIGIN_API_KEYS_DB", "data/origin_api_keys.sqlite3")
     rate_limit = int(os.getenv("ORIGIN_RATE_LIMIT_PER_MINUTE", "60"))
     backend_setting = os.getenv("ORIGIN_BACKEND", "auto").strip().lower()
