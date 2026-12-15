@@ -384,6 +384,7 @@ def train_torch_sft(
     gradient_accumulation_steps: int = 1,
     precision: str = "auto",
     resume_from: str | Path | None = None,
+    latest_checkpoint_path: str | Path | None = None,
     quality_gate: bool = True,
     use_kv_cache: bool = True,
     shuffle_buffer_size: int = 65536,
@@ -394,8 +395,8 @@ def train_torch_sft(
     tokens for autoregressive language-model pretraining.
     """
     torch, nn, DataLoader, TensorDataset = _torch()
-    if epochs <= 0 or batch_size <= 0 or num_workers < 0:
-        raise ValueError("epochs/batch_size must be positive and num_workers non-negative")
+    if epochs < 0 or batch_size <= 0 or num_workers < 0:
+        raise ValueError("epochs must be non-negative, batch_size positive, and num_workers non-negative")
     if not isinstance(gradient_accumulation_steps, int) or isinstance(gradient_accumulation_steps, bool) or gradient_accumulation_steps <= 0:
         raise ValueError("gradient_accumulation_steps must be a positive integer")
     if precision not in {"auto", "fp32", "fp16", "bf16"}:
@@ -576,6 +577,30 @@ def train_torch_sft(
             "validation_accuracy": validation["accuracy"],
         }
         history.append(row)
+        # Keep the most recent completed epoch separately from the best-validation
+        # checkpoint so an interrupted later epoch can resume without losing progress.
+        if latest_checkpoint_path is not None:
+            latest_payload = {
+                "format": "origin-torch-sft-checkpoint",
+                "version": 1,
+                "model_config": config,
+                "tokenizer": tokenizer.to_dict(),
+                "model_state": {
+                    key: value.detach().cpu().clone()
+                    for key, value in model.state_dict().items()
+                },
+                "optimizer_state": optimizer.state_dict(),
+                "epoch": start_epoch + epoch + 1,
+                "history": list(history),
+                "validation_loss": validation["loss"],
+                "torch_rng_state": torch.get_rng_state(),
+                "cuda_rng_states": (
+                    torch.cuda.get_rng_state_all()
+                    if target_device.type == "cuda" else None
+                ),
+            }
+            _atomic_save(latest_payload, Path(latest_checkpoint_path), torch)
+
         if validation["loss"] < best_validation_loss:
             best_validation_loss = validation["loss"]
             best_epoch = start_epoch + epoch + 1

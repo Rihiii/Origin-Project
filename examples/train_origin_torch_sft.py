@@ -34,6 +34,9 @@ def main() -> None:
     parser.add_argument("--gradient-accumulation-steps", type=int, default=1)
     parser.add_argument("--precision", choices=["auto", "fp32", "fp16", "bf16"], default="auto")
     parser.add_argument("--resume-from")
+    parser.add_argument("--latest-checkpoint")
+    parser.add_argument("--total-sft-epochs", type=int)
+    parser.add_argument("--pretraining-epochs", type=int, default=0)
     parser.add_argument("--no-quality-gate", action="store_true")
     args = parser.parse_args()
 
@@ -73,22 +76,50 @@ def main() -> None:
     test_samples = iter_dialogue_samples(
         tokenizer, iter_dialogue_dataset(split_dir / "test.jsonl"), args.context_size
     )
+    training_epochs = args.epochs
+    completed_sft_epochs = None
+    if args.total_sft_epochs is not None:
+        if args.total_sft_epochs < 0 or args.pretraining_epochs < 0:
+            raise ValueError("total SFT epochs and pretraining epoch offset must be non-negative")
+        checkpoint_epoch = 0
+        if args.resume_from:
+            import torch
+            resume_payload = torch.load(
+                args.resume_from, map_location="cpu", weights_only=False
+            )
+            history_epochs = [
+                int(row.get("epoch", 0))
+                for row in resume_payload.get("history", [])
+                if isinstance(row, dict)
+            ]
+            checkpoint_epoch = max(
+                [int(resume_payload.get("epoch", 0)), *history_epochs], default=0
+            )
+        completed_sft_epochs = max(0, checkpoint_epoch - args.pretraining_epochs)
+        training_epochs = max(0, args.total_sft_epochs - completed_sft_epochs)
+
     result = train_torch_sft(
         train_samples, validation_samples, test_samples, tokenizer, args.checkpoint,
         context_size=args.context_size, model_dimension=args.model_dimension,
         num_heads=args.heads, num_layers=args.layers,
         feed_forward_dimension=args.feed_forward_dimension, dropout=args.dropout,
-        epochs=args.epochs, batch_size=args.batch_size,
+        epochs=training_epochs, batch_size=args.batch_size,
         learning_rate=args.learning_rate, weight_decay=args.weight_decay,
         gradient_clip=args.gradient_clip, seed=args.seed, device=args.device,
         num_workers=args.num_workers,
         shuffle_buffer_size=args.shuffle_buffer_size,
         gradient_accumulation_steps=args.gradient_accumulation_steps,
         precision=args.precision, resume_from=args.resume_from,
+        latest_checkpoint_path=args.latest_checkpoint,
         quality_gate=not args.no_quality_gate,
     )
     result["split_audit"] = audit
     result["split_counts"] = {name: values["dialogues"] for name, values in audit["splits"].items()}
+    if args.total_sft_epochs is not None:
+        result["requested_total_sft_epochs"] = args.total_sft_epochs
+        result["completed_sft_epochs_before_run"] = completed_sft_epochs
+        result["additional_sft_epochs_this_run"] = training_epochs
+        result["pretraining_epoch_offset"] = args.pretraining_epochs
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     print(rendered)
     from pathlib import Path

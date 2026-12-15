@@ -29,13 +29,24 @@ concurrency:
 jobs:
   train-conversation-model:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 360
     env:
       TRAIN_EPOCHS: ${{ inputs.epochs || '2' }}
       HF_REVISION: "3af916a"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Restore resumable ORIGIN checkpoints
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            artifacts/origin-conversation.latest.pt
+            artifacts/origin-conversation.pt
+            artifacts/origin-japanese-pretrain.pt
+            artifacts/pretraining-report.json
+          key: ${{ runner.os }}-origin-conversation-${{ github.ref_name }}-${{ hashFiles('data/dialogues/natural_conversation_ja.jsonl', 'examples/train_origin_torch_sft.py', 'src/origin/torch_backend.py', 'examples/prepare_sft_general_ja.py', '.github/workflows/train-conversation-model.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-origin-conversation-${{ github.ref_name }}-${{ hashFiles('data/dialogues/natural_conversation_ja.jsonl', 'examples/train_origin_torch_sft.py', 'src/origin/torch_backend.py', 'examples/prepare_sft_general_ja.py', '.github/workflows/train-conversation-model.yml') }}-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -98,34 +109,45 @@ jobs:
           cp /tmp/origin-japanese-pretraining/pretraining_manifest.json artifacts/pretraining-corpus-manifest.json
       - name: Pretrain the Japanese base language model
         run: |
-          python -m examples.train_origin_torch_pretrain \
-            --split-dir /tmp/origin-japanese-pretraining \
-            --checkpoint artifacts/origin-japanese-pretrain.pt \
-            --report artifacts/pretraining-report.json \
-            --vocab-size 2048 \
-            --context-size 256 \
-            --model-dimension 64 \
-            --heads 4 \
-            --layers 2 \
-            --epochs 2 \
-            --batch-size 16 \
-            --stride 64 \
-            --learning-rate 0.0003 \
-            --seed 42 \
-            --device cpu
+          if [ -f artifacts/origin-conversation.latest.pt ] || [ -f artifacts/origin-japanese-pretrain.pt ]; then
+            echo "A compatible cached checkpoint exists; skipping repeated base pretraining."
+          else
+            python -m examples.train_origin_torch_pretrain \
+              --split-dir /tmp/origin-japanese-pretraining \
+              --checkpoint artifacts/origin-japanese-pretrain.pt \
+              --report artifacts/pretraining-report.json \
+              --vocab-size 2048 \
+              --context-size 256 \
+              --model-dimension 64 \
+              --heads 4 \
+              --layers 2 \
+              --epochs 2 \
+              --batch-size 16 \
+              --stride 64 \
+              --learning-rate 0.0003 \
+              --seed 42 \
+              --device cpu
+          fi
       - name: Train experimental ORIGIN conversation checkpoint
         run: |
+          RESUME_CHECKPOINT="artifacts/origin-japanese-pretrain.pt"
+          if [ -f artifacts/origin-conversation.latest.pt ]; then
+            RESUME_CHECKPOINT="artifacts/origin-conversation.latest.pt"
+          fi
           python -m examples.train_origin_torch_sft \
             --split-dir /tmp/origin-natural-dialogues \
             --checkpoint artifacts/origin-conversation.pt \
+            --latest-checkpoint artifacts/origin-conversation.latest.pt \
             --report artifacts/torch-sft-report.json \
             --vocab-size 2048 \
             --context-size 256 \
             --model-dimension 64 \
             --heads 4 \
             --layers 2 \
-            --epochs "$((2 + TRAIN_EPOCHS))" \
-            --resume-from artifacts/origin-japanese-pretrain.pt \
+            --epochs "$TRAIN_EPOCHS" \
+            --total-sft-epochs "$TRAIN_EPOCHS" \
+            --pretraining-epochs 2 \
+            --resume-from "$RESUME_CHECKPOINT" \
             --batch-size 32 \
             --learning-rate 0.0003 \
             --seed 42 \
@@ -164,10 +186,21 @@ jobs:
           python -m json.tool artifacts/torch-sft-report.json > /dev/null
           python -m json.tool artifacts/multi-turn-benchmark.json > /dev/null
           python -m json.tool artifacts/conversation-capability-benchmark.json > /dev/null
+      - name: Save resumable ORIGIN checkpoint cache
+        if: always() && hashFiles('artifacts/origin-japanese-pretrain.pt') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            artifacts/origin-conversation.latest.pt
+            artifacts/origin-conversation.pt
+            artifacts/origin-japanese-pretrain.pt
+            artifacts/pretraining-report.json
+          key: ${{ runner.os }}-origin-conversation-${{ github.ref_name }}-${{ hashFiles('data/dialogues/natural_conversation_ja.jsonl', 'examples/train_origin_torch_sft.py', 'src/origin/torch_backend.py', 'examples/prepare_sft_general_ja.py', '.github/workflows/train-conversation-model.yml') }}-${{ github.run_id }}
       - name: Upload experimental checkpoint and review reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: origin-conversation-experiment-${{ github.run_number }}
           path: artifacts/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30

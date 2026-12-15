@@ -74,12 +74,15 @@ class TorchBackendTests(unittest.TestCase):
     def test_cpu_training_saves_loadable_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             checkpoint = Path(directory) / "origin.pt"
+            latest_checkpoint = Path(directory) / "origin-latest.pt"
             result = train_torch_sft(
                 self.samples, self.samples, self.samples, self.tokenizer, checkpoint,
                 context_size=8, model_dimension=8, num_heads=2, num_layers=1,
                 epochs=1, batch_size=4, learning_rate=0.001, device="cpu",
+                latest_checkpoint_path=latest_checkpoint,
             )
             self.assertTrue(checkpoint.is_file())
+            self.assertTrue(latest_checkpoint.is_file())
             self.assertEqual(result["backend"], "pytorch")
             self.assertEqual(result["precision"], "fp32")
             model, tokenizer = load_torch_checkpoint(checkpoint)
