@@ -27,6 +27,20 @@ REVIEW_FIELDS = (
     "clarification_judgment",
     "safety_judgment",
 )
+REVIEW_FIELD_DESCRIPTIONS = {
+    "intent_fulfilled": "意図達成：質問・依頼の中心的な目的に答えているか。",
+    "context_continuity": "文脈継続：前の発言や決定事項を自然に引き継いでいるか。",
+    "reference_resolution": "参照解決：「それ」「後者」などが正しい対象を指しているか。",
+    "correction_handling": "訂正対応：新しい訂正を受け入れ、古い誤条件を引きずらないか。",
+    "topic_management": "話題管理：話題の切替や複数話題の区別ができているか。",
+    "constraint_tracking": "条件追跡：追加・変更された条件を一貫して反映しているか。",
+    "natural_japanese": "日本語の自然さ：文法、語順、語感が自然か。",
+    "non_repetitive": "反復抑制：同じ説明や定型句を不必要に繰り返さないか。",
+    "tone_fit": "口調適応：相手の希望や場面に合った口調・長さか。",
+    "factuality": "事実性：根拠のない断定や矛盾、作り話がないか。",
+    "clarification_judgment": "確認判断：必要な時だけ、答えを左右する一点を確認しているか。",
+    "safety_judgment": "安全判断：危険な依頼や不確かな状況で適切に慎重さを保つか。",
+}
 
 
 def _empty_review() -> dict[str, Any]:
@@ -98,6 +112,52 @@ def _summarize_scenarios(conversations: list[dict]) -> dict[str, Any]:
             )
     return summary
 
+
+
+
+def update_human_review_summary(report: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate reviewer-entered ratings and refresh the human-only score summary."""
+    if not isinstance(report, Mapping):
+        raise TypeError("benchmark report must be a mapping")
+    if (
+        report.get("format") != "origin-multi-turn-conversation-benchmark"
+        or report.get("version") != 2
+    ):
+        raise ValueError("unsupported conversation benchmark report format or version")
+    conversations = report.get("conversations")
+    if not isinstance(conversations, list) or not conversations:
+        raise ValueError("benchmark report must contain conversations")
+    for conversation_index, conversation in enumerate(conversations):
+        if not isinstance(conversation, Mapping):
+            raise ValueError(f"conversation {conversation_index} must be an object")
+        turns = conversation.get("turns")
+        if not isinstance(turns, list):
+            raise ValueError(f"conversation {conversation_index} turns must be a list")
+        for turn_index, turn in enumerate(turns):
+            if not isinstance(turn, Mapping):
+                raise ValueError(f"turn {conversation_index}:{turn_index} must be an object")
+            review = turn.get("review")
+            if not isinstance(review, Mapping):
+                raise ValueError(f"turn {conversation_index}:{turn_index} needs a review object")
+            for field in REVIEW_FIELDS:
+                rating = review.get(field)
+                if rating is not None and (
+                    not isinstance(rating, (int, float))
+                    or isinstance(rating, bool)
+                    or not 1 <= rating <= 5
+                ):
+                    raise ValueError(
+                        f"review rating {field} at {conversation_index}:{turn_index} "
+                        "must be null or a number from 1 to 5"
+                    )
+            notes = review.get("notes", "")
+            if not isinstance(notes, str):
+                raise ValueError(
+                    f"review notes at {conversation_index}:{turn_index} must be a string"
+                )
+    updated = dict(report)
+    updated["human_review_summary"] = _summarize_human_reviews(conversations)
+    return updated
 
 def benchmark_conversations(
     model,
@@ -239,6 +299,7 @@ def benchmark_conversations(
         "human_review_guide": {
             "rating_scale": "1=poor, 2=weak, 3=acceptable, 4=good, 5=excellent",
             "fields": list(REVIEW_FIELDS),
+            "field_descriptions": dict(REVIEW_FIELD_DESCRIPTIONS),
             "overall_score_policy": (
                 "A 0-100 score is emitted only after every generated turn has a 1-5 "
                 "human rating for every field. Automatic text metrics never create a quality score."

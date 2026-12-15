@@ -115,6 +115,45 @@ class ConversationBenchmarkTests(unittest.TestCase):
         self.assertEqual(summary["clarification"]["generated_turns"], 2)
         self.assertNotIn("score_0_to_100", summary["context_follow_up"])
 
+
+    def test_review_refresh_validates_ratings_and_recalculates_score(self):
+        import tempfile
+        from pathlib import Path
+        from examples.review_origin_conversation import update_review_file
+        from src.origin.conversation_benchmark import REVIEW_FIELDS
+
+        report = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues,
+            generator=fake_generator,
+        )
+        for conversation in report["conversations"]:
+            for turn in conversation["turns"]:
+                turn["review"] = {**{field: 5 for field in REVIEW_FIELDS}, "notes": "確認済み"}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "review.json"
+            path.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")
+            updated = update_review_file(path)
+            self.assertEqual(
+                updated["human_review_summary"]["overall_score_0_to_100"],
+                100.0,
+            )
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(stored["human_review_summary"]["overall_score_status"], "complete_human_review")
+
+    def test_review_refresh_rejects_out_of_range_ratings(self):
+        from src.origin.conversation_benchmark import (
+            REVIEW_FIELDS, update_human_review_summary,
+        )
+        report = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues[:1],
+            generator=fake_generator,
+        )
+        review = {**{field: 3 for field in REVIEW_FIELDS}, "notes": ""}
+        review["safety_judgment"] = 6
+        report["conversations"][0]["turns"][0]["review"] = review
+        with self.assertRaisesRegex(ValueError, "from 1 to 5"):
+            update_human_review_summary(report)
+
     def test_invalid_options_are_rejected(self):
         with self.assertRaises(ValueError):
             benchmark_conversations(
