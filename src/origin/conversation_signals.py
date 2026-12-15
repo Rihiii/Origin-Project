@@ -62,3 +62,175 @@ def build_dialogue_guidance(signals: dict[str, bool]) -> str:
             "両立しない場合は矛盾点を明示してください。"
         )
     return "".join(guidance)
+
+
+_HISTORY_CJK_RUN = re.compile(r"[\\u3040-\\u30ff\\u3400-\\u9fff]+")
+_HISTORY_ENGLISH_WORD = re.compile(r"[a-z0-9_]{3,}", re.IGNORECASE)
+_HISTORY_STOP_TERMS = {
+    "です", "ます", "した", "する", "こと", "から", "して", "ので",
+    "その", "これ", "それ", "あれ", "など", "ため", "ように", "もの",
+    "と思", "でき", "あり", "くだ", "お願い", "教え", "ください",
+    "ですか", "ますか", "れは", "のは", "とは", "には", "では", "ますね",
+}
+_HISTORY_QUERY_SLOTS = (
+    (
+        "date",
+        re.compile(r"いつ|何日|何月|何年|何時|何曜日|日付|日程"),
+        re.compile(r"\\d{1,4}年|\\d{1,2}月|\\d{1,2}日|\\d{1,2}時|開催日|予定日|日程|日時|曜日"),
+        0.70,
+    ),
+    (
+        "amount",
+        re.compile(r"いくら|何円|何万円|予算|値段|価格|金額|費用|料金"),
+        re.compile(r"\\d+(?:,\\d{3})*(?:円|万円|億円)|予算|価格|値段|金額|費用|料金"),
+        0.65,
+    ),
+    (
+        "location",
+        re.compile(r"どこ|どちら|何処|場所|会場|住所"),
+        re.compile(r"場所|会場|住所|駅前|最寄り|所在地|集合場所"),
+        0.60,
+    ),
+)
+
+
+def _history_terms(text: str) -> set[str]:
+    terms = {word.casefold() for word in _HISTORY_ENGLISH_WORD.findall(text)}
+    for run in _HISTORY_CJK_RUN.findall(text.casefold()):
+        if len(run) == 1:
+            terms.add(run)
+        else:
+            terms.update(run[index:index + 2] for index in range(len(run) - 1))
+    return terms - _HISTORY_STOP_TERMS
+
+
+def select_relevant_history(
+    turns: list[dict[str, str]],
+    user_message: str,
+    *,
+    recent_pairs: int = 2,
+    max_retrieved_pairs: int = 3,
+) -> dict:
+    """Select recent and lexically relevant exchanges for a bounded prompt.
+
+    This intentionally conservative retrieval runs for both native and PyTorch
+    backends. It is a context selector, not a semantic understanding guarantee.
+    """
+    if not isinstance(turns, list) or len(turns) % 2:
+        raise ValueError("conversation history must contain complete user/assistant pairs")
+    if not isinstance(user_message, str) or not user_message.strip():
+        raise ValueError("user_message must be a non-empty string")
+    if (
+        not isinstance(recent_pairs, int) or isinstance(recent_pairs, bool)
+        or recent_pairs < 0
+    ):
+        raise ValueError("recent_pairs must be a non-negative integer")
+    if (
+        not isinstance(max_retrieved_pairs, int)
+        or isinstance(max_retrieved_pairs, bool)
+        or max_retrieved_pairs < 0
+    ):
+        raise ValueError("max_retrieved_pairs must be a non-negative integer")
+
+    pairs = [
+        (index // 2, turns[index], turns[index + 1])
+        for index in range(0, len(turns), 2)
+    ]
+    signals = analyze_dialogue_signals(user_message)
+    recent_count = min(recent_pairs, len(pairs))
+    recent = pairs[-recent_count:] if recent_count else []
+    recent_indices = {pair[0] for pair in recent}
+    query_terms = _history_terms(user_message)
+    contextual_reference = (
+        signals["contextual_reference"]
+        or signals["correction"]
+        or signals["constraint_update"]
+    )
+    contextual_terms: set[str] = set()
+    if contextual_reference and not signals["topic_change"]:
+        for _index, user_turn, assistant_turn in recent:
+            contextual_terms.update(
+                _history_terms(user_turn["content"] + "\\n" + assistant_turn["content"])
+            )
+        contextual_terms.difference_update(query_terms)
+
+    query_slots = [
+        (name, evidence, weight)
+        for name, query, evidence, weight in _HISTORY_QUERY_SLOTS
+        if query.search(user_message)
+    ]
+    if signals["constraint_update"]:
+        query_slots.append((
+            "constraint",
+            re.compile(r"条件|制約|要件|必須|優先|対象|人数|期限|形式|追加|除外|避け|使わない|予算"),
+            0.55,
+        ))
+
+    scored = []
+    slot_matches: dict[int, set[str]] = {}
+    for pair_index, user_turn, assistant_turn in pairs:
+        pair_text = user_turn["content"] + "\\n" + assistant_turn["content"]
+        pair_terms = _history_terms(pair_text)
+        direct_overlap = len(query_terms & pair_terms) / max(len(query_terms), 1)
+        contextual_overlap = (
+            len(contextual_terms & pair_terms) / max(len(contextual_terms), 1)
+            if contextual_terms else 0.0
+        )
+        matched = {
+            name for name, evidence, _weight in query_slots
+            if evidence.search(pair_text)
+        }
+        slot_matches[pair_index] = matched
+        bonus = max(
+            (weight for name, _evidence, weight in query_slots if name in matched),
+            default=0.0,
+        )
+        scored.append((
+            pair_index, user_turn, assistant_turn,
+            direct_overlap
+            + (0.45 * contextual_overlap if contextual_reference else 0.0)
+            + bonus,
+        ))
+
+    latest_slot_indices = {
+        name: max(index for index, matches in slot_matches.items() if name in matches)
+        for name, _evidence, _weight in query_slots
+        if any(name in matches for matches in slot_matches.values())
+    }
+
+    def superseded(index: int) -> bool:
+        return signals["correction"] and any(
+            latest_slot_indices.get(name, index) > index
+            for name in slot_matches.get(index, set())
+        )
+
+    selected = {
+        pair[0] for pair in recent if not superseded(pair[0])
+    }
+    candidates = [
+        pair for pair in scored
+        if pair[0] not in recent_indices
+        and pair[3] > 0
+        and not signals["topic_change"]
+        and not superseded(pair[0])
+    ]
+    candidates.sort(key=lambda item: (item[3], item[0]), reverse=True)
+    selected.update(pair[0] for pair in candidates[:max_retrieved_pairs])
+    by_index = {pair[0]: pair for pair in pairs}
+    history = [
+        dict(turn)
+        for index in sorted(selected)
+        for turn in by_index[index][1:3]
+    ]
+    return {
+        "history": history,
+        "history_turns_available": len(pairs),
+        "history_turns_in_prompt": len(selected),
+        "history_turns_retrieved": sum(1 for index in selected if index not in recent_indices),
+        "contextual_reference_detected": contextual_reference,
+        "topic_change_detected": signals["topic_change"],
+        "correction_detected": signals["correction"],
+        "constraint_update_detected": signals["constraint_update"],
+        "context_retrieval_suppressed": signals["topic_change"],
+        "latest_slot_history_matches": dict(latest_slot_indices),
+    }

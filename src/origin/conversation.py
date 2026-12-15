@@ -17,7 +17,10 @@ from .instruction_tuning import format_instruction_prompt
 from .memory import MemoryStore
 from .knowledge import KnowledgeStore
 from .reasoning_policy import classify_response_mode
-from .conversation_signals import analyze_dialogue_signals, build_dialogue_guidance
+from .conversation_signals import (
+    analyze_dialogue_signals, build_dialogue_guidance,
+    select_relevant_history,
+)
 from .tokenizer import EOS_TOKEN, TokenizerProtocol
 
 
@@ -180,7 +183,11 @@ class ConversationSession:
         ):
             raise ValueError("context_budget must be within the model context size")
 
-        selected_history = list(self.turns[-self.max_history_turns * 2:])
+        history_selection = select_relevant_history(
+            self.turns[-self.max_history_turns * 2:],
+            user_message,
+        )
+        selected_history = history_selection["history"]
         selected_memories = [dict(item) for item in memories]
         selected_knowledge = [dict(item) for item in (knowledge or [])]
         system_prompt_text = self.system_prompt
@@ -232,7 +239,10 @@ class ConversationSession:
 
         # A minimal prompt is a hard invariant: preserve the newest user message
         # even when no instruction/template wrapper can fit in a tiny context.
-        history_trimmed = False
+        history_trimmed = (
+            history_selection["history_turns_in_prompt"]
+            < history_selection["history_turns_available"]
+        )
         memory_trimmed = False
         knowledge_trimmed = False
         minimal_prompt_used = False
@@ -315,6 +325,15 @@ class ConversationSession:
             "minimal_prompt_used": minimal_prompt_used,
             "prompt_tokens": prompt_tokens,
             "context_budget": context_budget,
+            "history_turns_available": history_selection["history_turns_available"],
+            "history_turns_in_prompt": len(selected_history) // 2,
+            "history_turns_retrieved": history_selection["history_turns_retrieved"],
+            "contextual_reference_detected": history_selection["contextual_reference_detected"],
+            "topic_change_detected": history_selection["topic_change_detected"],
+            "correction_detected": history_selection["correction_detected"],
+            "constraint_update_detected": history_selection["constraint_update_detected"],
+            "context_retrieval_suppressed": history_selection["context_retrieval_suppressed"],
+            "latest_slot_history_matches": history_selection["latest_slot_history_matches"],
         }
         return prompt, (
             history_trimmed or memory_trimmed or knowledge_trimmed

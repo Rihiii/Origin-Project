@@ -91,6 +91,87 @@ class ConversationSessionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ConversationSession(self.model, self.tokenizer, system_prompt=" ")
 
+
+    def test_native_session_retrieves_an_older_relevant_exchange(self):
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=2048,
+            model_dimension=4, num_heads=2, seed=133,
+        )
+        session = ConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+        )
+        exchanges = [
+            ("東京旅行の予算は15万円です。", "東京旅行の予算は15万円ですね。"),
+            ("今日は天気がいいです。", "散歩に向いていそうですね。"),
+            ("Pythonの関数を勉強しています。", "小さな関数から試しましょう。"),
+            ("好きな映画は何ですか。", "ジャンルによっておすすめが変わります。"),
+            ("夕食はカレーでした。", "カレーはおいしいですね。"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+        prompt, _, _ = session._build_prompt(
+            "前に話した東京旅行の予算はいくらだった？", []
+        )
+        self.assertIn("東京旅行の予算は15万円です", prompt)
+        self.assertNotIn("今日は天気がいいです", prompt)
+        self.assertGreaterEqual(
+            session._last_prompt_metadata["history_turns_retrieved"], 1
+        )
+
+    def test_native_session_suppresses_old_retrieval_after_topic_switch(self):
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=2048,
+            model_dimension=4, num_heads=2, seed=134,
+        )
+        session = ConversationSession(model, self.tokenizer, system_prompt="ORIGIN")
+        exchanges = [
+            ("Pythonの非同期処理について勉強しています。", "asyncとawaitを使います。"),
+            ("今日はいい天気でした。", "散歩日和ですね。"),
+            ("夕食はうどんでした。", "温かいうどんもいいですね。"),
+            ("週末は映画を見ました。", "楽しめてよかったですね。"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+        prompt, _, _ = session._build_prompt(
+            "話は変わるけど、Pythonの型ヒントについて教えて。", []
+        )
+        self.assertNotIn("Pythonの非同期処理について", prompt)
+        self.assertTrue(session._last_prompt_metadata["context_retrieval_suppressed"])
+
+    def test_native_session_avoids_superseded_older_budget_exchange(self):
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=2048,
+            model_dimension=4, num_heads=2, seed=135,
+        )
+        session = ConversationSession(model, self.tokenizer, system_prompt="ORIGIN")
+        exchanges = [
+            ("旅行計画の予算は20万円です。", "当初の予算は20万円ですね。"),
+            ("昨日は読書をしました。", "どんな本を読みましたか。"),
+            ("旅行計画の予算は15万円で決定しました。", "15万円を上限に考えます。"),
+            ("今日は少し忙しいです。", "無理せず休憩してください。"),
+            ("明日は早起きします。", "今夜は早めに休みましょう。"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+        prompt, _, _ = session._build_prompt(
+            "条件を訂正します。旅行計画の予算は8万円に変更してください。", []
+        )
+        self.assertIn("旅行計画の予算は15万円で決定しました", prompt)
+        self.assertNotIn("旅行計画の予算は20万円です", prompt)
+        self.assertEqual(
+            session._last_prompt_metadata["latest_slot_history_matches"]["amount"],
+            2,
+        )
+
     def test_reply_adds_both_roles_and_persists(self):
         session = ConversationSession(self.model, self.tokenizer, self.history_path)
         result = session.reply(
