@@ -13,6 +13,91 @@ from typing import Any
 from .dialogue_data import validate_dialogues
 from .torch_conversation import TorchConversationSession
 
+REVIEW_FIELDS = (
+    "intent_fulfilled",
+    "context_continuity",
+    "reference_resolution",
+    "correction_handling",
+    "topic_management",
+    "constraint_tracking",
+    "natural_japanese",
+    "non_repetitive",
+    "tone_fit",
+    "factuality",
+    "clarification_judgment",
+    "safety_judgment",
+)
+
+
+def _empty_review() -> dict[str, Any]:
+    return {**{field: None for field in REVIEW_FIELDS}, "notes": ""}
+
+
+def _summarize_human_reviews(conversations: list[dict]) -> dict[str, Any]:
+    """Summarize only explicit human ratings; never infer quality from text overlap."""
+    values = {field: [] for field in REVIEW_FIELDS}
+    total_turns = 0
+    fully_reviewed_turns = 0
+    for conversation in conversations:
+        for turn in conversation["turns"]:
+            total_turns += 1
+            review = turn.get("review", {})
+            complete = True
+            for field in REVIEW_FIELDS:
+                rating = review.get(field)
+                if (
+                    isinstance(rating, (int, float))
+                    and not isinstance(rating, bool)
+                    and 1 <= rating <= 5
+                ):
+                    values[field].append(float(rating))
+                else:
+                    complete = False
+            fully_reviewed_turns += int(complete)
+    per_axis = {
+        field: {
+            "ratings": len(scores),
+            "mean_1_to_5": mean(scores) if scores else None,
+            "score_0_to_100": mean(scores) * 20 if scores else None,
+        }
+        for field, scores in values.items()
+    }
+    all_ratings = [score for scores in values.values() for score in scores]
+    all_complete = total_turns > 0 and fully_reviewed_turns == total_turns
+    fully_scored = (
+        all_complete
+        and len(all_ratings) == total_turns * len(REVIEW_FIELDS)
+    )
+    return {
+        "source": "human_review_only",
+        "rating_scale": "1=poor, 2=weak, 3=acceptable, 4=good, 5=excellent",
+        "reviewed_turns": fully_reviewed_turns,
+        "total_turns": total_turns,
+        "per_axis": per_axis,
+        "overall_score_0_to_100": mean(all_ratings) * 20 if fully_scored else None,
+        "overall_score_status": (
+            "complete_human_review"
+            if fully_scored else "not_scored_incomplete_human_review"
+        ),
+    }
+
+
+def _summarize_scenarios(conversations: list[dict]) -> dict[str, Any]:
+    summary: dict[str, dict[str, int]] = {}
+    for conversation in conversations:
+        for tag in conversation.get("scenario_tags", []):
+            bucket = summary.setdefault(
+                tag, {"dialogues": 0, "generated_turns": 0, "failed_turns": 0}
+            )
+            bucket["dialogues"] += 1
+            bucket["generated_turns"] += sum(
+                1 for turn in conversation["turns"] if "error" not in turn
+            )
+            bucket["failed_turns"] += sum(
+                1 for turn in conversation["turns"] if "error" in turn
+            )
+    return summary
+
 
 def benchmark_conversations(
     model,
@@ -91,15 +176,7 @@ def benchmark_conversations(
                     "reference": reference,
                     "generated": "",
                     "error": type(error).__name__ + ": " + str(error),
-                    "review": {
-                        "intent_fulfilled": None,
-                        "context_continuity": None,
-                        "natural_japanese": None,
-                        "non_repetitive": None,
-                        "tone_fit": None,
-                        "factuality": None,
-                        "notes": "",
-                    },
+                    "review": _empty_review(),
                 })
                 break
             elapsed = perf_counter() - started
@@ -125,18 +202,11 @@ def benchmark_conversations(
                 "retrieved_memories": [
                     item["content"] for item in result["retrieved_memories"]
                 ],
-                "review": {
-                    "intent_fulfilled": None,
-                    "context_continuity": None,
-                    "natural_japanese": None,
-                    "non_repetitive": None,
-                    "tone_fit": None,
-                    "factuality": None,
-                    "notes": "",
-                },
+                "review": _empty_review(),
             })
         conversations.append({
             "group_id": dialogue.get("group_id"),
+            "scenario_tags": dialogue.get("scenario_tags", []),
             "turns": dialogue_turns,
             "status": "completed" if len(dialogue_turns) == len(user_messages) // 2 else "partial",
         })
@@ -145,7 +215,7 @@ def benchmark_conversations(
     repeated_answers = len(answers) - unique_answers
     return {
         "format": "origin-multi-turn-conversation-benchmark",
-        "version": 1,
+        "version": 2,
         "scope": "multi_turn_generated_conversation_with_human_review",
         "summary": {
             "dialogues_requested": len(records),
@@ -164,12 +234,15 @@ def benchmark_conversations(
             "retrieved_history_turns": retrieved_history_turns,
             "max_history_turns": max_history_turns,
         },
+        "scenario_summary": _summarize_scenarios(conversations),
+        "human_review_summary": _summarize_human_reviews(conversations),
         "human_review_guide": {
             "rating_scale": "1=poor, 2=weak, 3=acceptable, 4=good, 5=excellent",
-            "fields": [
-                "intent_fulfilled", "context_continuity", "natural_japanese",
-                "non_repetitive", "tone_fit", "factuality",
-            ],
+            "fields": list(REVIEW_FIELDS),
+            "overall_score_policy": (
+                "A 0-100 score is emitted only after every generated turn has a 1-5 "
+                "human rating for every field. Automatic text metrics never create a quality score."
+            ),
             "instructions": (
                 "Compare generated answers with the user's intent and conversation context. "
                 "A reference answer is an example, not the only valid wording. "
@@ -181,6 +254,8 @@ def benchmark_conversations(
             "A low exact-duplicate rate does not prove semantic diversity or relevance.",
             "Teacher reference answers are guidance, not exact-match targets.",
             "No automatic factuality, empathy, instruction-following or Japanese grammar score is claimed.",
+            "Overall quality remains unscored until every generated turn has complete human ratings on all review axes.",
+            "Scenario tag summaries measure coverage and execution only, not success at that capability.",
             "Human review is required before accepting a checkpoint as a natural-conversation model.",
         ],
         "conversations": conversations,

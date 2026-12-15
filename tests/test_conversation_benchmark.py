@@ -34,6 +34,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
             },
             {
                 "group_id": "benchmark-2",
+                "scenario_tags": ["context_follow_up", "clarification"],
                 "messages": [
                     {"role": "user", "content": "Pythonを勉強している。"},
                     {"role": "assistant", "content": "いいね。どんなところを学んでいる？"},
@@ -70,6 +71,49 @@ class ConversationBenchmarkTests(unittest.TestCase):
         self.assertEqual(report["summary"]["generated_turns"], 2)
         self.assertIn("今日は少し疲れた。", prompts[1])
         self.assertIn("最初の話を覚えているよ。", prompts[1])
+
+
+    def test_human_review_score_is_not_fabricated_before_all_axes_are_rated(self):
+        report = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues,
+            generator=fake_generator,
+        )
+        review = report["human_review_summary"]
+        self.assertIsNone(review["overall_score_0_to_100"])
+        self.assertEqual(
+            review["overall_score_status"],
+            "not_scored_incomplete_human_review",
+        )
+        self.assertEqual(review["total_turns"], 4)
+        self.assertEqual(
+            len(report["conversations"][0]["turns"][0]["review"]),
+            13,
+        )
+
+    def test_complete_human_reviews_produce_transparent_0_to_100_score(self):
+        report = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues,
+            generator=fake_generator,
+        )
+        from src.origin.conversation_benchmark import (
+            REVIEW_FIELDS, _summarize_human_reviews,
+        )
+        for conversation in report["conversations"]:
+            for turn in conversation["turns"]:
+                turn["review"] = {**{field: 4 for field in REVIEW_FIELDS}, "notes": ""}
+        review = _summarize_human_reviews(report["conversations"])
+        self.assertEqual(review["overall_score_0_to_100"], 80.0)
+        self.assertEqual(review["overall_score_status"], "complete_human_review")
+
+    def test_scenario_summary_tracks_coverage_without_scoring_quality(self):
+        report = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues,
+            generator=fake_generator,
+        )
+        summary = report["scenario_summary"]
+        self.assertEqual(summary["context_follow_up"]["dialogues"], 1)
+        self.assertEqual(summary["clarification"]["generated_turns"], 2)
+        self.assertNotIn("score_0_to_100", summary["context_follow_up"])
 
     def test_invalid_options_are_rejected(self):
         with self.assertRaises(ValueError):

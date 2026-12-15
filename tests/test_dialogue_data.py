@@ -24,6 +24,34 @@ class DialogueDataTests(unittest.TestCase):
              + END_TURN_TEXT + "### システム:\n### ユーザー:\n### ORIGIN:\n"]
         )
 
+
+    def test_scenario_tags_are_preserved_for_capability_evaluation(self):
+        dialogue = {
+            "group_id": "tagged-dialogue",
+            "scenario_tags": ["topic_switch", "context_follow_up"],
+            "messages": [
+                {"role": "user", "content": "最初の話です。"},
+                {"role": "assistant", "content": "そうなんだ。"},
+            ],
+        }
+        normalized = validate_dialogues([dialogue])[0]
+        self.assertEqual(
+            normalized["scenario_tags"],
+            ["topic_switch", "context_follow_up"],
+        )
+
+    def test_invalid_scenario_tags_are_rejected(self):
+        base = {
+            "messages": [
+                {"role": "user", "content": "質問です。"},
+                {"role": "assistant", "content": "回答です。"},
+            ],
+        }
+        for tags in ([], ["TopicSwitch"], ["topic switch"], ["topic_switch", "topic_switch"], [1]):
+            with self.subTest(tags=tags):
+                with self.assertRaises(ValueError):
+                    validate_dialogues([{**base, "scenario_tags": tags}])
+
     def test_validates_and_normalizes_dialogue(self):
         result = validate_dialogues(self.dialogues)
         self.assertEqual(result[0]["messages"][1]["content"], "こんにちは")

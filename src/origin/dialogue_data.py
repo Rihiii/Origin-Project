@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
@@ -52,6 +53,23 @@ def validate_dialogues(dialogues: Iterable[Mapping]) -> list[dict]:
                     "string of at most 256 characters without control characters"
                 )
             normalized_record["group_id"] = group_id.strip()
+        scenario_tags = dialogue.get("scenario_tags")
+        if scenario_tags is not None:
+            if (
+                not isinstance(scenario_tags, list)
+                or not 1 <= len(scenario_tags) <= 12
+                or any(
+                    not isinstance(tag, str)
+                    or not re.fullmatch(r"[a-z][a-z0-9_]{0,47}", tag)
+                    for tag in scenario_tags
+                )
+                or len(set(scenario_tags)) != len(scenario_tags)
+            ):
+                raise ValueError(
+                    f"scenario_tags at dialogue {dialogue_index} must contain "
+                    "1-12 unique lowercase snake_case labels"
+                )
+            normalized_record["scenario_tags"] = list(scenario_tags)
         normalized.append(normalized_record)
     if not normalized:
         raise ValueError("dialogue dataset must not be empty")
