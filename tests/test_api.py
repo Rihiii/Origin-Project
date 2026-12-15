@@ -94,6 +94,25 @@ class ORIGINAPITests(unittest.TestCase):
                 engine = ORIGINEngine("unused-checkpoint.json")
         self.assertEqual(engine.knowledge_store.stats()["records"], 2)
 
+    def test_supabase_database_url_selects_postgres_api_key_store(self):
+        from unittest.mock import sentinel
+        with patch.dict(os.environ, {"ORIGIN_DATABASE_URL": "postgresql://example.invalid/origin"}):
+            with patch("api.app.PostgresAPIKeyStore", return_value=sentinel.postgres_store) as postgres_store:
+                client = TestClient(create_app(engine=FakeEngine()))
+                try:
+                    self.assertIs(client.app.state.key_store, sentinel.postgres_store)
+                    postgres_store.assert_called_once_with("postgresql://example.invalid/origin")
+                finally:
+                    client.close()
+
+    def test_injected_key_store_takes_precedence_over_supabase_environment(self):
+        with patch.dict(os.environ, {"ORIGIN_DATABASE_URL": "postgresql://example.invalid/origin"}):
+            client = TestClient(create_app(engine=FakeEngine(), key_store=self.store))
+            try:
+                self.assertIs(client.app.state.key_store, self.store)
+            finally:
+                client.close()
+
     def test_health_is_public(self):
         response = self.client.get("/health")
         self.assertEqual(response.status_code, 200)
