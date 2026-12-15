@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import hmac
 import os
 import secrets
@@ -528,10 +529,14 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                             )
                         else:
                             inference_engines[normalized_id] = ORIGINEngine(checkpoint_path)
-                    except (OSError, ValueError, KeyError, RuntimeError, ImportError) as error:
+                    except Exception as error:
+                        logging.getLogger("origin.api").exception(
+                            "Model initialization failed (model=%s, backend=%s, device=%s)",
+                            normalized_id, backend_setting, torch_device,
+                        )
                         raise HTTPException(
                             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail=f"Could not load {normalized_id} checkpoint: {error}",
+                            detail=f"Could not load {normalized_id} checkpoint ({type(error).__name__}): {error}",
                         ) from error
         return inference_engines[normalized_id]
 
