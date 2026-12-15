@@ -50,7 +50,7 @@ struct CheckpointSummary {
 @MainActor
 final class ChatViewModel: ObservableObject {
     @Published var messages: [ChatMessage] = [
-        ChatMessage(role: .system, text: "ORIGIN Supabase APIに接続して会話を始めましょう。ショートカットで発行したAPIキーを設定から貼り付けてください。")
+        ChatMessage(role: .system, text: "ORIGIN APIに接続して会話を始めましょう。ショートカットで発行したAPIキーを設定から貼り付けてください。")
     ]
     @Published var draft = ""
     @Published var checkpoint: CheckpointSummary?
@@ -61,9 +61,13 @@ final class ChatViewModel: ObservableObject {
     @Published var isGenerating = false
     @Published var isTestingConnection = false
     @Published var connectionMessage = ""
-    static let supabaseAPIURL = "https://wxwcirlohijvzsxyrwpt.supabase.co/functions/v1/origin-api"
-    @Published var serverURL = UserDefaults.standard.string(forKey: "origin.api.baseURL")
-        ?? "https://wxwcirlohijvzsxyrwpt.supabase.co/functions/v1/origin-api"
+    static let renderAPIURL = "https://origin-api-aghy.onrender.com"
+    @Published var serverURL: String = {
+        let saved = UserDefaults.standard.string(forKey: "origin.api.baseURL")
+        let oldSupabaseFunctionURL = "https://wxwcirlohijvzsxyrwpt.supabase.co/functions/v1/origin-api"
+        if saved == oldSupabaseFunctionURL { return ChatViewModel.renderAPIURL }
+        return saved ?? ChatViewModel.renderAPIURL
+    }()
     @Published var apiKey = ORIGINAPIKeychain.load() ?? ""
 
     private let apiClient = ORIGINAPIClient()
@@ -153,7 +157,7 @@ final class ChatViewModel: ObservableObject {
         guard !text.isEmpty, !isGenerating else { return }
         guard apiConfigured else {
             showSettings = true
-            alertText = "先にSupabase Edge FunctionのURLとショートカットで発行したAPIキーを設定してください。"
+            alertText = "ショートカットで発行したORIGIN APIキーを設定してください。"
             return
         }
 
@@ -392,13 +396,13 @@ struct APISettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Supabase Edge Function") {
-                    TextField("https://<project>.supabase.co/functions/v1/origin-api", text: $viewModel.serverURL)
+                Section("ORIGIN推論API") {
+                    TextField("https://origin-api-aghy.onrender.com", text: $viewModel.serverURL)
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
                         .autocorrectionDisabled()
-                    Button("ORIGIN Supabase接続先を使う") {
-                        viewModel.serverURL = ChatViewModel.supabaseAPIURL
+                    Button("既存のORIGIN推論APIを使う") {
+                        viewModel.serverURL = ChatViewModel.renderAPIURL
                     }
                 }
                 Section("ショートカットで発行したAPIキー") {
@@ -412,7 +416,7 @@ struct APISettingsView: View {
                             viewModel.apiKey = value
                             viewModel.connectionMessage = "APIキーを貼り付けました。保存して接続テストを行ってください。"
                         } else {
-                            viewModel.connectionMessage = "クリップボードにorg_live_で始まるORIGIN APIキーが見つかりません。"
+                            viewModel.connectionMessage = "クリップボードにショートカット発行のorg_live_キーが見つかりません。"
                         }
                     } label: {
                         Label("クリップボードからAPIキーを貼り付け", systemImage: "doc.on.clipboard")
@@ -420,7 +424,7 @@ struct APISettingsView: View {
                     Label("APIキーは保存時にiOS Keychainへ保存されます。", systemImage: "lock.shield")
                 }
                 Section {
-                    Text("このSupabase Edge FunctionはAPIキーの発行・認証まで接続済みです。現在、ORIGINの推論ランタイムは未接続のため、接続テストで認証成功とモデル未接続を区別して表示します。")
+                    Text("APIキーは既存のiPhoneショートカットからSupabase経由で発行します。推論リクエストはRender上のORIGIN APIへ送信され、同じSupabase Postgresに保存されたキーのハッシュで照合されます。Supabaseの秘密鍵はアプリに保存しません。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
@@ -439,7 +443,7 @@ struct APISettingsView: View {
                             .font(.footnote)
                             .foregroundStyle(
                                 viewModel.connectionMessage.hasPrefix("接続成功")
-                                || viewModel.connectionMessage.hasPrefix("Supabase接続成功")
+                                || viewModel.connectionMessage.hasPrefix("APIキーを貼り付けました")
                                 ? Color.green : Color.secondary
                             )
                     }
@@ -451,7 +455,7 @@ struct APISettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Supabase接続")
+            .navigationTitle("API接続")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

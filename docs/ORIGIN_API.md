@@ -1,6 +1,8 @@
 # ORIGIN HTTP API
 
-The iOS application is a native SwiftUI client. It does not bundle the production model or a server API key. Chat requests are sent to the Python ORIGIN service, which loads the selected ORIGIN checkpoint and runs inference.
+> **現在の接続構成（2026年12月15日）**：iOSチャットはRender上のPython ORIGIN API（`https://origin-api-aghy.onrender.com`）へ推論リクエストを送ります。APIキーは既存のiPhoneショートカットからSupabase Edge Functionで発行し、Render側は同じSupabase Postgresの`origin_private.api_keys`を参照して検証します。Supabaseはキーの発行・保管、Renderは推論処理を担当します。現在のRenderサービスには学習済みArchitectチェックポイントがまだ配置されていないため、キー認証後もモデル一覧は空で、会話生成にはチェックポイントの配置が必要です。
+
+The iOS application is a native SwiftUI client. It does not bundle a production model, Supabase secret, or administrator key. Chat requests are sent to the Python ORIGIN service, which loads the selected ORIGIN checkpoint and runs inference.
 
 ## 1. Install and start the API
 
@@ -66,15 +68,19 @@ Chat requests support both the default JSON response and OpenAI-compatible Serve
 - Configure backups, monitoring, request limits, and key rotation before inviting external users.
 - Do not assume a successful local API test means the service is publicly deployed. A public HTTPS endpoint and a trained checkpoint must be configured separately.
 
-## Existing Supabase Edge Function (ORIGIN iOS)
+## Supabase key issuance and Render inference
 
-The ORIGIN Supabase project already provides the `origin-api` Edge Function at:
+The existing Supabase project exposes the `origin-api` Edge Function at:
 
 `https://wxwcirlohijvzsxyrwpt.supabase.co/functions/v1/origin-api`
 
-The iOS app uses this as its default base URL when no prior URL has been saved. It does not need the Supabase publishable key or secret key. The app only stores the client-specific `org_live_...` ORIGIN key in iOS Keychain.
+The iPhone Shortcut continues to issue client keys through `POST /admin/v1/api-keys` using its private `X-ORIGIN-Admin-Key` header. Keep that admin key inside the Shortcut only. The Shortcut receives a one-time `org_live_...` value, which is pasted into ORIGIN's API settings and stored in iOS Keychain.
 
-The existing iPhone Shortcut issues that client key through `POST /admin/v1/api-keys` using the private `X-ORIGIN-Admin-Key` header. Keep the admin key inside the owner's Shortcut and never place it in the app, Xcode project, or GitHub repository. Paste the one-time returned `org_live_...` value into the ORIGIN app's API settings.
+The native app sends chat and streaming requests directly to:
 
-The app's connection test calls authenticated `GET /v1/models`. An empty model list still confirms that the Edge Function recognized the client key; the UI reports separately that inference is not connected. This distinction is intentional: the current deployed Edge Function validates keys and returns HTTP 503 `inference_runtime_not_connected` for `POST /v1/chat/completions`. Wiring the iOS screen to Supabase does not itself deploy or run the Python ORIGIN model. A reachable inference runtime must be connected to that Edge Function before generated replies can work.
+`https://origin-api-aghy.onrender.com`
+
+The Render service uses `ORIGIN_DATABASE_URL` to connect to the same Supabase Postgres project. Its `PostgresAPIKeyStore` reads the same `origin_private.api_keys` table written by the Supabase Edge Function RPCs. Thus no Supabase publishable key, Supabase secret key, or admin key is embedded in the iOS app.
+
+The Render service is deployed from `feature/api-cors-for-chat` with `python -m uvicorn api.app:app --host 0.0.0.0 --port $PORT`. Its current environment does not include an Architect checkpoint path, and the deployed tree has no `checkpoints/origin.json` file. The current conversation experiment checkpoint is not production-ready: its held-out next-token accuracy was about 14.9%, and its generated-turn sample had many incoherent or very short outputs. Do not use that checkpoint as the live chat model. A better trained and reviewed checkpoint must be added before the API can return model responses.
 
