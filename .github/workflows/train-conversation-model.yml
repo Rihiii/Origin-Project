@@ -6,7 +6,7 @@ on:
       epochs:
         description: Training epochs for the experimental conversation checkpoint
         required: false
-        default: "4"
+        default: "2"
         type: string
   push:
     branches: [main]
@@ -23,7 +23,7 @@ on:
       - ".github/workflows/train-conversation-model.yml"
 
 concurrency:
-  group: origin-conversation-training-${{ github.ref }}
+  group: origin-conversation-pretraining-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      TRAIN_EPOCHS: ${{ inputs.epochs || '4' }}
+      TRAIN_EPOCHS: ${{ inputs.epochs || '2' }}
       HF_REVISION: "3af916a"
     steps:
       - name: Check out repository
@@ -62,8 +62,8 @@ jobs:
             --curated data/dialogues/natural_conversation_ja.jsonl \
             --output /tmp/origin-combined-ja.jsonl \
             --manifest artifacts/third-party-data-manifest.json \
-            --minimum-records 4000 \
-            --maximum-records 5000
+            --minimum-records 1000 \
+            --maximum-records 1200
           python -m examples.prepare_origin_dialogues /tmp/origin-combined-ja.jsonl --output-dir /tmp/origin-natural-dialogues --train-ratio 0.8 --validation-ratio 0.1 --seed 42
           python - <<'PY'
           import json
@@ -117,7 +117,7 @@ jobs:
             --layers 2 \
             --epochs "$((2 + TRAIN_EPOCHS))" \
             --resume-from artifacts/origin-japanese-pretrain.pt \
-            --batch-size 16 \
+            --batch-size 32 \
             --learning-rate 0.0003 \
             --seed 42 \
             --device cpu
