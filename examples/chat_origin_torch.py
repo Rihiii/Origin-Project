@@ -20,7 +20,7 @@ def main() -> None:
     parser.add_argument("--history", default="data/origin_torch_chat_history.json")
     parser.add_argument("--memory", default="data/origin_torch_memory.json")
     parser.add_argument("--memory-limit", type=int, default=3)
-    parser.add_argument("--max-history-turns", type=int, default=12)
+    parser.add_argument("--max-history-turns", type=int, default=100)
     parser.add_argument("--max-new-tokens", type=int, default=160)
     parser.add_argument("--temperature", type=float, default=0.75)
     parser.add_argument("--top-k", type=int, default=40)

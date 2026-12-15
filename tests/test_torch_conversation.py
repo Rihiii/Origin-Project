@@ -172,6 +172,34 @@ class TorchConversationSessionTests(unittest.TestCase):
         self.assertIn("質問です。", built["prompt"])
         self.assertLessEqual(built["prompt_tokens"], model.context_size)
 
+
+    def test_100_turn_session_keeps_complete_history_and_reloads(self):
+        session = TorchConversationSession(
+            self.model, self.tokenizer, self.history_path,
+            max_history_turns=100, generator=echo_answer,
+        )
+        for index in range(100):
+            result = session.reply(
+                f"質問{index}", max_new_tokens=8, temperature=0, top_k=1,
+            )
+            self.assertIn("質問" + str(index), result["prompt"])
+            self.assertLessEqual(result["prompt_tokens"], result["context_capacity"])
+        self.assertEqual(session.turns[0]["content"], "質問0")
+        self.assertEqual(session.turns[-2]["content"], "質問99")
+        self.assertEqual(len(session.turns), 200)
+        self.assertEqual(
+            [item["role"] for item in session.turns],
+            ["user", "assistant"] * 100,
+        )
+        restored = TorchConversationSession(
+            self.model, self.tokenizer, self.history_path,
+            max_history_turns=100, generator=echo_answer,
+        )
+        self.assertEqual(restored.turns, session.turns)
+        final_prompt = restored.build_prompt("100往復後の確認")
+        self.assertIn("100往復後の確認", final_prompt["prompt"])
+        self.assertLessEqual(final_prompt["prompt_tokens"], self.model.context_size)
+
     def test_invalid_options_are_rejected(self):
         with self.assertRaises(ValueError):
             TorchConversationSession(

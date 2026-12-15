@@ -65,7 +65,7 @@ A smoke run proves that the code path executes; it does not meaningfully train J
 
 ## 8. PyTorch版の会話セッション
 
-PyTorchチェックポイント用の対話CLIは、会話履歴を完全なユーザー/ORIGINのペアで保存します。既定では直近12往復を保存し、実際にプロンプトへ入れる履歴はモデルのcontext token数に合わせて古い往復から削ります。最新のユーザー発言は途中で切り詰めず、contextに収まらない場合は明示的に入力を短くするよう伝えます。
+PyTorchチェックポイント用の対話CLIは、会話履歴を完全なユーザー/ORIGINのペアで保存します。既定では直近100往復を保存し、実際にプロンプトへ入れる履歴はモデルのcontext token数に合わせて古い往復から削ります。最新のユーザー発言は途中で切り詰めず、contextに収まらない場合は明示的に入力を短くするよう伝えます。
 
 ```bash
 python -m examples.chat_origin_torch --checkpoint checkpoints/origin-torch-sft.pt

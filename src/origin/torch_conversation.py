@@ -55,7 +55,7 @@ class TorchConversationSession:
         tokenizer,
         history_path: str | Path | None = None,
         *,
-        max_history_turns: int = 12,
+        max_history_turns: int = 100,
         system_prompt: str = (
             "あなたはORIGINです。自然で親しみやすい日本語で会話してください。"
             "相手の直前の発言だけでなく会話全体の流れを踏まえて答えてください。"
