@@ -364,7 +364,7 @@ class TorchORIGINEngine:
         runtime_store: APIUserRuntimeStore, api_key: str,
     ) -> str:
         """Generate with per-key persistent history and explicitly saved memories."""
-        system_text = "\\n".join(
+        system_text = "\n".join(
             item["content"] for item in messages if item["role"] == "system"
         )
         turns = [

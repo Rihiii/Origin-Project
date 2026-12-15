@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from api.app import APIKeyStore, ORIGINEngine, _fit_torch_dialogue_prompt, create_app
+from api.app import APIKeyStore, ORIGINEngine, TorchORIGINEngine, _fit_torch_dialogue_prompt, create_app
 
 
 class FakeEngine:
@@ -566,6 +566,48 @@ class ORIGINAPITests(unittest.TestCase):
             )
             self.assertEqual(denied.status_code, 401)
 
+
+
+    def test_pytorch_runtime_joins_multiple_system_messages_with_real_newlines(self):
+        import threading
+
+        observed = {}
+
+        class FakeSession:
+            turns = []
+            max_history_turns = 100
+
+            def reply(self, message, **kwargs):
+                observed["user_message"] = message
+                return {"answer": "会話を続けられます。"}
+
+        class FakeRuntimeStore:
+            def torch_conversation(self, api_key, model, tokenizer, *, system_prompt=None):
+                observed["api_key"] = api_key
+                observed["system_prompt"] = system_prompt
+                return FakeSession()
+
+        engine = object.__new__(TorchORIGINEngine)
+        engine.model = object()
+        engine.tokenizer = object()
+        engine._inference_lock = threading.Lock()
+        answer = engine.reply_with_runtime(
+            [
+                {"role": "system", "content": "自然な日本語で話してください。"},
+                {"role": "system", "content": "不明点は一つだけ確認してください。"},
+                {"role": "user", "content": "こんにちは"},
+            ],
+            max_tokens=64,
+            temperature=0.7,
+            runtime_store=FakeRuntimeStore(),
+            api_key="test-api-key",
+        )
+        self.assertEqual(answer, "会話を続けられます。")
+        self.assertEqual(
+            observed["system_prompt"],
+            "自然な日本語で話してください。\\n不明点は一つだけ確認してください。",
+        )
+        self.assertEqual(observed["user_message"], "こんにちは")
 
     def test_torch_prompt_drops_oldest_complete_exchange_to_fit_context(self):
         class CharacterTokenizer:
