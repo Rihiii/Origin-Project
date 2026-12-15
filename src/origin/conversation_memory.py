@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from math import sqrt
+import re
+import unicodedata
 from typing import Any
 
 from .conversation_signals import _history_terms, analyze_dialogue_signals
@@ -17,6 +19,12 @@ _MAX_NOTES_PER_TOPIC = 4
 _MAX_NOTE_CHARACTERS = 160
 _MAX_TITLE_CHARACTERS = 64
 _MAX_TERMS_PER_TOPIC = 120
+_ACKNOWLEDGEMENT = re.compile(
+    r"^(?:ありがとう(?:ございます)?|どうも|了解(?:しました)?|わかりました|分かりました|"
+    r"わかった|分かった|はい|うん|なるほど|承知しました|助かりました|お願いします|ok|okay)"
+    r"[!！。．.、…\\s]*$",
+    re.IGNORECASE,
+)
 
 
 def _timestamp() -> str:
@@ -102,10 +110,12 @@ def update_topic_memories(
     answer_text = _clip_text(assistant_message, _MAX_NOTE_CHARACTERS)
     query_terms = _history_terms(user_message)
     signals = analyze_dialogue_signals(user_message)
+    normalized_message = unicodedata.normalize("NFKC", user_message).casefold().strip()
+    is_acknowledgement = bool(_ACKNOWLEDGEMENT.fullmatch(normalized_message))
     target_index = None
 
     if current and not signals["topic_change"]:
-        if signals["contextual_reference"]:
+        if signals["contextual_reference"] or is_acknowledgement:
             target_index = len(current) - 1
         elif len(query_terms) <= 2:
             # Short acknowledgements and lightweight follow-ups usually belong
