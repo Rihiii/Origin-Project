@@ -27,13 +27,15 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-dialogues", type=int)
     parser.add_argument("--max-history-turns", type=int, default=12)
+    parser.add_argument("--minimum-user-turns", type=int, default=2)
     args = parser.parse_args()
 
     model, tokenizer = load_torch_checkpoint(args.checkpoint, device=args.device)
     report = benchmark_conversations(
         model,
         tokenizer,
-        iter_dialogue_dataset(args.dialogues),
+        (dialogue for dialogue in iter_dialogue_dataset(args.dialogues)
+         if sum(message["role"] == "user" for message in dialogue["messages"]) >= args.minimum_user_turns),
         max_new_tokens=args.max_new_tokens,
         temperature=args.temperature,
         top_k=args.top_k,
@@ -47,7 +49,7 @@ def main() -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".tmp")
     temporary.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     temporary.replace(destination)
