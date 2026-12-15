@@ -24,7 +24,14 @@ _STOP_TERMS = {
     "ので", "その", "これ", "それ", "あれ", "など", "ため",
     "ように", "もの", "と思", "でき", "あり", "くだ",
     "お願い", "教え", "ください", "ですか", "ますか",
+    "れは", "のは", "とは", "には", "では", "ますね",
 }
+_CONTEXT_REFERENCE = re.compile(
+    r"それ|その|あれ|あの|さっき|先ほど|前の|前者|後者|"
+    r"どっち|どちら|どれ|なぜ|どうして|どういう|もう少し|"
+    r"具体的|続き|同じ|その場合|その考え|この案|その案|"
+    r"その方法|その点|何日|何時|どの部分"
+)
 
 
 def _lexical_terms(text: str) -> set[str]:
@@ -82,6 +89,8 @@ class TorchConversationSession:
             "相手の直前の発言だけでなく会話全体の流れを踏まえて答えてください。"
             "雑談では簡潔で温かく、説明や相談では必要な深さで答えてください。"
             "曖昧な依頼は決めつけず、必要な場合だけ一つ質問してください。"
+            "「それ」「その」「前者」「後者」などは会話の文脈から参照先を判断してください。"
+            "参照先が複数あり答えを左右する場合だけ、一つ確認してください。"
             "相手の訂正は素直に確認し、知らないことは断定しないでください。"
             "同じ説明や定型文を不必要に繰り返さないでください。"
         ),
@@ -173,13 +182,32 @@ class TorchConversationSession:
             for index in range(0, len(self.turns), 2)
         ]
         query_terms = _lexical_terms(user_message)
+        contextual_reference = bool(_CONTEXT_REFERENCE.search(user_message))
+        contextual_terms: set[str] = set()
+        if contextual_reference and all_pairs:
+            # Resolve elliptical follow-ups against the two most recent exchanges.
+            # This is deliberately lexical and bounded; it never invents a fact.
+            for _pair_index, prior_user, prior_assistant in all_pairs[-2:]:
+                contextual_terms.update(
+                    _lexical_terms(
+                        prior_user["content"] + "\n" + prior_assistant["content"]
+                    )
+                )
+            contextual_terms.difference_update(query_terms)
+
         scored_pairs = []
         for pair_index, user_turn, assistant_turn in all_pairs:
             pair_terms = _lexical_terms(
                 user_turn["content"] + "\n" + assistant_turn["content"]
             )
-            overlap = len(query_terms & pair_terms)
-            score = overlap / max(len(query_terms), 1)
+            direct_overlap = len(query_terms & pair_terms) / max(len(query_terms), 1)
+            contextual_overlap = (
+                len(contextual_terms & pair_terms) / max(len(contextual_terms), 1)
+                if contextual_terms else 0.0
+            )
+            # Explicit words in the current message remain the strongest signal.
+            # Nearby context helps only when the user refers back elliptically.
+            score = direct_overlap + (0.45 * contextual_overlap if contextual_reference else 0.0)
             scored_pairs.append((pair_index, user_turn, assistant_turn, score))
 
         recent_count = min(2, len(scored_pairs))
@@ -294,6 +322,8 @@ class TorchConversationSession:
             "history_turns_in_prompt": len(selected_indices),
             "history_turns_retrieved": retrieved_history_turns,
             "history_was_truncated": history_trimmed,
+            "contextual_reference_detected": contextual_reference,
+            "contextual_terms_used": len(contextual_terms),
             "system_prompt_compacted": system_compacted,
             "system_prompt_included": include_system,
             "retrieved_memories": [dict(item) for item in selected_memories],

@@ -12,10 +12,8 @@ on:
     branches: [main]
     paths:
       - "data/dialogues/natural_conversation_ja.jsonl"
-      - "src/origin/torch_conversation.py"
       - "src/origin/dialogue_sft.py"
       - "examples/train_origin_torch_sft.py"
-      - "examples/benchmark_origin_conversation.py"
       - "examples/prepare_sft_general_ja.py"
       - "examples/prepare_oasst2_multiturn_ja.py"
       - "examples/prepare_origin_torch_pretraining_corpus.py"

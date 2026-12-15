@@ -262,6 +262,57 @@ class TorchConversationSessionTests(unittest.TestCase):
         self.assertGreater(built["dropped_history_turns"], 0)
         self.assertLessEqual(built["prompt_tokens"], model.context_size)
 
+
+    def test_elliptical_follow_up_retrieves_the_older_referenced_exchange(self):
+        model = FakeModel()
+        model.context_size = 1200
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+            generator=echo_answer, max_history_turns=100,
+        )
+        exchanges = [
+            ("展示会の開催日は11月12日です。", "展示会は11月12日開催ですね。"),
+            ("昨日は雨でした。", "傘が必要な天気だったね。"),
+            ("Pythonの辞書を勉強しています。", "キーと値の組み合わせでデータを管理するよ。"),
+            ("夕食はパスタでした。", "いいね、何のソースだった？"),
+            ("週末は映画を見ました。", "どんなジャンルを見たの？"),
+            ("展示会の会場は駅前ですか？", "はい、展示会場は駅前のホールです。"),
+            ("展示会にはチケットが必要ですか？", "事前予約のチケットがあると安心だよ。"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+
+        built = session.build_prompt("それは何日だった？")
+        self.assertTrue(built["contextual_reference_detected"])
+        self.assertGreater(built["contextual_terms_used"], 0)
+        self.assertIn("展示会の開催日は11月12日です", built["prompt"])
+        self.assertIn("展示会にはチケットが必要ですか？", built["prompt"])
+
+    def test_new_topic_does_not_expand_retrieval_from_unrelated_recent_context(self):
+        model = FakeModel()
+        model.context_size = 1200
+        session = TorchConversationSession(
+            model, self.tokenizer, system_prompt="ORIGIN",
+            generator=echo_answer, max_history_turns=100,
+        )
+        exchanges = [
+            ("展示会の開催日は11月12日です。", "展示会は11月12日開催ですね。"),
+            ("昨日は雨でした。", "傘が必要な天気だったね。"),
+            ("今日はカレーを食べました。", "カレーはおいしいよね。"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+
+        built = session.build_prompt("ところで、ペンギンは何を食べる？")
+        self.assertFalse(built["contextual_reference_detected"])
+        self.assertNotIn("展示会の開催日は11月12日です", built["prompt"])
+
     def test_invalid_options_are_rejected(self):
         with self.assertRaises(ValueError):
             TorchConversationSession(
