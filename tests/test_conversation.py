@@ -92,6 +92,32 @@ class ConversationSessionTests(unittest.TestCase):
             ConversationSession(self.model, self.tokenizer, system_prompt=" ")
 
 
+
+    def test_native_session_retrieves_old_japanese_keyword_topic(self):
+        model = TransformerLanguageModel(
+            self.tokenizer.vocabulary_size, context_size=2048,
+            model_dimension=4, num_heads=2, seed=136,
+        )
+        session = ConversationSession(model, self.tokenizer, system_prompt="ORIGIN")
+        exchanges = [
+            ("Pythonのジェネレーターを勉強しています。", "yieldを使うと値を順番に返せます。"),
+            ("今日は天気がよかったです。", "散歩日和でしたね。"),
+            ("夕食はそばでした。", "温かいそばもおいしいですね。"),
+            ("週末は映画を見ました。", "楽しい時間になりましたね。"),
+        ]
+        for index, (user, assistant) in enumerate(exchanges):
+            session.turns.extend([
+                {"role": "user", "content": user, "created_at": f"u{index}"},
+                {"role": "assistant", "content": assistant, "created_at": f"a{index}"},
+            ])
+        prompt, _, _ = session._build_prompt(
+            "前回のジェネレーターの話をもう少し教えて。", []
+        )
+        self.assertIn("Pythonのジェネレーターを勉強しています", prompt)
+        self.assertGreaterEqual(
+            session._last_prompt_metadata["history_turns_retrieved"], 1
+        )
+
     def test_native_session_retrieves_an_older_relevant_exchange(self):
         model = TransformerLanguageModel(
             self.tokenizer.vocabulary_size, context_size=2048,
