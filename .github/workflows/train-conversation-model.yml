@@ -9,7 +9,7 @@ on:
         default: "2"
         type: string
   push:
-    branches: [main]
+    branches: [main, feature/origin-conversation-candidate]
     paths:
       - "data/dialogues/natural_conversation_ja.jsonl"
       - "data/dialogues/conversation_capability_eval_ja.jsonl"
