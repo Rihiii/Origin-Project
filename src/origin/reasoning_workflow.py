@@ -132,16 +132,25 @@ def topological_reasoning_step_order(plan: Any, *, max_steps: int = 32) -> list[
     return validate_reasoning_workflow_plan(plan, max_steps=max_steps)["execution_order"]
 
 
+def _unit_score(value: Any, name: str) -> float:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        raise ValueError(f"{name} must be a finite number between 0 and 1")
+    try:
+        score = float(value)
+    except (OverflowError, TypeError, ValueError) as error:
+        raise ValueError(f"{name} must be a finite number between 0 and 1") from error
+    if not math.isfinite(score) or not 0.0 <= score <= 1.0:
+        raise ValueError(f"{name} must be a finite number between 0 and 1")
+    return score
+
+
 def _validate_verification(value: Any) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise TypeError("verifier must return a mapping")
     passed = value.get("passed")
-    score = value.get("score")
     if not isinstance(passed, bool):
         raise ValueError("verification.passed must be a boolean")
-    if (not isinstance(score, (int, float)) or isinstance(score, bool)
-            or not math.isfinite(score) or not 0.0 <= score <= 1.0):
-        raise ValueError("verification.score must be finite and between 0 and 1")
+    score = _unit_score(value.get("score"), "verification.score")
     evidence = _text_list(
         value.get("evidence", []), "verification.evidence",
         max_items=20, item_limit=500,
@@ -150,7 +159,7 @@ def _validate_verification(value: Any) -> dict[str, Any]:
         value.get("issues", []), "verification.issues",
         max_items=20, item_limit=500,
     )
-    return {"passed": passed, "score": float(score), "evidence": evidence, "issues": issues}
+    return {"passed": passed, "score": score, "evidence": evidence, "issues": issues}
 
 
 class ReasoningWorkflowEngine:
@@ -178,11 +187,7 @@ class ReasoningWorkflowEngine:
             raise TypeError("executor must be callable")
         if not callable(verifier):
             raise TypeError("verifier must be callable")
-        if (not isinstance(minimum_score, (int, float))
-                or isinstance(minimum_score, bool)
-                or not math.isfinite(minimum_score)
-                or not 0.0 <= minimum_score <= 1.0):
-            raise ValueError("minimum_score must be finite and between 0 and 1")
+        minimum_score = _unit_score(minimum_score, "minimum_score")
         if not isinstance(max_steps, int) or isinstance(max_steps, bool) or not 1 <= max_steps <= 128:
             raise ValueError("max_steps must be an integer between 1 and 128")
         if (not isinstance(max_result_chars, int)
@@ -219,21 +224,25 @@ class ReasoningWorkflowEngine:
                 }
                 continue
 
-            dependency_context = {
-                dependency: {
-                    "result": records[dependency]["result"],
-                    "score": records[dependency]["score"],
-                    "evidence": list(records[dependency]["evidence"]),
+            def dependency_snapshot() -> dict[str, dict[str, Any]]:
+                return {
+                    dependency: {
+                        "result": records[dependency]["result"],
+                        "score": records[dependency]["score"],
+                        "evidence": list(records[dependency]["evidence"]),
+                    }
+                    for dependency in step["depends_on"]
                 }
-                for dependency in step["depends_on"]
-            }
-            safe_step = {
-                **step,
-                "depends_on": list(step["depends_on"]),
-                "acceptance_criteria": list(step["acceptance_criteria"]),
-            }
+
+            def step_snapshot() -> dict[str, Any]:
+                return {
+                    **step,
+                    "depends_on": list(step["depends_on"]),
+                    "acceptance_criteria": list(step["acceptance_criteria"]),
+                }
+
             try:
-                execution = self.executor(safe_step, dependency_context)
+                execution = self.executor(step_snapshot(), dependency_snapshot())
             except Exception as error:
                 records[step_id] = {
                     "step_id": step_id,
@@ -274,7 +283,7 @@ class ReasoningWorkflowEngine:
 
             try:
                 verification = _validate_verification(
-                    self.verifier(safe_step, result_text, dependency_context)
+                    self.verifier(step_snapshot(), result_text, dependency_snapshot())
                 )
             except Exception as error:
                 status = (

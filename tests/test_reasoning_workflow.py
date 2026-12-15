@@ -225,16 +225,47 @@ class ReasoningWorkflowTests(unittest.TestCase):
         self.assertEqual(result["summary"]["total_steps"], 4)
         self.assertEqual(result["summary"]["verified"], 4)
 
-    def test_executor_mutations_do_not_leak_between_steps(self):
-        def executor(step, dependencies):
-            dependencies["tamper"] = {"result": "injected"}
-            return {"result": step["id"]}
+    def test_executor_mutations_do_not_reach_verifier(self):
+        verifier_inputs = []
 
-        result = ReasoningWorkflowEngine(
-            executor, lambda *args: {"passed": True, "score": 1.0}
+        def executor(step, dependencies):
+            step["id"] = "tampered"
+            step["description"] = "tampered description"
+            step["acceptance_criteria"].append("tampered criterion")
+            dependencies["tamper"] = {"result": "injected"}
+            return {"result": "candidate"}
+
+        def verifier(step, result, dependencies):
+            verifier_inputs.append((
+                step["id"], step["description"],
+                list(step["acceptance_criteria"]), sorted(dependencies),
+            ))
+            return {"passed": True, "score": 1.0}
+
+        report = ReasoningWorkflowEngine(executor, verifier).run(plan())
+        self.assertEqual(report["status"], "completed")
+        self.assertEqual(verifier_inputs[0], (
+            "collect", "Collect facts",
+            ["Every fact has a source label"], [],
+        ))
+        self.assertEqual(verifier_inputs[1], (
+            "calculate", "Calculate derived values",
+            ["Calculations are reproducible"], ["collect"],
+        ))
+        self.assertTrue(all("tampered" not in str(item) for item in verifier_inputs))
+
+    def test_extremely_large_integer_scores_fail_closed(self):
+        huge = 10 ** 10000
+        with self.assertRaises(ValueError):
+            ReasoningWorkflowEngine(
+                lambda *args: {}, lambda *args: {}, minimum_score=huge
+            )
+        report = ReasoningWorkflowEngine(
+            lambda *args: {"result": "candidate"},
+            lambda *args: {"passed": True, "score": huge},
         ).run(plan())
-        self.assertEqual(result["status"], "completed")
-        self.assertEqual(result["steps"][-1]["status"], "verified")
+        self.assertEqual(report["steps"][0]["status"], "verification_contract_error")
+        self.assertEqual(report["steps"][1]["status"], "blocked")
 
 
 if __name__ == "__main__":
