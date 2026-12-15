@@ -34,3 +34,8 @@ Before using these records to update Architect weights:
 The knowledge store remains a supporting reference source. Reasoning requests should be solved from the problem's premises, compared against alternatives, and tested where possible. Retrieval must not become the default answer strategy.
 
 See `architect_foundation_manifest.json` for machine-readable counts and limitations.
+
+
+## 自然会話コーパスとの連携
+
+自然会話用データは `NATURAL_CONVERSATION_JA.md` と `natural_conversation_ja.jsonl` を参照してください。コーパスは120会話で、追加20会話には評価用の `scenario_tags` が付いています。タグはベンチマークでテスト範囲を分類するためのものであり、タグ数や生成成功数を会話品質スコアとは見なしません。
