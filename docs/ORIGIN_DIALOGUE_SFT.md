@@ -72,3 +72,14 @@ python -m examples.chat_origin_torch --checkpoint checkpoints/origin-torch-sft.p
 ```
 
 既定の会話履歴は `data/origin_torch_chat_history.json` に保存されます。`/reset` で履歴を消去し、`/exit` で終了できます。履歴はローカルファイルなので、共有端末ではファイルの取り扱いに注意してください。\n\nPyTorch版CLIでは、必要な事実だけを `/remember 内容` で明示保存し、関連する質問で参考情報として検索します。`/memories` で保存一覧を確認できます。通常の会話は自動的に長期記憶へ保存されません。長期記憶ファイルは `data/origin_torch_memory.json` です。
+
+
+## 9. 会話全体の品質評価
+
+学習済みPyTorchチェックポイントは、単発の質問だけでなく、複数往復を通した会話で評価します。
+
+```bash
+python -m examples.benchmark_origin_conversation --checkpoint artifacts/origin-conversation.pt --dialogues data/dialogues/processed/test.jsonl --output reports/conversation_benchmark.json --device cpu
+```
+
+このベンチマークは各会話の流れに沿ってモデルの回答を生成し、ユーザー発言・参考回答・生成回答・文脈使用量を一つのレポートにまとめます。自然さ、意図の充足、文脈の一貫性、語調、事実性は人手で採点します。応答文字数や重複率だけで自然会話の完成度を判定しません。

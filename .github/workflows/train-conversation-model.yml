@@ -1,0 +1,92 @@
+name: ORIGIN conversation model training
+
+on:
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: Training epochs for the experimental conversation checkpoint
+        required: false
+        default: "2"
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - "data/dialogues/natural_conversation_ja.jsonl"
+      - "src/origin/torch_conversation.py"
+      - "src/origin/dialogue_sft.py"
+      - "examples/train_origin_torch_sft.py"
+      - "examples/benchmark_origin_conversation.py"
+
+concurrency:
+  group: origin-conversation-training-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  train-conversation-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TRAIN_EPOCHS: ${{ inputs.epochs || '2' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install ORIGIN API dependencies
+        run: python -m pip install -r requirements-api.txt
+      - name: Install CPU-only PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Prepare leakage-safe dialogue splits
+        run: |
+          python -m examples.prepare_origin_dialogues data/dialogues/natural_conversation_ja.jsonl --output-dir /tmp/origin-natural-dialogues --train-ratio 0.8 --validation-ratio 0.1 --seed 42
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from src.origin.prepared_dialogues import audit_prepared_dialogues
+          report = audit_prepared_dialogues("/tmp/origin-natural-dialogues")
+          Path("artifacts").mkdir(exist_ok=True)
+          Path("artifacts/split-audit.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
+              encoding="utf-8",
+          )
+          if not report["ready_for_training_review"]:
+              raise SystemExit("Dialogue split audit failed: " + ", ".join(report["errors"]))
+          if any(report["splits"][name]["dialogues"] < 3 for name in ("train", "validation", "test")):
+              raise SystemExit("Every split must contain at least three dialogues.")
+          PY
+      - name: Train experimental ORIGIN conversation checkpoint
+        run: |
+          python -m examples.train_origin_torch_sft \
+            --split-dir /tmp/origin-natural-dialogues \
+            --checkpoint artifacts/origin-conversation.pt \
+            --report artifacts/torch-sft-report.json \
+            --vocab-size 512 \
+            --context-size 128 \
+            --model-dimension 64 \
+            --heads 4 \
+            --layers 2 \
+            --epochs "$TRAIN_EPOCHS" \
+            --batch-size 16 \
+            --learning-rate 0.0003 \
+            --seed 42 \
+            --device cpu
+      - name: Run full multi-turn held-out conversation benchmark
+        run: |
+          python -m examples.benchmark_origin_conversation \
+            --checkpoint artifacts/origin-conversation.pt \
+            --dialogues /tmp/origin-natural-dialogues/test.jsonl \
+            --output artifacts/multi-turn-benchmark.json \
+            --device cpu \
+            --max-new-tokens 64 \
+            --temperature 0.7 \
+            --top-k 32 \
+            --seed 42
+      - name: Upload experimental checkpoint and review reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: origin-conversation-experiment-${{ github.run_number }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,86 @@
+"""Tests for multi-turn conversational evaluation and review reports."""
+import unittest
+
+from src.origin.conversation_benchmark import benchmark_conversations
+
+
+class FakeTokenizer:
+    vocabulary_size = 512
+
+    def encode(self, text):
+        return [ord(character) % 256 for character in text]
+
+
+class FakeModel:
+    vocabulary_size = 512
+    context_size = 600
+
+
+def fake_generator(_model, _tokenizer, prompt, **kwargs):
+    return prompt + "話の続きが分かったよ。次はどう進めようか？"
+
+
+class ConversationBenchmarkTests(unittest.TestCase):
+    def setUp(self):
+        self.dialogues = [
+            {
+                "group_id": "benchmark-1",
+                "messages": [
+                    {"role": "user", "content": "今日は少し疲れた。"},
+                    {"role": "assistant", "content": "おつかれさま。少し休めそう？"},
+                    {"role": "user", "content": "うん、少し休むよ。"},
+                    {"role": "assistant", "content": "ゆっくり休んでね。"},
+                ],
+            },
+            {
+                "group_id": "benchmark-2",
+                "messages": [
+                    {"role": "user", "content": "Pythonを勉強している。"},
+                    {"role": "assistant", "content": "いいね。どんなところを学んでいる？"},
+                    {"role": "user", "content": "関数が難しい。"},
+                    {"role": "assistant", "content": "小さな関数から試してみよう。"},
+                ],
+            },
+        ]
+
+    def test_benchmark_runs_all_turns_within_each_dialogue(self):
+        report = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues,
+            generator=fake_generator, max_new_tokens=8,
+        )
+        self.assertEqual(report["summary"]["dialogues_completed"], 2)
+        self.assertEqual(report["summary"]["generated_turns"], 4)
+        self.assertEqual(report["summary"]["failed_turns"], 0)
+        self.assertIn("intent_fulfilled", report["conversations"][0]["turns"][0]["review"])
+        self.assertIn("human_review_guide", report)
+
+    def test_second_turn_prompt_contains_first_generated_exchange(self):
+        prompts = []
+
+        def recording_generator(_model, _tokenizer, prompt, **kwargs):
+            prompts.append(prompt)
+            return prompt + "最初の話を覚えているよ。"
+
+        report = benchmark_conversations(
+            FakeModel(), FakeTokenizer(), self.dialogues[:1],
+            generator=recording_generator,
+        )
+        self.assertEqual(report["summary"]["generated_turns"], 2)
+        self.assertIn("今日は少し疲れた。", prompts[1])
+        self.assertIn("最初の話を覚えているよ。", prompts[1])
+
+    def test_invalid_options_are_rejected(self):
+        with self.assertRaises(ValueError):
+            benchmark_conversations(
+                FakeModel(), FakeTokenizer(), self.dialogues,
+                max_new_tokens=0, generator=fake_generator,
+            )
+        with self.assertRaises(ValueError):
+            benchmark_conversations(
+                FakeModel(), FakeTokenizer(), self.dialogues,
+                max_dialogues=0, generator=fake_generator,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
