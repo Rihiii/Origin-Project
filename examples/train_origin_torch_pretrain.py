@@ -33,14 +33,15 @@ def main() -> None:
     parser.add_argument("--split-dir", required=True)
     parser.add_argument("--checkpoint", default="checkpoints/origin-japanese-pretrain.pt")
     parser.add_argument("--report", default="reports/origin-pretrain-report.json")
-    parser.add_argument("--vocab-size", type=int, default=2048)
-    parser.add_argument("--context-size", type=int, default=256)
-    parser.add_argument("--model-dimension", type=int, default=64)
+    parser.add_argument("--vocab-size", type=int, default=3072)
+    parser.add_argument("--context-size", type=int, default=384)
+    parser.add_argument("--model-dimension", type=int, default=96)
     parser.add_argument("--heads", type=int, default=4)
-    parser.add_argument("--layers", type=int, default=2)
-    parser.add_argument("--epochs", type=int, default=2)
+    parser.add_argument("--layers", type=int, default=4)
+    parser.add_argument("--epochs", type=int, default=3)
     parser.add_argument("--batch-size", type=int, default=16)
-    parser.add_argument("--learning-rate", type=float, default=0.0003)
+    parser.add_argument("--learning-rate", type=float, default=0.0002)
+    parser.add_argument("--dropout", type=float, default=0.1)
     parser.add_argument("--stride", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--device", default="cpu")
@@ -75,7 +76,8 @@ def main() -> None:
         context_size=args.context_size, model_dimension=args.model_dimension,
         num_heads=args.heads, num_layers=args.layers, epochs=args.epochs,
         batch_size=args.batch_size, learning_rate=args.learning_rate,
-        seed=args.seed, device=args.device, shuffle_buffer_size=8192,
+        dropout=args.dropout, weight_decay=0.05, seed=args.seed,
+        device=args.device, shuffle_buffer_size=8192,
     )
     result["training_objective"] = "all-text autoregressive next-token pretraining"
     result["assistant_only_targets"] = False
@@ -84,7 +86,7 @@ def main() -> None:
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     destination = Path(args.report)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(rendered + "\n", encoding="utf-8")
+    destination.write_text(rendered + "\\n", encoding="utf-8")
     print(json.dumps({
         "training_objective": result["training_objective"],
         "sample_counts": result["sample_counts"],
