@@ -47,7 +47,9 @@ class DialogueDataTests(unittest.TestCase):
                 {"role": "assistant", "content": "回答です。"},
             ],
         }
-        for tags in ([], ["TopicSwitch"], ["topic switch"], ["topic_switch", "topic_switch"], [1]):
+        empty_tags = validate_dialogues([{**base, "scenario_tags": []}])[0]
+        self.assertEqual(empty_tags["scenario_tags"], [])
+        for tags in (["TopicSwitch"], ["topic switch"], ["topic_switch", "topic_switch"], [1]):
             with self.subTest(tags=tags):
                 with self.assertRaises(ValueError):
                     validate_dialogues([{**base, "scenario_tags": tags}])
