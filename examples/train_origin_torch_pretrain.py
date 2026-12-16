@@ -86,7 +86,7 @@ def main() -> None:
     rendered = json.dumps(result, ensure_ascii=False, indent=2)
     destination = Path(args.report)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(rendered + "\\n", encoding="utf-8")
+    destination.write_text(rendered + "\n", encoding="utf-8")
     print(json.dumps({
         "training_objective": result["training_objective"],
         "sample_counts": result["sample_counts"],
