@@ -107,10 +107,11 @@ jobs:
             --model-dimension 96 \
             --heads 4 \
             --layers 4 \
-            --epochs 2 \
+            --epochs 3 \
             --batch-size 16 \
             --stride 64 \
-            --learning-rate 0.0003 \
+            --learning-rate 0.0002 \
+            --dropout 0.1 \
             --seed 42 \
             --device cpu
       - name: Train experimental ORIGIN conversation checkpoint
@@ -119,15 +120,17 @@ jobs:
             --split-dir /tmp/origin-natural-dialogues \
             --checkpoint artifacts/origin-conversation.pt \
             --report artifacts/torch-sft-report.json \
-            --vocab-size 2048 \
-            --context-size 256 \
-            --model-dimension 64 \
+            --vocab-size 3072 \
+            --context-size 384 \
+            --model-dimension 96 \
             --heads 4 \
-            --layers 2 \
+            --layers 4 \
             --epochs "$((2 + TRAIN_EPOCHS))" \
             --resume-from artifacts/origin-japanese-pretrain.pt \
-            --batch-size 32 \
-            --learning-rate 0.0003 \
+            --batch-size 16 \
+            --learning-rate 0.0002 \
+            --dropout 0.1 \
+            --weight-decay 0.05 \
             --seed 42 \
             --device cpu
       - name: Run full multi-turn held-out conversation benchmark
