@@ -107,7 +107,7 @@ jobs:
             --context-size 384 \
             --model-dimension 96 \
             --heads 4 \
-            --layers 8 \
+            --layers 12 \
             --epochs 3 \
             --batch-size 16 \
             --stride 64 \
@@ -151,7 +151,7 @@ jobs:
             --context-size 384 \
             --model-dimension 96 \
             --heads 4 \
-            --layers 8 \
+            --layers 12 \
             --epochs "$((2 + TRAIN_EPOCHS))" \
             --resume-from artifacts/origin-japanese-pretrain.pt \
             --batch-size 16 \
