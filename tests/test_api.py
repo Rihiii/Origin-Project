@@ -261,7 +261,15 @@ class ORIGINAPITests(unittest.TestCase):
         finally:
             client.close()
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertIn("persistent runtime response", response.text)
+        streamed_text = []
+        for line in response.text.splitlines():
+            if not line.startswith("data: ") or line == "data: [DONE]":
+                continue
+            event = json.loads(line[6:])
+            streamed_text.append(
+                event.get("choices", [{}])[0].get("delta", {}).get("content", "")
+            )
+        self.assertEqual("".join(streamed_text), "persistent runtime response")
         self.assertEqual(engine.last_conversation_id, "ios-thread-001")
 
     def test_chat_requires_api_key(self):
