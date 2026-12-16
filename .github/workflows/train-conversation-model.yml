@@ -29,7 +29,7 @@ concurrency:
 jobs:
   train-conversation-model:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       TRAIN_EPOCHS: ${{ inputs.epochs || '2' }}
       HF_REVISION: "3af916a"
@@ -102,11 +102,11 @@ jobs:
             --split-dir /tmp/origin-japanese-pretraining \
             --checkpoint artifacts/origin-japanese-pretrain.pt \
             --report artifacts/pretraining-report.json \
-            --vocab-size 2048 \
-            --context-size 256 \
-            --model-dimension 64 \
+            --vocab-size 3072 \
+            --context-size 384 \
+            --model-dimension 96 \
             --heads 4 \
-            --layers 2 \
+            --layers 4 \
             --epochs 2 \
             --batch-size 16 \
             --stride 64 \
