@@ -20,6 +20,7 @@ on:
       - "examples/prepare_origin_torch_pretraining_corpus.py"
       - "examples/train_origin_torch_pretrain.py"
       - "src/origin/torch_language_modeling.py"
+      - "src/origin/dialogue_data.py"
       - ".github/workflows/train-conversation-model.yml"
 
 concurrency:
