@@ -57,7 +57,7 @@ def validate_dialogues(dialogues: Iterable[Mapping]) -> list[dict]:
         if scenario_tags is not None:
             if (
                 not isinstance(scenario_tags, list)
-                or not 1 <= len(scenario_tags) <= 12
+                or not 0 <= len(scenario_tags) <= 12
                 or any(
                     not isinstance(tag, str)
                     or not re.fullmatch(r"[a-z][a-z0-9_]{0,47}", tag)
