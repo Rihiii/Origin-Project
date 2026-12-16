@@ -30,7 +30,9 @@ concurrency:
 jobs:
   train-conversation-model:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # Allow the CPU-only 12-layer pretrain + SFT pipeline to finish; prior run was
+    # cancelled during SFT well before the former 120-minute job limit.
+    timeout-minutes: 360
     env:
       TRAIN_EPOCHS: ${{ inputs.epochs || '2' }}
       HF_REVISION: "3af916a"
@@ -195,6 +197,7 @@ jobs:
           python -m json.tool artifacts/multi-turn-benchmark.json > /dev/null
           python -m json.tool artifacts/conversation-capability-benchmark.json > /dev/null
       - name: Upload experimental checkpoint and review reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: origin-conversation-experiment-${{ github.run_number }}
