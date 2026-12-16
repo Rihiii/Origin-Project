@@ -16,13 +16,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Download the successful training artifact
+      - name: Download the run #18 training artifact
         uses: actions/download-artifact@v4
         with:
-          name: origin-conversation-experiment-1
+          name: origin-conversation-experiment-18
           path: incoming
           repository: ${{ github.repository }}
-          run-id: 49481586033
+          run-id: 49586476833
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify and prepare checkpoint
@@ -34,7 +34,7 @@ jobs:
           mkdir -p release-assets
           cp "$SOURCE" release-assets/origin-conversation-experimental.pt
           ACTUAL="$(sha256sum release-assets/origin-conversation-experimental.pt | cut -d' ' -f1)"
-          EXPECTED="6feb7cbdad1a6b35f97f798120b25dcb9853daa3d9d5192c988e18a2dac8b34f"
+          EXPECTED="f26a0ea5da811392297a5e68dfb36bcdc3b063f52afcca0a201adf2e12008057"
           test "$ACTUAL" = "$EXPECTED"
           test "$(stat -c '%s' release-assets/origin-conversation-experimental.pt)" -gt 1000000
           echo "Verified checkpoint SHA-256: $ACTUAL"
@@ -42,9 +42,9 @@ jobs:
       - name: Publish versioned checkpoint asset
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: origin-conversation-experimental-2026-12-15-v1
+          tag_name: origin-conversation-experimental-2026-12-16-v18
           target_commitish: feature/api-cors-for-chat
-          name: ORIGIN Conversation Experimental v1
+          name: ORIGIN Conversation Experimental run 18
           prerelease: true
           make_latest: false
           files: release-assets/origin-conversation-experimental.pt
