@@ -114,6 +114,32 @@ jobs:
             --dropout 0.1 \
             --seed 42 \
             --device cpu
+      - name: Validate pretrained checkpoint before SFT
+        run: |
+          python - <<'PY'
+          import torch
+          from src.origin.torch_backend import load_torch_checkpoint
+          payload = torch.load("artifacts/origin-japanese-pretrain.pt", map_location="cpu", weights_only=False)
+          config = payload.get("model_config", {})
+          required = {
+              "vocabulary_size", "context_size", "model_dimension",
+              "num_heads", "num_layers", "feed_forward_dimension", "dropout",
+          }
+          missing = sorted(required - set(config))
+          if missing:
+              raise SystemExit("Pretraining checkpoint missing config: " + ", ".join(missing))
+          model, tokenizer = load_torch_checkpoint("artifacts/origin-japanese-pretrain.pt", device="cpu")
+          if tokenizer.vocabulary_size != config["vocabulary_size"]:
+              raise SystemExit("Tokenizer/model vocabulary mismatch")
+          if model.context_size != config["context_size"]:
+              raise SystemExit("Loaded model context mismatch")
+          print({
+              "checkpoint_valid": True,
+              "architecture": config.get("architecture"),
+              "model_config": config,
+              "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
+          })
+          PY
       - name: Train experimental ORIGIN conversation checkpoint
         run: |
           python -m examples.train_origin_torch_sft \
