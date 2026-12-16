@@ -50,15 +50,44 @@ def main() -> None:
                     "\n" if message["role"] != "assistant" else ""
                 )
 
+    resume_architecture = "cached-v1"
     if args.resume_from:
-        base_model, tokenizer = load_torch_checkpoint(args.resume_from, device=args.device)
-        expected = {"context_size": args.context_size}
-        actual = {"context_size": base_model.context_size}
-        if actual != expected:
+        # The pretrained checkpoint is the single source of truth for every
+        # architecture setting. Never rebuild a subtly different model from CLI
+        # defaults: that caused the previous pretrain -> SFT config mismatch.
+        import torch
+        payload = torch.load(args.resume_from, map_location="cpu", weights_only=False)
+        if payload.get("format") != "origin-torch-sft-checkpoint":
+            raise ValueError("resume file is not an ORIGIN PyTorch checkpoint")
+        saved_config = dict(payload.get("model_config") or {})
+        resume_architecture = saved_config.pop("architecture", "encoder-v1")
+        if resume_architecture not in {"cached-v1", "encoder-v1"}:
+            raise ValueError(f"unsupported resume architecture: {resume_architecture}")
+        required = {
+            "vocabulary_size", "context_size", "model_dimension",
+            "num_heads", "num_layers", "feed_forward_dimension", "dropout",
+        }
+        missing = sorted(required - set(saved_config))
+        if missing:
+            raise ValueError("resume checkpoint is missing model settings: " + ", ".join(missing))
+        tokenizer = ByteBPETokenizer.from_dict(payload["tokenizer"])
+        if tokenizer.vocabulary_size != saved_config["vocabulary_size"]:
             raise ValueError(
-                "pretraining checkpoint tokenizer/context configuration does not match "
-                f"the requested SFT settings: expected {expected}, received {actual}"
+                "resume checkpoint tokenizer vocabulary does not match model configuration"
             )
+        args.vocab_size = saved_config["vocabulary_size"]
+        args.context_size = saved_config["context_size"]
+        args.model_dimension = saved_config["model_dimension"]
+        args.heads = saved_config["num_heads"]
+        args.layers = saved_config["num_layers"]
+        args.feed_forward_dimension = saved_config["feed_forward_dimension"]
+        args.dropout = saved_config["dropout"]
+        print(json.dumps({
+            "resume_checkpoint": "validated",
+            "architecture": resume_architecture,
+            "model_config": saved_config,
+            "tokenizer_vocabulary_size": tokenizer.vocabulary_size,
+        }, ensure_ascii=False))
     else:
         tokenizer = ByteBPETokenizer.from_stream(
             training_text_stream(), vocab_size=args.vocab_size, min_frequency=2
@@ -86,6 +115,7 @@ def main() -> None:
         gradient_accumulation_steps=args.gradient_accumulation_steps,
         precision=args.precision, resume_from=args.resume_from,
         quality_gate=not args.no_quality_gate,
+        use_kv_cache=(resume_architecture == "cached-v1"),
     )
     result["split_audit"] = audit
     result["split_counts"] = {name: values["dialogues"] for name, values in audit["splits"].items()}
