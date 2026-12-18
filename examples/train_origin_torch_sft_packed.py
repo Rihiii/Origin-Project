@@ -94,6 +94,9 @@ def main():
         best_epoch=int(bp.get("best_epoch",bp.get("epoch",0)))
     if base.get("training_stage")==a.training_stage:
         if base.get("optimizer_state"): optimizer.load_state_dict(base["optimizer_state"])
+        for group in optimizer.param_groups:
+            group["lr"] = a.learning_rate
+            group["weight_decay"] = 0.01
         start=int(base.get("epoch",0)); history=list(base.get("history",[]))
         best_loss=float(base.get("best_validation_loss",best_loss)); best_epoch=int(base.get("best_epoch",best_epoch))
         initial_loss=base.get("initial_validation_loss")
