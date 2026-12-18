@@ -474,20 +474,20 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
     )
     oracle_checkpoint = os.getenv("ORIGIN_ORACLE_CHECKPOINT_PATH", "checkpoints/origin-oracle.json")
     conversation_checkpoint = os.getenv(
-        "ORIGIN_CONVERSATION_CHECKPOINT_PATH",
-        "checkpoints/origin-conversation.pt",
+        "ORIGIN_COMPANION_CHECKPOINT_PATH",
+        "checkpoints/origin-companion.pt",
     )
     checkpoint_paths = {
         "origin-architect": architect_checkpoint,
         "origin-oracle": oracle_checkpoint,
         # Kept separate from Architect so a new Japanese conversation model can
         # be tested without replacing the currently deployed checkpoint.
-        "origin-conversation": conversation_checkpoint,
+        "origin-companion": conversation_checkpoint,
     }
     checkpoint_environment_names = {
         "origin-architect": "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
         "origin-oracle": "ORIGIN_ORACLE_CHECKPOINT_PATH",
-        "origin-conversation": "ORIGIN_CONVERSATION_CHECKPOINT_PATH",
+        "origin-companion": "ORIGIN_COMPANION_CHECKPOINT_PATH",
     }
     _ensure_remote_checkpoint(
         architect_checkpoint,
@@ -501,8 +501,8 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
     )
     _ensure_remote_checkpoint(
         conversation_checkpoint,
-        url_env="ORIGIN_CONVERSATION_CHECKPOINT_URL",
-        sha256_env="ORIGIN_CONVERSATION_CHECKPOINT_SHA256",
+        url_env="ORIGIN_COMPANION_CHECKPOINT_URL",
+        sha256_env="ORIGIN_COMPANION_CHECKPOINT_SHA256",
     )
     database_path = os.getenv("ORIGIN_API_KEYS_DB", "data/origin_api_keys.sqlite3")
     rate_limit = int(os.getenv("ORIGIN_RATE_LIMIT_PER_MINUTE", "60"))
@@ -646,7 +646,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             or Path(oracle_checkpoint).is_file()
         )
         conversation_configured = (
-            "origin-conversation" in inference_engines
+            "origin-companion" in inference_engines
             or Path(conversation_checkpoint).is_file()
         )
         return {
@@ -656,7 +656,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             "models": {
                 "origin-architect": architect_configured,
                 "origin-oracle": oracle_configured,
-                "origin-conversation": conversation_configured,
+                "origin-companion": conversation_configured,
             },
         }
 
