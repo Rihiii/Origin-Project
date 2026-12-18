@@ -25,13 +25,13 @@ ORIGINの12層日本語モデルを、Kaggleの無料GPUで複数セッション
 6. train/validation/testの分割を保ち、各文書本文の全assistant tokenをtargetにしたpacked学習を行います。旧来の64トークンごとに1 targetを作る疎なサンプリング方式はこの段階では使いません。
 7. 学習直後に `examples.package_origin_kaggle_artifacts` を実行し、checkpoint・corpus・dialogues・SHA-256 manifestを `ORIGIN_OUTPUT.zip` にまとめます。セル内にZIPとcheckpointのダウンロードリンクが表示されるので、まずPCへダウンロードしてください。その後、必要に応じてKaggleのSave VersionでNotebook Outputも保存します。Kaggleの `/kaggle/working` はセッション間の永続ストレージではないため、Quick Saveだけを唯一のバックアップにしないでください。
 
-継続セッションでは、前回のOutputまたは保存したZIPを展開したデータセットをInputに追加し、`SESSION_MODE = 'resume'` に変更します。Notebookは `/kaggle/input` からcheckpointと `pretraining_manifest.json` を自動検出します。複数候補がある場合だけ、2つのパスを明示してください。見つからないときは誤ってbaseから再開しないよう、学習を停止します。必ず同じコーパスを使い、検証対象を途中で入れ替えないでください。
+継続セッションでは、前回のOutputまたは保存したZIPを展開したデータセットをInputに追加し、`SESSION_MODE = 'resume'` に変更します。NotebookはInput内の `ORIGIN_OUTPUT.zip` を安全に展開し、checkpointと `pretraining_manifest.json` を自動検出します。複数候補がある場合だけ、2つのパスを明示してください。見つからないときは誤ってbaseから再開しないよう、学習を停止します。必ず同じコーパスを使い、検証対象を途中で入れ替えないでください。
 
 学習は `japanese_document_pretraining_packed` という独立したstageとして記録されます。epoch終了時にlatest checkpointを保存し、検証lossが改善した場合だけbest checkpointを更新します。
 
 ## 第2段階：日本語会話SFT
 
-1. 第1段階の `ORIGIN_OUTPUT.zip` または保存済みOutputを、会話SFT NotebookのInputに追加します。事前学習checkpointが検出されない場合、SFT Notebookはベースモデルへ黙ってフォールバックせず停止します。
+1. 第1段階の `ORIGIN_OUTPUT.zip` または保存済みOutputを、会話SFT NotebookのInputに追加します。ZIPはNotebookが自動で展開します。事前学習checkpointが検出されない場合、SFT Notebookはベースモデルへ黙ってフォールバックせず停止します。
 2. `PREVIOUS_BEST_CHECKPOINT` は通常 `None` のままで自動検出できます。複数候補がある場合、または2回目以降のSFTで別モデルを選ぶ場合だけパスを明示します。自動検出は前回SFT checkpointを優先し、初回だけ文書事前学習checkpointを使用します。
 3. 会話SFT Notebookを実行します。文書事前学習stageと会話SFT stageは別stageなので、会話SFTではoptimizer stateを引き継がず、新しい学習段階として開始します。
 4. 同じ10問でrun #19と候補を比較し、長い会話の情報保持も評価します。
