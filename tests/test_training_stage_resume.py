@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from examples.train_origin_torch_sft_packed import same_training_stage
+from src.origin.training_stage import same_training_stage
 
 
 class TrainingStageResumeTests(unittest.TestCase):
