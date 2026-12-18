@@ -53,7 +53,7 @@ jobs:
           from pathlib import Path
           from src.origin.prepared_dialogues import audit_prepared_dialogues
           report = audit_prepared_dialogues("artifacts/dialogues")
-          Path("artifacts/split-audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          Path("artifacts/split-audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           if not report["ready_for_training_review"]:
               raise SystemExit("dialogue split audit failed")
           PY
@@ -63,13 +63,13 @@ jobs:
           echo "$BASE_SHA256  artifacts/origin-japanese-base-12l.pt" | sha256sum -c -
       - name: Train all assistant tokens with packed 12L SFT
         run: |
-          python -u -m examples.train_origin_torch_sft_packed \\
-            --split-dir artifacts/dialogues \\
-            --resume-from artifacts/origin-japanese-base-12l.pt \\
-            --checkpoint artifacts/origin-companion-12l.pt \\
-            --latest-checkpoint artifacts/origin-companion-12l-latest.pt \\
-            --report artifacts/origin-companion-12l-sft-report.json \\
-            --epochs 3 --batch-size 16 --target-block 64 \\
+          python -u -m examples.train_origin_torch_sft_packed \
+            --split-dir artifacts/dialogues \
+            --resume-from artifacts/origin-japanese-base-12l.pt \
+            --checkpoint artifacts/origin-companion-12l.pt \
+            --latest-checkpoint artifacts/origin-companion-12l-latest.pt \
+            --report artifacts/origin-companion-12l-sft-report.json \
+            --epochs 3 --batch-size 16 --target-block 64 \
             --learning-rate 0.0002 --weight-decay 0.01 --device cpu --seed 42
       - name: Evaluate candidate and run 19 with identical prompts
         run: |
