@@ -55,7 +55,7 @@ jobs:
           from examples.prepare_origin_torch_pretraining_corpus import load_huggingface_corpus
           from examples.prepare_origin_pretraining_dialogues import prepare_pretraining_dialogues
           from examples.package_origin_kaggle_artifacts import create_package
-          from examples.train_origin_torch_sft_packed import same_training_stage
+          from src.origin.training_stage import same_training_stage
           print("examples package imports OK")
           PY
       - name: Validate Kaggle notebook JSON
