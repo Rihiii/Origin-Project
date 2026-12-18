@@ -52,10 +52,11 @@ def evaluate(model,loader,device):
     if not count: raise ValueError("empty assistant evaluation split")
     return {"loss":loss_sum/count,"accuracy":correct/count,"samples":count}
 
-def save_checkpoint(path,model,optimizer,config,tokenizer,epoch,history,val_loss,best_loss,best_epoch,initial_loss,training_stage="assistant_only_sft_packed"):
+def save_checkpoint(path,model,optimizer,config,tokenizer,epoch,history,val_loss,best_loss,best_epoch,initial_loss,training_stage="assistant_only_sft_packed",generation_config=None):
     path=Path(path); path.parent.mkdir(parents=True,exist_ok=True)
     payload={"format":"origin-torch-sft-checkpoint","version":1,"training_stage":training_stage,
       "model_config":config,"tokenizer":tokenizer.to_dict(),
+      "generation_config":generation_config or {"context_tokens": int(config["context_size"]) - 64, "target_block": 64},
       "model_state":{k:v.detach().cpu().clone() for k,v in model.state_dict().items()},
       "optimizer_state":optimizer.state_dict(),"epoch":epoch,"history":history,
       "validation_loss":val_loss,"best_validation_loss":best_loss,"best_epoch":best_epoch,
@@ -80,6 +81,7 @@ def main():
         raise ValueError("requires a cached-v1 12-layer checkpoint")
     tokenizer=patch_tokenizer(ByteBPETokenizer.from_dict(base["tokenizer"]))
     context_size=int(config["context_size"]); block=a.target_block; splits={}
+    generation_config={"context_tokens": context_size-block, "target_block": block}
     for name in ("train","validation","test"):
         x,y,m,c=build_packed_samples(Path(a.split_dir)/(name+".jsonl"),tokenizer,context_size,block)
         splits[name]=(TensorDataset(x,y,m),c); print(json.dumps({"split":name,**c}),flush=True)
@@ -111,14 +113,14 @@ def main():
     if initial_loss is None: initial_loss=current["loss"]
     if best_loss==float("inf"):
         best_loss=current["loss"]
-        save_checkpoint(best_path,model,optimizer,config,tokenizer,start,history,current["loss"],best_loss,best_epoch,initial_loss,a.training_stage)
+        save_checkpoint(best_path,model,optimizer,config,tokenizer,start,history,current["loss"],best_loss,best_epoch,initial_loss,a.training_stage,generation_config)
     elif resume_same_stage and not best_path.is_file():
         # A resumed Kaggle session starts with an empty /kaggle/working directory.
         # Recreate the local best-checkpoint path from the resumed checkpoint so
         # the final best-checkpoint load succeeds even when no new epoch improves.
         resumed_validation_loss = float(base.get("validation_loss", current["loss"]))
         save_checkpoint(best_path,model,optimizer,config,tokenizer,start,history,
-                        resumed_validation_loss,best_loss,best_epoch,initial_loss,a.training_stage)
+                        resumed_validation_loss,best_loss,best_epoch,initial_loss,a.training_stage,generation_config)
     for local in range(a.epochs):
         model.train(); loss_sum=0.0; token_sum=0
         for x,y,mask in loaders["train"]:
@@ -133,8 +135,8 @@ def main():
              "validation_accuracy":val["accuracy"],"assistant_tokens_seen":token_sum}; history.append(row)
         if val["loss"]<best_loss:
             best_loss=val["loss"]; best_epoch=epoch
-            save_checkpoint(best_path,model,optimizer,config,tokenizer,epoch,history,val["loss"],best_loss,best_epoch,initial_loss,a.training_stage)
-        save_checkpoint(a.latest_checkpoint,model,optimizer,config,tokenizer,epoch,history,val["loss"],best_loss,best_epoch,initial_loss,a.training_stage)
+            save_checkpoint(best_path,model,optimizer,config,tokenizer,epoch,history,val["loss"],best_loss,best_epoch,initial_loss,a.training_stage,generation_config)
+        save_checkpoint(a.latest_checkpoint,model,optimizer,config,tokenizer,epoch,history,val["loss"],best_loss,best_epoch,initial_loss,a.training_stage,generation_config)
         print(json.dumps({"epoch":epoch,**row,"best_validation_loss":best_loss}),flush=True)
     best=torch.load(best_path,map_location=device,weights_only=False); model.load_state_dict(best["model_state"])
     report={"backend":"pytorch-packed-sft","model_architecture":"cached-v1","device":device,"model_config":config,
