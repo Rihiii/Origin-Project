@@ -473,9 +473,21 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         os.getenv("ORIGIN_CHECKPOINT_PATH", "checkpoints/origin.json"),
     )
     oracle_checkpoint = os.getenv("ORIGIN_ORACLE_CHECKPOINT_PATH", "checkpoints/origin-oracle.json")
+    conversation_checkpoint = os.getenv(
+        "ORIGIN_CONVERSATION_CHECKPOINT_PATH",
+        "checkpoints/origin-conversation.pt",
+    )
     checkpoint_paths = {
         "origin-architect": architect_checkpoint,
         "origin-oracle": oracle_checkpoint,
+        # Kept separate from Architect so a new Japanese conversation model can
+        # be tested without replacing the currently deployed checkpoint.
+        "origin-conversation": conversation_checkpoint,
+    }
+    checkpoint_environment_names = {
+        "origin-architect": "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
+        "origin-oracle": "ORIGIN_ORACLE_CHECKPOINT_PATH",
+        "origin-conversation": "ORIGIN_CONVERSATION_CHECKPOINT_PATH",
     }
     _ensure_remote_checkpoint(
         architect_checkpoint,
@@ -486,6 +498,11 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         oracle_checkpoint,
         url_env="ORIGIN_ORACLE_CHECKPOINT_URL",
         sha256_env="ORIGIN_ORACLE_CHECKPOINT_SHA256",
+    )
+    _ensure_remote_checkpoint(
+        conversation_checkpoint,
+        url_env="ORIGIN_CONVERSATION_CHECKPOINT_URL",
+        sha256_env="ORIGIN_CONVERSATION_CHECKPOINT_SHA256",
     )
     database_path = os.getenv("ORIGIN_API_KEYS_DB", "data/origin_api_keys.sqlite3")
     rate_limit = int(os.getenv("ORIGIN_RATE_LIMIT_PER_MINUTE", "60"))
@@ -514,7 +531,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail=(
                         f"{normalized_id} checkpoint is not configured. "
-                        f"Set {('ORIGIN_ARCHITECT_CHECKPOINT_PATH' if normalized_id == 'origin-architect' else 'ORIGIN_ORACLE_CHECKPOINT_PATH')}."
+                        f"Set {checkpoint_environment_names[normalized_id]}."
                     ),
                 )
             with engine_lock:
@@ -628,6 +645,10 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             "origin-oracle" in inference_engines
             or Path(oracle_checkpoint).is_file()
         )
+        conversation_configured = (
+            "origin-conversation" in inference_engines
+            or Path(conversation_checkpoint).is_file()
+        )
         return {
             "status": "ok",
             "service": "origin-api",
@@ -635,6 +656,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             "models": {
                 "origin-architect": architect_configured,
                 "origin-oracle": oracle_configured,
+                "origin-conversation": conversation_configured,
             },
         }
 
@@ -658,7 +680,8 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             "available_model_ids": available_model_ids(),
             "note": (
                 "Only checkpoint-backed model IDs are exposed for inference. "
-                "Origin Oracle remains unavailable until its checkpoint is configured."
+                "Origin Oracle and the experimental conversation model remain unavailable "
+                "until their respective checkpoints are configured."
             ),
         }
 
