@@ -9,6 +9,7 @@ ORIGINの12層日本語会話モデルを、無料枠のクラウドGPUで複数
 - `notebooks/origin_12l_iterative_kaggle.ipynb`：Kaggle用ノートブック
 - 学習本体：`examples/train_origin_torch_sft_packed.py`
 - 日本語評価：`examples/evaluate_companion_ja.py`
+- 長い会話の前半情報を保持できるかの評価：`examples/evaluate_long_conversation_ja.py`
 - 比較：`examples/compare_companion_benchmarks.py`
 - 品質ゲート：`examples/check_companion_release_gate.py`
 
@@ -36,6 +37,7 @@ GPUが認識されない場合は学習を開始しません。KaggleのGPU利�
 - 1セッションあたり既定2 epoch。必要に応じてGPUメモリに合わせてbatch sizeを4などに下げます。
 - データセットは毎回同じrevisionを使い、データ監査に失敗したら学習を停止します。
 - run #19と同一プロンプトでベンチマークします。
+- 複数ターンの会話後に、会話の前半で伝えた情報を答えられるかも評価します。
 - 文字反復、空出力、役割マーカー漏れなどの品質ゲートを実行します。
 - 品質ゲートに失敗したcheckpointは本番へ昇格しません。
 - 数値指標だけでは自然な日本語や長文会話能力を保証できないため、会話評価も必要です。
