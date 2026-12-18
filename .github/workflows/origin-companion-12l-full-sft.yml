@@ -1,0 +1,107 @@
+name: ORIGIN Companion 12L full SFT and release candidate
+
+on:
+  push:
+    branches: [feature/origin-companion-12l-full-sft]
+    paths:
+      - "tools/fast_bpe.py"
+      - "examples/train_origin_torch_sft_packed.py"
+      - "examples/evaluate_companion_ja.py"
+      - "examples/check_companion_release_gate.py"
+      - "examples/compare_companion_benchmarks.py"
+      - ".github/workflows/origin-companion-12l-full-sft.yml"
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: origin-companion-12l-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  train-evaluate-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      HF_REVISION: "3af916a"
+      BASE_URL: "https://wxwcirlohijvzsxyrwpt.supabase.co/storage/v1/object/public/origin-model-checkpoints/models/origin-japanese-base-12l/2026-12-18/origin-japanese-base-12l.pt"
+      BASE_SHA256: "e8cb87923a21ca4468a6b47eb452f1193ba78ea7bd77b513fc321d9a5a72c4f4"
+      RUN19_URL: "https://github.com/Rihiii/Origin-Project/releases/download/origin-conversation-experimental-2026-12-16-v19/origin-conversation-experimental.pt"
+      RUN19_SHA256: "8b2497190a350891436385239cd37164e55fea97d53abc2f49f0d5d4fbb663f7"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install training dependencies
+        run: |
+          python -m pip install -r requirements-api.txt
+          python -m pip install numpy 'datasets>=3.6,<5'
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Rebuild audited Japanese dialogue splits
+        run: |
+          mkdir -p artifacts/third-party
+          curl -fL --retry 4 "https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K/resolve/\${HF_REVISION}/data/train-00000-of-00012.jsonl" -o /tmp/origin-ja-shard.jsonl
+          curl -fL --retry 4 "https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K/resolve/\${HF_REVISION}/LICENSE" -o artifacts/third-party/LICENSE
+          curl -fL --retry 4 "https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K/resolve/\${HF_REVISION}/ATTRIBUTION.md" -o artifacts/third-party/ATTRIBUTION.md
+          python -m examples.prepare_oasst2_multiturn_ja --output /tmp/origin-oasst2-ja.jsonl --manifest artifacts/oasst2-ja-manifest.json --max-dialogues 1000 --minimum-dialogues 500 --seed 42
+          python -m examples.prepare_sft_general_ja --source /tmp/origin-ja-shard.jsonl --curated data/dialogues/natural_conversation_ja.jsonl --output /tmp/origin-combined-ja.jsonl --manifest artifacts/third-party-data-manifest.json --multiturn /tmp/origin-oasst2-ja.jsonl --minimum-records 1000 --maximum-records 1200
+          python -m examples.prepare_origin_dialogues /tmp/origin-combined-ja.jsonl --output-dir artifacts/dialogues --train-ratio 0.8 --validation-ratio 0.1 --seed 42
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from src.origin.prepared_dialogues import audit_prepared_dialogues
+          report = audit_prepared_dialogues("artifacts/dialogues")
+          Path("artifacts/split-audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+          if not report["ready_for_training_review"]:
+              raise SystemExit("dialogue split audit failed")
+          PY
+      - name: Download and verify 12-layer Japanese base checkpoint
+        run: |
+          curl -fL --retry 4 "$BASE_URL" -o artifacts/origin-japanese-base-12l.pt
+          echo "$BASE_SHA256  artifacts/origin-japanese-base-12l.pt" | sha256sum -c -
+      - name: Train all assistant tokens with packed 12L SFT
+        run: |
+          python -u -m examples.train_origin_torch_sft_packed \\
+            --split-dir artifacts/dialogues \\
+            --resume-from artifacts/origin-japanese-base-12l.pt \\
+            --checkpoint artifacts/origin-companion-12l.pt \\
+            --latest-checkpoint artifacts/origin-companion-12l-latest.pt \\
+            --report artifacts/origin-companion-12l-sft-report.json \\
+            --epochs 3 --batch-size 16 --target-block 64 \\
+            --learning-rate 0.0002 --weight-decay 0.01 --device cpu --seed 42
+      - name: Evaluate candidate and run 19 with identical prompts
+        run: |
+          curl -fL --retry 4 "$RUN19_URL" -o artifacts/origin-run19.pt
+          echo "$RUN19_SHA256  artifacts/origin-run19.pt" | sha256sum -c -
+          python -m examples.evaluate_companion_ja --checkpoint artifacts/origin-companion-12l.pt --output artifacts/origin-companion-12l-benchmark.json --device cpu --max-new-tokens 96 --seed 20261218
+          python -m examples.evaluate_companion_ja --checkpoint artifacts/origin-run19.pt --output artifacts/origin-run19-benchmark.json --device cpu --max-new-tokens 96 --seed 20261218
+          python -m examples.compare_companion_benchmarks --baseline artifacts/origin-run19-benchmark.json --candidate artifacts/origin-companion-12l-benchmark.json --output artifacts/origin-companion-12l-vs-run19.json
+      - name: Apply conservative candidate gate
+        run: |
+          python -m examples.check_companion_release_gate --checkpoint artifacts/origin-companion-12l.pt --sft-report artifacts/origin-companion-12l-sft-report.json --benchmark artifacts/origin-companion-12l-benchmark.json --output artifacts/origin-companion-12l-release-gate.json
+      - name: Upload training and evaluation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: origin-companion-12l-\${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Publish prerelease checkpoint for review
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: origin-companion-12l-\${{ github.run_id }}
+          name: ORIGIN Companion 12L Candidate \${{ github.run_number }}
+          prerelease: true
+          make_latest: false
+          files: |
+            artifacts/origin-companion-12l.pt
+            artifacts/origin-companion-12l-sft-report.json
+            artifacts/origin-companion-12l-benchmark.json
+            artifacts/origin-run19-benchmark.json
+            artifacts/origin-companion-12l-vs-run19.json
+            artifacts/origin-companion-12l-release-gate.json
+          fail_on_unmatched_files: true
