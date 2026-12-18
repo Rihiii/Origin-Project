@@ -271,6 +271,66 @@ class ORIGINAPITests(unittest.TestCase):
                     )
                     oracle_engine.assert_called_once_with(str(checkpoint))
 
+    def test_japanese_conversation_model_routes_to_its_separate_pytorch_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin-companion.pt"
+            checkpoint.write_bytes(b"test checkpoint placeholder")
+            with patch.dict(os.environ, {
+                "ORIGIN_COMPANION_CHECKPOINT_PATH": str(checkpoint),
+                "ORIGIN_BACKEND": "auto",
+                "ORIGIN_TORCH_DEVICE": "cpu",
+            }):
+                with patch("api.app.TorchORIGINEngine") as torch_engine:
+                    torch_engine.return_value.reply.return_value = "日本語会話候補モデルの応答"
+                    client = TestClient(create_app(key_store=self.store))
+                    try:
+                        models = client.get(
+                            "/v1/models",
+                            headers={"Authorization": f"Bearer {self.key}"},
+                        )
+                        response = client.post(
+                            "/v1/chat/completions",
+                            headers={"Authorization": f"Bearer {self.key}"},
+                            json={
+                                "model": "origin-companion",
+                                "messages": [{"role": "user", "content": "こんにちは"}],
+                            },
+                        )
+                    finally:
+                        client.close()
+                self.assertEqual(
+                    [item["id"] for item in models.json()["data"]],
+                    ["origin-companion"],
+                )
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["model"], "origin-companion")
+                self.assertEqual(
+                    response.json()["choices"][0]["message"]["content"],
+                    "日本語会話候補モデルの応答",
+                )
+                torch_engine.assert_called_once_with(str(checkpoint), device="cpu")
+
+    def test_japanese_conversation_model_requires_its_own_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing-conversation.pt"
+            with patch.dict(os.environ, {
+                "ORIGIN_COMPANION_CHECKPOINT_PATH": str(missing),
+            }):
+                client = TestClient(create_app(key_store=self.store))
+                try:
+                    response = client.post(
+                        "/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {self.key}"},
+                        json={
+                            "model": "origin-companion",
+                            "messages": [{"role": "user", "content": "こんにちは"}],
+                        },
+                    )
+                finally:
+                    client.close()
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("ORIGIN_COMPANION_CHECKPOINT_PATH", response.json()["detail"])
+
     def test_oracle_model_requires_its_own_checkpoint(self):
         response = self.client.post(
             "/v1/chat/completions",
