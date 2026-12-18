@@ -16,7 +16,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: origin-companion-12l-\${{ github.ref }}
+  group: origin-companion-12l-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -42,9 +42,9 @@ jobs:
       - name: Rebuild audited Japanese dialogue splits
         run: |
           mkdir -p artifacts/third-party
-          curl -fL --retry 4 "https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K/resolve/\${HF_REVISION}/data/train-00000-of-00012.jsonl" -o /tmp/origin-ja-shard.jsonl
-          curl -fL --retry 4 "https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K/resolve/\${HF_REVISION}/LICENSE" -o artifacts/third-party/LICENSE
-          curl -fL --retry 4 "https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K/resolve/\${HF_REVISION}/ATTRIBUTION.md" -o artifacts/third-party/ATTRIBUTION.md
+          curl -fL --retry 4 "https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K/resolve/${HF_REVISION}/data/train-00000-of-00012.jsonl" -o /tmp/origin-ja-shard.jsonl
+          curl -fL --retry 4 "https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K/resolve/${HF_REVISION}/LICENSE" -o artifacts/third-party/LICENSE
+          curl -fL --retry 4 "https://huggingface.co/datasets/OysterCoreAI/SFT-General-Japanese-60K/resolve/${HF_REVISION}/ATTRIBUTION.md" -o artifacts/third-party/ATTRIBUTION.md
           python -m examples.prepare_oasst2_multiturn_ja --output /tmp/origin-oasst2-ja.jsonl --manifest artifacts/oasst2-ja-manifest.json --max-dialogues 1000 --minimum-dialogues 500 --seed 42
           python -m examples.prepare_sft_general_ja --source /tmp/origin-ja-shard.jsonl --curated data/dialogues/natural_conversation_ja.jsonl --output /tmp/origin-combined-ja.jsonl --manifest artifacts/third-party-data-manifest.json --multiturn /tmp/origin-oasst2-ja.jsonl --minimum-records 1000 --maximum-records 1200
           python -m examples.prepare_origin_dialogues /tmp/origin-combined-ja.jsonl --output-dir artifacts/dialogues --train-ratio 0.8 --validation-ratio 0.1 --seed 42
@@ -85,7 +85,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: origin-companion-12l-\${{ github.run_id }}
+          name: origin-companion-12l-${{ github.run_id }}
           path: artifacts/
           if-no-files-found: warn
           retention-days: 30
@@ -93,8 +93,8 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: origin-companion-12l-\${{ github.run_id }}
-          name: ORIGIN Companion 12L Candidate \${{ github.run_number }}
+          tag_name: origin-companion-12l-${{ github.run_id }}
+          name: ORIGIN Companion 12L Candidate ${{ github.run_number }}
           prerelease: true
           make_latest: false
           files: |
