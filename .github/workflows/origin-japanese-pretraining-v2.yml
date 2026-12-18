@@ -46,6 +46,14 @@ jobs:
             examples/check_companion_release_gate.py \
             examples/package_origin_kaggle_artifacts.py \
             src/origin/training_stage.py
+      - name: Verify examples package imports
+        run: |
+          python - <<'PY'
+          from examples.prepare_origin_pretraining_dialogues import prepare_pretraining_dialogues
+          from examples.package_origin_kaggle_artifacts import create_package
+          from examples.train_origin_torch_sft_packed import same_training_stage
+          print("examples package imports OK")
+          PY
       - name: Validate Kaggle notebook JSON
         run: |
           python - <<'PY'
