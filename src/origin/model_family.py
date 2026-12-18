@@ -117,6 +117,15 @@ MODEL_PROFILES: tuple[ModelProfile, ...] = (
         status="proposed",
     ),
     ModelProfile(
+        model_id="origin-japanese-base-12l",
+        display_name="Origin Japanese Base 12L",
+        specialization="Japanese 12-layer base language model; pretraining only, not SFT",
+        strengths=("japanese_next_token_prediction", "12_layer_transformer", "autoregressive_generation"),
+        training_focus=("Japanese text pretraining", "next-token prediction", "12-layer cached Transformer"),
+        evaluation_focus=("held-out Japanese language-model loss", "next-token accuracy", "generation stability"),
+        status="available",
+    ),
+    ModelProfile(
         model_id="origin-general",
         display_name="Origin General",
         specialization="Broad general-purpose intelligence",
