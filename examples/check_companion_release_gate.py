@@ -18,6 +18,8 @@ def main():
  s=b.get("summary",{})
  if s.get("empty_outputs",999)>0:bad.append("empty benchmark output")
  if s.get("max_repeat_run",999)>8:bad.append("severe repeated-character output")
+ if s.get("max_repeated_phrase_count",0)>5:
+  bad.append("severe repeated-phrase output")
  if s.get("role_marker_outputs",999)>0:bad.append("role marker leakage")
  long_summary=None;baseline_summary=None
  if a.long_conversation:
