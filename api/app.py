@@ -477,17 +477,23 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         "ORIGIN_COMPANION_CHECKPOINT_PATH",
         "checkpoints/origin-companion.pt",
     )
+    japanese_base_12l_checkpoint = os.getenv(
+        "ORIGIN_JAPANESE_BASE_12L_CHECKPOINT_PATH",
+        "checkpoints/origin-japanese-base-12l.pt",
+    )
     checkpoint_paths = {
         "origin-architect": architect_checkpoint,
         "origin-oracle": oracle_checkpoint,
         # Kept separate from Architect so a new Japanese conversation model can
         # be tested without replacing the currently deployed checkpoint.
         "origin-companion": conversation_checkpoint,
+        "origin-japanese-base-12l": japanese_base_12l_checkpoint,
     }
     checkpoint_environment_names = {
         "origin-architect": "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
         "origin-oracle": "ORIGIN_ORACLE_CHECKPOINT_PATH",
         "origin-companion": "ORIGIN_COMPANION_CHECKPOINT_PATH",
+        "origin-japanese-base-12l": "ORIGIN_JAPANESE_BASE_12L_CHECKPOINT_PATH",
     }
     _ensure_remote_checkpoint(
         architect_checkpoint,
@@ -503,6 +509,11 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         conversation_checkpoint,
         url_env="ORIGIN_COMPANION_CHECKPOINT_URL",
         sha256_env="ORIGIN_COMPANION_CHECKPOINT_SHA256",
+    )
+    _ensure_remote_checkpoint(
+        japanese_base_12l_checkpoint,
+        url_env="ORIGIN_JAPANESE_BASE_12L_CHECKPOINT_URL",
+        sha256_env="ORIGIN_JAPANESE_BASE_12L_CHECKPOINT_SHA256",
     )
     database_path = os.getenv("ORIGIN_API_KEYS_DB", "data/origin_api_keys.sqlite3")
     rate_limit = int(os.getenv("ORIGIN_RATE_LIMIT_PER_MINUTE", "60"))
@@ -649,6 +660,10 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             "origin-companion" in inference_engines
             or Path(conversation_checkpoint).is_file()
         )
+        japanese_base_12l_configured = (
+            "origin-japanese-base-12l" in inference_engines
+            or Path(japanese_base_12l_checkpoint).is_file()
+        )
         return {
             "status": "ok",
             "service": "origin-api",
@@ -657,6 +672,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                 "origin-architect": architect_configured,
                 "origin-oracle": oracle_configured,
                 "origin-companion": conversation_configured,
+                "origin-japanese-base-12l": japanese_base_12l_configured,
             },
         }
 
