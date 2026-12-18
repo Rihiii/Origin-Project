@@ -158,6 +158,8 @@ def main():
     p.add_argument("--response-start-tokens",type=int,default=16)
     p.add_argument("--response-start-weight",type=float,default=1.5)
     p.add_argument("--bold-continuation-weight",type=float,default=2.5)
+    p.add_argument("--reset-optimizer",action="store_true",
+                   help="keep checkpoint weights but reset optimizer, epoch and best-loss selection")
     p.add_argument("--device",default="cpu"); p.add_argument("--seed",type=int,default=42)
     a=p.parse_args()
     if a.response_start_tokens < 0 or a.response_start_weight < 1.0 or a.bold_continuation_weight < 1.0:
@@ -186,7 +188,12 @@ def main():
     optimizer=torch.optim.AdamW(model.parameters(),lr=a.learning_rate,weight_decay=a.weight_decay)
     start,history,best_loss,best_epoch,initial_loss=0,[],float("inf"),0,None
     best_path=Path(a.checkpoint)
-    resume_same_stage = same_training_stage(base.get("training_stage"), a.training_stage)
+    # V2 may intentionally change the loss objective. Keep the incoming model
+    # weights, but reset optimizer/history/best-loss selection when requested.
+    resume_same_stage = (
+        same_training_stage(base.get("training_stage"), a.training_stage)
+        and not a.reset_optimizer
+    )
     if resume_same_stage:
         if best_path.is_file() and Path(a.resume_from).resolve()!=best_path.resolve():
             bp=torch.load(best_path,map_location="cpu",weights_only=False)
@@ -244,6 +251,7 @@ def main():
       "target_block":block,"context_tokens":context_size-block,"training_stage":a.training_stage,
       "loss_weighting":{"response_start_tokens":a.response_start_tokens,"response_start_weight":a.response_start_weight,
         "bold_continuation_weight":a.bold_continuation_weight},
+      "optimizer_reset_for_new_objective":a.reset_optimizer,
       "baseline_validation":{"loss":initial_loss},"final_validation":evaluate(model,loaders["validation"],device),
       "test":evaluate(model,loaders["test"],device),"history":history,"best_epoch":best_epoch,
       "accepted":best_loss<initial_loss,"checkpoint_path":str(best_path),"latest_checkpoint_path":a.latest_checkpoint,
