@@ -112,6 +112,13 @@ def main():
     if best_loss==float("inf"):
         best_loss=current["loss"]
         save_checkpoint(best_path,model,optimizer,config,tokenizer,start,history,current["loss"],best_loss,best_epoch,initial_loss,a.training_stage)
+    elif resume_same_stage and not best_path.is_file():
+        # A resumed Kaggle session starts with an empty /kaggle/working directory.
+        # Recreate the local best-checkpoint path from the resumed checkpoint so
+        # the final best-checkpoint load succeeds even when no new epoch improves.
+        resumed_validation_loss = float(base.get("validation_loss", current["loss"]))
+        save_checkpoint(best_path,model,optimizer,config,tokenizer,start,history,
+                        resumed_validation_loss,best_loss,best_epoch,initial_loss,a.training_stage)
     for local in range(a.epochs):
         model.train(); loss_sum=0.0; token_sum=0
         for x,y,mask in loaders["train"]:
