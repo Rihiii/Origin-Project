@@ -681,7 +681,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             "note": (
                 "Only checkpoint-backed model IDs are exposed for inference. "
                 "Origin Oracle and the experimental conversation model remain unavailable "
-                "until their respective checkpoints are configured."
+                "until a checkpoint is configured for each model."
             ),
         }
 
