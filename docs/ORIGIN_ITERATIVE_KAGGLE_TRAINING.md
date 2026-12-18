@@ -19,7 +19,7 @@ ORIGINの12層日本語モデルを、Kaggleの無料GPUで複数セッション
 
 1. Kaggleへ `origin_12l_japanese_pretrain_kaggle.ipynb` をインポートします。
 2. Notebook SettingsでAcceleratorをGPU、InternetをOnにします。
-3. 初回は `PREVIOUS_BEST_CHECKPOINT` と `PREVIOUS_CORPUS_DIR` を `None` のままにします。
+3. 初回は `SESSION_MODE = 'fresh'` のまま実行します。2回目以降は `SESSION_MODE = 'resume'` に変更します。
 4. Notebookを上から実行します。学習前12層checkpointのSHA-256を検証し、同じtokenizerを保持します。
 5. 最大2,500文書（最低1,500文書）の日本語Wikipediaサブコーパスを取得し、出典・ライセンス・revisionをmanifestに記録します。
 6. train/validation/testの分割を保ち、各文書本文の全assistant tokenをtargetにしたpacked学習を行います。旧来の64トークンごとに1 targetを作る疎なサンプリング方式はこの段階では使いません。
@@ -32,7 +32,7 @@ ORIGINの12層日本語モデルを、Kaggleの無料GPUで複数セッション
 ## 第2段階：日本語会話SFT
 
 1. 第1段階の `ORIGIN_OUTPUT.zip` または保存済みOutputを、会話SFT NotebookのInputに追加します。事前学習checkpointが検出されない場合、SFT Notebookはベースモデルへ黙ってフォールバックせず停止します。
-2. `PREVIOUS_BEST_CHECKPOINT` に、Input内の `origin-japanese-pretrain-12l.pt` のパスを指定します。
+2. `PREVIOUS_BEST_CHECKPOINT` は通常 `None` のままで自動検出できます。複数候補がある場合、または2回目以降のSFTで別モデルを選ぶ場合だけパスを明示します。自動検出は前回SFT checkpointを優先し、初回だけ文書事前学習checkpointを使用します。
 3. 会話SFT Notebookを実行します。文書事前学習stageと会話SFT stageは別stageなので、会話SFTではoptimizer stateを引き継がず、新しい学習段階として開始します。
 4. 同じ10問でrun #19と候補を比較し、長い会話の情報保持も評価します。
 
@@ -68,7 +68,7 @@ Wikipedia文書は百科事典文体であり、自然な会話データでは�
 
 ## 無料利用
 
-Kaggle無料GPUを優先します。有料GPUや有料プランへの自動切り替えは行いません。GPU枠、空き状況、セッション上限はKaggleのアカウント条件に従います。Notebookのセッションが終わる前にQuick SaveでOutputを保存してください。
+Kaggle無料GPUを優先します。有料GPUや有料プランへの自動切り替えは行いません。GPU枠、空き状況、セッション上限はKaggleのアカウント条件に従います。Notebookのセッションが終わる前にZIPをPCへダウンロードしてください。Quick Save/Save Versionも補助バックアップとして利用しますが、それだけに依存しないでください。
 
 ## 制限と注意
 
