@@ -51,9 +51,9 @@ def evaluate(model,loader,device):
     if not count: raise ValueError("empty assistant evaluation split")
     return {"loss":loss_sum/count,"accuracy":correct/count,"samples":count}
 
-def save_checkpoint(path,model,optimizer,config,tokenizer,epoch,history,val_loss,best_loss,best_epoch,initial_loss):
+def save_checkpoint(path,model,optimizer,config,tokenizer,epoch,history,val_loss,best_loss,best_epoch,initial_loss,training_stage="assistant_only_sft_packed"):
     path=Path(path); path.parent.mkdir(parents=True,exist_ok=True)
-    payload={"format":"origin-torch-sft-checkpoint","version":1,"training_stage":"assistant_only_sft_packed",
+    payload={"format":"origin-torch-sft-checkpoint","version":1,"training_stage":training_stage,
       "model_config":config,"tokenizer":tokenizer.to_dict(),
       "model_state":{k:v.detach().cpu().clone() for k,v in model.state_dict().items()},
       "optimizer_state":optimizer.state_dict(),"epoch":epoch,"history":history,
@@ -66,7 +66,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--split-dir",required=True); p.add_argument("--resume-from",required=True)
     p.add_argument("--checkpoint",required=True); p.add_argument("--latest-checkpoint",required=True)
-    p.add_argument("--report",required=True); p.add_argument("--epochs",type=int,default=3)
+    p.add_argument("--report",required=True); p.add_argument("--training-stage",choices=["assistant_only_sft_packed","japanese_document_pretraining_packed"],default="assistant_only_sft_packed"); p.add_argument("--epochs",type=int,default=3)
     p.add_argument("--batch-size",type=int,default=16); p.add_argument("--target-block",type=int,default=64)
     p.add_argument("--learning-rate",type=float,default=0.0002); p.add_argument("--weight-decay",type=float,default=0.01)
     p.add_argument("--device",default="cpu"); p.add_argument("--seed",type=int,default=42)
@@ -92,7 +92,7 @@ def main():
         bp=torch.load(best_path,map_location="cpu",weights_only=False)
         best_loss=float(bp.get("best_validation_loss",bp.get("validation_loss",float("inf"))))
         best_epoch=int(bp.get("best_epoch",bp.get("epoch",0)))
-    if base.get("training_stage")=="assistant_only_sft_packed":
+    if base.get("training_stage")==a.training_stage:
         if base.get("optimizer_state"): optimizer.load_state_dict(base["optimizer_state"])
         start=int(base.get("epoch",0)); history=list(base.get("history",[]))
         best_loss=float(base.get("best_validation_loss",best_loss)); best_epoch=int(base.get("best_epoch",best_epoch))
@@ -101,7 +101,7 @@ def main():
     if initial_loss is None: initial_loss=current["loss"]
     if best_loss==float("inf"):
         best_loss=current["loss"]
-        save_checkpoint(best_path,model,optimizer,config,tokenizer,start,history,current["loss"],best_loss,best_epoch,initial_loss)
+        save_checkpoint(best_path,model,optimizer,config,tokenizer,start,history,current["loss"],best_loss,best_epoch,initial_loss,a.training_stage)
     for local in range(a.epochs):
         model.train(); loss_sum=0.0; token_sum=0
         for x,y,mask in loaders["train"]:
@@ -116,14 +116,14 @@ def main():
              "validation_accuracy":val["accuracy"],"assistant_tokens_seen":token_sum}; history.append(row)
         if val["loss"]<best_loss:
             best_loss=val["loss"]; best_epoch=epoch
-            save_checkpoint(best_path,model,optimizer,config,tokenizer,epoch,history,val["loss"],best_loss,best_epoch,initial_loss)
-        save_checkpoint(a.latest_checkpoint,model,optimizer,config,tokenizer,epoch,history,val["loss"],best_loss,best_epoch,initial_loss)
+            save_checkpoint(best_path,model,optimizer,config,tokenizer,epoch,history,val["loss"],best_loss,best_epoch,initial_loss,a.training_stage)
+        save_checkpoint(a.latest_checkpoint,model,optimizer,config,tokenizer,epoch,history,val["loss"],best_loss,best_epoch,initial_loss,a.training_stage)
         print(json.dumps({"epoch":epoch,**row,"best_validation_loss":best_loss}),flush=True)
     best=torch.load(best_path,map_location=device,weights_only=False); model.load_state_dict(best["model_state"])
     report={"backend":"pytorch-packed-sft","model_architecture":"cached-v1","device":device,"model_config":config,
       "sample_counts":{n:c["assistant_tokens"] for n,(_,c) in splits.items()},
       "packed_sequence_counts":{n:c["packed_sequences"] for n,(_,c) in splits.items()},
-      "target_block":block,"context_tokens":context_size-block,
+      "target_block":block,"context_tokens":context_size-block,"training_stage":a.training_stage,
       "baseline_validation":{"loss":initial_loss},"final_validation":evaluate(model,loaders["validation"],device),
       "test":evaluate(model,loaders["test"],device),"history":history,"best_epoch":best_epoch,
       "accepted":best_loss<initial_loss,"checkpoint_path":str(best_path),"latest_checkpoint_path":a.latest_checkpoint,
