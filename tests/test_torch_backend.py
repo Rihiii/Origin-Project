@@ -344,6 +344,37 @@ class TorchBackendTests(unittest.TestCase):
         self.assertEqual(recomputed_output, "xxxxxx")
         self.assertEqual(recompute_model.input_lengths, [8, 9, 10, 11, 8, 9])
 
+    def test_legacy_packed_checkpoint_infers_64_token_target_block(self):
+        import torch
+        from src.origin.torch_backend import _build_cached_model_class
+
+        model_config = {
+            "vocabulary_size": self.tokenizer.vocabulary_size,
+            "context_size": 384,
+            "model_dimension": 8,
+            "num_heads": 2,
+            "num_layers": 1,
+            "feed_forward_dimension": 32,
+            "dropout": 0.0,
+            "architecture": "cached-v1",
+        }
+        model = _build_cached_model_class()(
+            **{key: value for key, value in model_config.items() if key != "architecture"}
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "legacy-packed.pt"
+            torch.save({
+                "format": "origin-torch-sft-checkpoint",
+                "version": 1,
+                "training_stage": "assistant_only_sft_packed",
+                "model_config": model_config,
+                "tokenizer": self.tokenizer.to_dict(),
+                "model_state": model.state_dict(),
+            }, checkpoint)
+            loaded_model, _ = load_torch_checkpoint(checkpoint)
+        self.assertEqual(loaded_model.generation_context_tokens, 320)
+        self.assertEqual(loaded_model.generation_target_block, 64)
+
     def test_explicit_kv_cache_requires_supported_model(self):
         import torch
         class TinyTokenizer:
