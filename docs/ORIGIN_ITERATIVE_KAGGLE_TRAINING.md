@@ -6,7 +6,7 @@ ORIGINの12層日本語モデルを、Kaggleの無料GPUで複数セッション
 
 ## 実行ファイル
 
-- `notebooks/origin_12l_japanese_pretrain_kaggle.ipynb`：第1段階・日本語文書のpacked事前学習
+- `notebooks/origin_12l_japanese_pretrain_kaggle_rebuilt.ipynb`：第1段階・日本語文書のpacked事前学習（修正版・推奨）
 - `notebooks/origin_12l_iterative_kaggle.ipynb`：第2段階・日本語会話SFTと品質評価
 - `examples/prepare_origin_torch_pretraining_corpus.py`：日本語コーパス取得・監査
 - `examples/prepare_origin_pretraining_dialogues.py`：コーパスのtrain/validation/test分割を保ったままpacked学習形式に変換
@@ -23,7 +23,7 @@ ORIGINの12層日本語モデルを、Kaggleの無料GPUで複数セッション
 4. Notebookを上から実行します。学習前12層checkpointのSHA-256を検証し、同じtokenizerを保持します。
 5. 最大2,500文書（最低1,500文書）の日本語Wikipediaサブコーパスを取得し、出典・ライセンス・revisionをmanifestに記録します。
 6. train/validation/testの分割を保ち、各文書本文の全assistant tokenをtargetにしたpacked学習を行います。旧来の64トークンごとに1 targetを作る疎なサンプリング方式はこの段階では使いません。
-7. 学習直後に `examples.package_origin_kaggle_artifacts` を実行し、checkpoint・corpus・dialogues・SHA-256 manifestを `ORIGIN_OUTPUT.zip` にまとめます。セル内にZIPとcheckpointのダウンロードリンクが表示されるので、まずPCへダウンロードしてください。その後、必要に応じてKaggleのSave VersionでNotebook Outputも保存します。Kaggleの `/kaggle/working` はセッション間の永続ストレージではないため、Quick Saveだけを唯一のバックアップにしないでください。
+7. 学習直後に `examples.package_origin_kaggle_artifacts` を実行し、checkpoint・corpus・dialogues・SHA-256 manifestを `ORIGIN_OUTPUT.zip` にまとめます。Kaggleの一時FileLink URLは使いません。ZIP作成後、`Save Version` → `Quick Save` を選び、`Advanced Settings` でQuick Save時のOutputファイル保存を有効にして保存します。保存後、Notebookの `Output` タブから `ORIGIN_OUTPUT.zip` をダウンロードしてください。
 
 継続セッションでは、前回のOutputまたは保存したZIPを展開したデータセットをInputに追加し、`SESSION_MODE = 'resume'` に変更します。NotebookはInput内の `ORIGIN_OUTPUT.zip` を安全に展開し、checkpointと `pretraining_manifest.json` を自動検出します。複数候補がある場合だけ、2つのパスを明示してください。見つからないときは誤ってbaseから再開しないよう、学習を停止します。必ず同じコーパスを使い、検証対象を途中で入れ替えないでください。
 
@@ -68,7 +68,7 @@ Wikipedia文書は百科事典文体であり、自然な会話データでは�
 
 ## 無料利用
 
-Kaggle無料GPUを優先します。有料GPUや有料プランへの自動切り替えは行いません。GPU枠、空き状況、セッション上限はKaggleのアカウント条件に従います。Notebookのセッションが終わる前にZIPをPCへダウンロードしてください。Quick Save/Save Versionも補助バックアップとして利用しますが、それだけに依存しないでください。
+Kaggle無料GPUを優先します。有料GPUや有料プランへの自動切り替えは行いません。GPU枠、空き状況、セッション上限はKaggleのアカウント条件に従います。Notebookのセッションが終わる前にZIPをPCへダウンロードしてください。Quick SaveではAdvanced SettingsのOutputファイル保存を有効にします。
 
 ## 制限と注意
 
