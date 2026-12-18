@@ -26,7 +26,7 @@ jobs:
     env:
       HF_REVISION: "3af916a"
       BASE_URL: "https://wxwcirlohijvzsxyrwpt.supabase.co/storage/v1/object/public/origin-model-checkpoints/models/origin-japanese-base-12l/2026-12-18/origin-japanese-base-12l.pt"
-      BASE_SHA256: "e8cb87923a21ca4468a6b47eb452f1193ba78ea7bd77b513fc321d9a5a72c4f4"
+      BASE_SHA256: "e8cb87923a21ca4466a8b47eb452f1193ba78ea7bd77b513fc321d9a5a72c4f4"
       RUN19_URL: "https://github.com/Rihiii/Origin-Project/releases/download/origin-conversation-experimental-2026-12-16-v19/origin-conversation-experimental.pt"
       RUN19_SHA256: "8b2497190a350891436385239cd37164e55fea97d53abc2f49f0d5d4fbb663f7"
     steps:
