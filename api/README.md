@@ -44,15 +44,15 @@ The API loads the selected model lazily on the first chat request and serializes
 The API can serve a dedicated Japanese conversation checkpoint without replacing
 the deployed Architect checkpoint. Configure the candidate checkpoint independently:
 
-- `ORIGIN_CONVERSATION_CHECKPOINT_PATH` — local checkpoint path
-  (default: `checkpoints/origin-conversation.pt`).
-- `ORIGIN_CONVERSATION_CHECKPOINT_URL` — optional HTTPS download URL. At startup,
+- `ORIGIN_COMPANION_CHECKPOINT_PATH` — local checkpoint path
+  (default: `checkpoints/origin-companion.pt`).
+- `ORIGIN_COMPANION_CHECKPOINT_URL` — optional HTTPS download URL. At startup,
   the API downloads the checkpoint when the configured local file is missing.
-- `ORIGIN_CONVERSATION_CHECKPOINT_SHA256` — expected SHA-256 digest. Set this
+- `ORIGIN_COMPANION_CHECKPOINT_SHA256` — expected SHA-256 digest. Set this
   whenever a download URL is configured; the API verifies the download before
   atomically installing it.
 
-The candidate is exposed as `origin-conversation` in `GET /v1/models` only
+The candidate is exposed as `origin-companion` in `GET /v1/models` only
 when its checkpoint file exists. A `.pt` checkpoint selects the PyTorch engine
 when `ORIGIN_BACKEND=auto`. The API Key does not need to change: send the
 existing client key as a Bearer token and choose the separate model ID:
@@ -60,7 +60,7 @@ existing client key as a Bearer token and choose the separate model ID:
 ```powershell
 $headers = @{ Authorization = "Bearer $env:ORIGIN_API_KEY" }
 $body = @{
-  model = "origin-conversation"
+  model = "origin-companion"
   messages = @(@{ role = "user"; content = "こんにちは。今日はどんなことを話そうか？" })
   max_tokens = 96
   temperature = 0.7
@@ -122,7 +122,7 @@ Endpoints:
 
 - `GET /health` — public service health and checkpoint configuration status.
 - `GET /admin` — private browser console for API key administration (requires the admin secret for actions).
-- `GET /v1/models` — authenticated list of checkpoint-backed inference models (`origin-architect`, `origin-oracle`, and `origin-conversation` when configured).
+- `GET /v1/models` — authenticated list of checkpoint-backed inference models (`origin-architect`, `origin-oracle`, and `origin-companion` when configured).
 - `GET /v1/model-profiles` — authenticated specialist roadmap (Architect, Oracle, etc.). This is descriptive metadata only; it does not make untrained specialists selectable or claim their checkpoints exist.
 - `GET /v1/usage` — request count and last-request time for the calling key.
 - `POST /v1/chat/completions` is rate-limited per API key. Configure `ORIGIN_RATE_LIMIT_PER_MINUTE` (default: 60); a rejected request returns HTTP 429 and a `Retry-After` header. The counter resets at the next UTC minute boundary.
