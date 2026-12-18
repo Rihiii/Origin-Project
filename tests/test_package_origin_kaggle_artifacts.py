@@ -26,7 +26,7 @@ class KaggleArtifactPackageTests(unittest.TestCase):
             )
 
             self.assertTrue(result["zip_verified"])
-            self.assertTrue((output / "origin-test.pt").is_file())
+            self.assertTrue((output / "artifacts" / "origin-test.pt").is_file())
             manifest = json.loads((output / "origin-artifact-manifest.json").read_text())
             self.assertEqual(manifest["primary_checkpoint"], "artifacts/origin-test.pt")
             with zipfile.ZipFile(archive) as zf:
