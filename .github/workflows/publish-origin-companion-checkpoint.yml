@@ -1,0 +1,61 @@
+name: Publish ORIGIN Companion checkpoint to Supabase
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  publish-checkpoint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download completed ORIGIN run 34 artifact
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 50196210029
+          name: origin-conversation-experiment-34
+          path: ./artifact
+
+      - name: Validate checkpoint and calculate SHA-256
+        id: checkpoint
+        shell: bash
+        run: |
+          test -s ./artifact/origin-conversation.pt
+          sha256sum ./artifact/origin-conversation.pt | tee ./artifact/origin-companion.sha256
+          echo "sha256=$(sha256sum ./artifact/origin-conversation.pt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "size=$(stat -c '%s' ./artifact/origin-conversation.pt)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload checkpoint to the restricted Supabase object path
+        shell: bash
+        env:
+          SUPABASE_URL: https://wxwcirlohijvzsxyrwpt.supabase.co
+          SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind4d2NpcmxvaGlqdnpzeHlyd3B0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwNjMzODksImV4cCI6MjExMjYzOTM4OX0.gsu0jx0NQBupNgG-5mrMeRcu5DFCisqYx-TEncEcz-k
+        run: |
+          curl --fail --show-error --silent --retry 3 --retry-delay 2 \
+            -X POST \
+            "$SUPABASE_URL/storage/v1/object/origin-model-checkpoints/models/origin-companion/2026-12-18/run-34/origin-companion.pt" \
+            -H "apikey: $SUPABASE_ANON_KEY" \
+            -H "Authorization: Bearer $SUPABASE_ANON_KEY" \
+            -H "Content-Type: application/octet-stream" \
+            -H "x-upsert: false" \
+            --data-binary "@./artifact/origin-conversation.pt"
+
+      - name: Verify public checkpoint and report deployment values
+        env:
+          CHECKPOINT_SHA256: ${{ steps.checkpoint.outputs.sha256 }}
+          CHECKPOINT_SIZE: ${{ steps.checkpoint.outputs.size }}
+        run: |
+          URL="https://wxwcirlohijvzsxyrwpt.supabase.co/storage/v1/object/public/origin-model-checkpoints/models/origin-companion/2026-12-18/run-34/origin-companion.pt"
+          curl --fail --show-error --silent --head "$URL" > /tmp/checkpoint-headers.txt
+          cat /tmp/checkpoint-headers.txt
+          {
+            echo "## ORIGIN Companion checkpoint published"
+            echo "- Public URL: $URL"
+            echo "- SHA-256: `$CHECKPOINT_SHA256`"
+            echo "- Size: $CHECKPOINT_SIZE bytes"
+          } >> "$GITHUB_STEP_SUMMARY"
