@@ -247,7 +247,7 @@ def main():
       "baseline_validation":{"loss":initial_loss},"final_validation":evaluate(model,loaders["validation"],device),
       "test":evaluate(model,loaders["test"],device),"history":history,"best_epoch":best_epoch,
       "accepted":best_loss<initial_loss,"checkpoint_path":str(best_path),"latest_checkpoint_path":a.latest_checkpoint,
-      "resume_from":a.resume_from,"note":"Compare identical held-out prompts with run #19 and review Japanese quality before production promotion."}
+      "resume_from":a.resume_from,"note":"Weighted SFT continuation emphasizes response starts and bold-label payloads; review generated Japanese before production promotion."}
     rp=Path(a.report); rp.parent.mkdir(parents=True,exist_ok=True)
     rp.write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     print(json.dumps({"report":str(rp),"accepted":report["accepted"],"best_epoch":best_epoch,"test":report["test"]}),flush=True)
