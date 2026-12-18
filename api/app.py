@@ -532,7 +532,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
     engine_lock = threading.Lock()
 
     def get_engine(model_id: str):
-        normalized_id = "origin-architect" if model_id == "origin" else model_id
+        normalized_id = "origin-companion" if model_id == "origin" else model_id
         if normalized_id not in checkpoint_paths:
             raise HTTPException(status_code=404, detail=f"Unknown model: {model_id}")
         if normalized_id not in inference_engines:
@@ -573,6 +573,9 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         for model_id, checkpoint_path in checkpoint_paths.items():
             if model_id in inference_engines or Path(checkpoint_path).is_file():
                 available.append(model_id)
+        # Backward compatibility for older iOS clients that still request "origin".
+        if "origin-companion" in available:
+            available.append("origin")
         return available
 
     def require_api_key(authorization: str | None = Header(default=None)):
