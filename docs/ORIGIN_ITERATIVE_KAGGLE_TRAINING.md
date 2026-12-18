@@ -47,7 +47,7 @@ ORIGINの12層日本語モデルを、Kaggleの無料GPUで複数セッション
 ## 成果物の保存と復元
 
 - `examples/package_origin_kaggle_artifacts.py` がファイル一覧、サイズ、SHA-256を含むmanifestを作成し、ZIPを検証してから確定します。
-- 第1段階は `ORIGIN_OUTPUT.zip`、第2段階は `ORIGIN_SFT_OUTPUT.zip` を生成します。Notebook内のFileLinkからPCへダウンロードしてください。
+- 第1段階は `ORIGIN_OUTPUT.zip`、第2段階は `ORIGIN_SFT_OUTPUT.zip` を生成します。`Save Version` → `Quick Save` でOutputファイル保存を有効にし、保存後にNotebookの `Output` タブからダウンロードしてください。
 - ZIPにはbest checkpointとlatest checkpointの両方を含めます。次回はbestを引き継ぎ、latestは障害復旧用に保管します。
 - 学習直後にパッケージ用セルを置いているため、後続のbenchmarkやrelease gateが失敗しても、そのセルを単独で再実行できます。
 - KaggleのSave Version/Quick Saveは補助コピーとして使い、PCにダウンロードしたZIPも保管してください。
