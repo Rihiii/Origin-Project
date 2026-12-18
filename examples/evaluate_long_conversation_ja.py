@@ -65,11 +65,30 @@ def main() -> None:
             {"role": "user", "content": case["opening_user"]},
             {"role": "assistant", "content": case["opening_assistant"]},
         ]
-        for user_text, assistant_text in FILLER:
-            messages.extend([
-                {"role": "user", "content": user_text},
-                {"role": "assistant", "content": assistant_text},
-            ])
+        filler_pairs = 0
+        # Keep the original fact inside the model's real context window while
+        # filling most of that window with intervening dialogue turns.
+        stop_filling = False
+        for _ in range(16):
+            for user_text, assistant_text in FILLER:
+                trial = messages + [
+                    {"role": "user", "content": user_text},
+                    {"role": "assistant", "content": assistant_text},
+                    {"role": "user", "content": case["final_question"]},
+                ]
+                trial_prompt = format_dialogue_prompt(
+                    trial, include_final_assistant_prefix=True
+                )
+                if len(tokenizer.encode(trial_prompt)) > int(model.context_size * 0.85):
+                    stop_filling = True
+                    break
+                messages.extend([
+                    {"role": "user", "content": user_text},
+                    {"role": "assistant", "content": assistant_text},
+                ])
+                filler_pairs += 1
+            if stop_filling:
+                break
         messages.append({"role": "user", "content": case["final_question"]})
         prompt = format_dialogue_prompt(messages, include_final_assistant_prefix=True)
         ids = tokenizer.encode(prompt)
@@ -86,6 +105,7 @@ def main() -> None:
         matched = [keyword for keyword in case["required_keywords"] if keyword in response]
         results.append({
             "case": case["name"],
+            "filler_pairs": filler_pairs,
             "original_prompt_tokens": original_tokens,
             "context_size": model.context_size,
             "required_keywords": case["required_keywords"],
@@ -99,7 +119,7 @@ def main() -> None:
         "checkpoint": args.checkpoint,
         "model_layers": model.num_layers,
         "context_size": model.context_size,
-        "conversation_turns_before_recall": len(FILLER) + 1,
+        "conversation_turns_before_recall": [row["filler_pairs"] + 1 for row in results],
         "summary": {
             "cases": len(results),
             "passed_cases": passed,
