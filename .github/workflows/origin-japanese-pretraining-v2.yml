@@ -58,7 +58,12 @@ jobs:
               notebook = json.loads(Path(name).read_text(encoding="utf-8"))
               assert notebook["nbformat"] == 4
               assert notebook["cells"]
-              print(name, "OK")
+              for index, cell in enumerate(notebook["cells"]):
+                  if cell.get("cell_type") == "code":
+                      source = cell.get("source", [])
+                      source = "".join(source) if isinstance(source, list) else source
+                      compile(source, f"{name}:cell-{index}", "exec")
+              print(name, "JSON and Python cells OK")
           PY
       - name: Test artifact packaging
         run: python -m unittest discover -s tests -p "test_package_origin_kaggle_artifacts.py" -v
