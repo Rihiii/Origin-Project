@@ -310,6 +310,44 @@ class ORIGINAPITests(unittest.TestCase):
                 )
                 torch_engine.assert_called_once_with(str(checkpoint), device="cpu")
 
+    def test_legacy_origin_alias_routes_to_companion_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "origin-companion.pt"
+            checkpoint.write_bytes(b"test checkpoint placeholder")
+            with patch.dict(os.environ, {
+                "ORIGIN_COMPANION_CHECKPOINT_PATH": str(checkpoint),
+                "ORIGIN_BACKEND": "auto",
+                "ORIGIN_TORCH_DEVICE": "cpu",
+            }):
+                with patch("api.app.TorchORIGINEngine") as torch_engine:
+                    torch_engine.return_value.reply.return_value = "legacy client response"
+                    client = TestClient(create_app(key_store=self.store))
+                    try:
+                        models = client.get(
+                            "/v1/models",
+                            headers={"Authorization": f"Bearer {self.key}"},
+                        )
+                        response = client.post(
+                            "/v1/chat/completions",
+                            headers={"Authorization": f"Bearer {self.key}"},
+                            json={
+                                "model": "origin",
+                                "messages": [{"role": "user", "content": "こんにちは"}],
+                            },
+                        )
+                    finally:
+                        client.close()
+                model_ids = [item["id"] for item in models.json()["data"]]
+                self.assertIn("origin", model_ids)
+                self.assertIn("origin-companion", model_ids)
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["model"], "origin")
+                self.assertEqual(
+                    response.json()["choices"][0]["message"]["content"],
+                    "legacy client response",
+                )
+                torch_engine.assert_called_once_with(str(checkpoint), device="cpu")
+
     def test_japanese_conversation_model_requires_its_own_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory) / "missing-conversation.pt"
