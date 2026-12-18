@@ -1,0 +1,56 @@
+{
+  "package": "ORIGIN Companion 12-layer reproduction",
+  "version": "0.1.0-experimental",
+  "date": "2026-12-18",
+  "model_config": {
+    "architecture": "cached-v1",
+    "vocabulary_size": 3073,
+    "context_size": 384,
+    "model_dimension": 96,
+    "num_heads": 4,
+    "num_layers": 12,
+    "feed_forward_dimension": 384,
+    "dropout": 0.1
+  },
+  "dialogue_counts": {
+    "train": 1856,
+    "validation": 232,
+    "test": 232
+  },
+  "assistant_samples": {
+    "train": 912383,
+    "validation": 110219,
+    "test": 121230
+  },
+  "status": {
+    "pretraining": "completed",
+    "sft": "128-sample experimental only",
+    "full_sft": "not completed",
+    "production_api": "not deployed"
+  },
+  "metrics": {
+    "pretrain": {
+      "validation_baseline_loss": 8.1805194801,
+      "validation_final_loss": 7.7460223638,
+      "test_loss": 7.8180810266
+    },
+    "sft128": {
+      "validation_baseline_loss": 7.9006032944,
+      "validation_final_loss": 7.8691997528,
+      "test_loss": 7.4418330193,
+      "train_samples": 128,
+      "validation_samples": 32,
+      "test_samples": 32
+    }
+  },
+  "checkpoints": {
+    "pretrained_sha256": "d02bc583c74ad1494c42115ca3326b7a48743fece35703f700500dc1f6f3eff5",
+    "sft128_sha256": "12e538a50ec3ee451ce2ce8018494fd6f1e2e83988e4852f05c2a59207f33b94"
+  },
+  "archive": {
+    "filename": "ORIGIN-Companion-12L-Reproduction.zip",
+    "size_bytes": 46083249,
+    "sha256": "e3f3611d99f28af9678bed364c27bd344c70a0327e5181e5ab1c7f2c79349477"
+  },
+  "release_note": "This is a reproduction experiment record; do not deploy the 128-sample SFT checkpoint as a production conversation model."
+}
