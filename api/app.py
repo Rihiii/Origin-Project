@@ -467,6 +467,20 @@ def _ensure_remote_checkpoint(
     )
 
 
+def _resolve_checkpoint_path(checkpoint_path: str | Path) -> str:
+    """Resolve relative checkpoint paths against the repository root, not an assumed CWD."""
+    path = Path(checkpoint_path).expanduser()
+    if path.is_absolute():
+        return str(path.resolve())
+    project_root = Path(__file__).resolve().parent.parent
+    candidates = ((Path.cwd() / path).resolve(), (project_root / path).resolve())
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    # Return the repository-root candidate so diagnostics identify the exact expected path.
+    return str(candidates[1])
+
+
 def create_app(engine=None, key_store: APIKeyStore | None = None, architect_handler_factory=None, architect_plan_generator=None) -> FastAPI:
     architect_checkpoint = os.getenv(
         "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
@@ -481,6 +495,12 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         "ORIGIN_JAPANESE_BASE_12L_CHECKPOINT_PATH",
         "checkpoints/origin-japanese-base-12l.pt",
     )
+    # Resolve all relative paths against the checked-out repository, even if the
+    # process working directory changes between build/runtime environments.
+    architect_checkpoint = _resolve_checkpoint_path(architect_checkpoint)
+    oracle_checkpoint = _resolve_checkpoint_path(oracle_checkpoint)
+    conversation_checkpoint = _resolve_checkpoint_path(conversation_checkpoint)
+    japanese_base_12l_checkpoint = _resolve_checkpoint_path(japanese_base_12l_checkpoint)
     checkpoint_paths = {
         "origin-architect": architect_checkpoint,
         "origin-oracle": oracle_checkpoint,
@@ -538,6 +558,13 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         if normalized_id not in inference_engines:
             checkpoint_path = checkpoint_paths[normalized_id]
             if not Path(checkpoint_path).is_file():
+                logging.getLogger("origin.api").error(
+                    "Checkpoint file missing (model=%s, path=%s, cwd=%s, project_root=%s)",
+                    normalized_id,
+                    checkpoint_path,
+                    Path.cwd(),
+                    Path(__file__).resolve().parent.parent,
+                )
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail=(
@@ -677,6 +704,15 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                 "origin-companion": conversation_configured,
                 "origin-japanese-base-12l": japanese_base_12l_configured,
             },
+            "checkpoint_diagnostics": {
+                model_id: {
+                    "exists": Path(checkpoint_path).is_file(),
+                    "path": checkpoint_path,
+                    "size_bytes": Path(checkpoint_path).stat().st_size if Path(checkpoint_path).is_file() else None,
+                }
+                for model_id, checkpoint_path in checkpoint_paths.items()
+            },
+            "backend": backend_setting,
         }
 
     @app.get("/v1/models")
