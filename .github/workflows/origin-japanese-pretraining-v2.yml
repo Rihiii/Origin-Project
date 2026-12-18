@@ -6,12 +6,14 @@ on:
     paths:
       - "src/origin/generation_quality.py"
       - "examples/prepare_origin_pretraining_dialogues.py"
+      - "examples/prepare_origin_torch_pretraining_corpus.py"
       - "examples/train_origin_torch_sft_packed.py"
       - "examples/package_origin_kaggle_artifacts.py"
       - "src/origin/training_stage.py"
       - "examples/evaluate_companion_ja.py"
       - "examples/check_companion_release_gate.py"
       - "notebooks/origin_12l_japanese_pretrain_kaggle.ipynb"
+      - "notebooks/origin_12l_japanese_pretrain_kaggle_rebuilt.ipynb"
       - "notebooks/origin_12l_iterative_kaggle.ipynb"
       - "docs/ORIGIN_ITERATIVE_KAGGLE_TRAINING.md"
       - "tests/test_generation_quality.py"
@@ -41,6 +43,7 @@ jobs:
           python -m py_compile \
             src/origin/generation_quality.py \
             examples/prepare_origin_pretraining_dialogues.py \
+            examples/prepare_origin_torch_pretraining_corpus.py \
             examples/train_origin_torch_sft_packed.py \
             examples/evaluate_companion_ja.py \
             examples/check_companion_release_gate.py \
@@ -49,6 +52,7 @@ jobs:
       - name: Verify examples package imports
         run: |
           python - <<'PY'
+          from examples.prepare_origin_torch_pretraining_corpus import load_huggingface_corpus
           from examples.prepare_origin_pretraining_dialogues import prepare_pretraining_dialogues
           from examples.package_origin_kaggle_artifacts import create_package
           from examples.train_origin_torch_sft_packed import same_training_stage
@@ -61,6 +65,7 @@ jobs:
           from pathlib import Path
           for name in (
               "notebooks/origin_12l_japanese_pretrain_kaggle.ipynb",
+              "notebooks/origin_12l_japanese_pretrain_kaggle_rebuilt.ipynb",
               "notebooks/origin_12l_iterative_kaggle.ipynb",
           ):
               notebook = json.loads(Path(name).read_text(encoding="utf-8"))
