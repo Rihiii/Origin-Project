@@ -2,50 +2,66 @@
 
 ## 目的
 
-ORIGINの12層日本語会話モデルを、無料枠のクラウドGPUで複数セッションに分けて継続学習するための手順です。Windows PCのCPU学習に依存せず、各回のcheckpointを次回へ引き継ぎます。
+ORIGINの12層日本語モデルを、Kaggleの無料GPUで複数セッションに分けて改善します。学習前の基準checkpointを保全し、日本語の基礎事前学習と会話SFTを別段階に分けます。品質が悪化したcheckpointは次段階や本番へ自動昇格しません。
 
 ## 実行ファイル
 
-- `notebooks/origin_12l_iterative_kaggle.ipynb`：Kaggle用ノートブック
-- 学習本体：`examples/train_origin_torch_sft_packed.py`
-- 日本語評価：`examples/evaluate_companion_ja.py`
-- 長い会話の前半情報を保持できるかの評価：`examples/evaluate_long_conversation_ja.py`
-- 比較：`examples/compare_companion_benchmarks.py`
-- 品質ゲート：`examples/check_companion_release_gate.py`
+- `notebooks/origin_12l_japanese_pretrain_kaggle.ipynb`：第1段階・日本語文書のpacked事前学習
+- `notebooks/origin_12l_iterative_kaggle.ipynb`：第2段階・日本語会話SFTと品質評価
+- `examples/prepare_origin_torch_pretraining_corpus.py`：日本語コーパス取得・監査
+- `examples/prepare_origin_pretraining_dialogues.py`：コーパスのtrain/validation/test分割を保ったままpacked学習形式に変換
+- `examples/train_origin_torch_sft_packed.py`：全assistant本文を対象にしたpacked学習
+- `examples/evaluate_companion_ja.py`：固定10問の生成評価（文字反復とフレーズ反復を含む）
+- `examples/evaluate_long_conversation_ja.py`：会話前半の情報を長い文脈の後に再現できるか評価
+- `examples/check_companion_release_gate.py`：品質ゲート
 
-## 初回の手順
+## 第1段階：日本語の基礎事前学習
 
-1. GitHubの `feature/origin-kaggle-iterative-training` ブランチからノートブックを取得します。
-2. Kaggle Notebooksへインポートします。
-3. Notebook SettingsでAcceleratorをGPUに設定し、Internetを有効にします。
-4. 上から順番に実行します。
-5. 学習後、Kaggleの「Save Version」で出力を保存します。
+1. Kaggleへ `origin_12l_japanese_pretrain_kaggle.ipynb` をインポートします。
+2. Notebook SettingsでAcceleratorをGPU、InternetをOnにします。
+3. 初回は `PREVIOUS_BEST_CHECKPOINT` と `PREVIOUS_CORPUS_DIR` を `None` のままにします。
+4. Notebookを上から実行します。学習前12層checkpointのSHA-256を検証し、同じtokenizerを保持します。
+5. 最大2,500文書（最低1,500文書）の日本語Wikipediaサブコーパスを取得し、出典・ライセンス・revisionをmanifestに記録します。
+6. train/validation/testの分割を保ち、各文書本文の全assistant tokenをtargetにしたpacked学習を行います。旧来の64トークンごとに1 targetを作る疎なサンプリング方式はこの段階では使いません。
+7. 最良checkpoint、最新checkpoint、レポート、コーパスをQuick SaveでOutputに保存します。
 
-GPUが認識されない場合は学習を開始しません。KaggleのGPU利用枠や空き状況はアカウント・時期により変わります。
+継続セッションでは、前回のOutputをInputに追加し、同じOutput内の `origin-japanese-pretrain-12l.pt` と `corpus` のパスを2つの設定変数へ指定します。必ず同じコーパスを使い、検証対象を途中で入れ替えないでください。
 
-## 2回目以降の継続
+学習は `japanese_document_pretraining_packed` という独立したstageとして記録されます。epoch終了時にlatest checkpointを保存し、検証lossが改善した場合だけbest checkpointを更新します。
 
-1. 前回のKaggle Notebook出力をKaggle Datasetとして保存します。
-2. 次回NotebookのInputにそのDatasetを追加します。
-3. 設定セルの `PREVIOUS_BEST_CHECKPOINT` に、前回の `origin-companion-12l.pt` のパスを設定します。
-4. そのセッションの学習を実行します。
+## 第2段階：日本語会話SFT
 
-各回は最良checkpointを起点に再開し、検証lossが改善した場合だけ最良checkpointを更新します。epoch終了ごとに最新checkpointも保存します。セッションが終了しても、保存済み出力を次回に渡せます。Kaggleの一時領域はセッション間で保持されないため、必ず「Save Version」で成果物を保存してください。
+1. 第1段階で保存したOutputを、会話SFT NotebookのInputに追加します。
+2. `PREVIOUS_BEST_CHECKPOINT` に、Input内の `origin-japanese-pretrain-12l.pt` のパスを指定します。
+3. 会話SFT Notebookを実行します。文書事前学習stageと会話SFT stageは別stageなので、会話SFTではoptimizer stateを引き継がず、新しい学習段階として開始します。
+4. 同じ10問でrun #19と候補を比較し、長い会話の情報保持も評価します。
 
-## 学習・品質管理
+会話SFT Notebookのcheckpointパス例：
 
-- 1セッションあたり既定2 epoch。必要に応じてGPUメモリに合わせてbatch sizeを4などに下げます。
-- データセットは毎回同じrevisionを使い、データ監査に失敗したら学習を停止します。
-- run #19と同一プロンプトでベンチマークします。
-- 複数ターンの会話後に、会話の前半で伝えた情報を答えられるかも評価します。
-- 文字反復、空出力、役割マーカー漏れなどの品質ゲートを実行します。
-- 品質ゲートに失敗したcheckpointは本番へ昇格しません。
-- 数値指標だけでは自然な日本語や長文会話能力を保証できないため、会話評価も必要です。
+```text
+/kaggle/input/<保存したdataset>/origin-pretraining-v2/artifacts/origin-japanese-pretrain-12l.pt
+```
 
-## 無料利用について
+実際のフォルダー名は、KaggleのInput画面に表示される名前に合わせてください。
 
-この構成はKaggleの無料GPU枠を優先します。無料GPUの利用可否・時間・クォータはKaggle側の提供条件に依存します。課金プランや有料GPUへ自動で切り替える処理はありません。
+## 品質管理
 
-## 注意
+- 文字単位の連続反復に加え、句読点を挟んだフレーズ反復も測定します。
+- 空出力、役割マーカー漏れ、run #19との同一プロンプト比較、長会話の前半情報再現を確認します。
+- 文字多様性やvalidation lossだけで自然な日本語を保証することはできません。固定テストへの実際の回答を人間が確認します。
+- release gateに合格しても、本番反映前に人間の確認が必要です。
+- 学習前base、文書事前学習best/latest、会話SFT candidateを別々に保存し、品質の悪いcheckpointで元モデルを上書きしないでください。
 
-繰り返し学習すれば必ず自然会話が完成するわけではありません。過学習や文章の反復が起きる場合があるため、毎回の検証loss・固定ベンチマーク・長い会話テストを確認します。品質が改善しない場合は、学習回数を増やすだけでなく、データ品質・学習率・コンテキスト長・モデル容量を見直します。
+## データ・ライセンス
+
+第1段階では `Podtech/llm-jp-corpus-v4-ja_wiki` の日本語Wikipediaサブコーパスを使用します。表示ライセンスはCC BY-SA 3.0です。実際に取得した不変revision、記事ID、出典URL、split別ハッシュをmanifestに保存します。checkpointや派生物を再配布する前に、帰属表示とShareAlike条件を確認してください。
+
+Wikipedia文書は百科事典文体であり、自然な会話データではありません。会話能力は第2段階の会話SFTで別に学習します。
+
+## 無料利用
+
+Kaggle無料GPUを優先します。有料GPUや有料プランへの自動切り替えは行いません。GPU枠、空き状況、セッション上限はKaggleのアカウント条件に従います。Notebookのセッションが終わる前にQuick SaveでOutputを保存してください。
+
+## 制限と注意
+
+繰り返し学習すれば必ず自然な会話が完成するわけではありません。小規模な12層モデルは能力に限界があります。過学習、反復生成、知識の偏りが起きる場合は学習回数だけでなく、データ品質、モデル容量、tokenizer、学習率、context長を見直します。
