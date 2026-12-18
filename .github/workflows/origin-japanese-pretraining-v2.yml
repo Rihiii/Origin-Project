@@ -1,0 +1,58 @@
+name: ORIGIN Japanese pretraining V2 checks
+
+on:
+  push:
+    branches: [feature/origin-kaggle-iterative-training]
+    paths:
+      - "src/origin/generation_quality.py"
+      - "examples/prepare_origin_pretraining_dialogues.py"
+      - "examples/train_origin_torch_sft_packed.py"
+      - "examples/evaluate_companion_ja.py"
+      - "examples/check_companion_release_gate.py"
+      - "notebooks/origin_12l_japanese_pretrain_kaggle.ipynb"
+      - "tests/test_generation_quality.py"
+      - "tests/test_prepare_origin_pretraining_dialogues.py"
+      - ".github/workflows/origin-japanese-pretraining-v2.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: origin-japanese-pretraining-v2-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile changed Python modules
+        run: |
+          python -m py_compile \
+            src/origin/generation_quality.py \
+            examples/prepare_origin_pretraining_dialogues.py \
+            examples/train_origin_torch_sft_packed.py \
+            examples/evaluate_companion_ja.py \
+            examples/check_companion_release_gate.py
+      - name: Validate Kaggle notebook JSON
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for name in (
+              "notebooks/origin_12l_japanese_pretrain_kaggle.ipynb",
+              "notebooks/origin_12l_iterative_kaggle.ipynb",
+          ):
+              notebook = json.loads(Path(name).read_text(encoding="utf-8"))
+              assert notebook["nbformat"] == 4
+              assert notebook["cells"]
+              print(name, "OK")
+          PY
+      - name: Test phrase repetition metrics
+        run: python -m unittest discover -s tests -p "test_generation_quality.py" -v
+      - name: Test Japanese pretraining dialogue preparation
+        run: python -m unittest discover -s tests -p "test_prepare_origin_pretraining_dialogues.py" -v
