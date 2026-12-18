@@ -55,7 +55,9 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=20261218)
     args = parser.parse_args()
 
-    model, tokenizer = load_torch_checkpoint(args.checkpoint, device=args.device)
+    import torch
+    device = ("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device
+    model, tokenizer = load_torch_checkpoint(args.checkpoint, device=device)
     results = []
     for index, case in enumerate(CASES):
         messages = [
