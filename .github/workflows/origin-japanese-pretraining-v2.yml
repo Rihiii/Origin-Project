@@ -11,6 +11,7 @@ on:
       - "examples/package_origin_kaggle_artifacts.py"
       - "src/origin/training_stage.py"
       - "examples/evaluate_companion_ja.py"
+      - "examples/compare_companion_benchmarks.py"
       - "examples/check_companion_release_gate.py"
       - "notebooks/origin_12l_japanese_pretrain_kaggle.ipynb"
       - "notebooks/origin_12l_japanese_pretrain_kaggle_rebuilt.ipynb"
@@ -46,6 +47,7 @@ jobs:
             examples/prepare_origin_torch_pretraining_corpus.py \
             examples/train_origin_torch_sft_packed.py \
             examples/evaluate_companion_ja.py \
+            examples/compare_companion_benchmarks.py \
             examples/check_companion_release_gate.py \
             examples/package_origin_kaggle_artifacts.py \
             src/origin/training_stage.py
