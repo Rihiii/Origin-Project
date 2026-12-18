@@ -810,6 +810,19 @@ def iter_generate_torch_text(
     generated = []
     previous_decoded = ""
     utf8_transition_cache = {}
+
+    # A valid Markdown bold marker uses at most two consecutive asterisks.
+    # The training corpus audit found no runs longer than three; hard-limit
+    # generation to three so a collapsed token distribution cannot emit
+    # hundreds of repeated '*' characters.
+    asterisk_run = 0
+    if byte_pieces is not None:
+        for token_id in prompt_ids:
+            piece = byte_pieces[token_id]
+            if piece is not None:
+                for value in piece:
+                    asterisk_run = asterisk_run + 1 if value == 0x2A else 0
+
     model.eval()
 
     cached_inference = supports_kv_cache and use_kv_cache is not False
@@ -889,6 +902,26 @@ def iter_generate_torch_text(
                 utf8_transition_cache[cache_key] = valid
             logits = logits.masked_fill(~valid, float("-inf"))
 
+        if byte_pieces is not None:
+            blocked_asterisk_tokens = []
+            for token_id, piece in enumerate(byte_pieces):
+                if piece is None:
+                    continue
+                run = asterisk_run
+                exceeded = False
+                for value in piece:
+                    if value == 0x2A:
+                        run += 1
+                        if run > 3:
+                            exceeded = True
+                            break
+                    else:
+                        run = 0
+                if exceeded:
+                    blocked_asterisk_tokens.append(token_id)
+            if blocked_asterisk_tokens:
+                logits[blocked_asterisk_tokens] = float("-inf")
+
         if top_k is not None and top_k < logits.numel():
             threshold = torch.topk(logits, top_k).values[-1]
             logits = logits.masked_fill(logits < threshold, float("-inf"))
@@ -903,6 +936,11 @@ def iter_generate_torch_text(
             break
 
         generated.append(next_id)
+        if byte_pieces is not None:
+            piece = byte_pieces[next_id]
+            if piece is not None:
+                for value in piece:
+                    asterisk_run = asterisk_run + 1 if value == 0x2A else 0
         if packed_generation:
             generated_in_block.append(next_id)
             if len(generated_in_block) >= packed_target_block:
