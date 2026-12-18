@@ -273,10 +273,10 @@ class ORIGINAPITests(unittest.TestCase):
 
     def test_japanese_conversation_model_routes_to_its_separate_pytorch_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
-            checkpoint = Path(directory) / "origin-conversation.pt"
+            checkpoint = Path(directory) / "origin-companion.pt"
             checkpoint.write_bytes(b"test checkpoint placeholder")
             with patch.dict(os.environ, {
-                "ORIGIN_CONVERSATION_CHECKPOINT_PATH": str(checkpoint),
+                "ORIGIN_COMPANION_CHECKPOINT_PATH": str(checkpoint),
                 "ORIGIN_BACKEND": "auto",
                 "ORIGIN_TORCH_DEVICE": "cpu",
             }):
@@ -292,7 +292,7 @@ class ORIGINAPITests(unittest.TestCase):
                             "/v1/chat/completions",
                             headers={"Authorization": f"Bearer {self.key}"},
                             json={
-                                "model": "origin-conversation",
+                                "model": "origin-companion",
                                 "messages": [{"role": "user", "content": "こんにちは"}],
                             },
                         )
@@ -300,10 +300,10 @@ class ORIGINAPITests(unittest.TestCase):
                         client.close()
                 self.assertEqual(
                     [item["id"] for item in models.json()["data"]],
-                    ["origin-conversation"],
+                    ["origin-companion"],
                 )
                 self.assertEqual(response.status_code, 200, response.text)
-                self.assertEqual(response.json()["model"], "origin-conversation")
+                self.assertEqual(response.json()["model"], "origin-companion")
                 self.assertEqual(
                     response.json()["choices"][0]["message"]["content"],
                     "日本語会話候補モデルの応答",
@@ -314,7 +314,7 @@ class ORIGINAPITests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             missing = Path(directory) / "missing-conversation.pt"
             with patch.dict(os.environ, {
-                "ORIGIN_CONVERSATION_CHECKPOINT_PATH": str(missing),
+                "ORIGIN_COMPANION_CHECKPOINT_PATH": str(missing),
             }):
                 client = TestClient(create_app(key_store=self.store))
                 try:
@@ -322,14 +322,14 @@ class ORIGINAPITests(unittest.TestCase):
                         "/v1/chat/completions",
                         headers={"Authorization": f"Bearer {self.key}"},
                         json={
-                            "model": "origin-conversation",
+                            "model": "origin-companion",
                             "messages": [{"role": "user", "content": "こんにちは"}],
                         },
                     )
                 finally:
                     client.close()
         self.assertEqual(response.status_code, 503)
-        self.assertIn("ORIGIN_CONVERSATION_CHECKPOINT_PATH", response.json()["detail"])
+        self.assertIn("ORIGIN_COMPANION_CHECKPOINT_PATH", response.json()["detail"])
 
     def test_oracle_model_requires_its_own_checkpoint(self):
         response = self.client.post(
