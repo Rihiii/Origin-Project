@@ -9,6 +9,7 @@ from src.origin.byte_bpe_tokenizer import ByteBPETokenizer
 from src.origin.dialogue_data import EOS_TOKEN,ROLE_PREFIX,iter_dialogue_dataset
 from src.origin.torch_backend import _build_cached_model_class
 from tools.fast_bpe import patch_tokenizer
+from src.origin.training_stage import same_training_stage
 
 def build_packed_samples(path,tokenizer,context_size,target_block):
     if not 1<=target_block<context_size: raise ValueError("invalid target_block")
@@ -50,10 +51,6 @@ def evaluate(model,loader,device):
                 correct+=int((pred.argmax(-1)==labels).sum().item()); count+=labels.numel()
     if not count: raise ValueError("empty assistant evaluation split")
     return {"loss":loss_sum/count,"accuracy":correct/count,"samples":count}
-
-def same_training_stage(checkpoint_stage: object, requested_stage: str) -> bool:
-    """Validation metrics and optimizer state are reusable only within the same stage."""
-    return isinstance(checkpoint_stage, str) and checkpoint_stage == requested_stage
 
 def save_checkpoint(path,model,optimizer,config,tokenizer,epoch,history,val_loss,best_loss,best_epoch,initial_loss,training_stage="assistant_only_sft_packed"):
     path=Path(path); path.parent.mkdir(parents=True,exist_ok=True)
