@@ -23,15 +23,15 @@ ORIGINの12層日本語モデルを、Kaggleの無料GPUで複数セッション
 4. Notebookを上から実行します。学習前12層checkpointのSHA-256を検証し、同じtokenizerを保持します。
 5. 最大2,500文書（最低1,500文書）の日本語Wikipediaサブコーパスを取得し、出典・ライセンス・revisionをmanifestに記録します。
 6. train/validation/testの分割を保ち、各文書本文の全assistant tokenをtargetにしたpacked学習を行います。旧来の64トークンごとに1 targetを作る疎なサンプリング方式はこの段階では使いません。
-7. 最良checkpoint、最新checkpoint、レポート、コーパスをQuick SaveでOutputに保存します。
+7. 学習直後に `examples.package_origin_kaggle_artifacts` を実行し、checkpoint・corpus・dialogues・SHA-256 manifestを `ORIGIN_OUTPUT.zip` にまとめます。セル内にZIPとcheckpointのダウンロードリンクが表示されるので、まずPCへダウンロードしてください。その後、必要に応じてKaggleのSave VersionでNotebook Outputも保存します。Kaggleの `/kaggle/working` はセッション間の永続ストレージではないため、Quick Saveだけを唯一のバックアップにしないでください。
 
-継続セッションでは、前回のOutputをInputに追加し、同じOutput内の `origin-japanese-pretrain-12l.pt` と `corpus` のパスを2つの設定変数へ指定します。必ず同じコーパスを使い、検証対象を途中で入れ替えないでください。
+継続セッションでは、前回のOutputまたは保存したZIPを展開したデータセットをInputに追加し、`SESSION_MODE = 'resume'` に変更します。Notebookは `/kaggle/input` からcheckpointと `pretraining_manifest.json` を自動検出します。複数候補がある場合だけ、2つのパスを明示してください。見つからないときは誤ってbaseから再開しないよう、学習を停止します。必ず同じコーパスを使い、検証対象を途中で入れ替えないでください。
 
 学習は `japanese_document_pretraining_packed` という独立したstageとして記録されます。epoch終了時にlatest checkpointを保存し、検証lossが改善した場合だけbest checkpointを更新します。
 
 ## 第2段階：日本語会話SFT
 
-1. 第1段階で保存したOutputを、会話SFT NotebookのInputに追加します。
+1. 第1段階の `ORIGIN_OUTPUT.zip` または保存済みOutputを、会話SFT NotebookのInputに追加します。事前学習checkpointが検出されない場合、SFT Notebookはベースモデルへ黙ってフォールバックせず停止します。
 2. `PREVIOUS_BEST_CHECKPOINT` に、Input内の `origin-japanese-pretrain-12l.pt` のパスを指定します。
 3. 会話SFT Notebookを実行します。文書事前学習stageと会話SFT stageは別stageなので、会話SFTではoptimizer stateを引き継がず、新しい学習段階として開始します。
 4. 同じ10問でrun #19と候補を比較し、長い会話の情報保持も評価します。
@@ -43,6 +43,14 @@ ORIGINの12層日本語モデルを、Kaggleの無料GPUで複数セッション
 ```
 
 実際のフォルダー名は、KaggleのInput画面に表示される名前に合わせてください。
+
+## 成果物の保存と復元
+
+- `examples/package_origin_kaggle_artifacts.py` がファイル一覧、サイズ、SHA-256を含むmanifestを作成し、ZIPを検証してから確定します。
+- 第1段階は `ORIGIN_OUTPUT.zip`、第2段階は `ORIGIN_SFT_OUTPUT.zip` を生成します。Notebook内のFileLinkからPCへダウンロードしてください。
+- ZIPにはbest checkpointとlatest checkpointの両方を含めます。次回はbestを引き継ぎ、latestは障害復旧用に保管します。
+- 学習直後にパッケージ用セルを置いているため、後続のbenchmarkやrelease gateが失敗しても、そのセルを単独で再実行できます。
+- KaggleのSave Version/Quick Saveは補助コピーとして使い、PCにダウンロードしたZIPも保管してください。
 
 ## 品質管理
 
@@ -65,3 +73,8 @@ Kaggle無料GPUを優先します。有料GPUや有料プランへの自動切�
 ## 制限と注意
 
 繰り返し学習すれば必ず自然な会話が完成するわけではありません。小規模な12層モデルは能力に限界があります。過学習、反復生成、知識の偏りが起きる場合は学習回数だけでなく、データ品質、モデル容量、tokenizer、学習率、context長を見直します。
+
+
+## 学習stageの切り替え
+
+`train_origin_torch_sft_packed.py` は、同じ `training_stage` のときだけoptimizer state、epoch、履歴、best validation lossを引き継ぎます。`japanese_document_pretraining_packed` から `assistant_only_sft_packed` に切り替える場合はoptimizerとvalidation基準をリセットし、会話SFTのvalidation splitで基準値を測り直します。異なるstageやデータセット間のvalidation lossを比較しません。
