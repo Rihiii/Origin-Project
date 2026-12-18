@@ -291,6 +291,59 @@ class TorchBackendTests(unittest.TestCase):
         self.assertFalse(report["full_context_recompute"]["kv_cache_enabled"])
         self.assertIsNotNone(report["speedup_ratio"])
 
+    def test_packed_generation_matches_training_positions_and_rebases(self):
+        import torch
+
+        class PlainTokenizer:
+            vocabulary_size = 3
+            eos_token_id = 2
+
+            def encode(self, text):
+                return [0, 0, 0]
+
+            def decode(self, token_ids):
+                return "".join("x" for token_id in token_ids if token_id == 1)
+
+        class TraceModel(torch.nn.Module):
+            vocabulary_size = 3
+            context_size = 12
+            generation_context_tokens = 8
+            generation_target_block = 4
+
+            def __init__(self):
+                super().__init__()
+                self.anchor = torch.nn.Parameter(torch.zeros(()))
+                self.input_lengths = []
+
+            def forward_with_cache(self, token_ids, past_key_values=None):
+                self.input_lengths.append(int(token_ids.shape[1]))
+                logits = torch.zeros(
+                    (token_ids.shape[0], token_ids.shape[1], self.vocabulary_size),
+                    device=token_ids.device,
+                )
+                logits[:, :, 1] = 10.0
+                return logits, (torch.tensor([1], device=token_ids.device),)
+
+            def forward(self, token_ids):
+                return self.forward_with_cache(token_ids)[0][:, -1, :]
+
+        tokenizer = PlainTokenizer()
+        cached_model = TraceModel()
+        cached_output = "".join(iter_generate_torch_text(
+            cached_model, tokenizer, "prompt", max_new_tokens=6,
+            temperature=0, top_k=None, use_kv_cache=True,
+        ))
+        self.assertEqual(cached_output, "xxxxxx")
+        self.assertEqual(cached_model.input_lengths, [8, 1, 1, 1, 8, 1])
+
+        recompute_model = TraceModel()
+        recomputed_output = "".join(iter_generate_torch_text(
+            recompute_model, tokenizer, "prompt", max_new_tokens=6,
+            temperature=0, top_k=None, use_kv_cache=False,
+        ))
+        self.assertEqual(recomputed_output, "xxxxxx")
+        self.assertEqual(recompute_model.input_lengths, [8, 9, 10, 11, 8, 9])
+
     def test_explicit_kv_cache_requires_supported_model(self):
         import torch
         class TinyTokenizer:
