@@ -25,7 +25,7 @@ struct ORIGINAPIMessage: Encodable {
 }
 
 private struct ORIGINChatRequest: Encodable {
-    let model = "origin"
+    let model = "origin-companion"
     let messages: [ORIGINAPIMessage]
     let max_tokens: Int
     let temperature: Double
@@ -95,7 +95,7 @@ struct ORIGINAPIClient {
             )
         }
         guard let models = try? JSONDecoder().decode(ORIGINModelsResponse.self, from: data),
-              models.data.contains(where: { $0.id == "origin" }) else {
+              models.data.contains(where: { $0.id == "origin-companion" }) else {
             throw ORIGINAPIError.invalidResponse
         }
         return "接続成功：ORIGINモデルを確認しました。"
