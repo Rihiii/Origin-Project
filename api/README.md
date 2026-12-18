@@ -76,6 +76,17 @@ Japanese conversation benchmark and reviewing actual generated responses.
 
 For deployment, bind to the private/container interface expected by the host, terminate HTTPS at a trusted reverse proxy or platform ingress, keep both environment secrets private, and never expose the admin key to the iOS app.
 
+## Japanese 12-layer base checkpoint (pretraining only)
+
+A separate model ID is available for the reconstructed 12-layer Japanese base checkpoint:
+
+- Model ID: `origin-japanese-base-12l`
+- Checkpoint path: `ORIGIN_JAPANESE_BASE_12L_CHECKPOINT_PATH`
+- Optional startup download URL: `ORIGIN_JAPANESE_BASE_12L_CHECKPOINT_URL`
+- SHA-256 pin: `ORIGIN_JAPANESE_BASE_12L_CHECKPOINT_SHA256`
+
+This is a base language model trained with Japanese next-token pretraining. It has **not** completed assistant supervised fine-tuning (SFT), so it is exposed separately for evaluation and must not be described as the finished ORIGIN Companion conversational model. It does not replace `origin-companion` or `origin-architect`.
+
 ## Admin dashboard
 
 Open `http://127.0.0.1:8000/admin` after starting the API. Enter the `ORIGIN_ADMIN_KEY` value in the private console to list keys, issue a key, view request counts, and revoke a key. The admin secret remains in the current page session only; the raw client key is shown once. Do not expose this console over an untrusted network. Use HTTPS and add stronger administrator identity controls before any public deployment.
