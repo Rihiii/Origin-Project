@@ -7,10 +7,16 @@ on:
       - "src/origin/generation_quality.py"
       - "examples/prepare_origin_pretraining_dialogues.py"
       - "examples/train_origin_torch_sft_packed.py"
+      - "examples/package_origin_kaggle_artifacts.py"
+      - "src/origin/training_stage.py"
       - "examples/evaluate_companion_ja.py"
       - "examples/check_companion_release_gate.py"
       - "notebooks/origin_12l_japanese_pretrain_kaggle.ipynb"
+      - "notebooks/origin_12l_iterative_kaggle.ipynb"
+      - "docs/ORIGIN_ITERATIVE_KAGGLE_TRAINING.md"
       - "tests/test_generation_quality.py"
+      - "tests/test_package_origin_kaggle_artifacts.py"
+      - "tests/test_training_stage_resume.py"
       - "tests/test_prepare_origin_pretraining_dialogues.py"
       - ".github/workflows/origin-japanese-pretraining-v2.yml"
   workflow_dispatch:
@@ -37,7 +43,9 @@ jobs:
             examples/prepare_origin_pretraining_dialogues.py \
             examples/train_origin_torch_sft_packed.py \
             examples/evaluate_companion_ja.py \
-            examples/check_companion_release_gate.py
+            examples/check_companion_release_gate.py \
+            examples/package_origin_kaggle_artifacts.py \
+            src/origin/training_stage.py
       - name: Validate Kaggle notebook JSON
         run: |
           python - <<'PY'
@@ -52,6 +60,10 @@ jobs:
               assert notebook["cells"]
               print(name, "OK")
           PY
+      - name: Test artifact packaging
+        run: python -m unittest discover -s tests -p "test_package_origin_kaggle_artifacts.py" -v
+      - name: Test training-stage resume rules
+        run: python -m unittest discover -s tests -p "test_training_stage_resume.py" -v
       - name: Test phrase repetition metrics
         run: python -m unittest discover -s tests -p "test_generation_quality.py" -v
       - name: Test Japanese pretraining dialogue preparation
