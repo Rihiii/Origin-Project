@@ -6,7 +6,7 @@ on:
       epochs:
         description: Training epochs for the experimental conversation checkpoint
         required: false
-        default: "2"
+        default: "1"
         type: string
   push:
     branches: [main]
@@ -34,7 +34,7 @@ jobs:
     # cancelled during SFT well before the former 120-minute job limit.
     timeout-minutes: 360
     env:
-      TRAIN_EPOCHS: ${{ inputs.epochs || '2' }}
+      TRAIN_EPOCHS: ${{ inputs.epochs || '1' }}
       HF_REVISION: "3af916a"
     steps:
       - name: Check out repository
