@@ -60,6 +60,34 @@ class TorchBackendTests(unittest.TestCase):
         self.assertEqual(len(streamed), 3)
         self.assertEqual(streamed[1][0].tolist(), [6, 7, 8, 9])
 
+    def test_packed_sft_emphasizes_bold_label_continuations(self):
+        import tempfile
+        import torch
+        from examples.train_origin_torch_sft_packed import build_packed_samples
+        from src.origin.dialogue_data import save_dialogue_dataset
+
+        assistant_text = "1. **扇風機**: 静かに使えます。"
+        tokenizer = ByteBPETokenizer([assistant_text], vocab_size=280)
+        tokenizer.add_special_tokens([EOS_TOKEN])
+        dialogues = [{
+            "messages": [
+                {"role": "user", "content": "おすすめは？"},
+                {"role": "assistant", "content": assistant_text},
+            ]
+        }]
+        with tempfile.TemporaryDirectory() as directory:
+            dataset_path = Path(directory) / "train.jsonl"
+            save_dialogue_dataset(dataset_path, dialogues)
+            _x, _y, mask, weights, stats = build_packed_samples(
+                dataset_path, tokenizer, context_size=32, target_block=8,
+                response_start_tokens=0, response_start_weight=1.5,
+                bold_continuation_weight=4.0,
+            )
+
+        self.assertGreater(stats["bold_continuation_weighted_tokens"], 0)
+        self.assertTrue(torch.any(weights[mask] == 4.0))
+        self.assertTrue(torch.all(weights[~mask] == 0.0))
+
     def test_buffered_shuffle_sampler_is_complete_and_reproducible(self):
         import torch
         dataset = list(range(1000))
@@ -107,6 +135,38 @@ class TorchBackendTests(unittest.TestCase):
                 resume_from=checkpoint,
             )
             self.assertEqual(resumed["resume_from"], str(checkpoint))
+
+    def test_generation_limits_runaway_asterisks_but_allows_bold_marker(self):
+        import torch
+
+        tokenizer = ByteBPETokenizer(["*"], vocab_size=257)
+        tokenizer.add_special_tokens([EOS_TOKEN])
+        star_id = ord("*") + 1
+        eos_id = tokenizer.eos_token_id
+
+        class StarLoopModel(torch.nn.Module):
+            vocabulary_size = tokenizer.vocabulary_size
+            context_size = 4
+
+            def __init__(self):
+                super().__init__()
+                self.anchor = torch.nn.Parameter(torch.zeros(()))
+
+            def forward(self, token_ids):
+                logits = torch.full(
+                    (token_ids.shape[0], self.vocabulary_size),
+                    -100.0,
+                    device=token_ids.device,
+                )
+                logits[:, star_id] = 10.0
+                logits[:, eos_id] = 9.0
+                return logits
+
+        output = "".join(iter_generate_torch_text(
+            StarLoopModel(), tokenizer, "x",
+            max_new_tokens=12, temperature=0, top_k=None,
+        ))
+        self.assertEqual(output, "***")
 
     def test_fallback_decoder_emits_only_new_suffix(self):
         import torch
@@ -290,6 +350,90 @@ class TorchBackendTests(unittest.TestCase):
         self.assertTrue(report["kv_cache"]["kv_cache_enabled"])
         self.assertFalse(report["full_context_recompute"]["kv_cache_enabled"])
         self.assertIsNotNone(report["speedup_ratio"])
+
+    def test_packed_generation_matches_training_positions_and_rebases(self):
+        import torch
+
+        class PlainTokenizer:
+            vocabulary_size = 3
+            eos_token_id = 2
+
+            def encode(self, text):
+                return [0, 0, 0]
+
+            def decode(self, token_ids):
+                return "".join("x" for token_id in token_ids if token_id == 1)
+
+        class TraceModel(torch.nn.Module):
+            vocabulary_size = 3
+            context_size = 12
+            generation_context_tokens = 8
+            generation_target_block = 4
+
+            def __init__(self):
+                super().__init__()
+                self.anchor = torch.nn.Parameter(torch.zeros(()))
+                self.input_lengths = []
+
+            def forward_with_cache(self, token_ids, past_key_values=None):
+                self.input_lengths.append(int(token_ids.shape[1]))
+                logits = torch.zeros(
+                    (token_ids.shape[0], token_ids.shape[1], self.vocabulary_size),
+                    device=token_ids.device,
+                )
+                logits[:, :, 1] = 10.0
+                return logits, (torch.tensor([1], device=token_ids.device),)
+
+            def forward(self, token_ids):
+                return self.forward_with_cache(token_ids)[0][:, -1, :]
+
+        tokenizer = PlainTokenizer()
+        cached_model = TraceModel()
+        cached_output = "".join(iter_generate_torch_text(
+            cached_model, tokenizer, "prompt", max_new_tokens=6,
+            temperature=0, top_k=None, use_kv_cache=True,
+        ))
+        self.assertEqual(cached_output, "xxxxxx")
+        self.assertEqual(cached_model.input_lengths, [8, 1, 1, 1, 8, 1])
+
+        recompute_model = TraceModel()
+        recomputed_output = "".join(iter_generate_torch_text(
+            recompute_model, tokenizer, "prompt", max_new_tokens=6,
+            temperature=0, top_k=None, use_kv_cache=False,
+        ))
+        self.assertEqual(recomputed_output, "xxxxxx")
+        self.assertEqual(recompute_model.input_lengths, [8, 9, 10, 11, 8, 9])
+
+    def test_legacy_packed_checkpoint_infers_64_token_target_block(self):
+        import torch
+        from src.origin.torch_backend import _build_cached_model_class
+
+        model_config = {
+            "vocabulary_size": self.tokenizer.vocabulary_size,
+            "context_size": 384,
+            "model_dimension": 8,
+            "num_heads": 2,
+            "num_layers": 1,
+            "feed_forward_dimension": 32,
+            "dropout": 0.0,
+            "architecture": "cached-v1",
+        }
+        model = _build_cached_model_class()(
+            **{key: value for key, value in model_config.items() if key != "architecture"}
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "legacy-packed.pt"
+            torch.save({
+                "format": "origin-torch-sft-checkpoint",
+                "version": 1,
+                "training_stage": "assistant_only_sft_packed",
+                "model_config": model_config,
+                "tokenizer": self.tokenizer.to_dict(),
+                "model_state": model.state_dict(),
+            }, checkpoint)
+            loaded_model, _ = load_torch_checkpoint(checkpoint)
+        self.assertEqual(loaded_model.generation_context_tokens, 320)
+        self.assertEqual(loaded_model.generation_target_block, 64)
 
     def test_explicit_kv_cache_requires_supported_model(self):
         import torch

@@ -1,0 +1,90 @@
+name: ORIGIN Japanese pretraining V2 checks
+
+on:
+  push:
+    branches: [feature/origin-kaggle-iterative-training]
+    paths:
+      - "src/origin/generation_quality.py"
+      - "examples/prepare_origin_pretraining_dialogues.py"
+      - "examples/prepare_origin_torch_pretraining_corpus.py"
+      - "examples/train_origin_torch_sft_packed.py"
+      - "examples/package_origin_kaggle_artifacts.py"
+      - "src/origin/training_stage.py"
+      - "examples/evaluate_companion_ja.py"
+      - "examples/compare_companion_benchmarks.py"
+      - "examples/check_companion_release_gate.py"
+      - "notebooks/origin_12l_japanese_pretrain_kaggle.ipynb"
+      - "notebooks/origin_12l_japanese_pretrain_kaggle_rebuilt.ipynb"
+      - "notebooks/origin_12l_iterative_kaggle.ipynb"
+      - "docs/ORIGIN_ITERATIVE_KAGGLE_TRAINING.md"
+      - "tests/test_generation_quality.py"
+      - "tests/test_package_origin_kaggle_artifacts.py"
+      - "tests/test_training_stage_resume.py"
+      - "tests/test_prepare_origin_pretraining_dialogues.py"
+      - ".github/workflows/origin-japanese-pretraining-v2.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: origin-japanese-pretraining-v2-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile changed Python modules
+        run: |
+          python -m py_compile \
+            src/origin/generation_quality.py \
+            examples/prepare_origin_pretraining_dialogues.py \
+            examples/prepare_origin_torch_pretraining_corpus.py \
+            examples/train_origin_torch_sft_packed.py \
+            examples/evaluate_companion_ja.py \
+            examples/compare_companion_benchmarks.py \
+            examples/check_companion_release_gate.py \
+            examples/package_origin_kaggle_artifacts.py \
+            src/origin/training_stage.py
+      - name: Verify examples package imports
+        run: |
+          python - <<'PY'
+          from examples.prepare_origin_torch_pretraining_corpus import load_huggingface_corpus
+          from examples.prepare_origin_pretraining_dialogues import prepare_pretraining_dialogues
+          from examples.package_origin_kaggle_artifacts import create_package
+          from src.origin.training_stage import same_training_stage
+          print("examples package imports OK")
+          PY
+      - name: Validate Kaggle notebook JSON
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for name in (
+              "notebooks/origin_12l_japanese_pretrain_kaggle.ipynb",
+              "notebooks/origin_12l_japanese_pretrain_kaggle_rebuilt.ipynb",
+              "notebooks/origin_12l_iterative_kaggle.ipynb",
+          ):
+              notebook = json.loads(Path(name).read_text(encoding="utf-8"))
+              assert notebook["nbformat"] == 4
+              assert notebook["cells"]
+              for index, cell in enumerate(notebook["cells"]):
+                  if cell.get("cell_type") == "code":
+                      source = cell.get("source", [])
+                      source = "".join(source) if isinstance(source, list) else source
+                      compile(source, f"{name}:cell-{index}", "exec")
+              print(name, "JSON and Python cells OK")
+          PY
+      - name: Test artifact packaging
+        run: python -m unittest discover -s tests -p "test_package_origin_kaggle_artifacts.py" -v
+      - name: Test training-stage resume rules
+        run: python -m unittest discover -s tests -p "test_training_stage_resume.py" -v
+      - name: Test phrase repetition metrics
+        run: python -m unittest discover -s tests -p "test_generation_quality.py" -v
+      - name: Test Japanese pretraining dialogue preparation
+        run: python -m unittest discover -s tests -p "test_prepare_origin_pretraining_dialogues.py" -v

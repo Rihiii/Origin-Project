@@ -9,12 +9,12 @@ def main():
   raise SystemExit("baseline and candidate prompts do not match")
  rows=[]
  for x,y in zip(br,cr):
-  rows.append({"prompt":x["prompt"],"run19_response":x["response"],"candidate_response":y["response"],
-   "run19_metrics":x["metrics"],"candidate_metrics":y["metrics"]})
+  rows.append({"prompt":x["prompt"],"baseline_response":x["response"],"candidate_response":y["response"],
+   "baseline_metrics":x["metrics"],"candidate_metrics":y["metrics"]})
  out={"baseline_checkpoint":b.get("checkpoint"),"candidate_checkpoint":c.get("checkpoint"),
   "baseline_summary":b.get("summary"),"candidate_summary":c.get("summary"),
   "same_prompts":True,"cases":rows,
-  "review_required":"Compare fluency, relevance, conversational tone, instruction following and repetition. String metrics alone cannot rank Japanese conversation quality."}
+  "review_required":"Baseline is the checkpoint supplied via --baseline; it is not assumed to be run #19. Compare fluency, relevance, conversational tone, instruction following and repetition. String metrics alone cannot rank Japanese conversation quality."}
  dest=Path(a.output);dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(json.dumps(out,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
- print(json.dumps({"same_prompts":True,"cases":len(rows),"run19":out["baseline_summary"],"candidate":out["candidate_summary"]},ensure_ascii=False))
+ print(json.dumps({"same_prompts":True,"cases":len(rows),"baseline":out["baseline_summary"],"candidate":out["candidate_summary"]},ensure_ascii=False))
 if __name__=="__main__":main()
