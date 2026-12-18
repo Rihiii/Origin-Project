@@ -51,6 +51,10 @@ def evaluate(model,loader,device):
     if not count: raise ValueError("empty assistant evaluation split")
     return {"loss":loss_sum/count,"accuracy":correct/count,"samples":count}
 
+def same_training_stage(checkpoint_stage: object, requested_stage: str) -> bool:
+    """Validation metrics and optimizer state are reusable only within the same stage."""
+    return isinstance(checkpoint_stage, str) and checkpoint_stage == requested_stage
+
 def save_checkpoint(path,model,optimizer,config,tokenizer,epoch,history,val_loss,best_loss,best_epoch,initial_loss,training_stage="assistant_only_sft_packed"):
     path=Path(path); path.parent.mkdir(parents=True,exist_ok=True)
     payload={"format":"origin-torch-sft-checkpoint","version":1,"training_stage":training_stage,
@@ -88,18 +92,24 @@ def main():
     optimizer=torch.optim.AdamW(model.parameters(),lr=a.learning_rate,weight_decay=a.weight_decay)
     start,history,best_loss,best_epoch,initial_loss=0,[],float("inf"),0,None
     best_path=Path(a.checkpoint)
-    if best_path.is_file() and Path(a.resume_from).resolve()!=best_path.resolve():
-        bp=torch.load(best_path,map_location="cpu",weights_only=False)
-        best_loss=float(bp.get("best_validation_loss",bp.get("validation_loss",float("inf"))))
-        best_epoch=int(bp.get("best_epoch",bp.get("epoch",0)))
-    if base.get("training_stage")==a.training_stage:
+    resume_same_stage = same_training_stage(base.get("training_stage"), a.training_stage)
+    if resume_same_stage:
+        if best_path.is_file() and Path(a.resume_from).resolve()!=best_path.resolve():
+            bp=torch.load(best_path,map_location="cpu",weights_only=False)
+            if same_training_stage(bp.get("training_stage"), a.training_stage):
+                best_loss=float(bp.get("best_validation_loss",bp.get("validation_loss",float("inf"))))
+                best_epoch=int(bp.get("best_epoch",bp.get("epoch",0)))
         if base.get("optimizer_state"): optimizer.load_state_dict(base["optimizer_state"])
         for group in optimizer.param_groups:
             group["lr"] = a.learning_rate
-            group["weight_decay"] = 0.01
+            group["weight_decay"] = a.weight_decay
         start=int(base.get("epoch",0)); history=list(base.get("history",[]))
         best_loss=float(base.get("best_validation_loss",best_loss)); best_epoch=int(base.get("best_epoch",best_epoch))
         initial_loss=base.get("initial_validation_loss")
+    else:
+        # Stageが変わった場合、別データセットのvalidation lossやoptimizerを継承しない。
+        # 新stageのvalidation splitで初期値を測り直し、best checkpointを作り直す。
+        start,history,best_loss,best_epoch,initial_loss=0,[],float("inf"),0,None
     current=evaluate(model,loaders["validation"],device)
     if initial_loss is None: initial_loss=current["loss"]
     if best_loss==float("inf"):
