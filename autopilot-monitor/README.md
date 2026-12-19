@@ -1,4 +1,4 @@
-# ORIGIN AutoPilot Monitor 0.4
+# ORIGIN AutoPilot Monitor 0.5.1
 
 Windows PCから`Rihiii/Origin-Project`のGitHub Actions runを一度だけ読み取り、run IDごとの状態をローカルに記録します。認証はGitHub AppのInstallation Access Tokenを使い、対象リポジトリの`Actions: read`だけを要求します。Actionsの起動・再実行・キャンセル、Kaggle接続・学習は行いません。
 
