@@ -1848,8 +1848,6 @@ def audit_local_database(database_path: Path, *, stdout: TextIO) -> int:
             connection.execute("PRAGMA foreign_key_check").fetchall()
         )
     except (OSError, sqlite3.Error, ValueError):
-        if connection is not None:
-            connection.close()
         print("AutoPilot audit: failed", file=stdout)
         print("Reason: local_database_unavailable", file=stdout)
         return 2
