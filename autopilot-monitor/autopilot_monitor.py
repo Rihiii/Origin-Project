@@ -1706,15 +1706,15 @@ def print_local_status(database_path: Path, *, stdout: TextIO) -> int:
             ).fetchone()[0]
             pending = sent = 0
             if "muse_notification_outbox" in tables:
-                pending, sent = (
-                    int(row[0] or 0)
-                    for row in connection.execute(
-                        """SELECT
-                               COALESCE(SUM(CASE WHEN delivery_status = 'pending' THEN 1 ELSE 0 END), 0),
-                               COALESCE(SUM(CASE WHEN delivery_status = 'sent' THEN 1 ELSE 0 END), 0)
-                           FROM muse_notification_outbox"""
-                    ).fetchall()[0]
-                )
+                outbox_counts = connection.execute(
+                    """SELECT
+                           COALESCE(SUM(CASE WHEN delivery_status = 'pending' THEN 1 ELSE 0 END), 0),
+                           COALESCE(SUM(CASE WHEN delivery_status = 'sent' THEN 1 ELSE 0 END), 0)
+                       FROM muse_notification_outbox"""
+                ).fetchone()
+                if outbox_counts is not None:
+                    pending = int(outbox_counts[0] or 0)
+                    sent = int(outbox_counts[1] or 0)
         finally:
             connection.close()
     except (OSError, sqlite3.Error, ValueError):
