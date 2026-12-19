@@ -1866,6 +1866,105 @@ class LocalStatusCommandTests(unittest.TestCase):
             self.assertEqual(errors.getvalue(), "")
             self.assertEqual(database.read_bytes(), before)
 
+    def test_status_reports_outbox_retry_health_without_network_or_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            store = SQLiteRunStore(database)
+            store.record_runs(
+                [WorkflowRun(9102, "Retry test", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            pending_change = store.record_runs(
+                [WorkflowRun(9102, "Retry test", 1, "in_progress", None, None, None)],
+                observed_at="2026-12-20T00:01:00+00:00",
+            )
+            first_event = pending_change.transitions[0]
+            first_attempt = dt.datetime.fromisoformat("2026-12-20T00:02:00+00:00")
+            self.assertTrue(
+                store.mark_notification_failed(
+                    first_event.event_id, attempted_at=first_attempt
+                )
+            )
+
+            store.record_runs(
+                [WorkflowRun(9103, "Sent test", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            sent_change = store.record_runs(
+                [WorkflowRun(9103, "Sent test", 1, "in_progress", None, None, None)],
+                observed_at="2026-12-20T00:01:30+00:00",
+            )
+            sent_event = sent_change.transitions[0]
+            self.assertTrue(
+                store.mark_notification_sent(
+                    sent_event.event_id,
+                    sent_at=dt.datetime.fromisoformat("2026-12-20T00:02:30+00:00"),
+                )
+            )
+
+            before = database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--status"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                opener=lambda *_args, **_kwargs: self.fail("status must not use network"),
+            )
+
+            self.assertEqual(code, 0)
+            self.assertIn("table=present; pending=1; sent=1; retrying=1", output.getvalue())
+            self.assertIn("max_attempts_seen=1", output.getvalue())
+            self.assertIn("oldest_pending=2026-12-20T00:01:00+00:00", output.getvalue())
+            self.assertIn("next_retry=2026-12-20T00:03:00+00:00", output.getvalue())
+            self.assertIn("latest_attempt=2026-12-20T00:02:00+00:00", output.getvalue())
+            self.assertIn("sender=not_configured", output.getvalue())
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_status_handles_legacy_database_without_outbox_table(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy.sqlite3"
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute(
+                    """CREATE TABLE runs (
+                           run_id INTEGER PRIMARY KEY,
+                           workflow_name TEXT NOT NULL,
+                           run_number INTEGER,
+                           status TEXT NOT NULL,
+                           conclusion TEXT,
+                           html_url TEXT,
+                           updated_at TEXT,
+                           first_seen_at TEXT NOT NULL,
+                           last_seen_at TEXT NOT NULL
+                       )"""
+                )
+                connection.execute(
+                    """INSERT INTO runs (
+                           run_id, workflow_name, run_number, status, conclusion,
+                           html_url, updated_at, first_seen_at, last_seen_at
+                       ) VALUES (9104, 'Legacy test', 1, 'queued', NULL, NULL, NULL,
+                                 '2026-12-20T00:00:00+00:00', '2026-12-20T00:00:00+00:00')"""
+                )
+                connection.commit()
+            finally:
+                connection.close()
+
+            before = database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--status"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("table=missing; pending=0; sent=0", output.getvalue())
+            self.assertIn("sender=not_configured", output.getvalue())
+            self.assertEqual(database.read_bytes(), before)
+
     def test_status_with_missing_database_does_not_create_it(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "not-created.sqlite3"
