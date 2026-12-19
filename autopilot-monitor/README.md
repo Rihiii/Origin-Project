@@ -63,11 +63,11 @@ GitHubへの通信を行わず、既存SQLiteを読み取り専用で開いて�
 py -3.11 .\\autopilot-monitor\\autopilot_monitor.py --status
 ```
 
-DBが存在しない場合はその旨を表示し、DBやテーブルを新規作成しません。表示対象は記録済みrun件数、status別件数、最新のrun観測時刻、Muse通知のpending/sent件数です。通知送信アダプターは引き続き未設定です。
+DBが存在しない場合はその旨を表示し、DBやテーブルを新規作成しません。表示対象は記録済みrun件数、status別件数、最新のrun観測時刻、Muse outboxのpending/sent件数、再送待ち件数、最大試行回数、最古の未送信時刻、次回再試行時刻、最新試行時刻です。status確認はSQLiteを読み取り専用で開き、ネットワーク通信やDB変更を行いません。旧形式DBでoutboxテーブルが未作成の場合も、その状態を明示します。通知送信アダプターは引き続き未設定です。
 
 ## 状態分類とMuse通知
 
-状態履歴は`run_id`をキーに重複を除き、`queued`、`in_progress`、`completed`の変化を記録します。完了結果は`success`、`failure`、`cancelled`、`timed_out`に分類します。未知の状態や結論は`unknown`とし、成功扱いにしません。Muse通知インターフェースには状態変化だけを渡します。
+状態履歴は`run_id`をキーに重複を除き、`queued`、`in_progress`、`completed`の変化を記録します。完了結果は`success`、`failure`、`cancelled`、`timed_out`に分類します。未知の状態や結論は`unknown`とし、成功扱いにしません。Muse通知インターフェースには状態変化だけを渡します。0.5ではoutboxの再送状況をローカルstatusに表示しますが、実送信アダプターは未設定のままです。Museから正式な受信仕様が提示されるまでは、送信先・認証方式・payload形式を推測して実装しません。
 
 状態変化と同じSQLiteトランザクション内で、通知イベントを`muse_notification_outbox`へ保存します。通知送信に失敗したり、Museが未設定だったりしても、イベントは`pending`として残り、次回以降の監視で再送対象になります。成功応答を受けたイベントだけを`sent`に変更します。1回の監視で送信対象にするのは最大100件です。送信失敗時は60秒から始まる指数バックオフを使い、最大待機時間は1時間です。通知本文・認証情報・GitHub API応答本文はoutboxに保存しません。
 
