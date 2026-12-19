@@ -1766,6 +1766,114 @@ def print_local_status(database_path: Path, *, stdout: TextIO) -> int:
     return 0
 
 
+
+def audit_local_database(database_path: Path, *, stdout: TextIO) -> int:
+    """Audit local SQLite integrity through a read-only connection; never repair."""
+    path = Path(database_path)
+    if not path.is_file():
+        print("AutoPilot audit: failed", file=stdout)
+        print("Reason: no_local_database", file=stdout)
+        return 2
+
+    connection = None
+    try:
+        read_only_uri = path.resolve().as_uri() + "?mode=ro"
+        connection = sqlite3.connect(read_only_uri, uri=True, timeout=5.0)
+        quick_rows = connection.execute("PRAGMA quick_check").fetchall()
+        quick_ok = len(quick_rows) == 1 and quick_rows[0][0] == "ok"
+
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        required_columns = {
+            "runs": {
+                "run_id", "workflow_name", "run_number", "status", "conclusion",
+                "html_url", "updated_at", "first_seen_at", "last_seen_at",
+            },
+            "run_state_history": {
+                "id", "run_id", "status", "conclusion", "observed_at",
+            },
+            "muse_notification_outbox": {
+                "event_id", "run_id", "workflow_name", "previous_status",
+                "previous_conclusion", "status", "conclusion", "outcome",
+                "observed_at", "delivery_status", "attempt_count",
+                "next_attempt_at", "last_attempt_at", "last_error_code", "sent_at",
+            },
+        }
+        schema_issues = 0
+        for table in ("runs", "run_state_history"):
+            if table not in tables:
+                schema_issues += 1
+                continue
+            columns = {
+                row[1]
+                for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            schema_issues += len(required_columns[table] - columns)
+
+        outbox_state = "missing_optional"
+        outbox_violations = 0
+        if "muse_notification_outbox" in tables:
+            columns = {
+                row[1]
+                for row in connection.execute(
+                    "PRAGMA table_info(muse_notification_outbox)"
+                ).fetchall()
+            }
+            missing_outbox_columns = (
+                required_columns["muse_notification_outbox"] - columns
+            )
+            if missing_outbox_columns:
+                schema_issues += len(missing_outbox_columns)
+                outbox_state = "invalid_schema"
+            else:
+                outbox_state = "valid"
+                outbox_violations = int(
+                    connection.execute(
+                        """SELECT COUNT(*) FROM muse_notification_outbox
+                           WHERE delivery_status IS NULL
+                              OR delivery_status NOT IN ('pending', 'sent')
+                              OR attempt_count < 0
+                              OR next_attempt_at IS NULL
+                              OR (attempt_count > 0 AND last_attempt_at IS NULL)
+                              OR (delivery_status = 'sent' AND sent_at IS NULL)
+                              OR (delivery_status = 'pending' AND sent_at IS NOT NULL)"""
+                    ).fetchone()[0]
+                )
+
+        foreign_key_violations = len(
+            connection.execute("PRAGMA foreign_key_check").fetchall()
+        )
+    except (OSError, sqlite3.Error, ValueError):
+        if connection is not None:
+            connection.close()
+        print("AutoPilot audit: failed", file=stdout)
+        print("Reason: local_database_unavailable", file=stdout)
+        return 2
+    finally:
+        if connection is not None:
+            connection.close()
+
+    passed = (
+        quick_ok
+        and schema_issues == 0
+        and foreign_key_violations == 0
+        and outbox_violations == 0
+    )
+    print(f"AutoPilot audit: {'passed' if passed else 'failed'}", file=stdout)
+    print(f"Database: {path}", file=stdout)
+    print(f"SQLite quick_check: {'ok' if quick_ok else 'failed'}", file=stdout)
+    print(f"Core schema issues: {schema_issues}", file=stdout)
+    print(f"Muse outbox schema: {outbox_state}", file=stdout)
+    print(f"Foreign key violations: {foreign_key_violations}", file=stdout)
+    print(f"Outbox invariant violations: {outbox_violations}", file=stdout)
+    print("Repair: not performed (read-only audit)", file=stdout)
+    return 0 if passed else 2
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -1791,6 +1899,11 @@ def main(
         "--status",
         action="store_true",
         help="Show local SQLite monitor status without network access",
+    )
+    commands.add_argument(
+        "--audit",
+        action="store_true",
+        help="Audit local SQLite integrity without modifying data or using network",
     )
     commands.add_argument(
         "--configure-private-key",
@@ -1838,6 +1951,10 @@ def main(
     if args.status:
         db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
         return print_local_status(db_path, stdout=out)
+
+    if args.audit:
+        db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
+        return audit_local_database(db_path, stdout=out)
 
     if args.install_schedule or args.pause_schedule or args.resume_schedule:
         controller = (
