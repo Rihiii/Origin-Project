@@ -1,5 +1,7 @@
 name: Publish ORIGIN experimental conversation checkpoint
 
+# Re-run publication after verifying the preserved Run 19 artifact.
+
 on:
   push:
     branches:
