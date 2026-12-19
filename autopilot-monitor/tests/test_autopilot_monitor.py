@@ -1915,10 +1915,10 @@ class LocalStatusCommandTests(unittest.TestCase):
 
             self.assertEqual(code, 0)
             self.assertIn("table=present; pending=1; sent=1; retrying=1", output.getvalue())
-            self.assertIn("max_attempts_seen=1", output.getvalue())
+            self.assertIn("max_retry_failures=1", output.getvalue())
             self.assertIn("oldest_pending=2026-12-20T00:01:00+00:00", output.getvalue())
             self.assertIn("next_retry=2026-12-20T00:03:00+00:00", output.getvalue())
-            self.assertIn("latest_attempt=2026-12-20T00:02:00+00:00", output.getvalue())
+            self.assertIn("latest_attempt=2026-12-20T00:02:30+00:00", output.getvalue())
             self.assertIn("sender=not_configured", output.getvalue())
             self.assertEqual(database.read_bytes(), before)
 
