@@ -65,6 +65,17 @@ py -3.11 .\\autopilot-monitor\\autopilot_monitor.py --status
 
 DBが存在しない場合はその旨を表示し、DBやテーブルを新規作成しません。表示対象は記録済みrun件数、status別件数、最新のrun観測時刻、Muse outboxのpending/sent件数、再送待ち件数、最大再送失敗回数、最古の未送信時刻、次回再試行時刻、最新試行時刻です。status確認はSQLiteを読み取り専用で開き、ネットワーク通信やDB変更を行いません。旧形式DBでoutboxテーブルが未作成の場合も、その状態を明示します。通知送信アダプターは引き続き未設定です。
 
+
+## ローカルDBの読み取り専用監査
+
+SQLiteの`quick_check`、必須テーブル/カラム、外部キー参照、Muse outboxの再送メタデータと送信状態の整合性を検査します。DBが存在しない場合や整合性問題がある場合は終了コード2を返します。監査は`mode=ro`で接続し、修復・マイグレーション・テーブル作成・ネットワーク通信を行いません。古いDBでMuse outboxが未作成の場合は`missing_optional`として示し、コアDBが健全なら監査を通過します。
+
+```powershell
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --audit
+```
+
+監査で異常が見つかった場合、DBファイルを直接編集・削除せず、まずバックアップを確保して原因を調査します。
+
 ## 状態分類とMuse通知
 
 状態履歴は`run_id`をキーに重複を除き、`queued`、`in_progress`、`completed`の変化を記録します。完了結果は`success`、`failure`、`cancelled`、`timed_out`に分類します。未知の状態や結論は`unknown`とし、成功扱いにしません。Muse通知インターフェースには状態変化だけを渡します。0.5ではoutboxの再送状況をローカルstatusに表示しますが、実送信アダプターは未設定のままです。Museから正式な受信仕様が提示されるまでは、送信先・認証方式・payload形式を推測して実装しません。
@@ -92,6 +103,8 @@ DBが存在しない場合はその旨を表示し、DBやテーブルを新規�
 SQLiteにはrun ID、workflow名、run番号、status、conclusion、GitHub上のrun URL、更新時刻、状態履歴、およびMuse通知outboxを保存します。outboxには通知イベントの状態・配信試行回数・次回試行時刻・安全なエラー分類だけを保存します。認証情報やAPI応答本文は保存しません。DBとlockのACLは`%LOCALAPPDATA%`から継承します。60秒のmonotonic deadline、HTTP timeout、SQLite busy timeoutを設けます。slow-drip応答に対する厳密なwall-clock上限は保証しません。
 
 ## オフラインテスト
+
+テストには読み取り専用監査の正常系、外部キー違反、outbox再送メタデータ異常、旧DB互換性、DB未作成時の動作も含みます。
 
 ネットワーク接続なしで標準ライブラリの`unittest`を実行できます。テストではHTTP openerとCredential Manager APIをmockし、実際のGitHub接続やWindows資格情報へのアクセスはしません。`cryptography`は実行時依存です。テストは合成した一時RSA鍵で本番JWT生成関数を呼び、公開鍵で`header.payload`署名を検証します。また非RSA鍵と不正な鍵が拒否されることを確認します。
 
