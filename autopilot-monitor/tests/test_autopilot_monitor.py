@@ -1838,6 +1838,146 @@ class _InterruptingClient:
 
 
 
+class LocalDatabaseAuditTests(unittest.TestCase):
+    def test_audit_passes_for_healthy_database_without_network_or_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            store = SQLiteRunStore(database)
+            store.record_runs(
+                [WorkflowRun(9201, "Audit test", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            before = database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--audit"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                opener=lambda *_args, **_kwargs: self.fail("audit must not use network"),
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("AutoPilot audit: passed", output.getvalue())
+            self.assertIn("SQLite quick_check: ok", output.getvalue())
+            self.assertIn("Core schema issues: 0", output.getvalue())
+            self.assertIn("Muse outbox schema: valid", output.getvalue())
+            self.assertIn("Foreign key violations: 0", output.getvalue())
+            self.assertIn("Outbox invariant violations: 0", output.getvalue())
+            self.assertIn("Repair: not performed", output.getvalue())
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_audit_finds_foreign_key_violation_without_repair(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9202, "Audit FK test", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute(
+                    """INSERT INTO run_state_history
+                       (run_id, status, conclusion, observed_at)
+                       VALUES (999999, 'queued', NULL, '2026-12-20T00:01:00+00:00')"""
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            before = database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--audit"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("AutoPilot audit: failed", output.getvalue())
+            self.assertIn("Foreign key violations: 1", output.getvalue())
+            self.assertIn("Repair: not performed", output.getvalue())
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_audit_finds_invalid_outbox_retry_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            store = SQLiteRunStore(database)
+            store.record_runs(
+                [WorkflowRun(9203, "Audit retry test", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            changed = store.record_runs(
+                [WorkflowRun(9203, "Audit retry test", 1, "in_progress", None, None, None)],
+                observed_at="2026-12-20T00:01:00+00:00",
+            )
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute(
+                    """UPDATE muse_notification_outbox
+                       SET attempt_count = 1, last_attempt_at = NULL
+                       WHERE event_id = ?""",
+                    (changed.transitions[0].event_id,),
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            before = database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--audit"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("Outbox invariant violations: 1", output.getvalue())
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_audit_accepts_legacy_database_without_optional_outbox(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "legacy.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9204, "Legacy audit test", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TABLE muse_notification_outbox")
+                connection.commit()
+            finally:
+                connection.close()
+            before = database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--audit"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("AutoPilot audit: passed", output.getvalue())
+            self.assertIn("Muse outbox schema: missing_optional", output.getvalue())
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_audit_with_missing_database_does_not_create_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "not-created.sqlite3"
+            output = io.StringIO()
+            code = main(
+                argv=["--audit"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("Reason: no_local_database", output.getvalue())
+            self.assertFalse(database.exists())
+
+
 class LocalStatusCommandTests(unittest.TestCase):
     def test_status_reads_existing_database_without_network_or_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1988,6 +2128,7 @@ class LocalStatusCommandTests(unittest.TestCase):
                 main(argv=["--help"], environ={})
         self.assertEqual(caught.exception.code, 0)
         self.assertIn("--status", output.getvalue())
+        self.assertIn("--audit", output.getvalue())
 
 
 if __name__ == "__main__":
