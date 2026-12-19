@@ -30,7 +30,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --configure-private-key
 py -3.11 .\autopilot-monitor\autopilot_monitor.py
 ```
 
-起動1回で処理して終了します。常駐、ポーリング、タスクスケジューラへの登録はありません。Client IDまたはRepository IDが未設定なら`not_configured`または`invalid_app_config`で通信前に終了します。Repository IDは環境変数でも`1489789064`との完全一致を必須とし、別ID、先頭ゼロ付きID、不正形式は拒否します。環境変数tokenや`gh` CLIにはフォールバックしません。
+通常起動は1回の監視で終了し、プロセス自体は常駐・ポーリングしません。定期実行は別途、Windows Task Schedulerへの登録が必要です。Client IDまたはRepository IDが未設定なら`not_configured`または`invalid_app_config`で通信前に終了します。Repository IDは環境変数でも`1489789064`との完全一致を必須とし、別ID、先頭ゼロ付きID、不正形式は拒否します。環境変数tokenや`gh` CLIにはフォールバックしません。
 
 JWTは`RS256`で署名し、`iss`にはClient ID、`iat`には現在時刻の60秒前、`exp`には現在時刻の9分後を設定します。期限は`iat`から10分です。固定した`Rihiii/Origin-Project`のInstallation endpointからInstallation IDを取得し、所有者、選択済みrepository設定、Actions権限を確認します。Installation Token発行時は`repository_ids`を固定ID`1489789064`ひとつにし、`permissions`を`{"actions":"read"}`に限定します。応答のRepository IDと`full_name`が固定対象に一致すること、権限、期限を検証します。`expires_at`はUTC timezone-aware形式を要求し、検証時刻から5分以内に失効するTokenと、発行リクエスト開始時刻から1時間＋5分の許容時刻誤差を超える期限を拒否します。対象外repository、追加・書き込み権限、期限切れのTokenも拒否します。Tokenの長さや既知のprefixは仮定しません。
 
