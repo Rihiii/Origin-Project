@@ -1671,6 +1671,69 @@ def _pick_private_key_file() -> str | None:
         raise MonitorError("credential_unavailable") from None
 
 
+
+def print_local_status(database_path: Path, *, stdout: TextIO) -> int:
+    """Print local SQLite status without creating or modifying the database."""
+    path = Path(database_path)
+    if not path.is_file():
+        print("AutoPilot status: no_local_database", file=stdout)
+        print(f"Database: {path}", file=stdout)
+        return 0
+
+    try:
+        read_only_uri = path.resolve().as_uri() + "?mode=ro"
+        connection = sqlite3.connect(
+            read_only_uri, uri=True, timeout=5.0
+        )
+        try:
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if "runs" not in tables:
+                print("AutoPilot status: database_schema_missing", file=stdout)
+                return 0
+            total_runs = int(
+                connection.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+            )
+            status_rows = connection.execute(
+                "SELECT status, COUNT(*) FROM runs GROUP BY status ORDER BY status"
+            ).fetchall()
+            latest = connection.execute(
+                "SELECT MAX(last_seen_at) FROM runs"
+            ).fetchone()[0]
+            pending = sent = 0
+            if "muse_notification_outbox" in tables:
+                pending, sent = (
+                    int(row[0] or 0)
+                    for row in connection.execute(
+                        """SELECT
+                               SUM(CASE WHEN delivery_status = 'pending' THEN 1 ELSE 0 END),
+                               SUM(CASE WHEN delivery_status = 'sent' THEN 1 ELSE 0 END)
+                           FROM muse_notification_outbox"""
+                    ).fetchall()[0]
+                )
+        finally:
+            connection.close()
+    except (OSError, sqlite3.Error, ValueError):
+        print("AutoPilot status: local_database_unavailable", file=stdout)
+        return 2
+
+    print("AutoPilot status: local_database_readable", file=stdout)
+    print(f"Database: {path}", file=stdout)
+    print(f"GitHub runs recorded: {total_runs}", file=stdout)
+    print(
+        "Run states: "
+        + (", ".join(f"{name}={count}" for name, count in status_rows) or "none"),
+        file=stdout,
+    )
+    print(f"Latest run observation: {latest or 'none'}", file=stdout)
+    print(f"Muse outbox: pending={pending}; sent={sent}; sender=not_configured", file=stdout)
+    return 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -1692,6 +1755,11 @@ def main(
     err = sys.stderr if stderr is None else stderr
     parser = _SafeArgumentParser(description="One-shot, read-only ORIGIN Actions monitor")
     commands = parser.add_mutually_exclusive_group()
+    commands.add_argument(
+        "--status",
+        action="store_true",
+        help="Show local SQLite monitor status without network access",
+    )
     commands.add_argument(
         "--configure-private-key",
         action="store_true",
@@ -1734,6 +1802,10 @@ def main(
             configured_env[REPOSITORY_ID_ENV] = args.repository_id
         env = configured_env
     kaggle_status = NotConfiguredKaggleAdapter().status
+
+    if args.status:
+        db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
+        return print_local_status(db_path, stdout=out)
 
     if args.install_schedule or args.pause_schedule or args.resume_schedule:
         controller = (
