@@ -1837,5 +1837,57 @@ class _InterruptingClient:
         raise KeyboardInterrupt
 
 
+
+class LocalStatusCommandTests(unittest.TestCase):
+    def test_status_reads_existing_database_without_network_or_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            store = SQLiteRunStore(database)
+            store.record_runs(
+                [WorkflowRun(9101, "Status test", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            before = database.read_bytes()
+            output = io.StringIO()
+            errors = io.StringIO()
+            code = main(
+                argv=["--status"],
+                environ={},
+                stdout=output,
+                stderr=errors,
+                database_path=database,
+                opener=lambda *_args, **_kwargs: self.fail("status must not use network"),
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("local_database_readable", output.getvalue())
+            self.assertIn("GitHub runs recorded: 1", output.getvalue())
+            self.assertIn("queued=1", output.getvalue())
+            self.assertIn("pending=0; sent=0", output.getvalue())
+            self.assertEqual(errors.getvalue(), "")
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_status_with_missing_database_does_not_create_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "not-created.sqlite3"
+            output = io.StringIO()
+            code = main(
+                argv=["--status"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("no_local_database", output.getvalue())
+            self.assertFalse(database.exists())
+
+    def test_status_is_in_help(self):
+        output = io.StringIO()
+        errors = io.StringIO()
+        code = main(argv=["--help"], stdout=output, stderr=errors, environ={})
+        self.assertEqual(code, 0)
+        self.assertIn("--status", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
