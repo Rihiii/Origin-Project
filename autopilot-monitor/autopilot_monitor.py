@@ -1410,9 +1410,10 @@ class SQLiteRunStore:
             with connection:
                 cursor = connection.execute(
                     """UPDATE muse_notification_outbox
-                       SET delivery_status = 'sent', sent_at = ?, last_error_code = NULL
+                       SET delivery_status = 'sent', sent_at = ?, last_attempt_at = ?,
+                           last_error_code = NULL
                        WHERE event_id = ? AND delivery_status = 'pending'""",
-                    (timestamp, event_id),
+                    (timestamp, timestamp, event_id),
                 )
             return cursor.rowcount == 1
         finally:
@@ -1707,7 +1708,7 @@ def print_local_status(database_path: Path, *, stdout: TextIO) -> int:
             outbox_table = (
                 "present" if "muse_notification_outbox" in tables else "missing"
             )
-            pending = sent = retrying = max_attempts_seen = 0
+            pending = sent = retrying = max_retry_failures = 0
             oldest_pending = next_retry = latest_attempt = None
             if outbox_table == "present":
                 outbox_metrics = connection.execute(
@@ -1729,7 +1730,7 @@ def print_local_status(database_path: Path, *, stdout: TextIO) -> int:
                         pending,
                         sent,
                         retrying,
-                        max_attempts_seen,
+                        max_retry_failures,
                         oldest_pending,
                         next_retry,
                         latest_attempt,
@@ -1737,7 +1738,7 @@ def print_local_status(database_path: Path, *, stdout: TextIO) -> int:
                     pending = int(pending or 0)
                     sent = int(sent or 0)
                     retrying = int(retrying or 0)
-                    max_attempts_seen = int(max_attempts_seen or 0)
+                    max_retry_failures = int(max_retry_failures or 0)
         finally:
             connection.close()
     except (OSError, sqlite3.Error, ValueError):
@@ -1756,7 +1757,7 @@ def print_local_status(database_path: Path, *, stdout: TextIO) -> int:
     print(
         "Muse outbox: "
         f"table={outbox_table}; pending={pending}; sent={sent}; retrying={retrying}; "
-        f"max_attempts_seen={max_attempts_seen}; "
+        f"max_retry_failures={max_retry_failures}; "
         f"oldest_pending={oldest_pending or 'none'}; "
         f"next_retry={next_retry or 'none'}; "
         f"latest_attempt={latest_attempt or 'none'}; sender=not_configured",
