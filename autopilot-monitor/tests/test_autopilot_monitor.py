@@ -1884,8 +1884,10 @@ class LocalStatusCommandTests(unittest.TestCase):
     def test_status_is_in_help(self):
         output = io.StringIO()
         errors = io.StringIO()
-        code = main(argv=["--help"], stdout=output, stderr=errors, environ={})
-        self.assertEqual(code, 0)
+        with self.assertRaises(SystemExit) as caught:
+            with patch("sys.stdout", output), patch("sys.stderr", errors):
+                main(argv=["--help"], environ={})
+        self.assertEqual(caught.exception.code, 0)
         self.assertIn("--status", output.getvalue())
 
 
