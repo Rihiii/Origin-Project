@@ -1,4 +1,4 @@
-# ORIGIN AutoPilot Monitor 0.3.1
+# ORIGIN AutoPilot Monitor 0.4
 
 Windows PCから`Rihiii/Origin-Project`のGitHub Actions runを一度だけ読み取り、run IDごとの状態をローカルに記録します。認証はGitHub AppのInstallation Access Tokenを使い、対象リポジトリの`Actions: read`だけを要求します。Actionsの起動・再実行・キャンセル、Kaggle接続・学習は行いません。
 
@@ -36,6 +36,35 @@ JWTは`RS256`で署名し、`iss`にはClient ID、`iat`には現在時刻の60�
 
 Tokenはメモリ内で管理し、期限まで5分を切る前に再発行します。Actions readが401を返した場合に限り、Tokenを一度だけ再発行して読み取りを再試行します。403、権限不一致、その他の認証失敗は即時停止します。
 
+## Windows Task Scheduler
+
+PowerShellでリポジトリのルートから登録します。
+
+```powershell
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --install-schedule
+```
+
+固定名`ORIGIN AutoPilot GitHub Actions Monitor 0.4`のユーザー単位タスクを作り、15分ごとに監視プログラムを1回起動して終了します。既存タスクを強制上書きしません。登録時のClient IDと固定Repository IDはタスクの起動引数に保存されます。これらは公開情報です。秘密鍵は引き続きWindows Credential Managerに置き、鍵やInstallation Tokenをタスク引数・環境変数に渡しません。タスクは対話ユーザーのログオン中に実行します。
+
+```powershell
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --pause-schedule
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --resume-schedule
+```
+
+一時停止は次回以降の起動を止めます。すでに動作中の1回分は強制終了せず、通常終了または安全なエラー終了まで実行します。各回には既存の二重起動ロックと60秒の監視期限が適用されます。再起動後はログオン後に次の15分周期で起動し、%LOCALAPPDATA%のSQLite履歴から状態を継続します。電源断中に予定された実行を即時再生する仕組みではありません。監視対象はGitHub APIが返す直近100件です。
+
+429では`Retry-After`を尊重し、再試行回数と待機時間を制限します。通信・認証・DB障害時は非ゼロで終了し、成功同期として扱いません。
+
+## 状態分類とMuse通知
+
+状態履歴は`run_id`をキーに重複を除き、`queued`、`in_progress`、`completed`の変化を記録します。完了結果は`success`、`failure`、`cancelled`、`timed_out`に分類します。未知の状態や結論は`unknown`とし、成功扱いにしません。Muse通知インターフェースには状態変化だけを渡します。
+
+状態変化と同じSQLiteトランザクション内で、通知イベントを`muse_notification_outbox`へ保存します。通知送信に失敗したり、Museが未設定だったりしても、イベントは`pending`として残り、次回以降の監視で再送対象になります。成功応答を受けたイベントだけを`sent`に変更します。1回の監視で送信対象にするのは最大100件です。送信失敗時は60秒から始まる指数バックオフを使い、最大待機時間は1時間です。通知本文・認証情報・GitHub API応答本文はoutboxに保存しません。
+
+各通知にはSQLiteが発行した不変の`event_id`を付けます。将来のWebhook受信側は、このIDを冪等性キーとして重複処理を防止してください。Webhookが受信後に応答だけ失われた場合、AutoPilotは同じ`event_id`で再送する可能性があるため、配信保証はat-least-onceです。受信側の冪等性処理なしにexactly-once配信を保証するものではありません。
+
+このリポジトリにはMuseのWebhook URLやAPI仕様がありません。0.4では`MuseNotifier`インターフェースを定義し、未設定アダプターは`not_configured`を返して外部接続しません。接続する場合の方式は、Muse側の仕様が確定してから、明示設定されたHTTPS JSON webhookを使い、接続先を検証し、必要な認証情報をCredential Managerに保管する設計です。現段階では送信処理を実装していません。
+
 ## 通信と秘密情報
 
 - HTTPSの固定`api.github.com`宛先のみ許可します。許可する操作は対象repositoryのInstallation参照、Installation Token発行、Actions run一覧GETです。
@@ -50,7 +79,7 @@ Tokenはメモリ内で管理し、期限まで5分を切る前に再発行し�
 - 単一起動ロック: `%LOCALAPPDATA%\OriginAutoPilot\monitor.lock`
 - 出力: 同期結果または安全なエラー分類
 
-SQLiteにはrun ID、workflow名、run番号、status、conclusion、GitHub上のrun URL、更新時刻と状態履歴を保存します。認証情報やAPI応答本文は保存しません。DBとlockのACLは`%LOCALAPPDATA%`から継承します。60秒のmonotonic deadline、HTTP timeout、SQLite busy timeoutを設けます。slow-drip応答に対する厳密なwall-clock上限は保証しません。
+SQLiteにはrun ID、workflow名、run番号、status、conclusion、GitHub上のrun URL、更新時刻、状態履歴、およびMuse通知outboxを保存します。outboxには通知イベントの状態・配信試行回数・次回試行時刻・安全なエラー分類だけを保存します。認証情報やAPI応答本文は保存しません。DBとlockのACLは`%LOCALAPPDATA%`から継承します。60秒のmonotonic deadline、HTTP timeout、SQLite busy timeoutを設けます。slow-drip応答に対する厳密なwall-clock上限は保証しません。
 
 ## オフラインテスト
 
@@ -65,6 +94,6 @@ py -3.11 -m unittest discover -s .\autopilot-monitor\tests -v
 ## 未実装
 
 - Kaggle接続や学習操作（Adapterの`not_configured`表示だけ）
-- 常駐監視、スケジューラ、通知
+- Museの実送信（接続先・認証仕様が未確定）
 - Actions run一覧の100件を超えるページ取得
 - runの再実行、キャンセル、Artifacts/Checkpoints操作

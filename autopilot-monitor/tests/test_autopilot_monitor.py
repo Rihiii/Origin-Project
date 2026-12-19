@@ -36,13 +36,20 @@ from autopilot_monitor import (
     MonitorConfig,
     MonitorError,
     NotConfiguredKaggleAdapter,
+    NotConfiguredMuseNotifier,
     REPOSITORY_ID_ENV,
+    RunTransition,
+    SCHEDULE_INTERVAL_MINUTES,
     SQLiteRunStore,
     SingleInstanceLock,
+    TASK_SCHEDULER_NAME,
+    TaskSchedulerController,
     WindowsCredentialManagerStore,
     WorkflowRun,
     _CryptographyRS256Signer,
     _NoRedirectHandler,
+    classify_workflow_run,
+    dispatch_muse_notifications,
     generate_app_jwt,
     main,
     resolve_credential,
@@ -168,6 +175,555 @@ class MonitorTests(unittest.TestCase):
             signer_factory=signer_factory,
             utc_clock=lambda: fixed_now if not isinstance(fixed_now, list) else fixed_now[0],
         )
+
+    def test_workflow_outcomes_distinguish_success_failure_cancel_and_timeout(self):
+        def run(status, conclusion=None):
+            return WorkflowRun(1, "Tests", 1, status, conclusion, None, None)
+
+        self.assertEqual(classify_workflow_run(run("queued")), "queued")
+        self.assertEqual(classify_workflow_run(run("in_progress")), "in_progress")
+        self.assertEqual(classify_workflow_run(run("completed", "success")), "success")
+        self.assertEqual(classify_workflow_run(run("completed", "failure")), "failure")
+        self.assertEqual(classify_workflow_run(run("completed", "cancelled")), "cancelled")
+        self.assertEqual(classify_workflow_run(run("completed", "timed_out")), "timed_out")
+        self.assertEqual(classify_workflow_run(run("completed", None)), "unknown")
+
+    def test_run_state_transitions_are_classified_and_duplicate_suppressed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteRunStore(Path(directory) / "monitor.sqlite3")
+            queued = WorkflowRun(1001, "Tests", 1, "queued", None, None, None)
+            first = store.record_runs([queued], observed_at="2026-12-20T00:00:00+00:00")
+            duplicate = store.record_runs(
+                [queued], observed_at="2026-12-20T00:01:00+00:00"
+            )
+            in_progress = WorkflowRun(
+                1001, "Tests", 1, "in_progress", None, None, None
+            )
+            progressed = store.record_runs(
+                [in_progress], observed_at="2026-12-20T00:02:00+00:00"
+            )
+            completed = WorkflowRun(
+                1001, "Tests", 1, "completed", "success", None, None
+            )
+            finished = store.record_runs(
+                [completed], observed_at="2026-12-20T00:03:00+00:00"
+            )
+            failed = WorkflowRun(1002, "Tests", 2, "completed", "failure", None, None)
+
+            self.assertEqual(first.new_runs, 1)
+            self.assertEqual((duplicate.duplicate_runs, duplicate.state_changes), (1, 0))
+            self.assertEqual(duplicate.transitions, ())
+            self.assertEqual(progressed.transitions[0].previous_status, "queued")
+            self.assertEqual(progressed.transitions[0].status, "in_progress")
+            self.assertEqual(progressed.transitions[0].outcome, "in_progress")
+            self.assertEqual(finished.transitions[0].previous_status, "in_progress")
+            self.assertEqual(finished.transitions[0].status, "completed")
+            self.assertEqual(finished.transitions[0].outcome, "success")
+            self.assertEqual(classify_workflow_run(failed), "failure")
+
+    def test_notification_outbox_is_atomic_and_survives_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            store = SQLiteRunStore(database)
+            queued = WorkflowRun(501, "Tests", 1, "queued", None, None, None)
+            store.record_runs([queued], observed_at="2026-12-20T00:00:00+00:00")
+            running = WorkflowRun(501, "Tests", 1, "in_progress", None, None, None)
+            changed = store.record_runs(
+                [running], observed_at="2026-12-20T00:15:00+00:00"
+            )
+
+            self.assertEqual(changed.state_changes, 1)
+            self.assertEqual(len(changed.transitions), 1)
+            self.assertIsNotNone(changed.transitions[0].event_id)
+
+            restarted_store = SQLiteRunStore(database)
+            pending = restarted_store.pending_notifications(
+                now=dt.datetime.fromisoformat("2026-12-20T00:15:00+00:00")
+            )
+            self.assertEqual(len(pending), 1)
+            self.assertEqual(pending[0].event_id, changed.transitions[0].event_id)
+            self.assertEqual(pending[0].previous_status, "queued")
+            self.assertEqual(pending[0].status, "in_progress")
+            self.assertEqual(restarted_store.pending_notification_count(), 1)
+
+            # If outbox insertion fails, the run-state update and history row
+            # must roll back in the same SQLite transaction.
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute(
+                    """CREATE TRIGGER reject_outbox_insert
+                       BEFORE INSERT ON muse_notification_outbox
+                       BEGIN SELECT RAISE(ABORT, 'test rejection'); END"""
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            completed = WorkflowRun(501, "Tests", 1, "completed", "success", None, None)
+            with self.assertRaises(sqlite3.IntegrityError):
+                restarted_store.record_runs(
+                    [completed], observed_at="2026-12-20T00:16:00+00:00"
+                )
+            connection = sqlite3.connect(database)
+            try:
+                current = connection.execute(
+                    "SELECT status FROM runs WHERE run_id = 501"
+                ).fetchone()
+                history = connection.execute(
+                    "SELECT status FROM run_state_history WHERE run_id = 501 ORDER BY id"
+                ).fetchall()
+            finally:
+                connection.close()
+            self.assertEqual(current, ("in_progress",))
+            self.assertEqual(history, [("queued",), ("in_progress",)])
+
+    def test_notification_outbox_adds_to_existing_legacy_database_without_losing_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            connection = sqlite3.connect(database)
+            try:
+                connection.executescript(
+                    """CREATE TABLE runs (
+                           run_id INTEGER PRIMARY KEY,
+                           workflow_name TEXT NOT NULL,
+                           run_number INTEGER,
+                           status TEXT NOT NULL,
+                           conclusion TEXT,
+                           html_url TEXT,
+                           updated_at TEXT,
+                           first_seen_at TEXT NOT NULL,
+                           last_seen_at TEXT NOT NULL
+                       );
+                       CREATE TABLE run_state_history (
+                           id INTEGER PRIMARY KEY AUTOINCREMENT,
+                           run_id INTEGER NOT NULL,
+                           status TEXT NOT NULL,
+                           conclusion TEXT,
+                           observed_at TEXT NOT NULL,
+                           FOREIGN KEY(run_id) REFERENCES runs(run_id)
+                       );
+                       INSERT INTO runs VALUES
+                           (505, 'Tests', 5, 'queued', NULL, NULL, NULL,
+                            '2026-12-20T00:00:00+00:00', '2026-12-20T00:00:00+00:00');
+                       INSERT INTO run_state_history
+                           (run_id, status, conclusion, observed_at)
+                           VALUES (505, 'queued', NULL, '2026-12-20T00:00:00+00:00');"""
+                )
+                connection.commit()
+            finally:
+                connection.close()
+
+            store = SQLiteRunStore(database)
+            changed = store.record_runs(
+                [WorkflowRun(505, "Tests", 5, "in_progress", None, None, None)],
+                observed_at="2026-12-20T00:15:00+00:00",
+            )
+            pending = store.pending_notifications(
+                now=dt.datetime.fromisoformat("2026-12-20T00:15:00+00:00")
+            )
+            self.assertEqual(changed.state_changes, 1)
+            self.assertEqual(len(pending), 1)
+            self.assertEqual(pending[0].previous_status, "queued")
+
+            connection = sqlite3.connect(database)
+            try:
+                run = connection.execute(
+                    "SELECT workflow_name, status, first_seen_at FROM runs WHERE run_id = 505"
+                ).fetchone()
+                history = connection.execute(
+                    "SELECT status FROM run_state_history WHERE run_id = 505 ORDER BY id"
+                ).fetchall()
+                outbox_count = connection.execute(
+                    "SELECT COUNT(*) FROM muse_notification_outbox"
+                ).fetchone()[0]
+            finally:
+                connection.close()
+            self.assertEqual(
+                run, ("Tests", "in_progress", "2026-12-20T00:00:00+00:00")
+            )
+            self.assertEqual(history, [("queued",), ("in_progress",)])
+            self.assertEqual(outbox_count, 1)
+
+    def test_notification_outbox_marks_sent_and_removes_event_from_pending(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteRunStore(Path(directory) / "monitor.sqlite3")
+            store.record_runs(
+                [WorkflowRun(502, "Tests", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            store.record_runs(
+                [WorkflowRun(502, "Tests", 1, "in_progress", None, None, None)],
+                observed_at="2026-12-20T00:01:00+00:00",
+            )
+            pending = store.pending_notifications(
+                now=dt.datetime.fromisoformat("2026-12-20T00:01:00+00:00")
+            )
+
+            class SuccessfulNotifier:
+                status = "configured"
+
+                def notify(self, transition):
+                    self.event_id = transition.event_id
+                    return "sent"
+
+            notifier = SuccessfulNotifier()
+            summary = dispatch_muse_notifications(
+                pending,
+                notifier,
+                on_sent=lambda item: store.mark_notification_sent(item.event_id),
+            )
+            self.assertEqual(summary.sent, 1)
+            self.assertEqual(notifier.event_id, pending[0].event_id)
+            self.assertEqual(store.pending_notification_count(), 0)
+            self.assertEqual(
+                store.pending_notifications(
+                    now=dt.datetime.fromisoformat("2026-12-20T00:02:00+00:00")
+                ),
+                (),
+            )
+
+    def test_notification_outbox_failed_delivery_is_retained_with_backoff(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteRunStore(Path(directory) / "monitor.sqlite3")
+            store.record_runs(
+                [WorkflowRun(503, "Tests", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            store.record_runs(
+                [WorkflowRun(503, "Tests", 1, "in_progress", None, None, None)],
+                observed_at="2026-12-20T00:01:00+00:00",
+            )
+            first_attempt = dt.datetime.fromisoformat("2026-12-20T00:02:00+00:00")
+            pending = store.pending_notifications(now=first_attempt)
+
+            class FailedNotifier:
+                status = "configured"
+
+                def notify(self, transition):
+                    return "failed"
+
+            result = dispatch_muse_notifications(
+                pending,
+                FailedNotifier(),
+                on_failed=lambda item: store.mark_notification_failed(
+                    item.event_id, attempted_at=first_attempt
+                ),
+            )
+            self.assertEqual(result.failed, 1)
+            self.assertEqual(store.pending_notification_count(), 1)
+            self.assertEqual(
+                store.pending_notifications(
+                    now=first_attempt + dt.timedelta(seconds=59)
+                ),
+                (),
+            )
+            retried = store.pending_notifications(
+                now=first_attempt + dt.timedelta(seconds=60)
+            )
+            self.assertEqual(len(retried), 1)
+            self.assertEqual(retried[0].event_id, pending[0].event_id)
+
+    def test_notification_outbox_not_configured_keeps_event_without_attempt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteRunStore(Path(directory) / "monitor.sqlite3")
+            store.record_runs(
+                [WorkflowRun(504, "Tests", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            store.record_runs(
+                [WorkflowRun(504, "Tests", 1, "in_progress", None, None, None)],
+                observed_at="2026-12-20T00:01:00+00:00",
+            )
+            pending = store.pending_notifications(
+                now=dt.datetime.fromisoformat("2026-12-20T00:01:00+00:00")
+            )
+            summary = dispatch_muse_notifications(
+                pending, NotConfiguredMuseNotifier()
+            )
+            self.assertEqual(summary.not_configured, 1)
+            self.assertEqual(store.pending_notification_count(), 1)
+            connection = sqlite3.connect(store.database_path)
+            try:
+                row = connection.execute(
+                    "SELECT attempt_count, delivery_status FROM muse_notification_outbox"
+                ).fetchone()
+            finally:
+                connection.close()
+            self.assertEqual(row, (0, "pending"))
+
+    def test_sqlite_state_is_recovered_by_a_new_store_after_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(77, "Tests", 7, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            restarted_store = SQLiteRunStore(database)
+            resumed = restarted_store.record_runs(
+                [WorkflowRun(77, "Tests", 7, "in_progress", None, None, None)],
+                observed_at="2026-12-20T00:15:00+00:00",
+            )
+
+            self.assertEqual(resumed.state_changes, 1)
+            self.assertEqual(resumed.transitions[0].previous_status, "queued")
+            connection = sqlite3.connect(database)
+            try:
+                history = connection.execute(
+                    "SELECT status FROM run_state_history WHERE run_id = 77 ORDER BY id"
+                ).fetchall()
+            finally:
+                connection.close()
+            self.assertEqual(history, [("queued",), ("in_progress",)])
+
+    def test_task_scheduler_creates_15_minute_task_and_pause_resume_are_safe(self):
+        commands = []
+
+        def runner(command, **kwargs):
+            commands.append((command, kwargs))
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        scheduler = TaskSchedulerController(
+            runner=runner,
+            is_windows=True,
+            python_executable=r"C:\Program Files\Python\python.exe",
+            script_path=r"C:\ORIGIN Project\autopilot_monitor.py",
+        )
+        scheduler.install(client_id="client.id.test")
+        scheduler.pause()
+        scheduler.resume()
+
+        create = commands[0][0]
+        self.assertEqual(create[0:4], ["schtasks.exe", "/Create", "/TN", TASK_SCHEDULER_NAME])
+        self.assertEqual(create[create.index("/SC") + 1], "MINUTE")
+        self.assertEqual(
+            create[create.index("/MO") + 1], str(SCHEDULE_INTERVAL_MINUTES)
+        )
+        self.assertIn("/IT", create)
+        self.assertNotIn("/F", create)
+        action = create[create.index("/TR") + 1]
+        self.assertIn("--app-client-id", action)
+        self.assertIn("client.id.test", action)
+        self.assertIn("--repository-id", action)
+        self.assertIn(str(EXPECTED_REPOSITORY_ID), action)
+        self.assertNotIn("private-key", action.lower())
+        self.assertNotIn("token", action.lower())
+        self.assertEqual(commands[1][0][-1], "/DISABLE")
+        self.assertEqual(commands[2][0][-1], "/ENABLE")
+        self.assertTrue(all("/End" not in command[0] for command in commands))
+
+    def test_task_scheduler_failures_are_redacted_and_non_windows_is_closed(self):
+        commands = []
+
+        def unavailable_runner(command, **kwargs):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 1, "private path", "test-secret")
+
+        scheduler = TaskSchedulerController(
+            runner=unavailable_runner,
+            is_windows=True,
+            python_executable="python.exe",
+            script_path="autopilot_monitor.py",
+        )
+        with self.assertRaises(MonitorError) as caught:
+            scheduler.install(client_id="client.id.test")
+        self.assertEqual(caught.exception.code, "scheduler_failed")
+        self.assertNotIn("test-secret", str(caught.exception))
+
+        blocked = TaskSchedulerController(runner=unavailable_runner, is_windows=False)
+        with self.assertRaises(MonitorError) as caught:
+            blocked.pause()
+        self.assertEqual(caught.exception.code, "scheduler_unavailable")
+        self.assertEqual(len(commands), 1)
+
+    def test_muse_notification_defaults_to_not_configured_without_network(self):
+        transition = RunTransition(
+            50,
+            "Tests",
+            "in_progress",
+            None,
+            "completed",
+            "failure",
+            "failure",
+        )
+        notifier = NotConfiguredMuseNotifier()
+        summary = dispatch_muse_notifications([transition], notifier)
+        self.assertEqual(notifier.status, "not_configured")
+        self.assertEqual(summary.status, "not_configured")
+        self.assertEqual(summary.not_configured, 1)
+        self.assertEqual(summary.sent, 0)
+        self.assertEqual(summary.failed, 0)
+
+    def test_main_dispatches_only_recorded_state_changes_to_muse_interface(self):
+        class RecordingMuseNotifier:
+            status = "configured"
+
+            def __init__(self):
+                self.transitions = []
+
+            def notify(self, transition):
+                self.transitions.append(transition)
+                return "sent"
+
+        class SnapshotClient:
+            def __init__(self, run):
+                self.run = run
+
+            def list_recent_runs(self, *, deadline):
+                return [self.run]
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            notifier = RecordingMuseNotifier()
+            environment = {
+                APP_CLIENT_ID_ENV: "client.id.test",
+                REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+            }
+            for run in (
+                WorkflowRun(88, "Tests", 8, "queued", None, None, None),
+                WorkflowRun(88, "Tests", 8, "in_progress", None, None, None),
+            ):
+                code = main(
+                    argv=[],
+                    environ=environment,
+                    stdout=io.StringIO(),
+                    stderr=io.StringIO(),
+                    database_path=database,
+                    credential_store=MemoryPrivateKeyStore(),
+                    signer_factory=FakeSigner,
+                    opener=self._mock_app_auth_responses(),
+                    client_factory=lambda _token, snapshot=run: SnapshotClient(snapshot),
+                    muse_notifier=notifier,
+                )
+                self.assertEqual(code, 0)
+
+            self.assertEqual(len(notifier.transitions), 1)
+            self.assertEqual(notifier.transitions[0].previous_status, "queued")
+            self.assertEqual(notifier.transitions[0].status, "in_progress")
+
+    def test_main_retries_persisted_notification_when_run_state_is_already_saved(self):
+        class SnapshotClient:
+            def list_recent_runs(self, *, deadline):
+                return [
+                    WorkflowRun(89, "Tests", 9, "in_progress", None, None, None)
+                ]
+
+        class FailedNotifier:
+            status = "configured"
+
+            def notify(self, transition):
+                self.event_id = transition.event_id
+                return "failed"
+
+        class SuccessfulNotifier:
+            status = "configured"
+
+            def notify(self, transition):
+                self.event_id = transition.event_id
+                return "sent"
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(89, "Tests", 9, "queued", None, None, None)],
+                observed_at="2026-12-20T00:59:00+00:00",
+            )
+            environment = {
+                APP_CLIENT_ID_ENV: "client.id.test",
+                REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+            }
+            failed_notifier = FailedNotifier()
+            first_time = dt.datetime.fromisoformat("2026-12-20T01:00:00+00:00")
+            with patch("autopilot_monitor._utc_now", return_value=first_time):
+                first_code = main(
+                    argv=[],
+                    environ=environment,
+                    stdout=io.StringIO(),
+                    stderr=io.StringIO(),
+                    database_path=database,
+                    credential_store=MemoryPrivateKeyStore(),
+                    signer_factory=FakeSigner,
+                    opener=self._mock_app_auth_responses(),
+                    client_factory=lambda _token: SnapshotClient(),
+                    muse_notifier=failed_notifier,
+                )
+            self.assertEqual(first_code, 4)
+            self.assertIsNotNone(failed_notifier.event_id)
+            self.assertEqual(SQLiteRunStore(database).pending_notification_count(), 1)
+
+            successful_notifier = SuccessfulNotifier()
+            retry_time = first_time + dt.timedelta(seconds=61)
+            with patch("autopilot_monitor._utc_now", return_value=retry_time):
+                second_code = main(
+                    argv=[],
+                    environ=environment,
+                    stdout=io.StringIO(),
+                    stderr=io.StringIO(),
+                    database_path=database,
+                    credential_store=MemoryPrivateKeyStore(),
+                    signer_factory=FakeSigner,
+                    opener=self._mock_app_auth_responses(),
+                    client_factory=lambda _token: SnapshotClient(),
+                    muse_notifier=successful_notifier,
+                )
+            self.assertEqual(second_code, 0)
+            self.assertEqual(successful_notifier.event_id, failed_notifier.event_id)
+            self.assertEqual(SQLiteRunStore(database).pending_notification_count(), 0)
+
+    def test_main_installs_schedule_from_public_configuration_without_network(self):
+        class RecordingScheduler:
+            def __init__(self):
+                self.client_id = None
+
+            def install(self, *, client_id):
+                self.client_id = client_id
+
+        scheduler = RecordingScheduler()
+        requests = []
+        output = io.StringIO()
+        errors = io.StringIO()
+        code = main(
+            argv=["--install-schedule"],
+            environ={
+                APP_CLIENT_ID_ENV: "client.id.test",
+                REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+            },
+            stdout=output,
+            stderr=errors,
+            scheduler_controller=scheduler,
+            opener=lambda request, timeout: requests.append(request),
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(scheduler.client_id, "client.id.test")
+        self.assertIn("15 minutes", output.getvalue())
+        self.assertEqual(errors.getvalue(), "")
+        self.assertEqual(requests, [])
+
+    def test_api_failure_exits_nonzero_without_recording_a_successful_sync(self):
+        class FailingClient:
+            def list_recent_runs(self, *, deadline):
+                raise MonitorError("timeout")
+
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            output = io.StringIO()
+            errors = io.StringIO()
+            code = main(
+                argv=[],
+                environ={
+                    APP_CLIENT_ID_ENV: "client.id.test",
+                    REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+                },
+                stdout=output,
+                stderr=errors,
+                database_path=database,
+                credential_store=MemoryPrivateKeyStore(),
+                signer_factory=FakeSigner,
+                opener=self._mock_app_auth_responses(),
+                client_factory=lambda _token: FailingClient(),
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("timeout", errors.getvalue())
+            self.assertNotIn("GitHub Actions: ok", output.getvalue())
+            self.assertFalse(database.exists())
 
     def test_app_jwt_uses_rs256_client_id_and_short_claim_window(self):
         signer = FakeSigner()

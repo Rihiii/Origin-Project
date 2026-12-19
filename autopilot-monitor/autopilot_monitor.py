@@ -30,6 +30,8 @@ from ctypes import wintypes
 OWNER = "Rihiii"
 REPOSITORY = "Origin-Project"
 EXPECTED_REPOSITORY_ID = 1489789064
+SCHEDULE_INTERVAL_MINUTES = 15
+TASK_SCHEDULER_NAME = "ORIGIN AutoPilot GitHub Actions Monitor 0.4"
 API_URL = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/actions/runs?per_page=100"
 USER_AGENT = "origin-autopilot-read-only-monitor/0.3"
 CREDENTIAL_SOURCE_ENV = "ORIGIN_AUTOPILOT_CREDENTIAL_SOURCE"
@@ -68,6 +70,8 @@ SAFE_ERROR_CODES = frozenset(
         "redirect_rejected",
         "request_failed",
         "response_too_large",
+        "scheduler_failed",
+        "scheduler_unavailable",
         "server_error",
         "timeout",
         "unauthorized",
@@ -130,10 +134,121 @@ class WorkflowRun:
 
 
 @dataclass(frozen=True)
+class RunTransition:
+    run_id: int
+    workflow_name: str
+    previous_status: str
+    previous_conclusion: str | None
+    status: str
+    conclusion: str | None
+    outcome: str
+    # Stable local outbox identity. It is included in future webhook payloads so
+    # the receiver can deduplicate retries after an ambiguous network failure.
+    event_id: int | None = None
+    observed_at: str | None = None
+
+
+def classify_workflow_run(run: WorkflowRun) -> str:
+    """Return a conservative outcome label; unknown values are never success."""
+    if run.status == "queued":
+        return "queued"
+    if run.status == "in_progress":
+        return "in_progress"
+    if run.status != "completed":
+        return "unknown"
+    if run.conclusion == "success":
+        return "success"
+    if run.conclusion == "failure" or run.conclusion in {
+        "action_required",
+        "startup_failure",
+    }:
+        return "failure"
+    if run.conclusion == "cancelled":
+        return "cancelled"
+    if run.conclusion == "timed_out":
+        return "timed_out"
+    return "unknown"
+
+
+@dataclass(frozen=True)
 class StoreSummary:
     new_runs: int
     duplicate_runs: int
     state_changes: int
+    transitions: tuple[RunTransition, ...] = ()
+
+
+@dataclass(frozen=True)
+class MuseNotificationSummary:
+    status: str
+    sent: int = 0
+    not_configured: int = 0
+    failed: int = 0
+
+
+class MuseNotifier(Protocol):
+    @property
+    def status(self) -> str: ...
+
+    def notify(self, transition: RunTransition) -> str: ...
+
+
+class NotConfiguredMuseNotifier:
+    """No external Muse endpoint is configured; this adapter never connects."""
+
+    @property
+    def status(self) -> str:
+        return "not_configured"
+
+    def notify(self, transition: RunTransition) -> str:
+        del transition
+        return "not_configured"
+
+
+MAX_MUSE_NOTIFICATION_BATCH = 100
+MUSE_NOTIFICATION_RETRY_BASE_SECONDS = 60
+MUSE_NOTIFICATION_RETRY_MAX_SECONDS = 3600
+
+
+def dispatch_muse_notifications(
+    transitions: Iterable[RunTransition],
+    notifier: MuseNotifier,
+    *,
+    on_sent: Callable[[RunTransition], None] | None = None,
+    on_failed: Callable[[RunTransition], None] | None = None,
+) -> MuseNotificationSummary:
+    pending = tuple(transitions)
+    sent = not_configured = failed = 0
+    for transition in pending:
+        try:
+            result = notifier.notify(transition)
+        except Exception:
+            result = "failed"
+        if result == "sent":
+            sent += 1
+            if on_sent is not None:
+                on_sent(transition)
+        elif result == "not_configured":
+            not_configured += 1
+        else:
+            failed += 1
+            if on_failed is not None:
+                on_failed(transition)
+    try:
+        notifier_status = notifier.status
+    except Exception:
+        notifier_status = "failed"
+        if not pending:
+            failed = 1
+    if failed:
+        status = "failed"
+    elif sent:
+        status = "sent"
+    elif not_configured or notifier_status == "not_configured":
+        status = "not_configured"
+    else:
+        status = notifier_status
+    return MuseNotificationSummary(status, sent, not_configured, failed)
 
 
 class KaggleAdapter(Protocol):
@@ -1061,6 +1176,56 @@ class SQLiteRunStore:
         self.database_path = Path(database_path)
         self.timeout_seconds = timeout_seconds
 
+    def _ensure_schema(self, connection: sqlite3.Connection) -> None:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS runs (
+                run_id INTEGER PRIMARY KEY,
+                workflow_name TEXT NOT NULL,
+                run_number INTEGER,
+                status TEXT NOT NULL,
+                conclusion TEXT,
+                html_url TEXT,
+                updated_at TEXT,
+                first_seen_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS run_state_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                conclusion TEXT,
+                observed_at TEXT NOT NULL,
+                FOREIGN KEY(run_id) REFERENCES runs(run_id)
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS muse_notification_outbox (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id INTEGER NOT NULL,
+                workflow_name TEXT NOT NULL,
+                previous_status TEXT NOT NULL,
+                previous_conclusion TEXT,
+                status TEXT NOT NULL,
+                conclusion TEXT,
+                outcome TEXT NOT NULL,
+                observed_at TEXT NOT NULL,
+                delivery_status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (delivery_status IN ('pending', 'sent')),
+                attempt_count INTEGER NOT NULL DEFAULT 0,
+                next_attempt_at TEXT NOT NULL,
+                last_attempt_at TEXT,
+                last_error_code TEXT,
+                sent_at TEXT,
+                FOREIGN KEY(run_id) REFERENCES runs(run_id)
+            )"""
+        )
+        connection.execute(
+            """CREATE INDEX IF NOT EXISTS idx_muse_outbox_pending
+               ON muse_notification_outbox(delivery_status, next_attempt_at, event_id)"""
+        )
+
     def record_runs(
         self,
         runs: Iterable[WorkflowRun],
@@ -1071,30 +1236,9 @@ class SQLiteRunStore:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.database_path, timeout=self.timeout_seconds)
         try:
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS runs (
-                    run_id INTEGER PRIMARY KEY,
-                    workflow_name TEXT NOT NULL,
-                    run_number INTEGER,
-                    status TEXT NOT NULL,
-                    conclusion TEXT,
-                    html_url TEXT,
-                    updated_at TEXT,
-                    first_seen_at TEXT NOT NULL,
-                    last_seen_at TEXT NOT NULL
-                )"""
-            )
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS run_state_history (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    run_id INTEGER NOT NULL,
-                    status TEXT NOT NULL,
-                    conclusion TEXT,
-                    observed_at TEXT NOT NULL,
-                    FOREIGN KEY(run_id) REFERENCES runs(run_id)
-                )"""
-            )
+            self._ensure_schema(connection)
             new_runs = duplicate_runs = state_changes = 0
+            transitions: list[RunTransition] = []
             with connection:
                 for run in runs:
                     previous = connection.execute(
@@ -1127,6 +1271,46 @@ class SQLiteRunStore:
                     else:
                         duplicate_runs += 1
                         if previous != (run.status, run.conclusion):
+                            transition = RunTransition(
+                                run_id=run.run_id,
+                                workflow_name=run.workflow_name,
+                                previous_status=previous[0],
+                                previous_conclusion=previous[1],
+                                status=run.status,
+                                conclusion=run.conclusion,
+                                outcome=classify_workflow_run(run),
+                                observed_at=timestamp,
+                            )
+                            outbox_cursor = connection.execute(
+                                """INSERT INTO muse_notification_outbox (
+                                    run_id, workflow_name, previous_status,
+                                    previous_conclusion, status, conclusion,
+                                    outcome, observed_at, next_attempt_at
+                                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                (
+                                    transition.run_id,
+                                    transition.workflow_name,
+                                    transition.previous_status,
+                                    transition.previous_conclusion,
+                                    transition.status,
+                                    transition.conclusion,
+                                    transition.outcome,
+                                    timestamp,
+                                    timestamp,
+                                ),
+                            )
+                            transition = RunTransition(
+                                run_id=transition.run_id,
+                                workflow_name=transition.workflow_name,
+                                previous_status=transition.previous_status,
+                                previous_conclusion=transition.previous_conclusion,
+                                status=transition.status,
+                                conclusion=transition.conclusion,
+                                outcome=transition.outcome,
+                                event_id=int(outbox_cursor.lastrowid),
+                                observed_at=timestamp,
+                            )
+                            transitions.append(transition)
                             connection.execute(
                                 "INSERT INTO run_state_history (run_id, status, conclusion, observed_at) VALUES (?, ?, ?, ?)",
                                 (run.run_id, run.status, run.conclusion, timestamp),
@@ -1147,7 +1331,133 @@ class SQLiteRunStore:
                                 run.run_id,
                             ),
                         )
-            return StoreSummary(new_runs, duplicate_runs, state_changes)
+            return StoreSummary(
+                new_runs,
+                duplicate_runs,
+                state_changes,
+                tuple(transitions),
+            )
+        finally:
+            connection.close()
+
+    def pending_notifications(
+        self,
+        *,
+        limit: int = MAX_MUSE_NOTIFICATION_BATCH,
+        now: dt.datetime | None = None,
+    ) -> tuple[RunTransition, ...]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("notification limit must be between 1 and 1000")
+        current = now or _utc_now()
+        if current.tzinfo is None:
+            raise ValueError("notification clock must be timezone-aware")
+        current_text = current.astimezone(dt.timezone.utc).isoformat(timespec="seconds")
+        if not self.database_path.exists():
+            return ()
+        connection = sqlite3.connect(self.database_path, timeout=self.timeout_seconds)
+        try:
+            self._ensure_schema(connection)
+            rows = connection.execute(
+                """SELECT event_id, run_id, workflow_name, previous_status,
+                          previous_conclusion, status, conclusion, outcome, observed_at
+                   FROM muse_notification_outbox
+                   WHERE delivery_status = 'pending'
+                     AND julianday(next_attempt_at) <= julianday(?)
+                   ORDER BY event_id ASC LIMIT ?""",
+                (current_text, limit),
+            ).fetchall()
+            return tuple(
+                RunTransition(
+                    run_id=row[1],
+                    workflow_name=row[2],
+                    previous_status=row[3],
+                    previous_conclusion=row[4],
+                    status=row[5],
+                    conclusion=row[6],
+                    outcome=row[7],
+                    event_id=row[0],
+                    observed_at=row[8],
+                )
+                for row in rows
+            )
+        finally:
+            connection.close()
+
+    def pending_notification_count(self) -> int:
+        if not self.database_path.exists():
+            return 0
+        connection = sqlite3.connect(self.database_path, timeout=self.timeout_seconds)
+        try:
+            self._ensure_schema(connection)
+            row = connection.execute(
+                "SELECT COUNT(*) FROM muse_notification_outbox WHERE delivery_status = 'pending'"
+            ).fetchone()
+            return int(row[0])
+        finally:
+            connection.close()
+
+    def mark_notification_sent(
+        self, event_id: int, *, sent_at: dt.datetime | None = None
+    ) -> bool:
+        if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id < 1:
+            raise ValueError("event_id must be a positive integer")
+        current = sent_at or _utc_now()
+        if current.tzinfo is None:
+            raise ValueError("sent_at must be timezone-aware")
+        timestamp = current.astimezone(dt.timezone.utc).isoformat(timespec="seconds")
+        connection = sqlite3.connect(self.database_path, timeout=self.timeout_seconds)
+        try:
+            with connection:
+                cursor = connection.execute(
+                    """UPDATE muse_notification_outbox
+                       SET delivery_status = 'sent', sent_at = ?, last_error_code = NULL
+                       WHERE event_id = ? AND delivery_status = 'pending'""",
+                    (timestamp, event_id),
+                )
+            return cursor.rowcount == 1
+        finally:
+            connection.close()
+
+    def mark_notification_failed(
+        self,
+        event_id: int,
+        *,
+        attempted_at: dt.datetime | None = None,
+    ) -> bool:
+        if isinstance(event_id, bool) or not isinstance(event_id, int) or event_id < 1:
+            raise ValueError("event_id must be a positive integer")
+        current = attempted_at or _utc_now()
+        if current.tzinfo is None:
+            raise ValueError("attempted_at must be timezone-aware")
+        current = current.astimezone(dt.timezone.utc)
+        timestamp = current.isoformat(timespec="seconds")
+        connection = sqlite3.connect(self.database_path, timeout=self.timeout_seconds)
+        try:
+            with connection:
+                row = connection.execute(
+                    """SELECT attempt_count FROM muse_notification_outbox
+                       WHERE event_id = ? AND delivery_status = 'pending'""",
+                    (event_id,),
+                ).fetchone()
+                if row is None:
+                    return False
+                attempt_count = int(row[0]) + 1
+                exponent = min(attempt_count - 1, 10)
+                delay = min(
+                    MUSE_NOTIFICATION_RETRY_BASE_SECONDS * (2 ** exponent),
+                    MUSE_NOTIFICATION_RETRY_MAX_SECONDS,
+                )
+                next_attempt = (current + dt.timedelta(seconds=delay)).isoformat(
+                    timespec="seconds"
+                )
+                connection.execute(
+                    """UPDATE muse_notification_outbox
+                       SET attempt_count = ?, next_attempt_at = ?, last_attempt_at = ?,
+                           last_error_code = 'delivery_failed'
+                       WHERE event_id = ? AND delivery_status = 'pending'""",
+                    (attempt_count, next_attempt, timestamp, event_id),
+                )
+            return True
         finally:
             connection.close()
 
@@ -1158,6 +1468,94 @@ def default_data_directory(environ: dict[str, str] | os._Environ[str] | None = N
     if local_app_data:
         return Path(local_app_data) / "OriginAutoPilot"
     return Path.home() / "AppData" / "Local" / "OriginAutoPilot"
+
+
+class TaskSchedulerController:
+    """Manage one-shot runs through a per-user Windows scheduled task."""
+
+    def __init__(
+        self,
+        *,
+        runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+        is_windows: bool | None = None,
+        python_executable: str | Path | None = None,
+        script_path: str | Path | None = None,
+    ) -> None:
+        self._runner = runner
+        self._is_windows = os.name == "nt" if is_windows is None else is_windows
+        self._python_executable = str(python_executable or sys.executable)
+        self._script_path = Path(script_path or __file__).resolve()
+
+    def install(self, *, client_id: str) -> None:
+        self._require_windows()
+        action = subprocess.list2cmdline(
+            [
+                self._python_executable,
+                str(self._script_path),
+                "--app-client-id",
+                client_id,
+                "--repository-id",
+                str(EXPECTED_REPOSITORY_ID),
+            ]
+        )
+        self._run(
+            [
+                "schtasks.exe",
+                "/Create",
+                "/TN",
+                TASK_SCHEDULER_NAME,
+                "/SC",
+                "MINUTE",
+                "/MO",
+                str(SCHEDULE_INTERVAL_MINUTES),
+                "/TR",
+                action,
+                "/IT",
+            ]
+        )
+
+    def pause(self) -> None:
+        self._require_windows()
+        self._run(
+            [
+                "schtasks.exe",
+                "/Change",
+                "/TN",
+                TASK_SCHEDULER_NAME,
+                "/DISABLE",
+            ]
+        )
+
+    def resume(self) -> None:
+        self._require_windows()
+        self._run(
+            [
+                "schtasks.exe",
+                "/Change",
+                "/TN",
+                TASK_SCHEDULER_NAME,
+                "/ENABLE",
+            ]
+        )
+
+    def _require_windows(self) -> None:
+        if not self._is_windows:
+            raise MonitorError("scheduler_unavailable")
+
+    def _run(self, command: list[str]) -> None:
+        try:
+            result = self._runner(
+                command,
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except Exception:
+            raise MonitorError("scheduler_unavailable") from None
+        if result.returncode != 0:
+            # Task Scheduler error text may contain user-specific paths or values.
+            raise MonitorError("scheduler_failed")
 
 
 class SingleInstanceLock:
@@ -1285,16 +1683,42 @@ def main(
     signer_factory: Callable[[bytes | bytearray], RS256Signer] = _CryptographyRS256Signer,
     opener: Callable[..., object] = _safe_urlopen,
     client_factory: Callable[[str], GitHubActionsClient] | None = None,
+    scheduler_controller: TaskSchedulerController | None = None,
+    muse_notifier: MuseNotifier | None = None,
     utc_clock: Callable[[], dt.datetime] = _utc_now,
     monotonic_clock: Callable[[], float] = time.monotonic,
 ) -> int:
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
     parser = _SafeArgumentParser(description="One-shot, read-only ORIGIN Actions monitor")
-    parser.add_argument(
+    commands = parser.add_mutually_exclusive_group()
+    commands.add_argument(
         "--configure-private-key",
         action="store_true",
         help="Import a manually downloaded PEM into Windows Credential Manager",
+    )
+    commands.add_argument(
+        "--install-schedule",
+        action="store_true",
+        help="Create the per-user 15-minute Windows Task Scheduler task",
+    )
+    commands.add_argument(
+        "--pause-schedule",
+        action="store_true",
+        help="Disable future scheduled runs without terminating a running monitor",
+    )
+    commands.add_argument(
+        "--resume-schedule",
+        action="store_true",
+        help="Re-enable the Windows Task Scheduler monitor",
+    )
+    parser.add_argument(
+        "--app-client-id",
+        help="Public GitHub App Client ID (used by the scheduled task action)",
+    )
+    parser.add_argument(
+        "--repository-id",
+        help="Fixed GitHub repository ID (must match the compiled-in target)",
     )
     try:
         args = parser.parse_args(argv)
@@ -1302,7 +1726,42 @@ def main(
         print("Invalid command line; argument values omitted.", file=err)
         return 2
     env = os.environ if environ is None else environ
+    if args.app_client_id is not None or args.repository_id is not None:
+        configured_env = dict(env)
+        if args.app_client_id is not None:
+            configured_env[APP_CLIENT_ID_ENV] = args.app_client_id
+        if args.repository_id is not None:
+            configured_env[REPOSITORY_ID_ENV] = args.repository_id
+        env = configured_env
     kaggle_status = NotConfiguredKaggleAdapter().status
+
+    if args.install_schedule or args.pause_schedule or args.resume_schedule:
+        controller = (
+            TaskSchedulerController()
+            if scheduler_controller is None
+            else scheduler_controller
+        )
+        try:
+            if args.install_schedule:
+                app_config = GitHubAppConfig.from_environment(env)
+                if app_config is None:
+                    raise MonitorError("not_configured")
+                controller.install(client_id=app_config.client_id)
+                status = f"installed (every {SCHEDULE_INTERVAL_MINUTES} minutes)"
+            elif args.pause_schedule:
+                controller.pause()
+                status = "paused; any active one-shot run will finish safely"
+            else:
+                controller.resume()
+                status = "resumed"
+        except MonitorError as exc:
+            print(f"Windows Task Scheduler: error ({exc.code}).", file=err)
+            return 2
+        except KeyboardInterrupt:
+            print("Stopped safely.", file=out)
+            return 130
+        print(f"Windows Task Scheduler: {status}.", file=out)
+        return 0
 
     if args.configure_private_key:
         try:
@@ -1362,7 +1821,29 @@ def main(
             )
             deadline = monotonic_clock() + MonitorConfig().max_runtime_seconds
             runs = client.list_recent_runs(deadline=deadline)
-            summary = SQLiteRunStore(db_path).record_runs(runs)
+            store = SQLiteRunStore(db_path)
+            summary = store.record_runs(runs)
+            pending_notifications = store.pending_notifications(
+                limit=MAX_MUSE_NOTIFICATION_BATCH
+            )
+            notifier = (
+                NotConfiguredMuseNotifier() if muse_notifier is None else muse_notifier
+            )
+            notifications = dispatch_muse_notifications(
+                pending_notifications,
+                notifier,
+                on_sent=lambda transition: (
+                    store.mark_notification_sent(transition.event_id)
+                    if transition.event_id is not None
+                    else None
+                ),
+                on_failed=lambda transition: (
+                    store.mark_notification_failed(transition.event_id)
+                    if transition.event_id is not None
+                    else None
+                ),
+            )
+            pending_notification_count = store.pending_notification_count()
     except KeyboardInterrupt:
         print("Stopped safely.", file=out)
         return 130
@@ -1382,10 +1863,13 @@ def main(
     print(
         "GitHub Actions: ok "
         f"({len(runs)} runs; {summary.new_runs} new; {summary.duplicate_runs} duplicates; "
-        f"{summary.state_changes} state changes). Kaggle: {kaggle_status}.",
+        f"{summary.state_changes} state changes). Muse: {notifications.status} "
+        f"({notifications.sent} sent; {notifications.not_configured} not configured; "
+        f"{notifications.failed} failed; {pending_notification_count} pending). "
+        f"Kaggle: {kaggle_status}.",
         file=out,
     )
-    return 0
+    return 4 if notifications.failed else 0
 
 
 if __name__ == "__main__":
