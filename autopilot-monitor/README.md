@@ -55,6 +55,16 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --resume-schedule
 
 429では`Retry-After`を尊重し、再試行回数と待機時間を制限します。通信・認証・DB障害時は非ゼロで終了し、成功同期として扱いません。
 
+## ローカル状態の確認
+
+GitHubへの通信を行わず、既存SQLiteを読み取り専用で開いて監視記録とMuse outboxの件数を表示します。
+
+```powershell
+py -3.11 .\\autopilot-monitor\\autopilot_monitor.py --status
+```
+
+DBが存在しない場合はその旨を表示し、DBやテーブルを新規作成しません。表示対象は記録済みrun件数、status別件数、最新のrun観測時刻、Muse通知のpending/sent件数です。通知送信アダプターは引き続き未設定です。
+
 ## 状態分類とMuse通知
 
 状態履歴は`run_id`をキーに重複を除き、`queued`、`in_progress`、`completed`の変化を記録します。完了結果は`success`、`failure`、`cancelled`、`timed_out`に分類します。未知の状態や結論は`unknown`とし、成功扱いにしません。Muse通知インターフェースには状態変化だけを渡します。
