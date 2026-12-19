@@ -1710,8 +1710,8 @@ def print_local_status(database_path: Path, *, stdout: TextIO) -> int:
                     int(row[0] or 0)
                     for row in connection.execute(
                         """SELECT
-                               SUM(CASE WHEN delivery_status = 'pending' THEN 1 ELSE 0 END),
-                               SUM(CASE WHEN delivery_status = 'sent' THEN 1 ELSE 0 END)
+                               COALESCE(SUM(CASE WHEN delivery_status = 'pending' THEN 1 ELSE 0 END), 0),
+                               COALESCE(SUM(CASE WHEN delivery_status = 'sent' THEN 1 ELSE 0 END), 0)
                            FROM muse_notification_outbox"""
                     ).fetchall()[0]
                 )
