@@ -1,4 +1,6 @@
+import base64
 import io
+import datetime as dt
 import http.client
 import json
 import os
@@ -18,19 +20,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from autopilot_monitor import (
     AlreadyRunning,
+    APP_CLIENT_ID_ENV,
+    APP_INSTALLATION_TOKEN_URL,
+    APP_INSTALLATION_URL,
+    API_URL,
     Credential,
     CREDENTIAL_SOURCE_ENV,
+    EXPECTED_REPOSITORY_ID,
+    GitHubAppActionsClient,
+    GitHubAppConfig,
+    GitHubAppTokenProvider,
     GitHubActionsClient,
+    InstallationToken,
+    MAX_CREDENTIAL_BLOB_SIZE,
     MonitorConfig,
     MonitorError,
     NotConfiguredKaggleAdapter,
+    REPOSITORY_ID_ENV,
     SQLiteRunStore,
     SingleInstanceLock,
+    WindowsCredentialManagerStore,
     WorkflowRun,
+    _CryptographyRS256Signer,
     _NoRedirectHandler,
+    generate_app_jwt,
     main,
     resolve_credential,
+    store_private_key_from_file,
     validate_api_url,
+    validate_github_api_request,
 )
 
 
@@ -69,7 +87,576 @@ class FakeResponse:
         return self.payload[:limit]
 
 
+class FakeSigner:
+    def __init__(self, _key_material=b"test-only-not-a-private-key"):
+        self.messages = []
+
+    def sign_rs256(self, message):
+        self.messages.append(message)
+        return b"test-only-signature"
+
+
+class MemoryPrivateKeyStore:
+    def __init__(self, key=b"test-only-not-a-private-key"):
+        self.key = key
+        self.writes = []
+        self.read_error = None
+
+    def read_private_key(self):
+        if self.read_error is not None:
+            raise self.read_error
+        return self.key
+
+    def write_private_key(self, private_key):
+        self.writes.append(bytes(private_key))
+
+
+class FakeCredentialApi:
+    def __init__(self, read_value=None):
+        self.read_value = read_value
+        self.read_targets = []
+        self.writes = []
+
+    def read_generic(self, target):
+        self.read_targets.append(target)
+        return self.read_value
+
+    def write_generic(self, target, value):
+        self.writes.append((target, bytes(value)))
+
+
+def installation_payload(
+    *, installation_id=23, account="Rihiii", repository_selection="selected", permissions=None
+):
+    return {
+        "id": installation_id,
+        "account": {"login": account},
+        "repository_selection": repository_selection,
+        "permissions": (
+            {"actions": "read", "metadata": "read"}
+            if permissions is None
+            else permissions
+        ),
+    }
+
+
+def installation_token_payload(
+    *, token="app-token-without-fixed-format", expires_at="2030-01-01T01:00:00Z",
+    repository_id=EXPECTED_REPOSITORY_ID, full_name="Rihiii/Origin-Project", permissions=None
+):
+    return {
+        "token": token,
+        "expires_at": expires_at,
+        "repositories": [{"id": repository_id, "full_name": full_name}],
+        "permissions": (
+            {"actions": "read", "metadata": "read"}
+            if permissions is None
+            else permissions
+        ),
+    }
+
+
 class MonitorTests(unittest.TestCase):
+    def _provider(self, opener, *, now=None, store=None, signer_factory=FakeSigner):
+        fixed_now = now or dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc)
+        return GitHubAppTokenProvider(
+            GitHubAppConfig(
+                client_id="client.id.test", repository_id=EXPECTED_REPOSITORY_ID
+            ),
+            store or MemoryPrivateKeyStore(),
+            opener=opener,
+            signer_factory=signer_factory,
+            utc_clock=lambda: fixed_now if not isinstance(fixed_now, list) else fixed_now[0],
+        )
+
+    def test_app_jwt_uses_rs256_client_id_and_short_claim_window(self):
+        signer = FakeSigner()
+        now = 2_000_000_000
+        jwt = generate_app_jwt("client.id.test", signer, now=now)
+        header_part, payload_part, signature_part = jwt.split(".")
+
+        def decode(part):
+            return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+
+        header = json.loads(decode(header_part))
+        claims = json.loads(decode(payload_part))
+        self.assertEqual(header, {"alg": "RS256", "typ": "JWT"})
+        self.assertEqual(claims["iss"], "client.id.test")
+        self.assertEqual(claims["iat"], now - 60)
+        self.assertEqual(claims["exp"], now + 540)
+        self.assertLessEqual(claims["exp"] - now, 600)
+        self.assertEqual(decode(signature_part), b"test-only-signature")
+        self.assertEqual(signer.messages, [f"{header_part}.{payload_part}".encode("ascii")])
+
+    def test_production_signer_creates_verifiable_rs256_jwt(self):
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+        test_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        private_pem = test_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        signer = _CryptographyRS256Signer(private_pem)
+        now = 2_000_000_000
+        jwt = generate_app_jwt("client.id.test", signer, now=now)
+        header_part, payload_part, signature_part = jwt.split(".")
+
+        def decode(part):
+            return base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+
+        header = json.loads(decode(header_part))
+        claims = json.loads(decode(payload_part))
+        self.assertEqual(header, {"alg": "RS256", "typ": "JWT"})
+        self.assertEqual(claims["iss"], "client.id.test")
+        self.assertEqual(claims["iat"], now - 60)
+        self.assertEqual(claims["exp"], now + 540)
+        self.assertLessEqual(claims["exp"] - claims["iat"], 600)
+        test_key.public_key().verify(
+            decode(signature_part),
+            f"{header_part}.{payload_part}".encode("ascii"),
+            padding.PKCS1v15(),
+            hashes.SHA256(),
+        )
+
+    def test_production_signer_rejects_non_rsa_and_invalid_keys_without_echo(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        test_key = ec.generate_private_key(ec.SECP256R1())
+        non_rsa_pem = test_key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        for key_material in (non_rsa_pem, b"TEST-ONLY-INVALID-KEY-MARKER"):
+            with self.subTest(key_kind="non-rsa" if key_material is non_rsa_pem else "invalid"):
+                with self.assertRaises(MonitorError) as caught:
+                    _CryptographyRS256Signer(key_material)
+                self.assertEqual(caught.exception.code, "credential_invalid")
+                self.assertNotIn("TEST-ONLY-INVALID-KEY-MARKER", str(caught.exception))
+
+    def test_github_app_api_destination_allowlist_is_exact(self):
+        validate_github_api_request("GET", APP_INSTALLATION_URL)
+        validate_github_api_request(
+            "POST", APP_INSTALLATION_TOKEN_URL.format(installation_id=23)
+        )
+        validate_github_api_request("GET", API_URL)
+        rejected = [
+            ("GET", "https://evil.example/repos/Rihiii/Origin-Project/installation"),
+            ("GET", "https://api.github.com/repos/Rihiii/Other/installation"),
+            ("POST", API_URL),
+            ("GET", APP_INSTALLATION_TOKEN_URL.format(installation_id=23)),
+            ("POST", "https://api.github.com/app/installations/0/access_tokens"),
+            ("POST", "https://api.github.com/app/installations/23/access_tokens?x=1"),
+        ]
+        for method, url in rejected:
+            with self.subTest(method=method, url=url):
+                with self.assertRaises(MonitorError) as caught:
+                    validate_github_api_request(method, url)
+                self.assertEqual(caught.exception.code, "disallowed_endpoint")
+
+    def test_app_token_request_is_repository_and_permission_limited_and_cached(self):
+        now = [dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc)]
+        payloads = [
+            installation_token_payload(
+                token="first-token-with-variable-length",
+                expires_at="2030-01-01T01:00:00Z",
+            ),
+            installation_token_payload(
+                token="replacement-token-has-a-different-shape",
+                expires_at="2030-01-01T02:00:00Z",
+            ),
+        ]
+        requests = []
+        queue = []
+        for token_payload in payloads:
+            queue.extend(
+                [
+                    FakeResponse(json.dumps(installation_payload()).encode()),
+                    FakeResponse(json.dumps(token_payload).encode(), status=201),
+                ]
+            )
+
+        def opener(request, timeout):
+            requests.append(request)
+            if not queue:
+                self.fail("unexpected HTTP request")
+            return queue.pop(0)
+
+        provider = GitHubAppTokenProvider(
+            GitHubAppConfig(
+                client_id="client.id.test", repository_id=EXPECTED_REPOSITORY_ID
+            ),
+            MemoryPrivateKeyStore(),
+            opener=opener,
+            signer_factory=FakeSigner,
+            utc_clock=lambda: now[0],
+        )
+        first = provider.get_token()
+        cached = provider.get_token()
+        self.assertIs(first, cached)
+        self.assertEqual(
+            first.expires_at,
+            dt.datetime(2030, 1, 1, 1, 0, tzinfo=dt.timezone.utc),
+        )
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(requests[0].get_method(), "GET")
+        self.assertEqual(requests[0].full_url, APP_INSTALLATION_URL)
+        self.assertEqual(requests[1].get_method(), "POST")
+        self.assertEqual(
+            requests[1].full_url,
+            APP_INSTALLATION_TOKEN_URL.format(installation_id=23),
+        )
+        sent = json.loads(requests[1].data.decode("utf-8"))
+        self.assertEqual(sent["repository_ids"], [EXPECTED_REPOSITORY_ID])
+        self.assertEqual(sent["permissions"], {"actions": "read"})
+
+        now[0] += dt.timedelta(minutes=56)
+        replacement = provider.get_token()
+        self.assertEqual(replacement.value, "replacement-token-has-a-different-shape")
+        self.assertEqual(len(requests), 4)
+        self.assertNotIn("first-token-with-variable-length", repr(first))
+        self.assertNotIn("replacement-token-has-a-different-shape", repr(replacement))
+
+    def test_app_token_rejects_repository_outside_target(self):
+        other_repository_claims = (
+            {"repository_id": EXPECTED_REPOSITORY_ID + 1},
+            {"full_name": "Other/Origin-Project"},
+            {"full_name": "Rihiii/Other-Project"},
+        )
+        for repository_claims in other_repository_claims:
+            with self.subTest(repository_claims=repository_claims):
+                responses = [
+                    FakeResponse(json.dumps(installation_payload()).encode()),
+                    FakeResponse(
+                        json.dumps(installation_token_payload(**repository_claims)).encode(),
+                        status=201,
+                    ),
+                ]
+                provider = self._provider(lambda request, timeout: responses.pop(0))
+                with self.assertRaises(MonitorError) as caught:
+                    provider.get_token()
+                self.assertEqual(caught.exception.code, "auth_scope_unverified")
+
+    def test_installation_token_uses_opaque_value_without_fixed_format_assumptions(self):
+        responses = [
+            FakeResponse(json.dumps(installation_payload()).encode()),
+            FakeResponse(
+                json.dumps(
+                    installation_token_payload(
+                        token="opaque token / new-shape+=",
+                        expires_at="2030-01-01T01:00:00Z",
+                    )
+                ).encode(),
+                status=201,
+            ),
+        ]
+        token = self._provider(lambda request, timeout: responses.pop(0)).get_token()
+        self.assertEqual(token.value, "opaque token / new-shape+=")
+
+    def test_app_token_rejects_extra_or_write_permissions(self):
+        for permissions in (
+            {"actions": "read", "contents": "read"},
+            {"actions": "write", "metadata": "read"},
+        ):
+            with self.subTest(permissions=permissions):
+                responses = [
+                    FakeResponse(json.dumps(installation_payload()).encode()),
+                    FakeResponse(
+                        json.dumps(installation_token_payload(permissions=permissions)).encode(),
+                        status=201,
+                    ),
+                ]
+                provider = self._provider(lambda request, timeout: responses.pop(0))
+                with self.assertRaises(MonitorError) as caught:
+                    provider.get_token()
+                self.assertEqual(caught.exception.code, "auth_scope_unverified")
+
+    def test_app_token_rejects_expired_or_malformed_expiry(self):
+        now = dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc)
+        for expiry in (
+            "2029-12-31T23:59:59Z",
+            "not-an-expiry",
+            "2030-01-01T01:00:00",
+            "2030-01-01T00:04:59Z",
+            "2030-01-01T01:06:00Z",
+            "2099-01-01T00:00:00Z",
+        ):
+            with self.subTest(expiry=expiry):
+                responses = [
+                    FakeResponse(json.dumps(installation_payload()).encode()),
+                    FakeResponse(
+                        json.dumps(installation_token_payload(expires_at=expiry)).encode(),
+                        status=201,
+                    ),
+                ]
+                provider = self._provider(
+                    lambda request, timeout: responses.pop(0), now=now
+                )
+                with self.assertRaises(MonitorError) as caught:
+                    provider.get_token()
+                self.assertEqual(caught.exception.code, "auth_scope_unverified")
+
+    def test_repository_id_mismatch_unset_or_invalid_stops_before_any_http(self):
+        invalid_values = (
+            "9001",
+            "",
+            "01489789064",
+            " 1489789064 ",
+            "not-a-repository-id",
+        )
+        for repository_id in invalid_values:
+            with self.subTest(repository_id=repository_id or "unset"):
+                requests = []
+                with tempfile.TemporaryDirectory() as directory:
+                    errors = io.StringIO()
+                    environment = {APP_CLIENT_ID_ENV: "client.id.test"}
+                    if repository_id:
+                        environment[REPOSITORY_ID_ENV] = repository_id
+                    code = main(
+                        argv=[],
+                        environ=environment,
+                        stdout=io.StringIO(),
+                        stderr=errors,
+                        database_path=Path(directory) / "monitor.sqlite3",
+                        credential_store=MemoryPrivateKeyStore(),
+                        opener=lambda request, timeout: requests.append(request),
+                    )
+                self.assertEqual(code, 2)
+                self.assertIn("invalid_app_config", errors.getvalue())
+                self.assertEqual(requests, [])
+                self.assertFalse(any(request.get_method() == "POST" for request in requests))
+
+        with self.assertRaises(MonitorError) as caught:
+            GitHubAppConfig(client_id="client.id.test", repository_id=9001)
+        self.assertEqual(caught.exception.code, "invalid_app_config")
+
+    def test_app_installation_must_be_selected_for_the_expected_owner(self):
+        for bad_installation in (
+            installation_payload(account="someone-else"),
+            installation_payload(repository_selection="all"),
+            installation_payload(permissions={"actions": "write"}),
+        ):
+            with self.subTest(installation=bad_installation):
+                requests = []
+
+                def opener(request, timeout):
+                    requests.append(request)
+                    return FakeResponse(json.dumps(bad_installation).encode())
+
+                provider = self._provider(opener)
+                with self.assertRaises(MonitorError) as caught:
+                    provider.get_token()
+                self.assertEqual(caught.exception.code, "auth_scope_unverified")
+                self.assertEqual(len(requests), 1)
+
+    def test_credential_manager_access_failure_fails_before_http(self):
+        store = MemoryPrivateKeyStore()
+        store.read_error = RuntimeError("private key contents must not escape")
+        requests = []
+        provider = self._provider(lambda request, timeout: requests.append(request), store=store)
+        with self.assertRaises(MonitorError) as caught:
+            provider.get_token()
+        self.assertEqual(caught.exception.code, "credential_unavailable")
+        self.assertNotIn("private key contents", str(caught.exception))
+        self.assertEqual(requests, [])
+
+    def test_unexpected_http_exception_details_are_redacted(self):
+        marker = "private-response-and-exception-detail"
+
+        def opener(request, timeout):
+            raise RuntimeError(marker)
+
+        with self.assertRaises(MonitorError) as caught:
+            self._provider(opener).get_token()
+        self.assertEqual(caught.exception.code, "request_failed")
+        self.assertNotIn(marker, str(caught.exception))
+
+    def test_credential_manager_uses_generic_target_and_enforces_blob_limit(self):
+        self.assertEqual(WindowsCredentialManagerStore.CRED_TYPE_GENERIC, 1)
+        api = FakeCredentialApi(read_value=b"test-only-key-material")
+        store = WindowsCredentialManagerStore(api=api)
+        self.assertEqual(store.read_private_key(), b"test-only-key-material")
+        self.assertEqual(api.read_targets, ["OriginAutoPilot/GitHubApp/PrivateKey"])
+        store.write_private_key(b"test-only-key-material")
+        self.assertEqual(len(api.writes), 1)
+        self.assertEqual(api.writes[0][1], b"test-only-key-material")
+
+        api.writes.clear()
+        with self.assertRaises(MonitorError) as caught:
+            store.write_private_key(b"x" * (MAX_CREDENTIAL_BLOB_SIZE + 1))
+        self.assertEqual(caught.exception.code, "credential_too_large")
+        self.assertEqual(api.writes, [])
+
+        oversized_api = FakeCredentialApi(read_value=b"x" * (MAX_CREDENTIAL_BLOB_SIZE + 1))
+        with self.assertRaises(MonitorError) as caught:
+            WindowsCredentialManagerStore(api=oversized_api).read_private_key()
+        self.assertEqual(caught.exception.code, "credential_too_large")
+
+    def test_private_key_import_stores_through_injected_credential_store(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "test-only.pem"
+            marker = b"TEST-ONLY-PEM-NOT-A-REAL-PRIVATE-KEY"
+            path.write_bytes(marker)
+            store = MemoryPrivateKeyStore(key=None)
+            store_private_key_from_file(store, path, signer_factory=FakeSigner)
+            self.assertEqual(store.writes, [marker])
+
+    def test_private_key_import_stops_when_blob_is_too_large(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "oversized-test-fixture.pem"
+            path.write_bytes(b"x" * (MAX_CREDENTIAL_BLOB_SIZE + 1))
+            store = MemoryPrivateKeyStore(key=None)
+            with self.assertRaises(MonitorError) as caught:
+                store_private_key_from_file(store, path, signer_factory=FakeSigner)
+            self.assertEqual(caught.exception.code, "credential_too_large")
+            self.assertEqual(store.writes, [])
+
+    def test_token_provider_does_not_retain_near_expiry_token_if_refresh_fails(self):
+        now = [dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc)]
+        queue = [
+            FakeResponse(json.dumps(installation_payload()).encode()),
+            FakeResponse(
+                json.dumps(
+                    installation_token_payload(expires_at="2030-01-01T00:10:00Z")
+                ).encode(),
+                status=201,
+            ),
+            FakeResponse(json.dumps(installation_payload()).encode()),
+            FakeResponse(b"private response body", status=500),
+        ]
+        provider = GitHubAppTokenProvider(
+            GitHubAppConfig(
+                client_id="client.id.test", repository_id=EXPECTED_REPOSITORY_ID
+            ),
+            MemoryPrivateKeyStore(),
+            opener=lambda request, timeout: queue.pop(0),
+            signer_factory=FakeSigner,
+            utc_clock=lambda: now[0],
+        )
+        original = provider.get_token()
+        now[0] += dt.timedelta(minutes=6)
+        with self.assertRaises(MonitorError) as caught:
+            provider.get_token()
+        self.assertEqual(caught.exception.code, "server_error")
+        self.assertIsNone(provider._cached)
+        self.assertNotIn(original.value, str(caught.exception))
+
+    def test_app_actions_401_refreshes_once_then_retries_read(self):
+        now = dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc)
+        auth_responses = []
+        for token in ("old-token", "new-token-with-different-format"):
+            auth_responses.extend(
+                [
+                    FakeResponse(json.dumps(installation_payload()).encode()),
+                    FakeResponse(
+                        json.dumps(
+                            installation_token_payload(
+                                token=token, expires_at="2030-01-01T01:00:00Z"
+                            )
+                        ).encode(),
+                        status=201,
+                    ),
+                ]
+            )
+        auth_calls = []
+
+        def auth_opener(request, timeout):
+            auth_calls.append(request)
+            return auth_responses.pop(0)
+
+        token_provider = self._provider(auth_opener, now=now)
+        actions_requests = []
+
+        def actions_opener(request, timeout):
+            actions_requests.append(request)
+            if len(actions_requests) == 1:
+                return FakeResponse(b"", status=401)
+            return FakeResponse(api_payload([api_run(61, "queued")]))
+
+        client = GitHubAppActionsClient(
+            token_provider,
+            opener=actions_opener,
+            utc_clock=lambda: now,
+        )
+        runs = client.list_recent_runs()
+        self.assertEqual([run.run_id for run in runs], [61])
+        self.assertEqual(len(actions_requests), 2)
+        self.assertEqual(
+            [request.get_header("Authorization") for request in actions_requests],
+            ["Bearer old-token", "Bearer new-token-with-different-format"],
+        )
+        self.assertEqual(len(auth_calls), 4)
+
+    def test_app_actions_second_401_stops_after_single_refresh(self):
+        now = dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc)
+        auth_responses = []
+        for token in ("old-token", "new-token"):
+            auth_responses.extend(
+                [
+                    FakeResponse(json.dumps(installation_payload()).encode()),
+                    FakeResponse(
+                        json.dumps(
+                            installation_token_payload(
+                                token=token, expires_at="2030-01-01T01:00:00Z"
+                            )
+                        ).encode(),
+                        status=201,
+                    ),
+                ]
+            )
+        auth_calls = []
+        token_provider = self._provider(
+            lambda request, timeout: (auth_calls.append(request), auth_responses.pop(0))[1],
+            now=now,
+        )
+        actions_requests = []
+
+        def always_unauthorized(request, timeout):
+            actions_requests.append(request)
+            return FakeResponse(b"private API body", status=401)
+
+        client = GitHubAppActionsClient(token_provider, opener=always_unauthorized)
+        with self.assertRaises(MonitorError) as caught:
+            client.list_recent_runs()
+        self.assertEqual(caught.exception.code, "unauthorized")
+        self.assertEqual(len(actions_requests), 2)
+        self.assertEqual(len(auth_calls), 4)
+
+    def test_app_actions_403_stops_without_token_refresh(self):
+        now = dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc)
+        auth_responses = [
+            FakeResponse(json.dumps(installation_payload()).encode()),
+            FakeResponse(
+                json.dumps(
+                    installation_token_payload(expires_at="2030-01-01T01:00:00Z")
+                ).encode(),
+                status=201,
+            ),
+        ]
+        auth_calls = []
+        provider = self._provider(
+            lambda request, timeout: (auth_calls.append(request), auth_responses.pop(0))[1],
+            now=now,
+        )
+        actions_calls = []
+
+        def forbidden(request, timeout):
+            actions_calls.append(request)
+            headers = Message()
+            headers["Retry-After"] = "0"
+            headers["X-RateLimit-Remaining"] = "0"
+            return FakeResponse(b"secret body", status=403, headers=headers)
+
+        client = GitHubAppActionsClient(provider, opener=forbidden)
+        with self.assertRaises(MonitorError) as caught:
+            client.list_recent_runs()
+        self.assertEqual(caught.exception.code, "forbidden")
+        self.assertEqual(len(actions_calls), 1)
+        self.assertEqual(len(auth_calls), 2)
+
     def test_success_in_progress_and_failure_runs_are_parsed_from_get(self):
         seen = {}
 
@@ -108,6 +695,14 @@ class MonitorTests(unittest.TestCase):
             "https://unexpected.example/collect",
         )
         self.assertIsNone(redirect)
+
+        provider = self._provider(
+            lambda request, timeout: FakeResponse(b"redirect body must stay private", status=302)
+        )
+        with self.assertRaises(MonitorError) as caught:
+            provider.get_token()
+        self.assertEqual(caught.exception.code, "redirect_rejected")
+        self.assertNotIn("redirect body", str(caught.exception))
 
     def test_api_url_must_match_the_exact_actions_run_list_endpoint(self):
         validate_api_url("https://api.github.com/repos/Rihiii/Origin-Project/actions/runs?per_page=100")
@@ -313,7 +908,7 @@ class MonitorTests(unittest.TestCase):
             client.list_recent_runs()
         self.assertEqual(caught.exception.code, "rate_limited")
 
-    def test_github_403_rate_limit_header_is_retried_as_rate_limit(self):
+    def test_github_403_is_forbidden_and_is_never_retried(self):
         attempts = []
 
         def opener(request, timeout):
@@ -333,8 +928,9 @@ class MonitorTests(unittest.TestCase):
         )
         with self.assertRaises(MonitorError) as caught:
             client.list_recent_runs()
-        self.assertEqual(caught.exception.code, "rate_limited")
-        self.assertEqual(len(attempts), 2)
+        self.assertEqual(caught.exception.code, "forbidden")
+        self.assertEqual(len(attempts), 1)
+        self.assertNotIn("ignored", str(caught.exception))
 
     def test_duplicate_run_is_deduplicated_and_state_change_is_recorded(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -520,26 +1116,55 @@ class MonitorTests(unittest.TestCase):
         self.assertIn("values omitted", errors.getvalue())
         resolver.assert_not_called()
 
+    @staticmethod
+    def _mock_app_auth_responses(*, expiry=None):
+        if expiry is None:
+            expiry = (
+                dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)
+            ).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        queue = [
+            FakeResponse(json.dumps(installation_payload()).encode()),
+            FakeResponse(
+                json.dumps(installation_token_payload(expires_at=expiry)).encode(),
+                status=201,
+            ),
+        ]
+
+        def opener(request, timeout):
+            if not queue:
+                raise AssertionError("unexpected HTTP request")
+            return queue.pop(0)
+
+        return opener
+
+    @staticmethod
+    def _app_environment():
+        return {
+            APP_CLIENT_ID_ENV: "client.id.test",
+            REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+        }
+
     def test_scope_unverified_main_does_not_construct_client(self):
         with tempfile.TemporaryDirectory() as directory:
             output = io.StringIO()
             errors = io.StringIO()
-            with patch(
-                "autopilot_monitor.resolve_credential",
-                return_value=Credential("auth_scope_unverified", source="github_cli"),
-            ):
-                code = main(
-                    argv=[],
-                    environ={},
-                    stdout=output,
-                    stderr=errors,
-                    database_path=Path(directory) / "monitor.sqlite3",
-                    client_factory=lambda _token: self.fail("unverified token must not be used"),
-                )
+            requests = []
+            database = Path(directory) / "monitor.sqlite3"
+            code = main(
+                argv=[],
+                environ=self._app_environment(),
+                stdout=output,
+                stderr=errors,
+                database_path=database,
+                credential_store=MemoryPrivateKeyStore(key=None),
+                signer_factory=FakeSigner,
+                opener=lambda request, timeout: requests.append(request),
+                client_factory=lambda _token: self.fail("client must not be created"),
+            )
             self.assertEqual(code, 2)
-            self.assertIn("auth_scope_unverified", errors.getvalue())
-            self.assertIn("no request was sent", errors.getvalue())
-            self.assertFalse((Path(directory) / "monitor.sqlite3").exists())
+            self.assertIn("not_configured", errors.getvalue())
+            self.assertEqual(requests, [])
+            self.assertFalse(database.exists())
 
     def test_scope_marker_alone_cannot_enable_network_from_real_resolver(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -557,8 +1182,9 @@ class MonitorTests(unittest.TestCase):
                 database_path=Path(directory) / "monitor.sqlite3",
                 client_factory=lambda _token: self.fail("scope marker must not enable network"),
             )
-            self.assertEqual(code, 2)
-            self.assertIn("auth_scope_unverified", errors.getvalue())
+            self.assertEqual(code, 0)
+            self.assertIn("not_configured", output.getvalue())
+            self.assertEqual(errors.getvalue(), "")
             self.assertNotIn("unit-test-token", output.getvalue() + errors.getvalue())
             self.assertFalse((Path(directory) / "monitor.sqlite3").exists())
 
@@ -571,18 +1197,17 @@ class MonitorTests(unittest.TestCase):
                 def list_recent_runs(self, *, deadline):
                     raise MonitorError("unit-test-secret")
 
-            with patch(
-                "autopilot_monitor.resolve_credential",
-                return_value=Credential("configured", "unit-test-secret", "test"),
-            ):
-                code = main(
-                    argv=[],
-                    environ={},
-                    stdout=output,
-                    stderr=errors,
-                    database_path=Path(directory) / "monitor.sqlite3",
-                    client_factory=lambda _token: FailingClient(),
-                )
+            code = main(
+                argv=[],
+                environ=self._app_environment(),
+                stdout=output,
+                stderr=errors,
+                database_path=Path(directory) / "monitor.sqlite3",
+                credential_store=MemoryPrivateKeyStore(),
+                signer_factory=FakeSigner,
+                opener=self._mock_app_auth_responses(),
+                client_factory=lambda _token: FailingClient(),
+            )
             self.assertEqual(code, 2)
             self.assertNotIn("unit-test-secret", output.getvalue() + errors.getvalue())
             self.assertIn("request_failed", errors.getvalue())
@@ -592,18 +1217,17 @@ class MonitorTests(unittest.TestCase):
             output = io.StringIO()
             errors = io.StringIO()
             database = Path(directory) / "monitor.sqlite3"
-            with patch(
-                "autopilot_monitor.resolve_credential",
-                return_value=Credential("configured", "unit-test-token", "test"),
-            ):
-                code = main(
-                    argv=[],
-                    environ={},
-                    stdout=output,
-                    stderr=errors,
-                    database_path=database,
-                    client_factory=lambda _token: _InterruptingClient(),
-                )
+            code = main(
+                argv=[],
+                environ=self._app_environment(),
+                stdout=output,
+                stderr=errors,
+                database_path=database,
+                credential_store=MemoryPrivateKeyStore(),
+                signer_factory=FakeSigner,
+                opener=self._mock_app_auth_responses(),
+                client_factory=lambda _token: _InterruptingClient(),
+            )
             self.assertEqual(code, 130)
             self.assertIn("Stopped safely", output.getvalue())
             self.assertEqual(errors.getvalue(), "")

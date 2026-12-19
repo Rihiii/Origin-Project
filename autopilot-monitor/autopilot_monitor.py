@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import ctypes
 import datetime as dt
 import http.client
 import json
 import os
+import re
 import shutil
 import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -20,13 +24,21 @@ from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Callable, Iterable, Protocol, TextIO
+from ctypes import wintypes
 
 
 OWNER = "Rihiii"
 REPOSITORY = "Origin-Project"
+EXPECTED_REPOSITORY_ID = 1489789064
 API_URL = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/actions/runs?per_page=100"
-USER_AGENT = "origin-autopilot-read-only-monitor/0.1"
+USER_AGENT = "origin-autopilot-read-only-monitor/0.3"
 CREDENTIAL_SOURCE_ENV = "ORIGIN_AUTOPILOT_CREDENTIAL_SOURCE"
+APP_CLIENT_ID_ENV = "ORIGIN_AUTOPILOT_GITHUB_APP_CLIENT_ID"
+REPOSITORY_ID_ENV = "ORIGIN_AUTOPILOT_GITHUB_REPOSITORY_ID"
+PRIVATE_KEY_CREDENTIAL_TARGET = "OriginAutoPilot/GitHubApp/PrivateKey"
+MAX_CREDENTIAL_BLOB_SIZE = 2560
+APP_INSTALLATION_URL = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/installation"
+APP_INSTALLATION_TOKEN_URL = "https://api.github.com/app/installations/{installation_id}/access_tokens"
 TOKEN_ENV_NAMES = (
     "ORIGIN_AUTOPILOT_GITHUB_TOKEN",
     "GH_TOKEN",
@@ -38,10 +50,14 @@ SAFE_ERROR_CODES = frozenset(
         "already_running",
         "auth_scope_unverified",
         "credential_source_unselected",
+        "credential_invalid",
+        "credential_too_large",
+        "credential_unavailable",
         "disallowed_endpoint",
         "forbidden",
         "http_error",
         "invalid_response",
+        "invalid_app_config",
         "local_database",
         "local_storage",
         "network_error",
@@ -49,11 +65,14 @@ SAFE_ERROR_CODES = frozenset(
         "not_configured",
         "protocol_error",
         "rate_limited",
+        "redirect_rejected",
         "request_failed",
         "response_too_large",
         "server_error",
         "timeout",
         "unauthorized",
+        "crypto_unavailable",
+        "credential_store_failed",
     }
 )
 
@@ -212,6 +231,8 @@ def _error_code_for_status(status: int) -> str:
         return "not_found"
     if status == 429:
         return "rate_limited"
+    if 300 <= status < 400:
+        return "redirect_rejected"
     if status >= 500:
         return "server_error"
     return "http_error"
@@ -244,6 +265,33 @@ def validate_api_url(url: str) -> None:
         raise MonitorError("disallowed_endpoint")
 
 
+def validate_github_api_request(method: str, url: str) -> None:
+    """Allow only the fixed App-auth and read-only Actions API endpoints."""
+    if method == "GET" and url == APP_INSTALLATION_URL:
+        return
+    if method == "GET":
+        validate_api_url(url)
+        return
+    if method != "POST" or not isinstance(url, str):
+        raise MonitorError("disallowed_endpoint")
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        raise MonitorError("disallowed_endpoint") from None
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "api.github.com"
+        or port not in (None, 443)
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or not re.fullmatch(r"/app/installations/[1-9][0-9]*/access_tokens", parsed.path)
+    ):
+        raise MonitorError("disallowed_endpoint")
+
+
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Do not forward the bearer token if GitHub or a proxy returns a redirect."""
 
@@ -252,8 +300,517 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def _safe_urlopen(request: urllib.request.Request, *, timeout: float) -> object:
-    validate_api_url(request.full_url)
+    validate_github_api_request(request.get_method(), request.full_url)
     return urllib.request.build_opener(_NoRedirectHandler()).open(request, timeout=timeout)
+
+
+class PrivateKeyStore(Protocol):
+    def read_private_key(self) -> bytes | bytearray | None: ...
+
+    def write_private_key(self, private_key: bytes | bytearray) -> None: ...
+
+
+class _FileTime(ctypes.Structure):
+    _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+
+class _CredentialW(ctypes.Structure):
+    _fields_ = [
+        ("Flags", wintypes.DWORD),
+        ("Type", wintypes.DWORD),
+        ("TargetName", wintypes.LPWSTR),
+        ("Comment", wintypes.LPWSTR),
+        ("LastWritten", _FileTime),
+        ("CredentialBlobSize", wintypes.DWORD),
+        ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+        ("Persist", wintypes.DWORD),
+        ("AttributeCount", wintypes.DWORD),
+        ("Attributes", ctypes.c_void_p),
+        ("TargetAlias", wintypes.LPWSTR),
+        ("UserName", wintypes.LPWSTR),
+    ]
+
+
+class _WindowsCredentialApi:
+    """Small CREDENTIALW wrapper. It never formats native errors or blob data."""
+
+    CRED_TYPE_GENERIC = 1
+    CRED_PERSIST_LOCAL_MACHINE = 2
+    ERROR_NOT_FOUND = 1168
+
+    def __init__(self) -> None:
+        if os.name != "nt" or not hasattr(ctypes, "WinDLL"):
+            raise MonitorError("credential_unavailable")
+        try:
+            self._advapi = ctypes.WinDLL("Advapi32.dll", use_last_error=True)
+            self._read = self._advapi.CredReadW
+            self._read.argtypes = [
+                wintypes.LPCWSTR,
+                wintypes.DWORD,
+                wintypes.DWORD,
+                ctypes.POINTER(ctypes.POINTER(_CredentialW)),
+            ]
+            self._read.restype = wintypes.BOOL
+            self._write = self._advapi.CredWriteW
+            self._write.argtypes = [ctypes.POINTER(_CredentialW), wintypes.DWORD]
+            self._write.restype = wintypes.BOOL
+            self._free = self._advapi.CredFree
+            self._free.argtypes = [ctypes.c_void_p]
+            self._free.restype = None
+        except Exception:
+            raise MonitorError("credential_unavailable") from None
+
+    def read_generic(self, target: str) -> bytes | None:
+        credential = ctypes.POINTER(_CredentialW)()
+        if not self._read(target, self.CRED_TYPE_GENERIC, 0, ctypes.byref(credential)):
+            if ctypes.get_last_error() == self.ERROR_NOT_FOUND:
+                return None
+            raise MonitorError("credential_unavailable")
+        try:
+            size = int(credential.contents.CredentialBlobSize)
+            if size > MAX_CREDENTIAL_BLOB_SIZE:
+                raise MonitorError("credential_too_large")
+            if size == 0:
+                return b""
+            blob = credential.contents.CredentialBlob
+            if not blob:
+                raise MonitorError("credential_unavailable")
+            return ctypes.string_at(blob, size)
+        finally:
+            self._free(credential)
+
+    def write_generic(self, target: str, private_key: bytes | bytearray) -> None:
+        blob = bytes(private_key)
+        if not blob or len(blob) > MAX_CREDENTIAL_BLOB_SIZE:
+            raise MonitorError(
+                "credential_too_large" if len(blob) > MAX_CREDENTIAL_BLOB_SIZE else "credential_invalid"
+            )
+        native_blob = (ctypes.c_ubyte * len(blob)).from_buffer_copy(blob)
+        credential = _CredentialW()
+        credential.Type = self.CRED_TYPE_GENERIC
+        credential.TargetName = target
+        credential.CredentialBlobSize = len(blob)
+        credential.CredentialBlob = ctypes.cast(
+            native_blob, ctypes.POINTER(ctypes.c_ubyte)
+        )
+        credential.Persist = self.CRED_PERSIST_LOCAL_MACHINE
+        if not self._write(ctypes.byref(credential), 0):
+            raise MonitorError("credential_store_failed")
+
+
+class WindowsCredentialManagerStore:
+    """Stores only the App PEM in a per-user generic Windows credential."""
+
+    CRED_TYPE_GENERIC = 1
+    CRED_PERSIST_LOCAL_MACHINE = 2
+
+    def __init__(self, *, api: object | None = None) -> None:
+        self._api = _WindowsCredentialApi() if api is None else api
+
+    def read_private_key(self) -> bytes | None:
+        try:
+            blob = self._api.read_generic(PRIVATE_KEY_CREDENTIAL_TARGET)  # type: ignore[attr-defined]
+        except MonitorError:
+            raise
+        except Exception:
+            raise MonitorError("credential_unavailable") from None
+        if blob is None:
+            return None
+        try:
+            size = len(blob)
+        except Exception:
+            raise MonitorError("credential_unavailable") from None
+        if size > MAX_CREDENTIAL_BLOB_SIZE:
+            raise MonitorError("credential_too_large")
+        if not isinstance(blob, (bytes, bytearray)):
+            raise MonitorError("credential_unavailable")
+        return bytes(blob)
+
+    def write_private_key(self, private_key: bytes | bytearray) -> None:
+        if not isinstance(private_key, (bytes, bytearray)) or not private_key:
+            raise MonitorError("credential_invalid")
+        if len(private_key) > MAX_CREDENTIAL_BLOB_SIZE:
+            raise MonitorError("credential_too_large")
+        try:
+            self._api.write_generic(  # type: ignore[attr-defined]
+                PRIVATE_KEY_CREDENTIAL_TARGET, bytes(private_key)
+            )
+        except MonitorError:
+            raise
+        except Exception:
+            raise MonitorError("credential_store_failed") from None
+
+
+@dataclass(frozen=True)
+class GitHubAppConfig:
+    client_id: str
+    repository_id: int
+
+    def __post_init__(self) -> None:
+        if (
+            isinstance(self.repository_id, bool)
+            or not isinstance(self.repository_id, int)
+            or self.repository_id != EXPECTED_REPOSITORY_ID
+        ):
+            raise MonitorError("invalid_app_config")
+
+    @classmethod
+    def from_environment(
+        cls, environ: dict[str, str] | os._Environ[str]
+    ) -> "GitHubAppConfig | None":
+        client_id = environ.get(APP_CLIENT_ID_ENV, "").strip()
+        repository_id_value = environ.get(REPOSITORY_ID_ENV, "")
+        if not client_id and not repository_id_value:
+            return None
+        if (
+            not client_id
+            or len(client_id) > 256
+            or any(ord(char) < 33 or ord(char) == 127 for char in client_id)
+            or not repository_id_value.isascii()
+            or not repository_id_value.isdecimal()
+            or repository_id_value != str(EXPECTED_REPOSITORY_ID)
+        ):
+            raise MonitorError("invalid_app_config")
+        return cls(client_id=client_id, repository_id=EXPECTED_REPOSITORY_ID)
+
+
+@dataclass(frozen=True)
+class InstallationToken:
+    value: str = field(repr=False)
+    expires_at: dt.datetime
+
+
+class RS256Signer(Protocol):
+    def sign_rs256(self, message: bytes) -> bytes: ...
+
+
+class _CryptographyRS256Signer:
+    def __init__(self, pem: bytes | bytearray) -> None:
+        try:
+            from cryptography.hazmat.primitives import hashes, serialization
+            from cryptography.hazmat.primitives.asymmetric import padding, rsa
+        except ImportError:
+            raise MonitorError("crypto_unavailable") from None
+        try:
+            key = serialization.load_pem_private_key(bytes(pem), password=None)
+            if not isinstance(key, rsa.RSAPrivateKey):
+                raise ValueError
+        except Exception:
+            raise MonitorError("credential_invalid") from None
+        self._key = key
+        self._hashes = hashes
+        self._padding = padding
+
+    def sign_rs256(self, message: bytes) -> bytes:
+        try:
+            return self._key.sign(
+                message,
+                self._padding.PKCS1v15(),
+                self._hashes.SHA256(),
+            )
+        except Exception:
+            raise MonitorError("credential_invalid") from None
+
+
+def _base64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def generate_app_jwt(client_id: str, signer: RS256Signer, *, now: int) -> str:
+    """Build a short-lived RS256 App JWT without exposing it to logs."""
+    if not client_id or now <= 0:
+        raise MonitorError("invalid_app_config")
+    header = _base64url(b'{"alg":"RS256","typ":"JWT"}')
+    claims = {"iat": now - 60, "exp": now + 540, "iss": client_id}
+    payload = _base64url(
+        json.dumps(claims, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    unsigned = f"{header}.{payload}".encode("ascii")
+    try:
+        signature = signer.sign_rs256(unsigned)
+    except MonitorError:
+        raise
+    except Exception:
+        raise MonitorError("credential_invalid") from None
+    if not isinstance(signature, bytes) or not signature:
+        raise MonitorError("credential_invalid")
+    return f"{header}.{payload}.{_base64url(signature)}"
+
+
+def _safe_http_request(
+    opener: Callable[..., object],
+    *,
+    method: str,
+    url: str,
+    bearer: str,
+    body: dict[str, object] | None,
+    timeout: float,
+    expected_status: int,
+) -> dict[str, object]:
+    validate_github_api_request(method, url)
+    if not _is_safe_bearer_value(bearer):
+        raise MonitorError("credential_invalid")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {bearer}",
+        "User-Agent": "origin-autopilot-github-app-monitor/0.3",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    data = None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    try:
+        request = urllib.request.Request(url, data=data, headers=headers, method=method)
+        response = opener(request, timeout=timeout)
+        with response as opened:  # type: ignore[attr-defined]
+            status = opened.getcode()
+            if status != expected_status:
+                raise MonitorError(_error_code_for_status(status), status)
+            raw = opened.read(MonitorConfig().max_response_bytes + 1)
+            if not isinstance(raw, bytes):
+                raise MonitorError("invalid_response")
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        try:
+            exc.close()
+        except Exception:
+            pass
+        raise MonitorError(_error_code_for_status(status), status) from None
+    except MonitorError:
+        raise
+    except (socket.timeout, TimeoutError):
+        raise MonitorError("timeout") from None
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, (socket.timeout, TimeoutError)):
+            raise MonitorError("timeout") from None
+        raise MonitorError("network_error") from None
+    except http.client.HTTPException:
+        raise MonitorError("protocol_error") from None
+    except OSError:
+        raise MonitorError("network_error") from None
+    except Exception:
+        # Never allow an HTTP adapter's exception text or response details to reach
+        # the CLI, even if a platform-specific error type was not anticipated.
+        raise MonitorError("request_failed") from None
+    if len(raw) > MonitorConfig().max_response_bytes:
+        raise MonitorError("response_too_large")
+    try:
+        document = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+        raise MonitorError("invalid_response") from None
+    if not isinstance(document, dict):
+        raise MonitorError("invalid_response")
+    return document
+
+
+def _is_safe_bearer_value(value: object) -> bool:
+    """Check only HTTP header safety; token length and prefix remain opaque."""
+    if not isinstance(value, str) or not value:
+        return False
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        return False
+    try:
+        value.encode("latin-1")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _validate_permission_map(permissions: object) -> None:
+    if not isinstance(permissions, dict) or permissions.get("actions") != "read":
+        raise MonitorError("auth_scope_unverified")
+    for permission, level in permissions.items():
+        if permission not in {"actions", "metadata"} or level != "read":
+            raise MonitorError("auth_scope_unverified")
+
+
+def _parse_expiry(value: object) -> dt.datetime:
+    if not isinstance(value, str) or not value:
+        raise MonitorError("auth_scope_unverified")
+    try:
+        normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+        expiry = dt.datetime.fromisoformat(normalized)
+    except (TypeError, ValueError, OverflowError):
+        raise MonitorError("auth_scope_unverified") from None
+    if expiry.tzinfo is None:
+        raise MonitorError("auth_scope_unverified")
+    return expiry.astimezone(dt.timezone.utc)
+
+
+class GitHubAppTokenProvider:
+    """Mints narrowly scoped Installation tokens and keeps them only in memory."""
+
+    REFRESH_MARGIN = dt.timedelta(minutes=5)
+    MAX_TOKEN_LIFETIME = dt.timedelta(hours=1)
+    EXPIRY_CLOCK_SKEW = dt.timedelta(minutes=5)
+
+    def __init__(
+        self,
+        config: GitHubAppConfig,
+        key_store: PrivateKeyStore,
+        *,
+        opener: Callable[..., object] = _safe_urlopen,
+        signer_factory: Callable[[bytes | bytearray], RS256Signer] = _CryptographyRS256Signer,
+        utc_clock: Callable[[], dt.datetime] = _utc_now,
+        monotonic_clock: Callable[[], float] = time.monotonic,
+        request_timeout_seconds: float = 5.0,
+    ) -> None:
+        self._config = config
+        self._key_store = key_store
+        self._opener = opener
+        self._signer_factory = signer_factory
+        self._utc_clock = utc_clock
+        self._monotonic_clock = monotonic_clock
+        self._request_timeout_seconds = request_timeout_seconds
+        self._lock = threading.RLock()
+        self._cached: InstallationToken | None = None
+
+    def get_token(self, *, deadline: float | None = None) -> InstallationToken:
+        with self._lock:
+            now = self._now()
+            if (
+                self._cached is not None
+                and self._cached.expires_at - now > self.REFRESH_MARGIN
+            ):
+                return self._cached
+            self._cached = None
+            signer = self._load_signer()
+            jwt = generate_app_jwt(
+                self._config.client_id,
+                signer,
+                now=int(now.timestamp()),
+            )
+            installation = _safe_http_request(
+                self._opener,
+                method="GET",
+                url=APP_INSTALLATION_URL,
+                bearer=jwt,
+                body=None,
+                timeout=self._timeout(deadline),
+                expected_status=200,
+            )
+            installation_id = self._validate_installation(installation)
+            url = APP_INSTALLATION_TOKEN_URL.format(installation_id=installation_id)
+            issuance_started_at = self._now()
+            issued = _safe_http_request(
+                self._opener,
+                method="POST",
+                url=url,
+                bearer=jwt,
+                body={
+                    "repository_ids": [EXPECTED_REPOSITORY_ID],
+                    "permissions": {"actions": "read"},
+                },
+                timeout=self._timeout(deadline),
+                expected_status=201,
+            )
+            token = self._validate_token(
+                issued,
+                now=self._now(),
+                issuance_started_at=issuance_started_at,
+            )
+            self._cached = token
+            return token
+
+    def invalidate(self, token: InstallationToken | None = None) -> None:
+        with self._lock:
+            if token is None or self._cached == token:
+                self._cached = None
+
+    def _now(self) -> dt.datetime:
+        now = self._utc_clock()
+        if now.tzinfo is None:
+            raise MonitorError("request_failed")
+        return now.astimezone(dt.timezone.utc)
+
+    def _timeout(self, deadline: float | None) -> float:
+        timeout = self._request_timeout_seconds
+        if deadline is not None:
+            remaining = deadline - self._monotonic_clock()
+            if remaining <= 0:
+                raise MonitorError("timeout")
+            timeout = min(timeout, remaining)
+        return timeout
+
+    def _load_signer(self) -> RS256Signer:
+        try:
+            private_key = self._key_store.read_private_key()
+        except MonitorError:
+            raise
+        except Exception:
+            raise MonitorError("credential_unavailable") from None
+        if private_key is None:
+            raise MonitorError("not_configured")
+        if not isinstance(private_key, (bytes, bytearray)):
+            raise MonitorError("credential_invalid")
+        if len(private_key) > MAX_CREDENTIAL_BLOB_SIZE:
+            raise MonitorError("credential_too_large")
+        if not private_key:
+            raise MonitorError("credential_invalid")
+        key_buffer = bytearray(private_key)
+        try:
+            return self._signer_factory(key_buffer)
+        except MonitorError:
+            raise
+        except Exception:
+            raise MonitorError("credential_invalid") from None
+        finally:
+            for index in range(len(key_buffer)):
+                key_buffer[index] = 0
+
+    @staticmethod
+    def _validate_installation(document: dict[str, object]) -> int:
+        installation_id = document.get("id")
+        account = document.get("account")
+        if (
+            isinstance(installation_id, bool)
+            or not isinstance(installation_id, int)
+            or installation_id <= 0
+            or not isinstance(account, dict)
+            or account.get("login") != OWNER
+            or document.get("repository_selection") != "selected"
+        ):
+            raise MonitorError("auth_scope_unverified")
+        _validate_permission_map(document.get("permissions"))
+        return installation_id
+
+    def _validate_token(
+        self,
+        document: dict[str, object],
+        *,
+        now: dt.datetime,
+        issuance_started_at: dt.datetime,
+    ) -> InstallationToken:
+        token_value = document.get("token")
+        expiry = _parse_expiry(document.get("expires_at"))
+        repositories = document.get("repositories")
+        if now.tzinfo is None or issuance_started_at.tzinfo is None:
+            raise MonitorError("auth_scope_unverified")
+        current_time = now.astimezone(dt.timezone.utc)
+        issued_at = issuance_started_at.astimezone(dt.timezone.utc)
+        if (
+            not isinstance(token_value, str)
+            or not token_value
+            or not _is_safe_bearer_value(token_value)
+            or expiry <= current_time + self.REFRESH_MARGIN
+            or expiry > issued_at + self.MAX_TOKEN_LIFETIME + self.EXPIRY_CLOCK_SKEW
+            or not isinstance(repositories, list)
+            or len(repositories) != 1
+        ):
+            raise MonitorError("auth_scope_unverified")
+        repository = repositories[0]
+        repository_id = repository.get("id") if isinstance(repository, dict) else None
+        if (
+            not isinstance(repository, dict)
+            or isinstance(repository_id, bool)
+            or not isinstance(repository_id, int)
+            or repository_id != EXPECTED_REPOSITORY_ID
+            or repository.get("full_name") != f"{OWNER}/{REPOSITORY}"
+        ):
+            raise MonitorError("auth_scope_unverified")
+        _validate_permission_map(document.get("permissions"))
+        return InstallationToken(value=token_value, expires_at=expiry)
 
 
 class GitHubActionsClient:
@@ -322,10 +879,15 @@ class GitHubActionsClient:
                 if self._clock() >= deadline:
                     raise MonitorError("timeout")
                 return runs
+            except MonitorError:
+                raise
             except urllib.error.HTTPError as exc:
                 status = exc.code
                 headers = exc.headers or {}
-                exc.close()
+                try:
+                    exc.close()
+                except Exception:
+                    pass
                 rate_limited = self._is_rate_limited(status, headers)
                 error = MonitorError(
                     "rate_limited" if rate_limited else _error_code_for_status(status), status
@@ -363,6 +925,8 @@ class GitHubActionsClient:
                     self._wait_before_retry({}, attempt, deadline, None)
                     continue
                 raise error from None
+            except Exception:
+                raise MonitorError("request_failed") from None
         raise MonitorError("request_failed")
 
     @staticmethod
@@ -371,13 +935,9 @@ class GitHubActionsClient:
 
     @staticmethod
     def _is_rate_limited(status: int, headers: object) -> bool:
-        if status == 429:
-            return True
-        if status != 403:
-            return False
-        get = getattr(headers, "get", lambda _key, _default=None: None)
-        remaining = get("X-RateLimit-Remaining")
-        return get("Retry-After") is not None or str(remaining).strip() == "0"
+        # A 403 can mean missing authorization. Never retry it, even if headers
+        # resemble a rate limit; only explicit HTTP 429 responses are retryable.
+        return status == 429
 
     def _wait_before_retry(
         self,
@@ -443,6 +1003,53 @@ class GitHubActionsClient:
                 )
             )
         return runs
+
+
+class GitHubAppActionsClient:
+    """Retries one read request after 401 by replacing its in-memory token once."""
+
+    def __init__(
+        self,
+        token_provider: GitHubAppTokenProvider,
+        *,
+        config: MonitorConfig = MonitorConfig(),
+        opener: Callable[..., object] = _safe_urlopen,
+        client_factory: Callable[[str], GitHubActionsClient] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        sleeper: Callable[[float], None] = time.sleep,
+        utc_clock: Callable[[], dt.datetime] = _utc_now,
+    ) -> None:
+        self._token_provider = token_provider
+        self._config = config
+        self._opener = opener
+        self._client_factory = client_factory
+        self._clock = clock
+        self._sleeper = sleeper
+        self._utc_clock = utc_clock
+
+    def list_recent_runs(self, *, deadline: float | None = None) -> list[WorkflowRun]:
+        if deadline is None:
+            deadline = self._clock() + self._config.max_runtime_seconds
+        for auth_attempt in range(2):
+            token = self._token_provider.get_token(deadline=deadline)
+            if self._client_factory is None:
+                client = GitHubActionsClient(
+                    token.value,
+                    config=self._config,
+                    opener=self._opener,
+                    clock=self._clock,
+                    sleeper=self._sleeper,
+                    utc_clock=self._utc_clock,
+                )
+            else:
+                client = self._client_factory(token.value)
+            try:
+                return client.list_recent_runs(deadline=deadline)
+            except MonitorError as exc:
+                if exc.code != "unauthorized" or auth_attempt == 1:
+                    raise
+                self._token_provider.invalidate(token)
+        raise MonitorError("request_failed")
 
 
 class SQLiteRunStore:
@@ -611,6 +1218,61 @@ class SingleInstanceLock:
             self._file = None
 
 
+def store_private_key_from_file(
+    key_store: WindowsCredentialManagerStore,
+    key_path: str | Path,
+    *,
+    signer_factory: Callable[[bytes | bytearray], RS256Signer] = _CryptographyRS256Signer,
+) -> None:
+    """Import a user-selected PEM into Credential Manager without copying it to disk."""
+    try:
+        path = Path(key_path)
+        if path.stat().st_size > MAX_CREDENTIAL_BLOB_SIZE:
+            raise MonitorError("credential_too_large")
+        with path.open("rb") as key_file:
+            material = bytearray(key_file.read(MAX_CREDENTIAL_BLOB_SIZE + 1))
+    except MonitorError:
+        raise
+    except OSError:
+        raise MonitorError("credential_unavailable") from None
+    if not material:
+        raise MonitorError("credential_invalid")
+    if len(material) > MAX_CREDENTIAL_BLOB_SIZE:
+        for index in range(len(material)):
+            material[index] = 0
+        raise MonitorError("credential_too_large")
+    try:
+        signer_factory(material)
+        key_store.write_private_key(material)
+    except MonitorError:
+        raise
+    except Exception:
+        raise MonitorError("credential_invalid") from None
+    finally:
+        for index in range(len(material)):
+            material[index] = 0
+
+
+def _pick_private_key_file() -> str | None:
+    if os.name != "nt":
+        raise MonitorError("credential_unavailable")
+    try:
+        import tkinter
+        from tkinter import filedialog
+
+        root = tkinter.Tk()
+        root.withdraw()
+        try:
+            return filedialog.askopenfilename(
+                title="Select GitHub App private key PEM",
+                filetypes=(("PEM private key", "*.pem"), ("All files", "*.*")),
+            ) or None
+        finally:
+            root.destroy()
+    except Exception:
+        raise MonitorError("credential_unavailable") from None
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -618,44 +1280,87 @@ def main(
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
     database_path: Path | None = None,
-    client_factory: Callable[[str], GitHubActionsClient] = GitHubActionsClient,
+    credential_store: PrivateKeyStore | None = None,
+    private_key_file_picker: Callable[[], str | None] = _pick_private_key_file,
+    signer_factory: Callable[[bytes | bytearray], RS256Signer] = _CryptographyRS256Signer,
+    opener: Callable[..., object] = _safe_urlopen,
+    client_factory: Callable[[str], GitHubActionsClient] | None = None,
+    utc_clock: Callable[[], dt.datetime] = _utc_now,
+    monotonic_clock: Callable[[], float] = time.monotonic,
 ) -> int:
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
     parser = _SafeArgumentParser(description="One-shot, read-only ORIGIN Actions monitor")
+    parser.add_argument(
+        "--configure-private-key",
+        action="store_true",
+        help="Import a manually downloaded PEM into Windows Credential Manager",
+    )
     try:
-        parser.parse_args(argv)
+        args = parser.parse_args(argv)
     except ValueError:
         print("Invalid command line; argument values omitted.", file=err)
         return 2
     env = os.environ if environ is None else environ
-    try:
-        credential = resolve_credential(env)
-    except KeyboardInterrupt:
-        print("Stopped safely.", file=out)
-        return 130
     kaggle_status = NotConfiguredKaggleAdapter().status
 
-    if credential.status == "not_configured":
+    if args.configure_private_key:
+        try:
+            store = (
+                WindowsCredentialManagerStore()
+                if credential_store is None
+                else credential_store
+            )
+            key_path = private_key_file_picker()
+            if key_path is None:
+                print("Private key import cancelled.", file=out)
+                return 0
+            store_private_key_from_file(
+                store, key_path, signer_factory=signer_factory  # type: ignore[arg-type]
+            )
+        except MonitorError as exc:
+            print(f"GitHub App credential: {exc.code}.", file=err)
+            return 2
+        except KeyboardInterrupt:
+            print("Stopped safely.", file=out)
+            return 130
+        print("GitHub App private key stored in Windows Credential Manager.", file=out)
+        return 0
+
+    try:
+        app_config = GitHubAppConfig.from_environment(env)
+    except MonitorError as exc:
+        print(f"GitHub Actions: error ({exc.code}); no request was sent.", file=err)
+        return 2
+    if app_config is None:
         print(f"GitHub Actions: not_configured. Kaggle: {kaggle_status}.", file=out)
         return 0
-    if credential.status != "configured" or credential.token is None:
-        code = (
-            credential.status
-            if credential.status in SAFE_ERROR_CODES
-            and credential.status != "not_configured"
-            else "auth_scope_unverified"
-        )
-        print(f"GitHub Actions: {code}; no request was sent.", file=err)
-        print(f"Kaggle: {kaggle_status}.", file=out)
-        return 2
 
     db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
     lock_path = db_path.with_name("monitor.lock")
     try:
         with SingleInstanceLock(lock_path):
-            client = client_factory(credential.token)
-            deadline = time.monotonic() + MonitorConfig().max_runtime_seconds
+            key_store = (
+                WindowsCredentialManagerStore()
+                if credential_store is None
+                else credential_store
+            )
+            token_provider = GitHubAppTokenProvider(
+                app_config,
+                key_store,
+                opener=opener,
+                signer_factory=signer_factory,
+                utc_clock=utc_clock,
+                monotonic_clock=monotonic_clock,
+            )
+            client = GitHubAppActionsClient(
+                token_provider,
+                opener=opener,
+                client_factory=client_factory,
+                utc_clock=utc_clock,
+                clock=monotonic_clock,
+            )
+            deadline = monotonic_clock() + MonitorConfig().max_runtime_seconds
             runs = client.list_recent_runs(deadline=deadline)
             summary = SQLiteRunStore(db_path).record_runs(runs)
     except KeyboardInterrupt:
