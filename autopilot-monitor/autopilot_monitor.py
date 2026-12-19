@@ -1704,17 +1704,40 @@ def print_local_status(database_path: Path, *, stdout: TextIO) -> int:
             latest = connection.execute(
                 "SELECT MAX(last_seen_at) FROM runs"
             ).fetchone()[0]
-            pending = sent = 0
-            if "muse_notification_outbox" in tables:
-                outbox_counts = connection.execute(
+            outbox_table = (
+                "present" if "muse_notification_outbox" in tables else "missing"
+            )
+            pending = sent = retrying = max_attempts_seen = 0
+            oldest_pending = next_retry = latest_attempt = None
+            if outbox_table == "present":
+                outbox_metrics = connection.execute(
                     """SELECT
                            COALESCE(SUM(CASE WHEN delivery_status = 'pending' THEN 1 ELSE 0 END), 0),
-                           COALESCE(SUM(CASE WHEN delivery_status = 'sent' THEN 1 ELSE 0 END), 0)
+                           COALESCE(SUM(CASE WHEN delivery_status = 'sent' THEN 1 ELSE 0 END), 0),
+                           COALESCE(SUM(
+                               CASE WHEN delivery_status = 'pending' AND attempt_count > 0
+                                    THEN 1 ELSE 0 END
+                           ), 0),
+                           COALESCE(MAX(attempt_count), 0),
+                           MIN(CASE WHEN delivery_status = 'pending' THEN observed_at END),
+                           MIN(CASE WHEN delivery_status = 'pending' THEN next_attempt_at END),
+                           MAX(last_attempt_at)
                        FROM muse_notification_outbox"""
                 ).fetchone()
-                if outbox_counts is not None:
-                    pending = int(outbox_counts[0] or 0)
-                    sent = int(outbox_counts[1] or 0)
+                if outbox_metrics is not None:
+                    (
+                        pending,
+                        sent,
+                        retrying,
+                        max_attempts_seen,
+                        oldest_pending,
+                        next_retry,
+                        latest_attempt,
+                    ) = outbox_metrics
+                    pending = int(pending or 0)
+                    sent = int(sent or 0)
+                    retrying = int(retrying or 0)
+                    max_attempts_seen = int(max_attempts_seen or 0)
         finally:
             connection.close()
     except (OSError, sqlite3.Error, ValueError):
@@ -1730,7 +1753,15 @@ def print_local_status(database_path: Path, *, stdout: TextIO) -> int:
         file=stdout,
     )
     print(f"Latest run observation: {latest or 'none'}", file=stdout)
-    print(f"Muse outbox: pending={pending}; sent={sent}; sender=not_configured", file=stdout)
+    print(
+        "Muse outbox: "
+        f"table={outbox_table}; pending={pending}; sent={sent}; retrying={retrying}; "
+        f"max_attempts_seen={max_attempts_seen}; "
+        f"oldest_pending={oldest_pending or 'none'}; "
+        f"next_retry={next_retry or 'none'}; "
+        f"latest_attempt={latest_attempt or 'none'}; sender=not_configured",
+        file=stdout,
+    )
     return 0
 
 
