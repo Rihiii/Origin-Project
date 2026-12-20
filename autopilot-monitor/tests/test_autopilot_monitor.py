@@ -1991,6 +1991,7 @@ class SafetyControlTests(unittest.TestCase):
         self.assertEqual(authorize_action("github_actions_read"), "allowed")
         self.assertEqual(authorize_action("local_status"), "allowed")
         self.assertEqual(authorize_action("local_diagnose"), "allowed")
+        self.assertEqual(authorize_action("local_health_report"), "allowed")
         self.assertEqual(authorize_action("github_failure_forensics"), "allowed")
         self.assertEqual(authorize_action("unknown_future_action"), "denied")
         self.assertEqual(authorize_action("checkpoint_overwrite"), "approval_required")
@@ -2774,6 +2775,152 @@ class GitHubFailureForensicsTests(unittest.TestCase):
             self.assertTrue(safety_stop_is_engaged(stop_path))
 
 
+
+class OperationalHealthReportTests(unittest.TestCase):
+    def test_health_json_reports_healthy_state_without_network_or_database_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9801, "Health test", 1, "queued", None, None, None)],
+                observed_at="2030-01-01T00:00:00+00:00",
+            )
+            before = database.read_bytes()
+            output = io.StringIO()
+            errors = io.StringIO()
+            code = main(
+                argv=["--health-json"],
+                environ={},
+                stdout=output,
+                stderr=errors,
+                database_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+                opener=lambda *_args, **_kwargs: self.fail(
+                    "health report must not use network"
+                ),
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2030-01-01T00:01:00+00:00"
+                ),
+            )
+            report = json.loads(output.getvalue())
+            self.assertEqual(code, 0)
+            self.assertEqual(errors.getvalue(), "")
+            self.assertEqual(report["status"], "healthy")
+            self.assertEqual(report["decision"], "no_action_required")
+            self.assertTrue(report["database"]["present"])
+            self.assertEqual(report["database"]["audit"]["status"], "passed")
+            self.assertEqual(report["monitor"]["diagnosis_status"], "healthy")
+            self.assertTrue(report["read_only"])
+            self.assertFalse(report["network_accessed"])
+            self.assertFalse(report["automatic_actions_allowed"])
+            self.assertEqual(report["actions_taken"], [])
+            self.assertNotIn(str(database), output.getvalue())
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_health_json_surfaces_consecutive_failures_for_manual_review(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [
+                    WorkflowRun(9811, "Failing workflow", 1, "completed", "failure", None, None),
+                    WorkflowRun(9812, "Failing workflow", 2, "completed", "failure", None, None),
+                    WorkflowRun(9813, "Failing workflow", 3, "completed", "failure", None, None),
+                ],
+                observed_at="2030-01-01T00:00:00+00:00",
+            )
+            output = io.StringIO()
+            code = main(
+                argv=["--health-json"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2030-01-01T00:01:00+00:00"
+                ),
+                opener=lambda *_args, **_kwargs: self.fail("must remain offline"),
+            )
+            report = json.loads(output.getvalue())
+            self.assertEqual(code, 1)
+            self.assertEqual(report["status"], "attention_required")
+            self.assertEqual(report["decision"], "manual_review_required")
+            self.assertIn(
+                "consecutive_workflow_failures",
+                [item["code"] for item in report["monitor"]["findings"]],
+            )
+            self.assertEqual(report["actions_taken"], [])
+
+    def test_health_json_reports_safe_stopped_state_but_keeps_local_checks_available(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9821, "Stopped health test", 1, "queued", None, None, None)],
+                observed_at="2030-01-01T00:00:00+00:00",
+            )
+            stop_path = Path(directory) / "STOP"
+            engage_safety_stop(stop_path)
+            output = io.StringIO()
+            code = main(
+                argv=["--health-json"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                safety_stop_path=stop_path,
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2030-01-01T00:01:00+00:00"
+                ),
+                opener=lambda *_args, **_kwargs: self.fail("health check must not use network"),
+            )
+            report = json.loads(output.getvalue())
+            self.assertEqual(code, 0)
+            self.assertEqual(report["status"], "safe_stopped")
+            self.assertEqual(report["safety"]["stop_switch"], "engaged")
+            self.assertFalse(report["safety"]["github_network_allowed"])
+            self.assertTrue(safety_stop_is_engaged(stop_path))
+
+    def test_health_json_reports_missing_database_without_creating_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "missing.sqlite3"
+            output = io.StringIO()
+            code = main(
+                argv=["--health-json"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+                opener=lambda *_args, **_kwargs: self.fail("health check must not use network"),
+            )
+            report = json.loads(output.getvalue())
+            self.assertEqual(code, 2)
+            self.assertEqual(report["status"], "unavailable")
+            self.assertFalse(report["database"]["present"])
+            self.assertFalse(database.exists())
+            self.assertFalse(report["network_accessed"])
+
+    def test_health_json_reports_corrupt_database_as_attention_without_exposing_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "corrupt.sqlite3"
+            database.write_bytes(b"not a sqlite database")
+            output = io.StringIO()
+            code = main(
+                argv=["--health-json"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+                opener=lambda *_args, **_kwargs: self.fail("health check must not use network"),
+            )
+            report = json.loads(output.getvalue())
+            self.assertEqual(code, 1)
+            self.assertEqual(report["status"], "attention_required")
+            self.assertEqual(report["database"]["audit"]["status"], "failed")
+            self.assertNotIn(str(database), output.getvalue())
+            self.assertEqual(report["actions_taken"], [])
+
+
 class LocalStatusCommandTests(unittest.TestCase):
     def test_status_reads_existing_database_without_network_or_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2931,6 +3078,7 @@ class LocalStatusCommandTests(unittest.TestCase):
         self.assertIn("--diagnose", output.getvalue())
         self.assertIn("--diagnose-json", output.getvalue())
         self.assertIn("--forensics", output.getvalue())
+        self.assertIn("--health-json", output.getvalue())
 
 
 if __name__ == "__main__":
