@@ -2873,6 +2873,7 @@ def print_operational_health_report(
         "decision": decision,
         "evaluated_at": current_iso,
         "scope": "local_autopilot_snapshot",
+        "snapshot_consistency": "sequential_read_only_checks",
         "database": {
             "present": database_exists,
             "audit": audit,
@@ -2904,10 +2905,11 @@ def print_operational_health_report(
         },
         "safety": {
             "stop_switch": "engaged" if stop_engaged else "released",
-            "github_network_allowed": not stop_engaged,
+            "github_network_permitted_by_stop_switch": not stop_engaged,
             "automatic_actions_allowed": False,
         },
         "integrations": {
+            "github_authentication": "not_checked_offline",
             "muse_notification_sender": "not_configured",
             "kaggle": "not_configured",
         },
