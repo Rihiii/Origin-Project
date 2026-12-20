@@ -1,10 +1,16 @@
+import datetime as dt
+import io
 import json
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-import subprocess
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from autopilot_monitor import SQLiteRunStore, WorkflowRun, main
 from task_inbox import TaskInboxStore
 from task_executor import (
     TaskExecutionError,
@@ -313,6 +319,58 @@ class TaskExecutionStoreTests(unittest.TestCase):
                 "local_monitor_diagnosis",
             }),
         )
+
+
+    def test_cli_executes_approved_audit_in_a_separate_worker_and_records_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = root / "OriginAutoPilot"
+            data.mkdir()
+            env = {"LOCALAPPDATA": str(root)}
+            monitor_db = data / "monitor.sqlite3"
+            SQLiteRunStore(monitor_db).record_runs(
+                [WorkflowRun(120001, "Executor integration", 1, "queued", None, None, None)],
+                observed_at="2030-01-01T00:00:00+00:00",
+            )
+            inbox = TaskInboxStore(data / "task-inbox.sqlite3")
+            created = inbox.enqueue({
+                "schema_version": 1,
+                "idempotency_key": "executor-cli-0001",
+                "source": "manual",
+                "action": "local_database_audit",
+                "arguments": {},
+                "request_note": "worker integration test",
+            })
+            inbox.review(created["task_id"], decision="approved")
+            output = io.StringIO()
+            errors = io.StringIO()
+            exit_code = main(
+                argv=["--task-execute", created["task_id"]],
+                environ=env,
+                stdout=output,
+                stderr=errors,
+                utc_clock=lambda: dt.datetime.now(dt.timezone.utc),
+            )
+            self.assertEqual(exit_code, 0, errors.getvalue())
+            response = json.loads(output.getvalue())
+            self.assertEqual(response["operation"], "execute")
+            self.assertEqual(response["task"]["status"], "succeeded")
+            self.assertFalse(response["network_accessed"])
+            self.assertFalse(response["automatic_actions_allowed"])
+            self.assertEqual(response["actions_taken"], [])
+            self.assertTrue((data / "task-execution.sqlite3").is_file())
+
+            status_output = io.StringIO()
+            status_code = main(
+                argv=["--task-execution-status-json", created["task_id"]],
+                environ=env,
+                stdout=status_output,
+                stderr=io.StringIO(),
+            )
+            status_response = json.loads(status_output.getvalue())
+            self.assertEqual(status_code, 0)
+            self.assertEqual(status_response["status"], "succeeded")
+            self.assertEqual(status_response["execution"]["action"], "local_database_audit")
 
 
 class TaskWorkerLauncherTests(unittest.TestCase):
