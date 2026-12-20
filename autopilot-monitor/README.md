@@ -78,7 +78,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --release-stop
 py -3.11 .\autopilot-monitor\autopilot_monitor.py --health-json
 ```
 
-このコマンドはSQLiteを読み取り専用で開き、GitHub/Kaggle/Museへ接続しません。DB修復、イベント送信、workflow操作、学習、checkpoint操作、デプロイも行いません。DBファイルの絶対パスや秘密情報はJSONに含めません。
+このコマンドはSQLiteを読み取り専用で開き、GitHub/Kaggle/Museへ接続しません。GitHub認証やAPI接続の成否は検査せず、`github_authentication: not_checked_offline`として示します。監査と診断は順番に独立した読み取りを行うため、進行中の監視と同時実行された場合の完全な同一時点スナップショットではありません。DB修復、イベント送信、workflow操作、学習、checkpoint操作、デプロイも行いません。DBファイルの絶対パスや秘密情報はJSONに含めません。
 
 主な結果：
 - `healthy`: 監査とローカル診断に問題がない状態
