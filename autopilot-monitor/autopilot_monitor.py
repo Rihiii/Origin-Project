@@ -221,6 +221,7 @@ READ_ONLY_ACTIONS = (
     "github_actions_read",
     "local_status",
     "local_audit",
+    "local_diagnose",
 )
 APPROVAL_REQUIRED_ACTIONS = (
     "code_change",
