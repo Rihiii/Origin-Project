@@ -74,7 +74,8 @@ def validate_task_payload(raw: object) -> dict[str, object]:
     allowed = required | {"request_note"}
     if not required.issubset(raw) or set(raw) - allowed:
         raise TaskInboxError("invalid_payload")
-    if raw.get("schema_version") != 1:
+    version = raw.get("schema_version")
+    if isinstance(version, bool) or not isinstance(version, int) or version != 1:
         raise TaskInboxError("unsupported_schema")
 
     key = raw.get("idempotency_key")
@@ -188,6 +189,13 @@ class TaskInboxStore:
                     row[1] for row in connection.execute("PRAGMA table_info(task_events)")
                 }
                 if not self.TASK_COLUMNS.issubset(task_columns) or not self.EVENT_COLUMNS.issubset(event_columns):
+                    raise TaskInboxError("database_schema_incomplete")
+                triggers = {
+                    row[0] for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='trigger'"
+                    )
+                }
+                if not {"task_events_no_update", "task_events_no_delete"}.issubset(triggers):
                     raise TaskInboxError("database_schema_incomplete")
 
             connection.execute("""CREATE TRIGGER IF NOT EXISTS task_events_no_update
@@ -343,6 +351,8 @@ class TaskInboxStore:
                now: dt.datetime | None = None) -> dict[str, object]:
         if TASK_ID_RE.fullmatch(task_id or "") is None:
             raise TaskInboxError("invalid_task_id")
+        if not self.database_path.is_file():
+            raise TaskInboxError("task_not_found")
         if decision not in {"approved", "rejected"}:
             raise TaskInboxError("invalid_transition")
         note = _validate_note(note)
@@ -384,6 +394,8 @@ class TaskInboxStore:
     def cancel(self, task_id: str, *, now: dt.datetime | None = None) -> dict[str, object]:
         if TASK_ID_RE.fullmatch(task_id or "") is None:
             raise TaskInboxError("invalid_task_id")
+        if not self.database_path.is_file():
+            raise TaskInboxError("task_not_found")
         occurred_at = _timestamp(now)
         connection = self._connect()
         try:
