@@ -59,6 +59,14 @@ def _canonical_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _validate_note(note: object) -> str:
+    if not isinstance(note, str) or len(note) > MAX_TASK_NOTE_LENGTH:
+        raise TaskInboxError("invalid_request_note")
+    if any(ord(character) < 32 and character not in "\n\t" for character in note):
+        raise TaskInboxError("invalid_request_note")
+    return note
+
+
 def validate_task_payload(raw: object) -> dict[str, object]:
     if not isinstance(raw, dict):
         raise TaskInboxError("invalid_payload")
@@ -89,11 +97,7 @@ def validate_task_payload(raw: object) -> dict[str, object]:
             raise TaskInboxError("invalid_arguments")
         normalized_arguments["run_id"] = run_id
 
-    note = raw.get("request_note", "")
-    if not isinstance(note, str) or len(note) > MAX_TASK_NOTE_LENGTH:
-        raise TaskInboxError("invalid_request_note")
-    if any(ord(c) < 32 and c not in "\n\t" for c in note):
-        raise TaskInboxError("invalid_request_note")
+    note = _validate_note(raw.get("request_note", ""))
     return {
         "schema_version": 1,
         "idempotency_key": key,
@@ -341,8 +345,7 @@ class TaskInboxStore:
             raise TaskInboxError("invalid_task_id")
         if decision not in {"approved", "rejected"}:
             raise TaskInboxError("invalid_transition")
-        if not isinstance(note, str) or len(note) > MAX_TASK_NOTE_LENGTH:
-            raise TaskInboxError("invalid_request_note")
+        note = _validate_note(note)
         occurred_at = _timestamp(now)
         connection = self._connect()
         try:
