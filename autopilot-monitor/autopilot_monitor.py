@@ -2209,7 +2209,6 @@ def diagnose_local_database(
             connection.close()
 
     warning_count = sum(1 for severity, _, _ in findings if severity == "WARNING")
-    info_count = sum(1 for severity, _, _ in findings if severity == "INFO")
     result = "attention_required" if warning_count else "healthy"
     print(f"AutoPilot diagnosis: {result}", file=stdout)
     print(f"Database: {path}", file=stdout)
