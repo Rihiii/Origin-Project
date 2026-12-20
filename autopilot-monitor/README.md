@@ -1,4 +1,4 @@
-# ORIGIN AutoPilot Monitor 0.8
+# ORIGIN AutoPilot Monitor 0.9
 
 Windows PCから`Rihiii/Origin-Project`のGitHub Actions runを一度だけ読み取り、run IDごとの状態をローカルに記録します。認証はGitHub AppのInstallation Access Tokenを使い、対象リポジトリの`Actions: read`だけを要求します。Actionsの起動・再実行・キャンセル、Kaggle接続・学習は行いません。
 
@@ -57,7 +57,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --resume-schedule
 
 ## 緊急停止スイッチと承認ポリシー
 
-緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--diagnose-json`、`--safety-status`と、停止スイッチの明示操作は利用できます。
+緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--diagnose-json`、`--safety-status`と、停止スイッチの明示操作は利用できます。`--forensics`のGitHub読み取りは停止マーカーがある間は実行しません。
 
 ```powershell
 py -3.11 .\autopilot-monitor\autopilot_monitor.py --engage-stop
@@ -67,7 +67,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --release-stop
 
 解除コマンドはマーカーだけを取り除き、監視を起動しません。監視を再開するには次回のスケジュール実行か、利用者が通常コマンドを起動する必要があります。スケジュール自体を止める場合は`--pause-schedule`も別途使用してください。
 
-読み取り専用操作（GitHub Actions read、ローカルstatus、ローカルaudit、ローカルdiagnose）のみをポリシー上許可します。コード変更、commit/push、学習開始・再実行、workflow dispatch/rerun/cancel、Artifact削除、checkpoint上書き、本番deployは`approval_required`です。未登録の操作は`denied`となります。承認プロバイダーがない場合、変更系操作は拒否されます。0.6では変更系操作自体を実装しておらず、承認ゲートの共通判定ロジックを用意した段階です。今後の実行アダプターは副作用を起こす前にこのポリシーを通過させる必要があります。
+読み取り専用操作（GitHub Actions read、失敗Runのジョブ調査、ローカルstatus、ローカルaudit、ローカルdiagnose）のみをポリシー上許可します。コード変更、commit/push、学習開始・再実行、workflow dispatch/rerun/cancel、Artifact削除、checkpoint上書き、本番deployは`approval_required`です。未登録の操作は`denied`となります。承認プロバイダーがない場合、変更系操作は拒否されます。0.6では変更系操作自体を実装しておらず、承認ゲートの共通判定ロジックを用意した段階です。今後の実行アダプターは副作用を起こす前にこのポリシーを通過させる必要があります。
 
 ## ローカル状態の確認
 
@@ -109,6 +109,22 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --diagnose-json
 レポートには`read_only: true`、`network_accessed: false`、`automatic_actions_allowed: false`、`actions_taken: []`を明示します。終了コードはテキスト診断と同じで、正常0、warningあり1、診断不能2です。JSONは標準出力のみで、ファイル作成やDB更新は行いません。秘密情報やGitHub API応答本文も出力しません。
 
 連続失敗判定はローカルに記録された範囲です。長時間実行はGitHubの`updated_at`を基準にした警告であり、runが停止していると断定するものではありません。推奨対応は人が確認するための情報であり、再実行・キャンセル・学習・昇格・通知を実行しません。閾値は定数としてコードに固定し、将来の変更はテストとレビューの対象にします。
+
+## GitHub Actions失敗Runの読み取り専用調査
+
+`--forensics RUN_ID`は、ローカルSQLiteに記録済みの`completed`かつ`failure`のRun IDだけを対象に、GitHub Actionsのジョブ一覧とステップの状態を読み取ります。GitHub Appは既存と同じ固定repositoryの`Actions: read`権限を使います。新しい書き込み権限や別の接続先は追加しません。
+
+```powershell
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --forensics 50463924745
+```
+
+出力はJSONです。ジョブ名、job ID、実行状態、結論、開始/終了時刻、ステップ名と失敗したステップを含みます。対象のRun/JobページへのURLも固定repositoryと数値IDから生成します。ジョブ数はAPIの1ページ最大100件に制限し、超過した場合は`jobs_truncated: true`で明示します。
+
+生ログ、コマンド出力、環境変数、Artifactは取得・表示・保存しません。診断対象はローカルDBに存在する失敗Runに限定し、Run IDを任意URLとして扱いません。DBは`mode=ro`で開き、通知、再実行、キャンセル、学習、checkpoint変更、昇格は一切行いません。安全停止マーカーが存在する場合は認証・通信の前にブロックします。
+
+Run IDがローカルDBに存在しない場合は通信せず`run_not_found`、失敗Runでない場合は`run_not_failed`で終了します。成功時は終了コード0、調査不能または通信・認証エラーは2です。調査は一時的な単一起動ロックを除き、SQLiteや監視履歴を変更しません。
+
+失敗したJobがあってもステップ情報が返らない場合があります。その場合は`failed_jobs_without_failed_step_metadata`として出し、Jobページでの人による確認を促します。これはログ本文を取得しない安全設計による制約です。
 
 ## ローカルDBの読み取り専用監査
 
