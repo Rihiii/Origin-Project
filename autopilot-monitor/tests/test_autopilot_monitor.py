@@ -2924,6 +2924,99 @@ class OperationalHealthReportTests(unittest.TestCase):
             self.assertEqual(report["actions_taken"], [])
 
 
+
+class HealthReportSchemaContractTests(unittest.TestCase):
+    def _load_schema(self):
+        schema_path = Path(__file__).resolve().parents[1] / "health-report.schema.json"
+        self.assertTrue(schema_path.is_file(), "health report schema file is missing")
+        return json.loads(schema_path.read_text(encoding="utf-8"))
+
+    def test_health_report_schema_is_versioned_and_strict_at_top_level(self):
+        schema = self._load_schema()
+        self.assertEqual(
+            schema["$schema"],
+            "https://json-schema.org/draft/2020-12/schema",
+        )
+        self.assertEqual(schema["properties"]["schema_version"]["const"], 1)
+        self.assertEqual(schema["type"], "object")
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(len(schema["required"]), len(set(schema["required"])))
+        self.assertEqual(
+            set(schema["required"]),
+            set(schema["properties"]),
+        )
+
+    def test_generated_health_report_matches_schema_required_object_shapes(self):
+        schema = self._load_schema()
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9901, "Schema contract", 1, "queued", None, None, None)],
+                observed_at="2030-01-01T00:00:00+00:00",
+            )
+            output = io.StringIO()
+            code = main(
+                argv=["--health-json"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+                opener=lambda *_args, **_kwargs: self.fail(
+                    "health schema contract test must not use network"
+                ),
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2030-01-01T00:01:00+00:00"
+                ),
+            )
+            report = json.loads(output.getvalue())
+        self.assertEqual(code, 0)
+        self.assertEqual(set(report), set(schema["required"]))
+        for object_name in ("database", "monitor", "safety", "integrations"):
+            self.assertEqual(
+                set(report[object_name]),
+                set(schema["properties"][object_name]["required"]),
+                object_name,
+            )
+        self.assertEqual(
+            set(report["database"]["audit"]),
+            set(schema["properties"]["database"]["properties"]["audit"]["required"]),
+        )
+        self.assertEqual(
+            set(report["monitor"]["muse_outbox"]),
+            set(schema["properties"]["monitor"]["properties"]["muse_outbox"]["required"]),
+        )
+        self.assertTrue(report["read_only"])
+        self.assertFalse(report["network_accessed"])
+        self.assertFalse(report["automatic_actions_allowed"])
+        self.assertEqual(report["actions_taken"], [])
+
+    def test_health_report_schema_preserves_fail_closed_safety_constants(self):
+        schema = self._load_schema()
+        properties = schema["properties"]
+        self.assertIs(properties["read_only"]["const"], True)
+        self.assertIs(properties["network_accessed"]["const"], False)
+        self.assertIs(properties["automatic_actions_allowed"]["const"], False)
+        self.assertEqual(properties["actions_taken"]["maxItems"], 0)
+        self.assertEqual(
+            properties["status"]["enum"],
+            ["healthy", "attention_required", "safe_stopped", "unavailable"],
+        )
+        self.assertEqual(
+            properties["decision"]["enum"],
+            [
+                "no_action_required",
+                "manual_review_required",
+                "network_blocked_by_safety_stop",
+                "local_database_required",
+            ],
+        )
+        self.assertEqual(
+            properties["integrations"]["properties"]["github_authentication"]["const"],
+            "not_checked_offline",
+        )
+
+
 class LocalStatusCommandTests(unittest.TestCase):
     def test_status_reads_existing_database_without_network_or_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
