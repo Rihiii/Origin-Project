@@ -3312,6 +3312,25 @@ class TaskInboxStoreTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, "database_schema_unrecognized")
             self.assertEqual(database.read_bytes(), before)
 
+
+    def test_read_rejects_missing_append_only_triggers_without_repairing_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "task-inbox.sqlite3"
+            store = TaskInboxStore(database)
+            created = store.enqueue(self.payload())
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TRIGGER task_events_no_update")
+                connection.execute("DROP TRIGGER task_events_no_delete")
+                connection.commit()
+            finally:
+                connection.close()
+            before = database.read_bytes()
+            with self.assertRaises(TaskInboxError) as caught:
+                store.list_events(created["task_id"])
+            self.assertEqual(caught.exception.code, "database_schema_incomplete")
+            self.assertEqual(database.read_bytes(), before)
+
     def test_cli_enqueues_from_stdin_and_lists_typed_proposals(self):
         with tempfile.TemporaryDirectory() as directory:
             task_db = Path(directory) / "task-inbox.sqlite3"
