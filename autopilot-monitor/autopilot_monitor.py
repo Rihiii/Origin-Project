@@ -81,6 +81,7 @@ SAFE_ERROR_CODES = frozenset(
         "credential_store_failed",
         "run_not_found",
         "run_not_failed",
+        "invalid_arguments",
     }
 )
 
@@ -1083,7 +1084,7 @@ class GitHubAppTokenProvider:
 
 
 class GitHubActionsClient:
-    """The only network operation is GET of this repository's recent run list."""
+    """Read recent runs or one run's job metadata from the fixed repository."""
 
     def __init__(
         self,
