@@ -260,13 +260,18 @@ def authorize_action(
         return "allowed"
     if policy != "approval_required":
         return "denied"
-    if approval_provider is None:
-        return "approval_required"
+    provider = (
+        DenyByDefaultApprovalProvider()
+        if approval_provider is None
+        else approval_provider
+    )
     try:
-        approved = approval_provider.approve(action)
+        approved = provider.approve(action)
     except Exception:
         return "approval_denied"
-    return "approved" if approved is True else "approval_denied"
+    if approved is True:
+        return "approved"
+    return "approval_required" if approval_provider is None else "approval_denied"
 
 
 def dispatch_muse_notifications(
@@ -1548,7 +1553,7 @@ def engage_safety_stop(stop_path: Path) -> bool:
     except FileExistsError:
         return False
     with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as marker:
-        marker.write("ORIGIN_AUTOPILOT_SAFETY_STOP_V1\\n")
+        marker.write("ORIGIN_AUTOPILOT_SAFETY_STOP_V1\n")
         marker.flush()
         os.fsync(marker.fileno())
     return True
