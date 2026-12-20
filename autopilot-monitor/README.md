@@ -111,26 +111,26 @@ GitHub/Kaggle/Museへの通信、Museへの送信、workflowの再実行・キ�
 
 ## ローカルTask Inboxと人間承認台帳（1.2）
 
-\`1.2\`では、Muse/Codexなどの将来のタスク受け入れに備え、型付きタスク提案をローカルに保存し、人間の承認・却下・取消と監査イベントを管理するTask Inboxを追加します。現段階の投入元は\`manual\`のみです。Muse/Codexからの自動受信、タスク実行エンジン、任意コマンド実行は実装していません。
+`1.2`では、Muse/Codexなどの将来のタスク受け入れに備え、型付きタスク提案をローカルに保存し、人間の承認・却下・取消と監査イベントを管理するTask Inboxを追加します。現段階の投入元は`manual`のみです。Muse/Codexからの自動受信、タスク実行エンジン、任意コマンド実行は実装していません。
 
-既定の保存先は\`%LOCALAPPDATA%\\OriginAutoPilot\\task-inbox.sqlite3\`です。運用DB、ヘルス履歴DB、STOPマーカーとは別ファイルで、パスが衝突する場合は拒否します。既存DBに未知のテーブルや不完全なスキーマがある場合は、上書き・自動修復せずに停止します。
+既定の保存先は`%LOCALAPPDATA%\\OriginAutoPilot\\task-inbox.sqlite3`です。運用DB、ヘルス履歴DB、STOPマーカーとは別ファイルで、パスが衝突する場合は拒否します。既存DBに未知のテーブルや不完全なスキーマがある場合は、上書き・自動修復せずに停止します。
 
 ### 受け入れ可能なタスク
 
-受け入れる\`action\`は固定リストです。
+受け入れる`action`は固定リストです。
 
-- \`local_health_report\`
-- \`local_health_history_report\`
-- \`local_database_audit\`
-- \`local_monitor_diagnosis\`
-- \`github_failure_forensics\`（\`arguments\`は正の整数\`run_id\`のみ）
-- \`fixed_autopilot_test_suite\`
+- `local_health_report`
+- `local_health_history_report`
+- `local_database_audit`
+- `local_monitor_diagnosis`
+- `github_failure_forensics`（`arguments`は正の整数`run_id`のみ）
+- `fixed_autopilot_test_suite`
 
-すべてのタスクは\`pending_approval\`で登録されます。任意のshellコマンド、PowerShell文字列、Pythonコード、任意URL、任意ファイルパスはスキーマ上受け入れません。\`request_note\`は短いメモ欄であり、実行命令やモデルへの指示として扱いません。投入時の\`idempotency_key\`が同じで内容も同じなら既存タスクを返し、同じキーで内容が異なる場合は\`idempotency_conflict\`として拒否します。
+すべてのタスクは`pending_approval`で登録されます。任意のshellコマンド、PowerShell文字列、Pythonコード、任意URL、任意ファイルパスはスキーマ上受け入れません。`request_note`は短いメモ欄であり、実行命令やモデルへの指示として扱いません。投入時の`idempotency_key`が同じで内容も同じなら既存タスクを返し、同じキーで内容が異なる場合は`idempotency_conflict`として拒否します。
 
 PowerShell例：
 
-\`\`\`powershell
+```powershell
 @'
 {
   "schema_version": 1,
@@ -141,24 +141,24 @@ PowerShell例：
   "request_note": "ローカルのヘルス状態を確認する提案"
 }
 '@ | & $python .\\autopilot-monitor\\autopilot_monitor.py --task-enqueue-stdin
-\`\`\`
+```
 
 ### 一覧・承認・却下・取消・履歴確認
 
-\`\`\`powershell
+```powershell
 & $python .\\autopilot-monitor\\autopilot_monitor.py --task-list-json
 & $python .\\autopilot-monitor\\autopilot_monitor.py --task-list-json --task-status-filter pending_approval
 & $python .\\autopilot-monitor\\autopilot_monitor.py --task-approve <TASK_ID> --task-review-note "内容を確認しました"
 & $python .\\autopilot-monitor\\autopilot_monitor.py --task-reject <TASK_ID> --task-review-note "理由を記録"
 & $python .\\autopilot-monitor\\autopilot_monitor.py --task-cancel <TASK_ID>
 & $python .\\autopilot-monitor\\autopilot_monitor.py --task-events-json <TASK_ID>
-\`\`\`
+```
 
-\`--task-approve\`は承認記録を残すだけで、タスクは実行しません。出力にも\`execution_started: false\`と\`execution_supported: false\`を含めます。実行エンジンは別段階で、型・引数・権限・承認状態・停止スイッチ・実行ロック・再試行条件を実装してから追加します。却下済みタスクの再承認や、完了状態からの不正な遷移は拒否します。保留中または承認済みタスクは明示的に取消できます。
+`--task-approve`は承認記録を残すだけで、タスクは実行しません。出力にも`execution_started: false`と`execution_supported: false`を含めます。実行エンジンは別段階で、型・引数・権限・承認状態・停止スイッチ・実行ロック・再試行条件を実装してから追加します。却下済みタスクの再承認や、完了状態からの不正な遷移は拒否します。保留中または承認済みタスクは明示的に取消できます。
 
-\`task_events\`は提出・承認・却下・取消の履歴を追記専用で保持し、SQLite triggerでUPDATE/DELETEを拒否します。タスク本体の状態は許可された状態遷移に従って更新します。タスク情報には運用上の識別情報が含まれる可能性があるため、共有する前に内容を確認してください。APIキー、Token、秘密鍵、Authorization header、GitHub生ログは投入しないでください。
+`task_events`は提出・承認・却下・取消の履歴を追記専用で保持し、SQLite triggerでUPDATE/DELETEを拒否します。タスク本体の状態は許可された状態遷移に従って更新します。タスク情報には運用上の識別情報が含まれる可能性があるため、共有する前に内容を確認してください。APIキー、Token、秘密鍵、Authorization header、GitHub生ログは投入しないでください。
 
-この機能は外部ネットワークへ接続せず、Muse/Codexを起動せず、GitHub Actionsも操作しません。\`source\`は現段階では\`manual\`以外を拒否します。Muse/Codexとの受信契約と認証が正式に決まるまで、外部エージェントを送信元として偽装することはできません。
+この機能は外部ネットワークへ接続せず、Muse/Codexを起動せず、GitHub Actionsも操作しません。`source`は現段階では`manual`以外を拒否します。Muse/Codexとの受信契約と認証が正式に決まるまで、外部エージェントを送信元として偽装することはできません。
 
 
 ## ローカル状態の確認
