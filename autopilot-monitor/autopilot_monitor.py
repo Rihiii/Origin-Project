@@ -1536,8 +1536,14 @@ def default_data_directory(environ: dict[str, str] | os._Environ[str] | None = N
 
 
 def safety_stop_is_engaged(stop_path: Path) -> bool:
-    """Treat any existing filesystem entry at the stop path as engaged."""
-    return os.path.lexists(str(Path(stop_path)))
+    """Treat existing or uninspectable stop paths as engaged (fail closed)."""
+    try:
+        Path(stop_path).lstat()
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
 
 
 def engage_safety_stop(stop_path: Path) -> bool:
