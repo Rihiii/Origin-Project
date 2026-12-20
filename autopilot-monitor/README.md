@@ -1,4 +1,4 @@
-# ORIGIN AutoPilot Monitor 1.0
+# ORIGIN AutoPilot Monitor 1.1
 
 Windows PCから`Rihiii/Origin-Project`のGitHub Actions runを一度だけ読み取り、run IDごとの状態をローカルに記録します。認証はGitHub AppのInstallation Access Tokenを使い、対象リポジトリの`Actions: read`だけを要求します。Actionsの起動・再実行・キャンセル、Kaggle接続・学習は行いません。
 
@@ -57,7 +57,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --resume-schedule
 
 ## 緊急停止スイッチと承認ポリシー
 
-緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--diagnose-json`、`--health-json`、`--safety-status`と、停止スイッチの明示操作は利用できます。`--forensics`のGitHub読み取りは停止マーカーがある間は実行しません。
+緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--diagnose-json`、`--health-json`、`--health-history-json`、`--safety-status`と、停止スイッチの明示操作は利用できます。`--forensics`のGitHub読み取りは停止マーカーがある間は実行しません。
 
 ```powershell
 py -3.11 .\autopilot-monitor\autopilot_monitor.py --engage-stop
@@ -87,6 +87,26 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --health-json
 - `unavailable`: ローカルDBが存在せず、状態を評価できない状態
 
 `read_only`、`network_accessed`、`automatic_actions_allowed`、`actions_taken`を明示します。終了コードは正常/安全停止0、要確認1、DB不在など評価不能2です。安全停止中もローカルの読み取り専用検査は利用できます。
+
+
+## ヘルス履歴と状態差分（1.1）
+
+\`--health-history-json\`は、1.0の統合ヘルスレポートを取得し、今回のスナップショットを専用SQLiteへ追記したうえで、直前のスナップショットとの差分をJSONで返します。
+
+\`\`\`powershell
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --health-history-json
+\`\`\`
+
+既定の履歴保存先は\`%LOCALAPPDATA%\OriginAutoPilot\health-history.sqlite3\`です。運用DBの\`monitor.sqlite3\`とは別ファイル・別テーブルで管理し、\`monitor.sqlite3\`は引き続き読み取り専用です。履歴側に想定外のテーブル、壊れたSQLite、必要な列がない既存スキーマがある場合は、上書き・自動修復せず\`history_unavailable\`（終了コード2）で停止します。履歴保存先を運用DBやSTOPマーカーと同じパスにする指定も拒否します。
+
+初回実行は\`baseline: true\`として基準点を保存します。2回目以降は、状態フィンガープリント、全体status/decisionの遷移、findingの新規発生・継続・解消、重大度の変更を返します。findingの同一性は検知コードと対象workflow/runなどの安定情報で判定し、メッセージ文面や時刻だけの変化を新規異常として扱いません。状態フィンガープリントから評価時刻や揮発性カウンターを除外するため、単に監視時刻が更新されただけでは\`changed: true\`になりません。
+
+このコマンドは履歴DBへの追記を行うため、\`--health-json\`とは異なり完全な読み取り専用ではありません。追記先は専用のローカルDBだけで、既存のスナップショットを更新・削除しません。履歴の自動削除・自動圧縮も行わず、保存容量とバックアップは利用者が管理します。ヘルス情報にはworkflow名、run ID、findingの根拠が含まれるため、Windowsユーザープロファイル内で管理し、共有時には内容を確認してください。秘密鍵・Token・環境変数・GitHub生ログは保存しません。
+
+GitHub/Kaggle/Museへの通信、Museへの送信、workflowの再実行・キャンセル、学習、checkpoint変更、修復、デプロイは行いません。結果には\`network_accessed: false\`、\`automatic_actions_allowed: false\`、\`actions_taken: []\`を明示します。Action policy上、ローカル履歴への追記は\`local_health_history_append: approval_required\`として読み取り専用操作と区別します。利用者がコマンドを明示的に起動した場合に限り、今回のスナップショットを追記します。
+
+終了コードは元のヘルス状態を引き継ぎ、正常/安全停止0、要確認1、評価不能または履歴DBエラー2です。履歴DBエラー時は既存ファイルを上書きしません。既存の\`--health-json\`の読み取り専用動作は変更していません。
+
 
 ## ローカル状態の確認
 
@@ -191,11 +211,11 @@ SQLiteにはrun ID、workflow名、run番号、status、conclusion、GitHub上�
 py -3.11 -m unittest discover -s .\autopilot-monitor\tests -v
 ```
 
-テスト対象にはJWT claimsと実RSA署名、固定Repository IDと不一致時の通信停止、送信先許可リスト、InstallationとToken応答のrepository/permission/expiry検証、1時間＋5分を超える期限の拒否、Credential Blob上限、資格情報失敗時の通信停止、Token更新失敗、401一度だけの再試行、403即時停止、秘密情報を含むエラーのredaction、旧0.1/0.2のrun解析・SQLite・lock挙動を含みます。
+テスト対象にはJWT claimsと実RSA署名、固定Repository IDと不一致時の通信停止、送信先許可リスト、InstallationとToken応答のrepository/permission/expiry検証、1時間＋5分を超える期限の拒否、Credential Blob上限、資格情報失敗時の通信停止、Token更新失敗、401一度だけの再試行、403即時停止、秘密情報を含むエラーのredaction、旧0.1/0.2のrun解析・SQLite・lock挙動、ヘルス履歴の初回baseline・差分・継続・解消・重大度変更・DB破損/パス衝突時のfail-closed挙動を含みます。
 
 ## 未実装
 
 - Kaggle接続や学習操作（Adapterの`not_configured`表示だけ）
-- Museの実送信（接続先・認証仕様が未確定）
+- Museの実送信（接続先・認証仕様が未確定。現段階ではローカル履歴の構造化と保管まで）
 - Actions run一覧の100件を超えるページ取得
 - runの再実行、キャンセル、Artifacts/Checkpoints操作
