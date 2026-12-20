@@ -3216,7 +3216,7 @@ class TaskInboxStoreTests(unittest.TestCase):
             ({**self.payload(), "unexpected": "value"}, "invalid_payload"),
             (self.payload(action="github_failure_forensics", arguments={"run_id": True}),
              "invalid_arguments"),
-            (self.payload(action="github_failure_forensics", arguments={"run_id": 123}),
+            (self.payload(action="github_failure_forensics", arguments={"run_id": 0}),
              "invalid_arguments"),
         ]
         for payload, expected in cases:
@@ -3224,6 +3224,12 @@ class TaskInboxStoreTests(unittest.TestCase):
                 with self.assertRaises(TaskInboxError) as caught:
                     validate_task_payload(payload)
                 self.assertEqual(caught.exception.code, expected)
+
+        # Any positive signed 64-bit integer is a syntactically valid Run ID.
+        accepted = validate_task_payload(
+            self.payload(action="github_failure_forensics", arguments={"run_id": 123})
+        )
+        self.assertEqual(accepted["arguments"], {"run_id": 123})
 
     def test_review_requires_pending_state_and_never_starts_execution(self):
         with tempfile.TemporaryDirectory() as directory:
