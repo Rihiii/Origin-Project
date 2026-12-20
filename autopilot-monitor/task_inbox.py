@@ -432,6 +432,29 @@ class TaskInboxStore:
         finally:
             connection.close()
 
+    def get_task(self, task_id: str) -> dict[str, object] | None:
+        """Read one task proposal without creating or modifying the inbox database."""
+        if TASK_ID_RE.fullmatch(task_id or "") is None:
+            raise TaskInboxError("invalid_task_id")
+        if not self.database_path.is_file():
+            return None
+        connection = self._connect(read_only=True)
+        try:
+            self._ensure_read_schema(connection)
+            row = connection.execute(
+                """SELECT task_id,idempotency_key,source,action,request_note,arguments_json,
+                          status,created_at,reviewed_at,reviewed_by,review_note
+                   FROM task_proposals WHERE task_id=?""",
+                (task_id,),
+            ).fetchone()
+            return self._from_row(row) if row is not None else None
+        except TaskInboxError:
+            raise
+        except sqlite3.Error:
+            raise TaskInboxError("database_unavailable") from None
+        finally:
+            connection.close()
+
     def list_events(self, task_id: str) -> list[dict[str, object]]:
         if TASK_ID_RE.fullmatch(task_id or "") is None:
             raise TaskInboxError("invalid_task_id")
