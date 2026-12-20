@@ -1995,6 +1995,8 @@ class SafetyControlTests(unittest.TestCase):
         self.assertEqual(authorize_action("local_status"), "allowed")
         self.assertEqual(authorize_action("local_diagnose"), "allowed")
         self.assertEqual(authorize_action("local_health_report"), "allowed")
+        self.assertEqual(authorize_action("local_task_inbox_read"), "allowed")
+        self.assertEqual(authorize_action("local_task_inbox_write"), "approval_required")
         self.assertEqual(
             authorize_action("local_health_history_append"),
             "approval_required",
