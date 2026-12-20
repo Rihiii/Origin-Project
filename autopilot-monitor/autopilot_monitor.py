@@ -7,6 +7,7 @@ import base64
 import ctypes
 import datetime as dt
 import http.client
+import hashlib
 import io
 import json
 import os
@@ -282,6 +283,7 @@ APPROVAL_REQUIRED_ACTIONS = (
     "workflow_dispatch",
     "workflow_rerun",
     "workflow_cancel",
+    "local_health_history_append",
     "artifact_delete",
     "checkpoint_overwrite",
     "production_deploy",
@@ -2741,6 +2743,309 @@ def diagnose_local_database(
     return 1 if warning_count else 0
 
 
+
+def _health_finding_map(payload: dict[str, object]) -> dict[str, dict[str, str]]:
+    """Build stable finding identities without volatile messages or timestamps."""
+    monitor = payload.get("monitor")
+    findings = monitor.get("findings", []) if isinstance(monitor, dict) else []
+    if not isinstance(findings, list):
+        return {}
+    result: dict[str, dict[str, str]] = {}
+    for finding in findings:
+        if not isinstance(finding, dict):
+            continue
+        code = finding.get("code")
+        severity = finding.get("severity")
+        if not isinstance(code, str) or not code:
+            continue
+        if not isinstance(severity, str) or not severity:
+            severity = "unknown"
+        evidence = finding.get("evidence")
+        subjects: list[str] = []
+        if isinstance(evidence, dict):
+            workflows = evidence.get("workflows")
+            if isinstance(workflows, list):
+                subjects.extend(
+                    str(item.get("workflow_name"))
+                    for item in workflows
+                    if isinstance(item, dict) and isinstance(item.get("workflow_name"), str)
+                )
+            stale_runs = evidence.get("stale_runs")
+            if isinstance(stale_runs, list):
+                subjects.extend(
+                    f"run:{item.get('run_id')}"
+                    for item in stale_runs
+                    if isinstance(item, dict) and item.get("run_id") is not None
+                )
+        identity = json.dumps(
+            {"code": code, "subjects": sorted(set(subjects))},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        result[identity] = {
+            "code": code,
+            "severity": severity,
+        }
+    return result
+
+
+def _health_state_fingerprint(payload: dict[str, object]) -> str:
+    """Hash only operational state, excluding timestamps and volatile counters."""
+    database = payload.get("database")
+    audit = database.get("audit") if isinstance(database, dict) else None
+    monitor = payload.get("monitor")
+    safety = payload.get("safety")
+    integrations = payload.get("integrations")
+    state = {
+        "status": payload.get("status"),
+        "decision": payload.get("decision"),
+        "audit_status": audit.get("status") if isinstance(audit, dict) else None,
+        "diagnosis_status": monitor.get("diagnosis_status") if isinstance(monitor, dict) else None,
+        "overall_severity": monitor.get("overall_severity") if isinstance(monitor, dict) else None,
+        "findings": sorted(
+            (
+                {"identity": key, **value}
+                for key, value in _health_finding_map(payload).items()
+            ),
+            key=lambda item: (item["identity"], item["severity"]),
+        ),
+        "stop_switch": safety.get("stop_switch") if isinstance(safety, dict) else None,
+        "integrations": integrations if isinstance(integrations, dict) else {},
+    }
+    encoded = json.dumps(
+        state,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+class HealthHistoryStore:
+    """Append-only local history, isolated from the operational monitor database."""
+
+    TABLE_NAME = "health_snapshots"
+    REQUIRED_COLUMNS = frozenset(
+        {"id", "evaluated_at", "status", "decision", "fingerprint", "snapshot_json"}
+    )
+
+    def __init__(self, database_path: Path, *, timeout_seconds: float = 5.0) -> None:
+        if timeout_seconds < 0:
+            raise ValueError("timeout_seconds must not be negative")
+        self.database_path = Path(database_path)
+        self.timeout_seconds = timeout_seconds
+
+    def record_snapshot(self, payload: dict[str, object]) -> dict[str, object]:
+        if not isinstance(payload, dict):
+            raise ValueError("health payload must be an object")
+        evaluated_at = payload.get("evaluated_at")
+        status = payload.get("status")
+        decision = payload.get("decision")
+        if not isinstance(evaluated_at, str) or not evaluated_at:
+            raise ValueError("health evaluation timestamp is missing")
+        if not isinstance(status, str) or not status:
+            raise ValueError("health status is missing")
+        if not isinstance(decision, str) or not decision:
+            raise ValueError("health decision is missing")
+
+        state_fingerprint = _health_state_fingerprint(payload)
+        snapshot_json = json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(
+            self.database_path,
+            timeout=self.timeout_seconds,
+        )
+        try:
+            integrity = connection.execute("PRAGMA quick_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise sqlite3.DatabaseError("health history integrity check failed")
+            tables = {
+                row[0]
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                ).fetchall()
+            }
+            if self.TABLE_NAME not in tables:
+                if tables:
+                    raise sqlite3.DatabaseError("unexpected health history database schema")
+                connection.execute(
+                    """CREATE TABLE health_snapshots (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        evaluated_at TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        decision TEXT NOT NULL,
+                        fingerprint TEXT NOT NULL,
+                        snapshot_json TEXT NOT NULL
+                    )"""
+                )
+            else:
+                columns = {
+                    row[1]
+                    for row in connection.execute(
+                        f"PRAGMA table_info({self.TABLE_NAME})"
+                    ).fetchall()
+                }
+                if not self.REQUIRED_COLUMNS.issubset(columns):
+                    raise sqlite3.DatabaseError("health history schema is incomplete")
+
+            previous_row = connection.execute(
+                """SELECT id, evaluated_at, status, decision, fingerprint, snapshot_json
+                   FROM health_snapshots ORDER BY id DESC LIMIT 1"""
+            ).fetchone()
+            previous_payload: dict[str, object] | None = None
+            if previous_row is not None:
+                try:
+                    decoded = json.loads(previous_row[5])
+                except (TypeError, ValueError):
+                    raise sqlite3.DatabaseError("stored health snapshot is invalid") from None
+                if not isinstance(decoded, dict):
+                    raise sqlite3.DatabaseError("stored health snapshot is invalid")
+                previous_payload = decoded
+
+            current_findings = _health_finding_map(payload)
+            previous_findings = (
+                _health_finding_map(previous_payload)
+                if previous_payload is not None
+                else {}
+            )
+            new_keys = sorted(set(current_findings) - set(previous_findings))
+            resolved_keys = sorted(set(previous_findings) - set(current_findings))
+            continuing_keys = sorted(set(current_findings) & set(previous_findings))
+            severity_changes = [
+                {
+                    "code": current_findings[key]["code"],
+                    "from": previous_findings[key]["severity"],
+                    "to": current_findings[key]["severity"],
+                }
+                for key in continuing_keys
+                if current_findings[key]["severity"] != previous_findings[key]["severity"]
+            ]
+            previous_fingerprint = previous_row[4] if previous_row is not None else None
+            changed = (
+                previous_fingerprint != state_fingerprint
+                if previous_row is not None
+                else False
+            )
+            with connection:
+                cursor = connection.execute(
+                    """INSERT INTO health_snapshots (
+                        evaluated_at, status, decision, fingerprint, snapshot_json
+                    ) VALUES (?, ?, ?, ?, ?)""",
+                    (
+                        evaluated_at,
+                        status,
+                        decision,
+                        state_fingerprint,
+                        snapshot_json,
+                    ),
+                )
+                snapshot_id = int(cursor.lastrowid)
+                snapshot_count = int(
+                    connection.execute(
+                        "SELECT COUNT(*) FROM health_snapshots"
+                    ).fetchone()[0]
+                )
+            previous_status = previous_row[2] if previous_row is not None else None
+            previous_decision = previous_row[3] if previous_row is not None else None
+            return {
+                "storage": "local_append_only_sqlite",
+                "database": self.database_path.name,
+                "recorded": True,
+                "snapshot_id": snapshot_id,
+                "snapshot_count": snapshot_count,
+                "baseline": previous_row is None,
+                "previous_evaluated_at": previous_row[1] if previous_row is not None else None,
+                "changed": changed,
+                "status_transition": {
+                    "from": previous_status,
+                    "to": status,
+                    "changed": previous_status != status if previous_row is not None else False,
+                },
+                "decision_transition": {
+                    "from": previous_decision,
+                    "to": decision,
+                    "changed": previous_decision != decision if previous_row is not None else False,
+                },
+                "finding_changes": {
+                    "new": [current_findings[key] for key in new_keys],
+                    "resolved": [previous_findings[key] for key in resolved_keys],
+                    "continuing": [current_findings[key] for key in continuing_keys],
+                    "severity_changed": severity_changes,
+                },
+            }
+        finally:
+            connection.close()
+
+
+def print_operational_health_history_report(
+    database_path: Path,
+    history_path: Path,
+    *,
+    stop_path: Path,
+    stdout: TextIO,
+    now: dt.datetime | None = None,
+) -> int:
+    """Record one local snapshot and report deterministic differences from the prior one."""
+    monitor_path = Path(database_path).resolve()
+    history_database_path = Path(history_path).resolve()
+    safety_path = Path(stop_path).resolve()
+    if history_database_path in {monitor_path, safety_path}:
+        payload = {
+            "schema_version": 1,
+            "status": "history_unavailable",
+            "reason": "history_path_conflicts_with_protected_state",
+            "history_recorded": False,
+            "network_accessed": False,
+            "automatic_actions_allowed": False,
+            "actions_taken": [],
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), file=stdout)
+        return 2
+
+    health_output = io.StringIO()
+    health_exit_code = print_operational_health_report(
+        Path(database_path),
+        stop_path=Path(stop_path),
+        stdout=health_output,
+        now=now,
+    )
+    try:
+        health_payload = json.loads(health_output.getvalue())
+        if not isinstance(health_payload, dict):
+            raise ValueError("health report is not an object")
+        history = HealthHistoryStore(history_database_path).record_snapshot(health_payload)
+    except (OSError, sqlite3.Error, TypeError, ValueError):
+        payload = {
+            "schema_version": 1,
+            "status": "history_unavailable",
+            "reason": "local_history_storage_error",
+            "history_recorded": False,
+            "network_accessed": False,
+            "automatic_actions_allowed": False,
+            "actions_taken": [],
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), file=stdout)
+        return 2
+
+    payload = {
+        "schema_version": 1,
+        "health": health_payload,
+        "history": history,
+        "read_only_monitor_database": True,
+        "network_accessed": False,
+        "automatic_actions_allowed": False,
+        "actions_taken": [],
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), file=stdout)
+    return health_exit_code
+
+
 def print_operational_health_report(
     database_path: Path,
     *,
@@ -2951,6 +3256,7 @@ def main(
     muse_notifier: MuseNotifier | None = None,
     utc_clock: Callable[[], dt.datetime] = _utc_now,
     monotonic_clock: Callable[[], float] = time.monotonic,
+    health_history_path: Path | None = None,
 ) -> int:
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
@@ -2960,6 +3266,11 @@ def main(
         "--health-json",
         action="store_true",
         help="Emit one unified local-only operational health snapshot as JSON",
+    )
+    commands.add_argument(
+        "--health-history-json",
+        action="store_true",
+        help="Append a local health snapshot and report changes since the prior snapshot",
     )
     commands.add_argument(
         "--status",
@@ -3061,6 +3372,18 @@ def main(
         db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
         return print_operational_health_report(
             db_path,
+            stop_path=stop_path,
+            stdout=out,
+            now=utc_clock(),
+        )
+
+    if args.health_history_json:
+        data_directory = default_data_directory(env)
+        db_path = database_path or data_directory / "monitor.sqlite3"
+        history_path = health_history_path or data_directory / "health-history.sqlite3"
+        return print_operational_health_history_report(
+            db_path,
+            history_path,
             stop_path=stop_path,
             stdout=out,
             now=utc_clock(),
