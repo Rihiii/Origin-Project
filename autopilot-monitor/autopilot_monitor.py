@@ -2331,7 +2331,7 @@ def build_failure_forensics_report(
             "completed_at": job.completed_at,
             "url": (
                 f"https://github.com/{OWNER}/{REPOSITORY}/actions/runs/"
-                f"{int(run_record['run_id'])}/jobs/{job.job_id}"
+                f"{int(run_record['run_id'])}/job/{job.job_id}"
             ),
             "failed": is_failed,
             "steps": step_items,
