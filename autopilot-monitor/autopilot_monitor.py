@@ -34,6 +34,12 @@ from task_inbox import (
     TaskInboxError,
     TaskInboxStore,
 )
+from task_executor import (
+    TaskExecutionError,
+    TaskExecutionStore,
+    consume_and_run_worker,
+    execute_approved_task,
+)
 
 
 OWNER = "Rihiii"
@@ -3247,6 +3253,67 @@ def print_operational_health_report(
 
 
 
+
+def _run_fixed_task_action(
+    action: str,
+    arguments: dict[str, object],
+    *,
+    database_path: Path,
+    stop_path: Path,
+    now: dt.datetime,
+) -> dict[str, object]:
+    """Dispatch only the three v1.3 local, read-only task types."""
+    if arguments:
+        raise TaskExecutionError("action_not_supported")
+    captured = io.StringIO()
+    if action == "local_health_report":
+        exit_code = print_operational_health_report(
+            database_path, stop_path=stop_path, stdout=captured, now=now,
+        )
+        try:
+            result = json.loads(captured.getvalue())
+        except (TypeError, ValueError):
+            raise TaskExecutionError("worker_failed") from None
+        if not isinstance(result, dict):
+            raise TaskExecutionError("worker_failed")
+        return {"command_exit_code": exit_code, "report": result}
+
+    if action == "local_database_audit":
+        exit_code = audit_local_database(database_path, stdout=captured)
+        allowed_prefixes = (
+            "AutoPilot audit:", "SQLite quick_check:", "Core schema issues:",
+            "Muse outbox schema:", "Foreign key violations:",
+            "Outbox invariant violations:", "Reason:",
+        )
+        summary = [
+            line for line in captured.getvalue().splitlines()
+            if line.startswith(allowed_prefixes)
+        ]
+        return {
+            "command_exit_code": exit_code,
+            "summary": summary,
+            "read_only": True,
+            "network_accessed": False,
+        }
+
+    if action == "local_monitor_diagnosis":
+        exit_code = diagnose_local_database(
+            database_path, stdout=captured, now=now, output_format="json",
+        )
+        try:
+            report = json.loads(captured.getvalue())
+        except (TypeError, ValueError):
+            raise TaskExecutionError("worker_failed") from None
+        if not isinstance(report, dict):
+            raise TaskExecutionError("worker_failed")
+        # Never disclose a local filesystem path from a worker result.
+        report.pop("database", None)
+        return {"command_exit_code": exit_code, "report": report}
+
+    raise TaskExecutionError("action_not_supported")
+
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -3266,6 +3333,7 @@ def main(
     monotonic_clock: Callable[[], float] = time.monotonic,
     health_history_path: Path | None = None,
     task_inbox_path: Path | None = None,
+    task_execution_path: Path | None = None,
     stdin: TextIO | None = None,
 ) -> int:
     out = sys.stdout if stdout is None else stdout
@@ -3311,6 +3379,26 @@ def main(
         "--task-events-json",
         metavar="TASK_ID",
         help="List append-only review events for one task",
+    )
+    commands.add_argument(
+        "--task-execute",
+        metavar="TASK_ID",
+        help="Execute one approved allow-listed local task exactly once",
+    )
+    commands.add_argument(
+        "--task-execution-status-json",
+        metavar="TASK_ID",
+        help="Read the separate local task execution ledger",
+    )
+    commands.add_argument(
+        "--task-execution-events-json",
+        metavar="TASK_ID",
+        help="Read append-only execution events for one task",
+    )
+    commands.add_argument(
+        "--_task-worker",
+        metavar="TASK_ID",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--task-status-filter",
@@ -3422,6 +3510,52 @@ def main(
         )
     )
 
+    data_directory = default_data_directory(env)
+    monitor_db = database_path or data_directory / "monitor.sqlite3"
+    history_db = health_history_path or data_directory / "health-history.sqlite3"
+    inbox_db = task_inbox_path or data_directory / "task-inbox.sqlite3"
+    execution_db = task_execution_path or data_directory / "task-execution.sqlite3"
+    protected = {
+        Path(monitor_db).resolve(),
+        Path(history_db).resolve(),
+        Path(stop_path).resolve(),
+    }
+    task_path_conflict = (
+        Path(inbox_db).resolve() in protected
+        or Path(execution_db).resolve() in protected
+        or Path(inbox_db).resolve() == Path(execution_db).resolve()
+    )
+
+    if args.task_worker is not None:
+        if task_path_conflict:
+            worker_result = {"worker_status": "failed", "error_code": "task_state_unavailable"}
+        else:
+            source_stream = sys.stdin if stdin is None else stdin
+            token = source_stream.read(129)
+            if len(token) > 128:
+                worker_result = {"worker_status": "failed", "error_code": "worker_token_invalid"}
+            else:
+                try:
+                    worker_result = consume_and_run_worker(
+                        args.task_worker,
+                        token,
+                        inbox=TaskInboxStore(inbox_db),
+                        execution_store=TaskExecutionStore(execution_db),
+                        stop_path=Path(stop_path),
+                        dispatcher=lambda action, arguments: _run_fixed_task_action(
+                            action,
+                            arguments,
+                            database_path=Path(monitor_db),
+                            stop_path=Path(stop_path),
+                            now=utc_clock(),
+                        ),
+                        now=utc_clock(),
+                    )
+                except TaskExecutionError as exc:
+                    worker_result = {"worker_status": "failed", "error_code": exc.code}
+        print(json.dumps(worker_result, ensure_ascii=False, indent=2, sort_keys=True), file=out)
+        return 0 if worker_result.get("worker_status") in {"completed", "blocked"} else 2
+
     task_command_requested = any((
         args.task_enqueue_stdin,
         args.task_list_json,
@@ -3429,18 +3563,12 @@ def main(
         args.task_reject is not None,
         args.task_cancel is not None,
         args.task_events_json is not None,
+        args.task_execute is not None,
+        args.task_execution_status_json is not None,
+        args.task_execution_events_json is not None,
     ))
     if task_command_requested:
-        data_directory = default_data_directory(env)
-        monitor_db = database_path or data_directory / "monitor.sqlite3"
-        history_db = health_history_path or data_directory / "health-history.sqlite3"
-        inbox_db = task_inbox_path or data_directory / "task-inbox.sqlite3"
-        protected = {
-            Path(monitor_db).resolve(),
-            Path(history_db).resolve(),
-            Path(stop_path).resolve(),
-        }
-        if Path(inbox_db).resolve() in protected:
+        if task_path_conflict:
             print(json.dumps({
                 "schema_version": 1,
                 "status": "task_inbox_unavailable",
@@ -3450,6 +3578,7 @@ def main(
             }, ensure_ascii=False, indent=2), file=out)
             return 2
         store = TaskInboxStore(inbox_db)
+        execution_store = TaskExecutionStore(execution_db)
         try:
             if args.task_enqueue_stdin:
                 source_stream = sys.stdin if stdin is None else stdin
@@ -3503,7 +3632,7 @@ def main(
                     "execution_supported": False,
                     "network_accessed": False,
                 }
-            else:
+            elif args.task_events_json is not None:
                 events = store.list_events(args.task_events_json)
                 payload = {
                     "schema_version": 1,
@@ -3513,6 +3642,63 @@ def main(
                     "execution_supported": False,
                     "network_accessed": False,
                 }
+            elif args.task_execute is not None:
+                try:
+                    result = execute_approved_task(
+                        args.task_execute,
+                        inbox=store,
+                        execution_store=execution_store,
+                        stop_path=Path(stop_path),
+                        script_path=Path(__file__).resolve(),
+                        now=utc_clock(),
+                        monotonic_clock=monotonic_clock,
+                    )
+                except TaskExecutionError as exc:
+                    if exc.code == "blocked_by_safety_stop":
+                        payload = {
+                            "schema_version": 1,
+                            "operation": "execute",
+                            "status": "blocked",
+                            "task_id": args.task_execute,
+                            "reason": exc.code,
+                            "network_accessed": False,
+                            "automatic_actions_allowed": False,
+                            "actions_taken": [],
+                        }
+                    else:
+                        raise
+                else:
+                    payload = {
+                        "schema_version": 1,
+                        "operation": "execute",
+                        "task": result,
+                        "network_accessed": False,
+                        "automatic_actions_allowed": False,
+                        "actions_taken": [],
+                    }
+            elif args.task_execution_status_json is not None:
+                record = execution_store.get_record(args.task_execution_status_json)
+                payload = {
+                    "schema_version": 1,
+                    "operation": "execution_status",
+                    "task_id": args.task_execution_status_json,
+                    "status": "not_found" if record is None else record["status"],
+                    "execution": record,
+                    "network_accessed": False,
+                    "automatic_actions_allowed": False,
+                }
+            elif args.task_execution_events_json is not None:
+                events = execution_store.list_events(args.task_execution_events_json)
+                payload = {
+                    "schema_version": 1,
+                    "operation": "execution_events",
+                    "task_id": args.task_execution_events_json,
+                    "events": events,
+                    "network_accessed": False,
+                    "automatic_actions_allowed": False,
+                }
+            else:
+                raise TaskInboxError("invalid_payload")
         except TaskInboxError as exc:
             print(json.dumps({
                 "schema_version": 1,
@@ -3520,6 +3706,15 @@ def main(
                 "reason": exc.code,
                 "execution_supported": False,
                 "network_accessed": False,
+            }, ensure_ascii=False, indent=2), file=out)
+            return 2
+        except TaskExecutionError as exc:
+            print(json.dumps({
+                "schema_version": 1,
+                "status": "task_execution_unavailable",
+                "reason": exc.code,
+                "network_accessed": False,
+                "automatic_actions_allowed": False,
             }, ensure_ascii=False, indent=2), file=out)
             return 2
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), file=out)

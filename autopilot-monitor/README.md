@@ -274,3 +274,46 @@ py -3.11 -m unittest discover -s .\autopilot-monitor\tests -v
 - Task Inboxの承認済みタスク実行エンジン（承認記録だけで実行はしない）
 - Actions run一覧の100件を超えるページ取得
 - runの再実行、キャンセル、Artifacts/Checkpoints操作
+
+
+
+## 承認済みローカルタスクの実行（1.3）
+
+1.3では、1.2のTask Inboxとは別の実行台帳を設け、承認済みタスクを固定allowlistから一度だけ実行できます。**承認しただけでは実行されません。** 実行には、利用者が別途 --task-execute を明示して起動する必要があります。
+
+### 1.3で実行できるタスク
+
+- local_health_report：統合ヘルスレポート（ローカル読み取り専用）
+- local_database_audit：ローカルSQLite監査（読み取り専用）
+- local_monitor_diagnosis：ローカル異常診断（読み取り専用）
+
+GitHubへの通信を伴う github_failure_forensics、履歴DBへ追記する local_health_history_report、テストコードを実行する fixed_autopilot_test_suite は1.3の実行対象外です。承認済みでも実行対象外のactionは拒否されます。任意のshell/PowerShell/Python、URL、ファイルパスを実行パラメーターとして受け付けません。
+
+### 実行方法
+
+~~~powershell
+$taskId = "<承認済みのTASK_ID>"
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --task-execute $taskId
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --task-execution-status-json $taskId
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --task-execution-events-json $taskId
+~~~
+
+Task Inboxの状態が approved でなければ実行しません。1つのtask_idに対して実行claimを一度だけ作成し、成功・失敗・停止・タイムアウト・取消のいずれで終了しても自動再実行しません。Task Inboxは承認台帳として保持し、実行状態・結果・イベントは別の task-execution.sqlite3 に保存します。
+
+### 実行分離と安全制御
+
+- 固定引数だけを渡す専用Python workerプロセスを起動し、shellを使用しません。
+- worker起動時には一度限りのランダムcapabilityを標準入力で渡し、SQLiteにはそのSHA-256だけを保存します。workerはcapabilityを一度だけ消費できます。
+- workerの環境変数はPythonとローカル保存先に必要なOS変数に限定し、GitHub Tokenなどの認証用環境変数を引き継ぎません。
+- STOPマーカーを実行前とworker起動中に再確認します。停止が検知された場合はworkerを終了します。
+- Task Inbox側の取消もworker起動中に監視し、取消を検知したらworkerを終了します。
+- 実行時間上限は30秒です。超過時はworkerプロセスを終了し、timed_outとして記録します。
+- 実行履歴は別DBへ追記し、eventのUPDATE/DELETEと実行レコードのDELETEをSQLite triggerで拒否します。
+- 不明・破損・スキーマ不整合の実行DBは自動修復・上書きせずfail-closedで停止します。
+- 実行結果は24 KiB、worker応答は32 KiBまでに制限します。ローカル絶対パス、認証情報、生ログはworker結果に含めません。
+
+### 保護と制約
+
+既定の実行台帳は %LOCALAPPDATA%\OriginAutoPilot\task-execution.sqlite3 です。monitor DB、health-history DB、task-inbox DB、STOPマーカーと同じパスを指定・解決する構成は拒否します。task-inbox DBは読み取り専用で参照し、承認状態や既存の監査イベントを変更しません。
+
+workerが予期せず強制終了した場合、台帳に running が残る可能性があります。この状態は安全のため自動再実行しません。実行台帳の内容を確認し、原因を調べてから別途手動で対処してください。1.3では自動回復・再試行・GitHub操作・Muse/Codex受信・学習・checkpoint操作・デプロイは行いません。
