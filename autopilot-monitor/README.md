@@ -1,4 +1,4 @@
-# ORIGIN AutoPilot Monitor 1.0
+# ORIGIN AutoPilot Monitor 1.1
 
 Windows PCから`Rihiii/Origin-Project`のGitHub Actions runを一度だけ読み取り、run IDごとの状態をローカルに記録します。認証はGitHub AppのInstallation Access Tokenを使い、対象リポジトリの`Actions: read`だけを要求します。Actionsの起動・再実行・キャンセル、Kaggle接続・学習は行いません。
 
@@ -70,13 +70,15 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --release-stop
 読み取り専用操作（GitHub Actions read、失敗Runのジョブ調査、ローカルstatus、ローカルaudit、ローカルdiagnose、統合health report）のみをポリシー上許可します。コード変更、commit/push、学習開始・再実行、workflow dispatch/rerun/cancel、Artifact削除、checkpoint上書き、本番deployは`approval_required`です。未登録の操作は`denied`となります。承認プロバイダーがない場合、変更系操作は拒否されます。0.6では変更系操作自体を実装しておらず、承認ゲートの共通判定ロジックを用意した段階です。今後の実行アダプターは副作用を起こす前にこのポリシーを通過させる必要があります。
 
 
-## 統合ヘルスレポート（1.0）
+## 統合ヘルスレポート（1.1）
 
 `--health-json`は、ローカルDB監査、既存の異常検知、安全停止スイッチ、Muse/Kaggleアダプターの設定状態を一つのJSONにまとめます。Museなどの別プロセスが状態を読み取るための統合スナップショットです。
 
 ```powershell
 py -3.11 .\autopilot-monitor\autopilot_monitor.py --health-json
 ```
+
+このレポートの正式なJSON Schemaは`autopilot-monitor/health-report.schema.json`です。Schema versionは`1`、JSON Schema Draft 2020-12を採用します。Museなどの連携側はこのファイルを使ってレポート形式を検証できます。Schemaファイルは契約定義であり、Monitor本体の実行時依存には追加しません。
 
 このコマンドはSQLiteを読み取り専用で開き、GitHub/Kaggle/Museへ接続しません。GitHub認証やAPI接続の成否は検査せず、`github_authentication: not_checked_offline`として示します。監査と診断は順番に独立した読み取りを行うため、進行中の監視と同時実行された場合の完全な同一時点スナップショットではありません。DB修復、イベント送信、workflow操作、学習、checkpoint操作、デプロイも行いません。DBファイルの絶対パスや秘密情報はJSONに含めません。
 
@@ -180,6 +182,10 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --audit
 - 出力: 同期結果または安全なエラー分類
 
 SQLiteにはrun ID、workflow名、run番号、status、conclusion、GitHub上のrun URL、更新時刻、状態履歴、およびMuse通知outboxを保存します。outboxには通知イベントの状態・配信試行回数・次回試行時刻・安全なエラー分類だけを保存します。認証情報やAPI応答本文は保存しません。DBとlockのACLは`%LOCALAPPDATA%`から継承します。60秒のmonotonic deadline、HTTP timeout、SQLite busy timeoutを設けます。slow-drip応答に対する厳密なwall-clock上限は保証しません。
+
+## Health JSON契約テスト（1.1）
+
+オフラインテストはJSON SchemaファイルのDraft/version、必須フィールド、生成JSONとのオブジェクト構造、安全性の固定値を検査します。実行時にJSON Schemaライブラリを追加する必要はありません。連携側では標準的なJSON Schema Draft 2020-12 validatorを利用してください。
 
 ## オフラインテスト
 
