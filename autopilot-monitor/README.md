@@ -109,6 +109,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --diagnose-json
 レポートには`read_only: true`、`network_accessed: false`、`automatic_actions_allowed: false`、`actions_taken: []`を明示します。終了コードはテキスト診断と同じで、正常0、warningあり1、診断不能2です。JSONは標準出力のみで、ファイル作成やDB更新は行いません。秘密情報やGitHub API応答本文も出力しません。
 
 連続失敗判定はローカルに記録された範囲です。長時間実行はGitHubの`updated_at`を基準にした警告であり、runが停止していると断定するものではありません。推奨対応は人が確認するための情報であり、再実行・キャンセル・学習・昇格・通知を実行しません。閾値は定数としてコードに固定し、将来の変更はテストとレビューの対象にします。
+
 ## ローカルDBの読み取り専用監査
 
 SQLiteの`quick_check`、必須テーブル/カラム、外部キー参照、Muse outboxの再送メタデータと送信状態の整合性を検査します。DBが存在しない場合や整合性問題がある場合は終了コード2を返します。監査は`mode=ro`で接続し、修復・マイグレーション・テーブル作成・ネットワーク通信を行いません。古いDBでMuse outboxが未作成の場合は`missing_optional`として示し、コアDBが健全なら監査を通過します。
