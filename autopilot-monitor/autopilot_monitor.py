@@ -2325,7 +2325,7 @@ def diagnose_local_database(
             "overall_severity": overall_severity,
             "evaluation_time": current.isoformat(timespec="seconds"),
             "database": str(path),
-            "scope": "local_cache_only_latest_100_github_actions_runs",
+            "scope": "local_sqlite_cache_only",
             "read_only": True,
             "network_accessed": False,
             "automatic_actions_allowed": False,
