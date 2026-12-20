@@ -57,7 +57,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --resume-schedule
 
 ## 緊急停止スイッチと承認ポリシー
 
-緊急停止スイッチは`%LOCALAPPDATA%\\OriginAutoPilot\\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--safety-status`と、停止スイッチの明示操作は利用できます。
+緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--safety-status`と、停止スイッチの明示操作は利用できます。
 
 ```powershell
 py -3.11 .\autopilot-monitor\autopilot_monitor.py --engage-stop
