@@ -1255,8 +1255,12 @@ class GitHubActionsClient:
                 or not isinstance(status, str)
                 or not status
                 or (conclusion is not None and not isinstance(conclusion, str))
-                or (started_at is not None and not isinstance(started_at, str))
-                or (completed_at is not None and not isinstance(completed_at, str))
+                or (started_at is not None and (
+                    not isinstance(started_at, str) or len(started_at) > 64
+                ))
+                or (completed_at is not None and (
+                    not isinstance(completed_at, str) or len(completed_at) > 64
+                ))
                 or not isinstance(raw_steps, list)
                 or len(raw_steps) > 200
             ):
@@ -2278,9 +2282,13 @@ def load_failed_run_record(database_path: Path, run_id: int) -> dict[str, object
             raise MonitorError("run_not_found")
         if row[3] != "completed" or row[4] != "failure":
             raise MonitorError("run_not_failed")
+        workflow_name = "".join(
+            char if ord(char) >= 32 and ord(char) != 127 else " "
+            for char in str(row[1])
+        )[:200]
         return {
             "run_id": int(row[0]),
-            "workflow_name": str(row[1])[:200],
+            "workflow_name": workflow_name,
             "run_number": int(row[2]) if row[2] is not None else None,
             "status": str(row[3]),
             "conclusion": str(row[4]),
