@@ -210,11 +210,18 @@ MAX_MUSE_NOTIFICATION_BATCH = 100
 MUSE_NOTIFICATION_RETRY_BASE_SECONDS = 60
 MUSE_NOTIFICATION_RETRY_MAX_SECONDS = 3600
 
+MONITOR_STALE_AFTER = dt.timedelta(minutes=45)
+RUN_UPDATE_STALE_AFTER = dt.timedelta(hours=2)
+CONSECUTIVE_FAILURE_LIMIT = 3
+OUTBOX_BACKLOG_WARNING_LIMIT = MAX_MUSE_NOTIFICATION_BATCH
+OUTBOX_RETRY_FAILURE_WARNING_LIMIT = 5
+
 SAFETY_STOP_FILENAME = "STOP"
 READ_ONLY_ACTIONS = (
     "github_actions_read",
     "local_status",
     "local_audit",
+    "local_diagnose",
 )
 APPROVAL_REQUIRED_ACTIONS = (
     "code_change",
@@ -1998,6 +2005,246 @@ def audit_local_database(database_path: Path, *, stdout: TextIO) -> int:
     return 0 if passed else 2
 
 
+
+def _parse_diagnostic_timestamp(value: object) -> dt.datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    candidate = value.strip()
+    if candidate.endswith("Z"):
+        candidate = candidate[:-1] + "+00:00"
+    try:
+        parsed = dt.datetime.fromisoformat(candidate)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def diagnose_local_database(
+    database_path: Path,
+    *,
+    stdout: TextIO,
+    now: dt.datetime | None = None,
+) -> int:
+    """Report deterministic local monitoring anomalies without writes or network."""
+    path = Path(database_path)
+    if not path.is_file():
+        print("AutoPilot diagnosis: unavailable", file=stdout)
+        print("Reason: no_local_database", file=stdout)
+        return 2
+
+    current = now or _utc_now()
+    if current.tzinfo is None:
+        print("AutoPilot diagnosis: unavailable", file=stdout)
+        print("Reason: invalid_diagnostic_clock", file=stdout)
+        return 2
+    current = current.astimezone(dt.timezone.utc)
+
+    findings: list[tuple[str, str, str]] = []
+    connection = None
+    try:
+        read_only_uri = path.resolve().as_uri() + "?mode=ro"
+        connection = sqlite3.connect(read_only_uri, uri=True, timeout=5.0)
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        if "runs" not in tables:
+            print("AutoPilot diagnosis: unavailable", file=stdout)
+            print("Reason: database_schema_missing", file=stdout)
+            return 2
+
+        run_columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(runs)").fetchall()
+        }
+        required_run_columns = {
+            "workflow_name", "run_number", "status", "conclusion",
+            "updated_at", "last_seen_at",
+        }
+        if not required_run_columns.issubset(run_columns):
+            print("AutoPilot diagnosis: unavailable", file=stdout)
+            print("Reason: runs_schema_incomplete", file=stdout)
+            return 2
+
+        run_rows = connection.execute(
+            """SELECT workflow_name, run_number, status, conclusion,
+                      updated_at, last_seen_at
+               FROM runs"""
+        ).fetchall()
+        parsed_observations = [
+            parsed
+            for row in run_rows
+            if (parsed := _parse_diagnostic_timestamp(row[5])) is not None
+        ]
+        latest_observation = (
+            max(parsed_observations) if parsed_observations else None
+        )
+        monitor_age = (
+            current - latest_observation if latest_observation is not None else None
+        )
+        if not run_rows:
+            findings.append(("INFO", "no_runs_recorded", "No GitHub run records exist yet."))
+        elif latest_observation is None:
+            findings.append((
+                "WARNING",
+                "monitor_observation_timestamp_invalid",
+                "Run records exist but no valid last_seen_at timestamp was found.",
+            ))
+        elif monitor_age is not None and monitor_age > MONITOR_STALE_AFTER:
+            findings.append((
+                "WARNING",
+                "monitor_observation_stale",
+                f"Latest monitor observation is older than {int(MONITOR_STALE_AFTER.total_seconds() // 60)} minutes.",
+            ))
+
+        in_progress_rows = [row for row in run_rows if row[2] == "in_progress"]
+        stale_runs: list[tuple[str, object, dt.datetime]] = []
+        for row in in_progress_rows:
+            updated = _parse_diagnostic_timestamp(row[4])
+            if updated is not None and current - updated > RUN_UPDATE_STALE_AFTER:
+                stale_runs.append((str(row[0]), row[1], updated))
+        if stale_runs:
+            findings.append((
+                "WARNING",
+                "long_running_execution",
+                f"{len(stale_runs)} in-progress run(s) have no GitHub update for more than "
+                f"{int(RUN_UPDATE_STALE_AFTER.total_seconds() // 60)} minutes.",
+            ))
+
+        completed_by_workflow: dict[str, list[tuple[int, str | None]]] = {}
+        for row in run_rows:
+            if row[2] != "completed" or row[1] is None:
+                continue
+            try:
+                run_number = int(row[1])
+            except (TypeError, ValueError):
+                continue
+            completed_by_workflow.setdefault(str(row[0]), []).append(
+                (run_number, row[3] if isinstance(row[3], str) else None)
+            )
+        consecutive_failure_workflows: list[tuple[str, int]] = []
+        for workflow_name, completed in completed_by_workflow.items():
+            latest_completed = sorted(
+                completed, key=lambda item: item[0], reverse=True
+            )[:CONSECUTIVE_FAILURE_LIMIT]
+            if (
+                len(latest_completed) == CONSECUTIVE_FAILURE_LIMIT
+                and all(conclusion == "failure" for _, conclusion in latest_completed)
+            ):
+                consecutive_failure_workflows.append(
+                    (workflow_name, len(latest_completed))
+                )
+        if consecutive_failure_workflows:
+            names = ", ".join(name for name, _ in consecutive_failure_workflows[:5])
+            findings.append((
+                "WARNING",
+                "consecutive_workflow_failures",
+                f"{len(consecutive_failure_workflows)} workflow(s) have "
+                f"{CONSECUTIVE_FAILURE_LIMIT} consecutive recent failures: {names}.",
+            ))
+
+        outbox_state = "missing_optional"
+        pending_count = sent_count = retrying_count = max_retry_failures = 0
+        if "muse_notification_outbox" in tables:
+            outbox_columns = {
+                row[1]
+                for row in connection.execute(
+                    "PRAGMA table_info(muse_notification_outbox)"
+                ).fetchall()
+            }
+            required_outbox_columns = {
+                "delivery_status", "attempt_count", "observed_at",
+                "last_attempt_at", "next_attempt_at",
+            }
+            if not required_outbox_columns.issubset(outbox_columns):
+                outbox_state = "invalid_schema"
+                findings.append((
+                    "WARNING",
+                    "outbox_schema_incomplete",
+                    "Muse outbox exists but required diagnostic columns are missing.",
+                ))
+            else:
+                outbox_state = "present"
+                outbox_rows = connection.execute(
+                    """SELECT delivery_status, attempt_count, observed_at,
+                              last_attempt_at, next_attempt_at
+                       FROM muse_notification_outbox"""
+                ).fetchall()
+                pending_rows = [
+                    row for row in outbox_rows if row[0] == "pending"
+                ]
+                sent_count = sum(1 for row in outbox_rows if row[0] == "sent")
+                pending_count = len(pending_rows)
+                retry_attempts = [
+                    int(row[1])
+                    for row in pending_rows
+                    if isinstance(row[1], int) and row[1] > 0
+                ]
+                retrying_count = len(retry_attempts)
+                max_retry_failures = max(retry_attempts, default=0)
+                if pending_count >= OUTBOX_BACKLOG_WARNING_LIMIT:
+                    findings.append((
+                        "WARNING",
+                        "outbox_backlog_high",
+                        f"Muse outbox has {pending_count} pending event(s), reaching the "
+                        f"{OUTBOX_BACKLOG_WARNING_LIMIT}-event warning threshold.",
+                    ))
+                if max_retry_failures >= OUTBOX_RETRY_FAILURE_WARNING_LIMIT:
+                    findings.append((
+                        "WARNING",
+                        "outbox_retries_exhausting",
+                        f"At least one pending event has failed delivery "
+                        f"{max_retry_failures} times.",
+                    ))
+    except (OSError, sqlite3.Error, ValueError):
+        print("AutoPilot diagnosis: unavailable", file=stdout)
+        print("Reason: local_database_unavailable", file=stdout)
+        return 2
+    finally:
+        if connection is not None:
+            connection.close()
+
+    warning_count = sum(1 for severity, _, _ in findings if severity == "WARNING")
+    result = "attention_required" if warning_count else "healthy"
+    print(f"AutoPilot diagnosis: {result}", file=stdout)
+    print(f"Database: {path}", file=stdout)
+    print(f"Evaluation time: {current.isoformat(timespec='seconds')}", file=stdout)
+    print(
+        f"Thresholds: monitor_stale_minutes={int(MONITOR_STALE_AFTER.total_seconds() // 60)}; "
+        f"run_update_stale_minutes={int(RUN_UPDATE_STALE_AFTER.total_seconds() // 60)}; "
+        f"consecutive_failures={CONSECUTIVE_FAILURE_LIMIT}; "
+        f"outbox_backlog={OUTBOX_BACKLOG_WARNING_LIMIT}; "
+        f"retry_failures={OUTBOX_RETRY_FAILURE_WARNING_LIMIT}",
+        file=stdout,
+    )
+    print(
+        "Latest monitor observation: "
+        + (latest_observation.isoformat(timespec="seconds") if latest_observation else "none"),
+        file=stdout,
+    )
+    print(
+        f"In-progress runs: {len(in_progress_rows)}; stale_updates={len(stale_runs)}",
+        file=stdout,
+    )
+    print(
+        f"Muse outbox: table={outbox_state}; pending={pending_count}; sent={sent_count}; "
+        f"retrying={retrying_count}; max_retry_failures={max_retry_failures}",
+        file=stdout,
+    )
+    if findings:
+        print("Findings:", file=stdout)
+        for severity, code, message in findings:
+            print(f"- {severity} {code}: {message}", file=stdout)
+    else:
+        print("Findings: none", file=stdout)
+    print("Actions taken: none (diagnosis only)", file=stdout)
+    return 1 if warning_count else 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -2044,6 +2291,11 @@ def main(
         "--audit",
         action="store_true",
         help="Audit local SQLite integrity without modifying data or using network",
+    )
+    commands.add_argument(
+        "--diagnose",
+        action="store_true",
+        help="Detect local monitoring anomalies without network or state changes",
     )
     commands.add_argument(
         "--configure-private-key",
@@ -2131,6 +2383,10 @@ def main(
     if args.audit:
         db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
         return audit_local_database(db_path, stdout=out)
+
+    if args.diagnose:
+        db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
+        return diagnose_local_database(db_path, stdout=out, now=utc_clock())
 
     if args.install_schedule or args.pause_schedule or args.resume_schedule:
         controller = (

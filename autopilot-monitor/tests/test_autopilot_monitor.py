@@ -44,6 +44,7 @@ from autopilot_monitor import (
     ACTION_POLICIES,
     APPROVAL_REQUIRED_ACTIONS,
     READ_ONLY_ACTIONS,
+    OUTBOX_BACKLOG_WARNING_LIMIT,
     authorize_action,
     safety_stop_is_engaged,
     SingleInstanceLock,
@@ -58,6 +59,7 @@ from autopilot_monitor import (
     engage_safety_stop,
     release_safety_stop,
     generate_app_jwt,
+    diagnose_local_database,
     main,
     resolve_credential,
     store_private_key_from_file,
@@ -1988,6 +1990,7 @@ class SafetyControlTests(unittest.TestCase):
     def test_action_policy_allows_read_only_and_fails_closed_for_mutations(self):
         self.assertEqual(authorize_action("github_actions_read"), "allowed")
         self.assertEqual(authorize_action("local_status"), "allowed")
+        self.assertEqual(authorize_action("local_diagnose"), "allowed")
         self.assertEqual(authorize_action("unknown_future_action"), "denied")
         self.assertEqual(authorize_action("checkpoint_overwrite"), "approval_required")
         self.assertEqual(authorize_action("production_deploy"), "approval_required")
@@ -2156,6 +2159,171 @@ class LocalDatabaseAuditTests(unittest.TestCase):
             self.assertFalse(database.exists())
 
 
+class LocalAnomalyDiagnosisTests(unittest.TestCase):
+    def test_diagnose_reports_healthy_recent_database_without_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9401, "Healthy", 1, "completed", "success", None,
+                             "2026-12-20T00:05:00+00:00")],
+                observed_at="2026-12-20T00:05:00+00:00",
+            )
+            before = database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--diagnose"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                utc_clock=lambda: dt.datetime.fromisoformat("2026-12-20T00:10:00+00:00"),
+                opener=lambda *_args, **_kwargs: self.fail("diagnosis must not use network"),
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("AutoPilot diagnosis: healthy", output.getvalue())
+            self.assertIn("Findings: none", output.getvalue())
+            self.assertIn("Actions taken: none", output.getvalue())
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_diagnose_flags_stale_monitor_observation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9402, "Stale monitor", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            output = io.StringIO()
+            code = diagnose_local_database(
+                database,
+                stdout=output,
+                now=dt.datetime.fromisoformat("2026-12-20T00:46:00+00:00"),
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("monitor_observation_stale", output.getvalue())
+
+    def test_diagnose_flags_long_running_in_progress_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9403, "Long running", 1, "in_progress", None, None,
+                             "2026-12-19T21:00:00+00:00")],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            output = io.StringIO()
+            code = diagnose_local_database(
+                database,
+                stdout=output,
+                now=dt.datetime.fromisoformat("2026-12-20T00:00:00+00:00"),
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("long_running_execution", output.getvalue())
+
+    def test_diagnose_flags_three_consecutive_completed_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            runs = [
+                WorkflowRun(9410 + run_number, "Failing workflow", run_number,
+                           "completed", "failure", None,
+                           "2026-12-20T00:05:00+00:00")
+                for run_number in (1, 2, 3)
+            ]
+            SQLiteRunStore(database).record_runs(
+                runs, observed_at="2026-12-20T00:05:00+00:00"
+            )
+            output = io.StringIO()
+            code = diagnose_local_database(
+                database,
+                stdout=output,
+                now=dt.datetime.fromisoformat("2026-12-20T00:10:00+00:00"),
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("consecutive_workflow_failures", output.getvalue())
+            self.assertIn("Failing workflow", output.getvalue())
+
+    def test_diagnose_flags_outbox_backlog_and_repeated_delivery_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            store = SQLiteRunStore(database)
+            store.record_runs(
+                [WorkflowRun(9420, "Outbox pressure", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            store.record_runs(
+                [WorkflowRun(9420, "Outbox pressure", 1, "in_progress", None, None, None)],
+                observed_at="2026-12-20T00:01:00+00:00",
+            )
+            connection = sqlite3.connect(database)
+            try:
+                for event_id in range(2, OUTBOX_BACKLOG_WARNING_LIMIT + 1):
+                    connection.execute(
+                        """INSERT INTO muse_notification_outbox (
+                               run_id, workflow_name, previous_status,
+                               previous_conclusion, status, conclusion, outcome,
+                               observed_at, delivery_status, attempt_count,
+                               next_attempt_at, last_attempt_at, last_error_code
+                           ) VALUES (?, ?, 'queued', NULL, 'in_progress', NULL,
+                                     'in_progress', ?, 'pending', 5, ?, ?, 'delivery_failed')""",
+                        (
+                            9420,
+                            "Outbox pressure",
+                            "2026-12-20T00:01:00+00:00",
+                            "2026-12-20T00:10:00+00:00",
+                            "2026-12-20T00:09:00+00:00",
+                        ),
+                    )
+                connection.commit()
+            finally:
+                connection.close()
+
+            output = io.StringIO()
+            code = diagnose_local_database(
+                database,
+                stdout=output,
+                now=dt.datetime.fromisoformat("2026-12-20T00:10:00+00:00"),
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("outbox_backlog_high", output.getvalue())
+            self.assertIn("outbox_retries_exhausting", output.getvalue())
+            self.assertIn(f"pending={OUTBOX_BACKLOG_WARNING_LIMIT}", output.getvalue())
+
+    def test_diagnose_remains_available_while_safety_stop_is_engaged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9430, "Stopped diagnosis", 1, "completed", "success",
+                             None, "2026-12-20T00:05:00+00:00")],
+                observed_at="2026-12-20T00:05:00+00:00",
+            )
+            stop_path = Path(directory) / "OriginAutoPilot" / "STOP"
+            engage_safety_stop(stop_path)
+            output = io.StringIO()
+            code = main(
+                argv=["--diagnose"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                safety_stop_path=stop_path,
+                utc_clock=lambda: dt.datetime.fromisoformat("2026-12-20T00:10:00+00:00"),
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("AutoPilot diagnosis: healthy", output.getvalue())
+            self.assertTrue(safety_stop_is_engaged(stop_path))
+
+    def test_diagnose_with_missing_database_returns_unavailable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "not-created.sqlite3"
+            output = io.StringIO()
+            code = diagnose_local_database(
+                database,
+                stdout=output,
+                now=dt.datetime.fromisoformat("2026-12-20T00:10:00+00:00"),
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("no_local_database", output.getvalue())
+            self.assertFalse(database.exists())
+
+
 class LocalStatusCommandTests(unittest.TestCase):
     def test_status_reads_existing_database_without_network_or_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2310,6 +2478,7 @@ class LocalStatusCommandTests(unittest.TestCase):
         self.assertIn("--engage-stop", output.getvalue())
         self.assertIn("--release-stop", output.getvalue())
         self.assertIn("--audit", output.getvalue())
+        self.assertIn("--diagnose", output.getvalue())
 
 
 if __name__ == "__main__":

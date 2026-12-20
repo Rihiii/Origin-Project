@@ -1,4 +1,4 @@
-# ORIGIN AutoPilot Monitor 0.6
+# ORIGIN AutoPilot Monitor 0.7
 
 Windows PCから`Rihiii/Origin-Project`のGitHub Actions runを一度だけ読み取り、run IDごとの状態をローカルに記録します。認証はGitHub AppのInstallation Access Tokenを使い、対象リポジトリの`Actions: read`だけを要求します。Actionsの起動・再実行・キャンセル、Kaggle接続・学習は行いません。
 
@@ -57,7 +57,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --resume-schedule
 
 ## 緊急停止スイッチと承認ポリシー
 
-緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--safety-status`と、停止スイッチの明示操作は利用できます。
+緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--safety-status`と、停止スイッチの明示操作は利用できます。
 
 ```powershell
 py -3.11 .\autopilot-monitor\autopilot_monitor.py --engage-stop
@@ -67,7 +67,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --release-stop
 
 解除コマンドはマーカーだけを取り除き、監視を起動しません。監視を再開するには次回のスケジュール実行か、利用者が通常コマンドを起動する必要があります。スケジュール自体を止める場合は`--pause-schedule`も別途使用してください。
 
-読み取り専用操作（GitHub Actions read、ローカルstatus、ローカルaudit）のみをポリシー上許可します。コード変更、commit/push、学習開始・再実行、workflow dispatch/rerun/cancel、Artifact削除、checkpoint上書き、本番deployは`approval_required`です。未登録の操作は`denied`となります。承認プロバイダーがない場合、変更系操作は拒否されます。0.6では変更系操作自体を実装しておらず、承認ゲートの共通判定ロジックを用意した段階です。今後の実行アダプターは副作用を起こす前にこのポリシーを通過させる必要があります。
+読み取り専用操作（GitHub Actions read、ローカルstatus、ローカルaudit、ローカルdiagnose）のみをポリシー上許可します。コード変更、commit/push、学習開始・再実行、workflow dispatch/rerun/cancel、Artifact削除、checkpoint上書き、本番deployは`approval_required`です。未登録の操作は`denied`となります。承認プロバイダーがない場合、変更系操作は拒否されます。0.6では変更系操作自体を実装しておらず、承認ゲートの共通判定ロジックを用意した段階です。今後の実行アダプターは副作用を起こす前にこのポリシーを通過させる必要があります。
 
 ## ローカル状態の確認
 
@@ -79,6 +79,24 @@ py -3.11 .\\autopilot-monitor\\autopilot_monitor.py --status
 
 DBが存在しない場合はその旨を表示し、DBやテーブルを新規作成しません。表示対象は記録済みrun件数、status別件数、最新のrun観測時刻、Muse outboxのpending/sent件数、再送待ち件数、最大再送失敗回数、最古の未送信時刻、次回再試行時刻、最新試行時刻です。status確認はSQLiteを読み取り専用で開き、ネットワーク通信やDB変更を行いません。旧形式DBでoutboxテーブルが未作成の場合も、その状態を明示します。通知送信アダプターは引き続き未設定です。
 
+
+## ローカル異常検知
+
+`--diagnose`は既存SQLiteだけを読み取り、監視停止・長時間更新されないrun・連続失敗・Muse outboxの滞留を検知します。判定は決定的な固定閾値を使い、異常が見つかった場合は終了コード1、正常なら0、DBを読めない場合は2を返します。検知は通知・停止・再実行・キャンセル等の副作用を起こしません。
+
+- 監視データの最終観測が45分より古い
+- in_progress runのGitHub更新時刻が2時間より古い
+- 同一workflowの直近3件のcompleted runが連続failure
+- Outbox pendingが100件以上
+- pending eventのdelivery failure回数が5回以上
+
+実行例：
+
+```powershell
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --diagnose
+```
+
+連続失敗判定はローカルに記録された直近100件の範囲です。長時間実行はGitHubの`updated_at`を基準にした警告であり、runが停止していると断定するものではありません。閾値は定数としてコードに固定し、将来の変更はテストとレビューの対象にします。
 
 ## ローカルDBの読み取り専用監査
 
