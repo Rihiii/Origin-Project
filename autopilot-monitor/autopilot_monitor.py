@@ -29,6 +29,12 @@ from types import MappingProxyType
 from typing import Callable, Iterable, Protocol, TextIO
 from ctypes import wintypes
 
+from task_inbox import (
+    MAX_TASK_PAYLOAD_BYTES,
+    TaskInboxError,
+    TaskInboxStore,
+)
+
 
 OWNER = "Rihiii"
 REPOSITORY = "Origin-Project"
@@ -274,6 +280,7 @@ READ_ONLY_ACTIONS = (
     "local_diagnose",
     "github_failure_forensics",
     "local_health_report",
+    "local_task_inbox_read",
 )
 APPROVAL_REQUIRED_ACTIONS = (
     "code_change",
@@ -284,6 +291,7 @@ APPROVAL_REQUIRED_ACTIONS = (
     "workflow_rerun",
     "workflow_cancel",
     "local_health_history_append",
+    "local_task_inbox_write",
     "artifact_delete",
     "checkpoint_overwrite",
     "production_deploy",
@@ -3257,6 +3265,8 @@ def main(
     utc_clock: Callable[[], dt.datetime] = _utc_now,
     monotonic_clock: Callable[[], float] = time.monotonic,
     health_history_path: Path | None = None,
+    task_inbox_path: Path | None = None,
+    stdin: TextIO | None = None,
 ) -> int:
     out = sys.stdout if stdout is None else stdout
     err = sys.stderr if stderr is None else stderr
@@ -3271,6 +3281,47 @@ def main(
         "--health-history-json",
         action="store_true",
         help="Append a local health snapshot and report changes since the prior snapshot",
+    )
+    commands.add_argument(
+        "--task-enqueue-stdin",
+        action="store_true",
+        help="Read one typed task proposal from stdin into the local approval inbox",
+    )
+    commands.add_argument(
+        "--task-list-json",
+        action="store_true",
+        help="List local task proposals as JSON without creating a database",
+    )
+    commands.add_argument(
+        "--task-approve",
+        metavar="TASK_ID",
+        help="Record explicit human approval for a pending task (does not execute it)",
+    )
+    commands.add_argument(
+        "--task-reject",
+        metavar="TASK_ID",
+        help="Record human rejection for a pending task",
+    )
+    commands.add_argument(
+        "--task-cancel",
+        metavar="TASK_ID",
+        help="Cancel a pending or approved task proposal",
+    )
+    commands.add_argument(
+        "--task-events-json",
+        metavar="TASK_ID",
+        help="List append-only review events for one task",
+    )
+    parser.add_argument(
+        "--task-status-filter",
+        choices=("all", "pending_approval", "approved", "rejected", "cancelled"),
+        default="all",
+        help="Filter --task-list-json results",
+    )
+    parser.add_argument(
+        "--task-review-note",
+        default="",
+        help="Optional local review note, not an executable instruction",
     )
     commands.add_argument(
         "--status",
@@ -3349,6 +3400,9 @@ def main(
     if args.forensics is not None and args.forensics <= 0:
         print("Invalid run ID.", file=err)
         return 2
+    if args.task_review_note and not (args.task_approve or args.task_reject):
+        print("Task review note requires --task-approve or --task-reject.", file=err)
+        return 2
     env = os.environ if environ is None else environ
     if args.app_client_id is not None or args.repository_id is not None:
         configured_env = dict(env)
@@ -3367,6 +3421,109 @@ def main(
             else default_data_directory(env) / SAFETY_STOP_FILENAME
         )
     )
+
+    task_command_requested = any((
+        args.task_enqueue_stdin,
+        args.task_list_json,
+        args.task_approve is not None,
+        args.task_reject is not None,
+        args.task_cancel is not None,
+        args.task_events_json is not None,
+    ))
+    if task_command_requested:
+        data_directory = default_data_directory(env)
+        monitor_db = database_path or data_directory / "monitor.sqlite3"
+        history_db = health_history_path or data_directory / "health-history.sqlite3"
+        inbox_db = task_inbox_path or data_directory / "task-inbox.sqlite3"
+        protected = {
+            Path(monitor_db).resolve(),
+            Path(history_db).resolve(),
+            Path(stop_path).resolve(),
+        }
+        if Path(inbox_db).resolve() in protected:
+            print(json.dumps({
+                "schema_version": 1,
+                "status": "task_inbox_unavailable",
+                "reason": "path_conflict",
+                "execution_supported": False,
+                "network_accessed": False,
+            }, ensure_ascii=False, indent=2), file=out)
+            return 2
+        store = TaskInboxStore(inbox_db)
+        try:
+            if args.task_enqueue_stdin:
+                source_stream = sys.stdin if stdin is None else stdin
+                raw_text = source_stream.read(MAX_TASK_PAYLOAD_BYTES + 1)
+                if len(raw_text.encode("utf-8")) > MAX_TASK_PAYLOAD_BYTES:
+                    raise TaskInboxError("payload_too_large")
+                try:
+                    proposal = json.loads(raw_text)
+                except (TypeError, ValueError):
+                    raise TaskInboxError("invalid_json") from None
+                result = store.enqueue(proposal, now=utc_clock())
+                payload = {
+                    "schema_version": 1,
+                    "operation": "enqueue",
+                    "task": result,
+                    "execution_supported": False,
+                    "network_accessed": False,
+                }
+            elif args.task_list_json:
+                tasks = store.list_tasks(status=args.task_status_filter)
+                payload = {
+                    "schema_version": 1,
+                    "operation": "list",
+                    "count": len(tasks),
+                    "tasks": tasks,
+                    "execution_supported": False,
+                    "network_accessed": False,
+                }
+            elif args.task_approve is not None or args.task_reject is not None:
+                task_id = args.task_approve or args.task_reject
+                decision = "approved" if args.task_approve is not None else "rejected"
+                result = store.review(
+                    task_id,
+                    decision=decision,
+                    note=args.task_review_note,
+                    now=utc_clock(),
+                )
+                payload = {
+                    "schema_version": 1,
+                    "operation": "review",
+                    "task": result,
+                    "execution_supported": False,
+                    "network_accessed": False,
+                }
+            elif args.task_cancel is not None:
+                result = store.cancel(args.task_cancel, now=utc_clock())
+                payload = {
+                    "schema_version": 1,
+                    "operation": "cancel",
+                    "task": result,
+                    "execution_supported": False,
+                    "network_accessed": False,
+                }
+            else:
+                events = store.list_events(args.task_events_json)
+                payload = {
+                    "schema_version": 1,
+                    "operation": "events",
+                    "task_id": args.task_events_json,
+                    "events": events,
+                    "execution_supported": False,
+                    "network_accessed": False,
+                }
+        except TaskInboxError as exc:
+            print(json.dumps({
+                "schema_version": 1,
+                "status": "task_inbox_unavailable",
+                "reason": exc.code,
+                "execution_supported": False,
+                "network_accessed": False,
+            }, ensure_ascii=False, indent=2), file=out)
+            return 2
+        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), file=out)
+        return 0
 
     if args.health_json:
         db_path = database_path or default_data_directory(env) / "monitor.sqlite3"

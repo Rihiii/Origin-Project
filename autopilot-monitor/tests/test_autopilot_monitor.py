@@ -18,6 +18,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from task_inbox import TaskInboxError, TaskInboxStore, validate_task_payload
+
 from autopilot_monitor import (
     AlreadyRunning,
     APP_CLIENT_ID_ENV,
@@ -1993,6 +1995,8 @@ class SafetyControlTests(unittest.TestCase):
         self.assertEqual(authorize_action("local_status"), "allowed")
         self.assertEqual(authorize_action("local_diagnose"), "allowed")
         self.assertEqual(authorize_action("local_health_report"), "allowed")
+        self.assertEqual(authorize_action("local_task_inbox_read"), "allowed")
+        self.assertEqual(authorize_action("local_task_inbox_write"), "approval_required")
         self.assertEqual(
             authorize_action("local_health_history_append"),
             "approval_required",
@@ -3166,6 +3170,291 @@ class HealthHistoryTests(unittest.TestCase):
             self.assertEqual(history_database.read_bytes(), before)
 
 
+
+class TaskInboxStoreTests(unittest.TestCase):
+    @staticmethod
+    def payload(key="task-key-0001", *, action="local_health_report", arguments=None, note=""):
+        return {
+            "schema_version": 1,
+            "idempotency_key": key,
+            "source": "manual",
+            "action": action,
+            "arguments": arguments or {},
+            "request_note": note,
+        }
+
+    def test_enqueue_is_idempotent_and_records_one_append_only_event(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "task-inbox.sqlite3"
+            store = TaskInboxStore(database)
+            now = dt.datetime.fromisoformat("2030-01-01T00:00:00+00:00")
+            first = store.enqueue(self.payload(), now=now)
+            second = store.enqueue(self.payload(), now=now)
+            self.assertFalse(first["duplicate"])
+            self.assertTrue(second["duplicate"])
+            self.assertEqual(first["task_id"], second["task_id"])
+            tasks = store.list_tasks()
+            self.assertEqual(len(tasks), 1)
+            self.assertEqual(tasks[0]["status"], "pending_approval")
+            self.assertEqual(store.list_events(first["task_id"])[0]["event_type"], "submitted")
+
+    def test_reused_idempotency_key_with_different_payload_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskInboxStore(Path(directory) / "task-inbox.sqlite3")
+            store.enqueue(self.payload(note="first"))
+            with self.assertRaises(TaskInboxError) as caught:
+                store.enqueue(self.payload(note="different"))
+            self.assertEqual(caught.exception.code, "idempotency_conflict")
+            self.assertEqual(len(store.list_tasks()), 1)
+
+    def test_payload_validation_rejects_unknown_source_action_and_arguments(self):
+        cases = [
+            ({**self.payload(), "schema_version": True}, "unsupported_schema"),
+            ({**self.payload(), "schema_version": 1.0}, "unsupported_schema"),
+            ({**self.payload(), "source": "muse"}, "unsupported_source"),
+            ({**self.payload(), "action": "run_shell"}, "unsupported_action"),
+            ({**self.payload(), "unexpected": "value"}, "invalid_payload"),
+            (self.payload(action="github_failure_forensics", arguments={"run_id": True}),
+             "invalid_arguments"),
+            (self.payload(action="github_failure_forensics", arguments={"run_id": 0}),
+             "invalid_arguments"),
+        ]
+        for payload, expected in cases:
+            with self.subTest(expected=expected, payload=payload):
+                with self.assertRaises(TaskInboxError) as caught:
+                    validate_task_payload(payload)
+                self.assertEqual(caught.exception.code, expected)
+
+        # Any positive signed 64-bit integer is a syntactically valid Run ID.
+        accepted = validate_task_payload(
+            self.payload(action="github_failure_forensics", arguments={"run_id": 123})
+        )
+        self.assertEqual(accepted["arguments"], {"run_id": 123})
+
+    def test_review_requires_pending_state_and_never_starts_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskInboxStore(Path(directory) / "task-inbox.sqlite3")
+            created = store.enqueue(self.payload())
+            reviewed = store.review(
+                created["task_id"],
+                decision="approved",
+                note="Approved for a later executor review.",
+            )
+            self.assertEqual(reviewed["status"], "approved")
+            self.assertFalse(reviewed["execution_started"])
+            self.assertFalse(reviewed["execution_supported"])
+            events = store.list_events(created["task_id"])
+            self.assertEqual([event["event_type"] for event in events],
+                             ["submitted", "approved"])
+            with self.assertRaises(TaskInboxError) as caught:
+                store.review(created["task_id"], decision="approved")
+            self.assertEqual(caught.exception.code, "invalid_transition")
+
+    def test_review_rejection_is_recorded_without_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskInboxStore(Path(directory) / "task-inbox.sqlite3")
+            created = store.enqueue(self.payload())
+            reviewed = store.review(created["task_id"], decision="rejected")
+            self.assertEqual(reviewed["status"], "rejected")
+            self.assertFalse(reviewed["execution_started"])
+            self.assertEqual(store.list_tasks(status="rejected")[0]["task_id"],
+                             created["task_id"])
+
+    def test_cancel_allows_pending_or_approved_but_not_rejected_tasks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = TaskInboxStore(Path(directory) / "task-inbox.sqlite3")
+            pending = store.enqueue(self.payload(key="task-key-0002"))
+            cancelled = store.cancel(pending["task_id"])
+            self.assertEqual(cancelled["status"], "cancelled")
+            approved = store.enqueue(self.payload(key="task-key-0003"))
+            store.review(approved["task_id"], decision="approved")
+            self.assertEqual(store.cancel(approved["task_id"])["status"], "cancelled")
+            rejected = store.enqueue(self.payload(key="task-key-0004"))
+            store.review(rejected["task_id"], decision="rejected")
+            with self.assertRaises(TaskInboxError) as caught:
+                store.cancel(rejected["task_id"])
+            self.assertEqual(caught.exception.code, "invalid_transition")
+
+    def test_task_event_rows_cannot_be_updated_or_deleted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "task-inbox.sqlite3"
+            store = TaskInboxStore(database)
+            created = store.enqueue(self.payload())
+            connection = sqlite3.connect(database)
+            try:
+                with self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute(
+                        "UPDATE task_events SET note='tampered' WHERE task_id=?",
+                        (created["task_id"],),
+                    )
+                connection.rollback()
+                with self.assertRaises(sqlite3.IntegrityError):
+                    connection.execute(
+                        "DELETE FROM task_events WHERE task_id=?",
+                        (created["task_id"],),
+                    )
+                connection.rollback()
+            finally:
+                connection.close()
+            self.assertEqual(store.list_events(created["task_id"])[0]["note"],
+                             "Task proposal recorded; no execution was started.")
+
+    def test_read_only_task_listing_does_not_create_missing_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "not-created.sqlite3"
+            self.assertEqual(TaskInboxStore(database).list_tasks(), [])
+            self.assertFalse(database.exists())
+
+    def test_unrecognized_task_database_is_not_modified(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "task-inbox.sqlite3"
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("CREATE TABLE unrelated (value TEXT)")
+                connection.commit()
+            finally:
+                connection.close()
+            before = database.read_bytes()
+            with self.assertRaises(TaskInboxError) as caught:
+                TaskInboxStore(database).enqueue(self.payload())
+            self.assertEqual(caught.exception.code, "database_schema_unrecognized")
+            self.assertEqual(database.read_bytes(), before)
+
+
+    def test_read_rejects_missing_append_only_triggers_without_repairing_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "task-inbox.sqlite3"
+            store = TaskInboxStore(database)
+            created = store.enqueue(self.payload())
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("DROP TRIGGER task_events_no_update")
+                connection.execute("DROP TRIGGER task_events_no_delete")
+                connection.commit()
+            finally:
+                connection.close()
+            before = database.read_bytes()
+            with self.assertRaises(TaskInboxError) as caught:
+                store.list_events(created["task_id"])
+            self.assertEqual(caught.exception.code, "database_schema_incomplete")
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_cli_enqueues_from_stdin_and_lists_typed_proposals(self):
+        with tempfile.TemporaryDirectory() as directory:
+            task_db = Path(directory) / "task-inbox.sqlite3"
+            monitor_db = Path(directory) / "monitor.sqlite3"
+            payload = json.dumps(self.payload(action="github_failure_forensics",
+                                               arguments={"run_id": 123456}))
+            output = io.StringIO()
+            code = main(
+                argv=["--task-enqueue-stdin"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                stdin=io.StringIO(payload),
+                task_inbox_path=task_db,
+                database_path=monitor_db,
+                safety_stop_path=Path(directory) / "STOP",
+            )
+            created = json.loads(output.getvalue())
+            task_id = created["task"]["task_id"]
+            self.assertEqual(code, 0)
+            self.assertFalse(created["task"]["execution_supported"])
+            self.assertFalse(created["network_accessed"])
+            self.assertFalse(monitor_db.exists())
+            output = io.StringIO()
+            code = main(
+                argv=["--task-list-json", "--task-status-filter", "pending_approval"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                task_inbox_path=task_db,
+                database_path=monitor_db,
+                safety_stop_path=Path(directory) / "STOP",
+            )
+            listing = json.loads(output.getvalue())
+            self.assertEqual(code, 0)
+            self.assertEqual(listing["count"], 1)
+            self.assertEqual(listing["tasks"][0]["task_id"], task_id)
+
+    def test_cli_review_and_events_are_explicit_and_do_not_execute(self):
+        with tempfile.TemporaryDirectory() as directory:
+            task_db = Path(directory) / "task-inbox.sqlite3"
+            monitor_db = Path(directory) / "monitor.sqlite3"
+            created = TaskInboxStore(task_db).enqueue(self.payload())
+            output = io.StringIO()
+            code = main(
+                argv=["--task-approve", created["task_id"], "--task-review-note", "Reviewed"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                task_inbox_path=task_db,
+                database_path=monitor_db,
+                safety_stop_path=Path(directory) / "STOP",
+            )
+            approved = json.loads(output.getvalue())
+            self.assertEqual(code, 0)
+            self.assertEqual(approved["task"]["status"], "approved")
+            self.assertFalse(approved["task"]["execution_started"])
+            output = io.StringIO()
+            code = main(
+                argv=["--task-events-json", created["task_id"]],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                task_inbox_path=task_db,
+                database_path=monitor_db,
+                safety_stop_path=Path(directory) / "STOP",
+            )
+            events = json.loads(output.getvalue())
+            self.assertEqual(code, 0)
+            self.assertEqual([event["event_type"] for event in events["events"]],
+                             ["submitted", "approved"])
+
+    def test_cli_rejects_inbox_path_collision_with_operational_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9911, "Protected", 1, "queued", None, None, None)]
+            )
+            before = database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--task-list-json"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                task_inbox_path=database,
+                database_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+            )
+            report = json.loads(output.getvalue())
+            self.assertEqual(code, 2)
+            self.assertEqual(report["reason"], "path_conflict")
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_cli_rejects_invalid_and_oversized_json_before_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            task_db = Path(directory) / "task-inbox.sqlite3"
+            for raw, expected in [("{broken", "invalid_json"),
+                                  (" " * (64 * 1024 + 1), "payload_too_large")]:
+                output = io.StringIO()
+                code = main(
+                    argv=["--task-enqueue-stdin"],
+                    environ={},
+                    stdout=output,
+                    stderr=io.StringIO(),
+                    stdin=io.StringIO(raw),
+                    task_inbox_path=task_db,
+                    database_path=Path(directory) / "monitor.sqlite3",
+                    safety_stop_path=Path(directory) / "STOP",
+                )
+                report = json.loads(output.getvalue())
+                self.assertEqual(code, 2)
+                self.assertEqual(report["reason"], expected)
+            self.assertFalse(task_db.exists())
+
+
 class LocalStatusCommandTests(unittest.TestCase):
     def test_status_reads_existing_database_without_network_or_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -3325,6 +3614,12 @@ class LocalStatusCommandTests(unittest.TestCase):
         self.assertIn("--forensics", output.getvalue())
         self.assertIn("--health-json", output.getvalue())
         self.assertIn("--health-history-json", output.getvalue())
+        self.assertIn("--task-enqueue-stdin", output.getvalue())
+        self.assertIn("--task-list-json", output.getvalue())
+        self.assertIn("--task-approve", output.getvalue())
+        self.assertIn("--task-reject", output.getvalue())
+        self.assertIn("--task-cancel", output.getvalue())
+        self.assertIn("--task-events-json", output.getvalue())
 
 
 if __name__ == "__main__":
