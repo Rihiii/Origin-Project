@@ -2809,6 +2809,7 @@ class OperationalHealthReportTests(unittest.TestCase):
             self.assertTrue(report["database"]["present"])
             self.assertEqual(report["database"]["audit"]["status"], "passed")
             self.assertEqual(report["monitor"]["diagnosis_status"], "healthy")
+            self.assertEqual(report["integrations"]["github_authentication"], "not_checked_offline")
             self.assertTrue(report["read_only"])
             self.assertFalse(report["network_accessed"])
             self.assertFalse(report["automatic_actions_allowed"])
@@ -2876,7 +2877,7 @@ class OperationalHealthReportTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(report["status"], "safe_stopped")
             self.assertEqual(report["safety"]["stop_switch"], "engaged")
-            self.assertFalse(report["safety"]["github_network_allowed"])
+            self.assertFalse(report["safety"]["github_network_permitted_by_stop_switch"])
             self.assertTrue(safety_stop_is_engaged(stop_path))
 
     def test_health_json_reports_missing_database_without_creating_it(self):
