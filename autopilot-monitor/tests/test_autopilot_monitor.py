@@ -1860,7 +1860,7 @@ class SafetyControlTests(unittest.TestCase):
             self.assertIn("Safety stop: engaged.", output.getvalue())
             self.assertTrue(safety_stop_is_engaged(stop_path))
             marker_before = stop_path.read_bytes()
-            self.assertEqual(marker_before, b"ORIGIN_AUTOPILOT_SAFETY_STOP_V1\\n")
+            self.assertEqual(marker_before, b"ORIGIN_AUTOPILOT_SAFETY_STOP_V1\n")
 
             second_output = io.StringIO()
             second_code = main(
