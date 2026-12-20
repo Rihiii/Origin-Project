@@ -219,6 +219,13 @@ class TaskInboxStore:
             }
             if not self.TASK_COLUMNS.issubset(task_columns) or not self.EVENT_COLUMNS.issubset(event_columns):
                 raise TaskInboxError("database_schema_incomplete")
+            triggers = {
+                row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='trigger'"
+                )
+            }
+            if not {"task_events_no_update", "task_events_no_delete"}.issubset(triggers):
+                raise TaskInboxError("database_schema_incomplete")
         except TaskInboxError:
             raise
         except sqlite3.DatabaseError:
