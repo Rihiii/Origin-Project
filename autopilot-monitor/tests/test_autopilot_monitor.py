@@ -1991,6 +1991,8 @@ class SafetyControlTests(unittest.TestCase):
         self.assertEqual(authorize_action("unknown_future_action"), "denied")
         self.assertEqual(authorize_action("checkpoint_overwrite"), "approval_required")
         self.assertEqual(authorize_action("production_deploy"), "approval_required")
+        with self.assertRaises(TypeError):
+            ACTION_POLICIES["unknown_future_action"] = "allowed"
 
         class DenyApproval:
             def approve(self, _action):
