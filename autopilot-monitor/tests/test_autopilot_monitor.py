@@ -2808,6 +2808,8 @@ class OperationalHealthReportTests(unittest.TestCase):
             self.assertEqual(report["decision"], "no_action_required")
             self.assertTrue(report["database"]["present"])
             self.assertEqual(report["database"]["audit"]["status"], "passed")
+            self.assertEqual(report["database"]["audit"]["core_schema_issues"], 0)
+            self.assertIsInstance(report["database"]["audit"]["foreign_key_violations"], int)
             self.assertEqual(report["monitor"]["diagnosis_status"], "healthy")
             self.assertEqual(report["integrations"]["github_authentication"], "not_checked_offline")
             self.assertTrue(report["read_only"])
