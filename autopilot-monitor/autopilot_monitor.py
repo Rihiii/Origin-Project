@@ -209,6 +209,65 @@ MAX_MUSE_NOTIFICATION_BATCH = 100
 MUSE_NOTIFICATION_RETRY_BASE_SECONDS = 60
 MUSE_NOTIFICATION_RETRY_MAX_SECONDS = 3600
 
+SAFETY_STOP_FILENAME = "STOP"
+READ_ONLY_ACTIONS = (
+    "github_actions_read",
+    "local_status",
+    "local_audit",
+)
+APPROVAL_REQUIRED_ACTIONS = (
+    "code_change",
+    "git_commit_push",
+    "training_start",
+    "training_rerun",
+    "workflow_dispatch",
+    "workflow_rerun",
+    "workflow_cancel",
+    "artifact_delete",
+    "checkpoint_overwrite",
+    "production_deploy",
+)
+ACTION_POLICIES = {
+    **{action: "allowed" for action in READ_ONLY_ACTIONS},
+    **{action: "approval_required" for action in APPROVAL_REQUIRED_ACTIONS},
+}
+
+
+class ApprovalProvider(Protocol):
+    """A future action adapter must obtain an explicit human decision."""
+
+    def approve(self, action: str) -> bool: ...
+
+
+class DenyByDefaultApprovalProvider:
+    """Safe default: no mutation is authorized without a real approval provider."""
+
+    def approve(self, action: str) -> bool:
+        del action
+        return False
+
+
+def authorize_action(
+    action: str,
+    *,
+    approval_provider: ApprovalProvider | None = None,
+) -> str:
+    """Fail closed for unknown actions and require explicit approval for mutations."""
+    if not isinstance(action, str) or action not in ACTION_POLICIES:
+        return "denied"
+    policy = ACTION_POLICIES[action]
+    if policy == "allowed":
+        return "allowed"
+    if policy != "approval_required":
+        return "denied"
+    if approval_provider is None:
+        return "approval_required"
+    try:
+        approved = approval_provider.approve(action)
+    except Exception:
+        return "approval_denied"
+    return "approved" if approved is True else "approval_denied"
+
 
 def dispatch_muse_notifications(
     transitions: Iterable[RunTransition],
@@ -1471,6 +1530,59 @@ def default_data_directory(environ: dict[str, str] | os._Environ[str] | None = N
     return Path.home() / "AppData" / "Local" / "OriginAutoPilot"
 
 
+def safety_stop_is_engaged(stop_path: Path) -> bool:
+    """Treat any existing filesystem entry at the stop path as engaged."""
+    return os.path.lexists(str(Path(stop_path)))
+
+
+def engage_safety_stop(stop_path: Path) -> bool:
+    """Atomically create a persistent stop marker; never overwrite an existing entry."""
+    path = Path(stop_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(
+            str(path),
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+            0o600,
+        )
+    except FileExistsError:
+        return False
+    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as marker:
+        marker.write("ORIGIN_AUTOPILOT_SAFETY_STOP_V1\\n")
+        marker.flush()
+        os.fsync(marker.fileno())
+    return True
+
+
+def release_safety_stop(stop_path: Path) -> bool:
+    """Remove only the explicit stop marker; no task or service is started."""
+    try:
+        Path(stop_path).unlink()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def print_safety_status(stop_path: Path, *, stdout: TextIO) -> int:
+    engaged = safety_stop_is_engaged(stop_path)
+    print(
+        f"Safety stop switch: {'engaged' if engaged else 'released'}",
+        file=stdout,
+    )
+    print(
+        "GitHub monitor: blocked" if engaged else "GitHub monitor: permitted",
+        file=stdout,
+    )
+    print("Read-only actions: " + ", ".join(READ_ONLY_ACTIONS), file=stdout)
+    print(
+        "Approval-required actions: " + ", ".join(APPROVAL_REQUIRED_ACTIONS),
+        file=stdout,
+    )
+    print("Unknown actions: denied", file=stdout)
+    print("Default approval provider: deny", file=stdout)
+    return 0
+
+
 class TaskSchedulerController:
     """Manage one-shot runs through a per-user Windows scheduled task."""
 
@@ -1879,6 +1991,7 @@ def main(
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
     database_path: Path | None = None,
+    safety_stop_path: Path | None = None,
     credential_store: PrivateKeyStore | None = None,
     private_key_file_picker: Callable[[], str | None] = _pick_private_key_file,
     signer_factory: Callable[[bytes | bytearray], RS256Signer] = _CryptographyRS256Signer,
@@ -1897,6 +2010,21 @@ def main(
         "--status",
         action="store_true",
         help="Show local SQLite monitor status without network access",
+    )
+    commands.add_argument(
+        "--safety-status",
+        action="store_true",
+        help="Show the persistent stop switch and action approval policy",
+    )
+    commands.add_argument(
+        "--engage-stop",
+        action="store_true",
+        help="Persistently block GitHub monitor network access",
+    )
+    commands.add_argument(
+        "--release-stop",
+        action="store_true",
+        help="Release the local stop switch; does not start the monitor",
     )
     commands.add_argument(
         "--audit",
@@ -1945,6 +2073,42 @@ def main(
             configured_env[REPOSITORY_ID_ENV] = args.repository_id
         env = configured_env
     kaggle_status = NotConfiguredKaggleAdapter().status
+    stop_path = (
+        Path(safety_stop_path)
+        if safety_stop_path is not None
+        else (
+            Path(database_path).parent / SAFETY_STOP_FILENAME
+            if database_path is not None
+            else default_data_directory(env) / SAFETY_STOP_FILENAME
+        )
+    )
+
+    if args.safety_status:
+        return print_safety_status(stop_path, stdout=out)
+
+    if args.engage_stop:
+        try:
+            created = engage_safety_stop(stop_path)
+        except OSError:
+            print("Safety stop: error (local_storage).", file=err)
+            return 2
+        print(
+            "Safety stop: engaged." if created else "Safety stop: already_engaged.",
+            file=out,
+        )
+        return 0
+
+    if args.release_stop:
+        try:
+            removed = release_safety_stop(stop_path)
+        except OSError:
+            print("Safety stop: error (local_storage).", file=err)
+            return 2
+        print(
+            "Safety stop: released." if removed else "Safety stop: already_released.",
+            file=out,
+        )
+        return 0
 
     if args.status:
         db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
@@ -2003,6 +2167,13 @@ def main(
             print("Stopped safely.", file=out)
             return 130
         print("GitHub App private key stored in Windows Credential Manager.", file=out)
+        return 0
+
+    if safety_stop_is_engaged(stop_path):
+        print(
+            "GitHub Actions: blocked_by_safety_stop; no request was sent.",
+            file=out,
+        )
         return 0
 
     try:
