@@ -1,4 +1,4 @@
-# ORIGIN AutoPilot Monitor 1.1
+# ORIGIN AutoPilot Monitor 1.2
 
 Windows PCから`Rihiii/Origin-Project`のGitHub Actions runを一度だけ読み取り、run IDごとの状態をローカルに記録します。認証はGitHub AppのInstallation Access Tokenを使い、対象リポジトリの`Actions: read`だけを要求します。Actionsの起動・再実行・キャンセル、Kaggle接続・学習は行いません。
 
@@ -57,7 +57,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --resume-schedule
 
 ## 緊急停止スイッチと承認ポリシー
 
-緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--diagnose-json`、`--health-json`、`--health-history-json`、`--safety-status`と、停止スイッチの明示操作は利用できます。`--forensics`のGitHub読み取りは停止マーカーがある間は実行しません。
+緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--diagnose-json`、`--health-json`、`--health-history-json`、`--task-list-json`、`--task-events-json`、`--safety-status`と、停止スイッチの明示操作は利用できます。`--forensics`のGitHub読み取りは停止マーカーがある間は実行しません。
 
 ```powershell
 py -3.11 .\autopilot-monitor\autopilot_monitor.py --engage-stop
@@ -106,6 +106,59 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --health-history-json
 GitHub/Kaggle/Museへの通信、Museへの送信、workflowの再実行・キャンセル、学習、checkpoint変更、修復、デプロイは行いません。結果には`network_accessed: false`、`automatic_actions_allowed: false`、`actions_taken: []`を明示します。Action policy上、ローカル履歴への追記は`local_health_history_append: approval_required`として読み取り専用操作と区別します。利用者がコマンドを明示的に起動した場合に限り、今回のスナップショットを追記します。
 
 終了コードは元のヘルス状態を引き継ぎ、正常/安全停止0、要確認1、評価不能または履歴DBエラー2です。履歴DBエラー時は既存ファイルを上書きしません。既存の`--health-json`の読み取り専用動作は変更していません。
+
+
+
+## ローカルTask Inboxと人間承認台帳（1.2）
+
+\`1.2\`では、Muse/Codexなどの将来のタスク受け入れに備え、型付きタスク提案をローカルに保存し、人間の承認・却下・取消と監査イベントを管理するTask Inboxを追加します。現段階の投入元は\`manual\`のみです。Muse/Codexからの自動受信、タスク実行エンジン、任意コマンド実行は実装していません。
+
+既定の保存先は\`%LOCALAPPDATA%\\OriginAutoPilot\\task-inbox.sqlite3\`です。運用DB、ヘルス履歴DB、STOPマーカーとは別ファイルで、パスが衝突する場合は拒否します。既存DBに未知のテーブルや不完全なスキーマがある場合は、上書き・自動修復せずに停止します。
+
+### 受け入れ可能なタスク
+
+受け入れる\`action\`は固定リストです。
+
+- \`local_health_report\`
+- \`local_health_history_report\`
+- \`local_database_audit\`
+- \`local_monitor_diagnosis\`
+- \`github_failure_forensics\`（\`arguments\`は正の整数\`run_id\`のみ）
+- \`fixed_autopilot_test_suite\`
+
+すべてのタスクは\`pending_approval\`で登録されます。任意のshellコマンド、PowerShell文字列、Pythonコード、任意URL、任意ファイルパスはスキーマ上受け入れません。\`request_note\`は短いメモ欄であり、実行命令やモデルへの指示として扱いません。投入時の\`idempotency_key\`が同じで内容も同じなら既存タスクを返し、同じキーで内容が異なる場合は\`idempotency_conflict\`として拒否します。
+
+PowerShell例：
+
+\`\`\`powershell
+@'
+{
+  "schema_version": 1,
+  "idempotency_key": "manual-20261220-0001",
+  "source": "manual",
+  "action": "local_health_report",
+  "arguments": {},
+  "request_note": "ローカルのヘルス状態を確認する提案"
+}
+'@ | & $python .\\autopilot-monitor\\autopilot_monitor.py --task-enqueue-stdin
+\`\`\`
+
+### 一覧・承認・却下・取消・履歴確認
+
+\`\`\`powershell
+& $python .\\autopilot-monitor\\autopilot_monitor.py --task-list-json
+& $python .\\autopilot-monitor\\autopilot_monitor.py --task-list-json --task-status-filter pending_approval
+& $python .\\autopilot-monitor\\autopilot_monitor.py --task-approve <TASK_ID> --task-review-note "内容を確認しました"
+& $python .\\autopilot-monitor\\autopilot_monitor.py --task-reject <TASK_ID> --task-review-note "理由を記録"
+& $python .\\autopilot-monitor\\autopilot_monitor.py --task-cancel <TASK_ID>
+& $python .\\autopilot-monitor\\autopilot_monitor.py --task-events-json <TASK_ID>
+\`\`\`
+
+\`--task-approve\`は承認記録を残すだけで、タスクは実行しません。出力にも\`execution_started: false\`と\`execution_supported: false\`を含めます。実行エンジンは別段階で、型・引数・権限・承認状態・停止スイッチ・実行ロック・再試行条件を実装してから追加します。却下済みタスクの再承認や、完了状態からの不正な遷移は拒否します。保留中または承認済みタスクは明示的に取消できます。
+
+\`task_events\`は提出・承認・却下・取消の履歴を追記専用で保持し、SQLite triggerでUPDATE/DELETEを拒否します。タスク本体の状態は許可された状態遷移に従って更新します。タスク情報には運用上の識別情報が含まれる可能性があるため、共有する前に内容を確認してください。APIキー、Token、秘密鍵、Authorization header、GitHub生ログは投入しないでください。
+
+この機能は外部ネットワークへ接続せず、Muse/Codexを起動せず、GitHub Actionsも操作しません。\`source\`は現段階では\`manual\`以外を拒否します。Muse/Codexとの受信契約と認証が正式に決まるまで、外部エージェントを送信元として偽装することはできません。
 
 
 ## ローカル状態の確認
@@ -211,11 +264,12 @@ SQLiteにはrun ID、workflow名、run番号、status、conclusion、GitHub上�
 py -3.11 -m unittest discover -s .\autopilot-monitor\tests -v
 ```
 
-テスト対象にはJWT claimsと実RSA署名、固定Repository IDと不一致時の通信停止、送信先許可リスト、InstallationとToken応答のrepository/permission/expiry検証、1時間＋5分を超える期限の拒否、Credential Blob上限、資格情報失敗時の通信停止、Token更新失敗、401一度だけの再試行、403即時停止、秘密情報を含むエラーのredaction、旧0.1/0.2のrun解析・SQLite・lock挙動、ヘルス履歴の初回baseline・差分・継続・解消・重大度変更・DB破損/パス衝突時のfail-closed挙動を含みます。
+テスト対象にはJWT claimsと実RSA署名、固定Repository IDと不一致時の通信停止、送信先許可リスト、InstallationとToken応答のrepository/permission/expiry検証、1時間＋5分を超える期限の拒否、Credential Blob上限、資格情報失敗時の通信停止、Token更新失敗、401一度だけの再試行、403即時停止、秘密情報を含むエラーのredaction、旧0.1/0.2のrun解析・SQLite・lock挙動、ヘルス履歴の初回baseline・差分・継続・解消・重大度変更・DB破損/パス衝突時のfail-closed挙動、Task Inboxの検証・重複排除・承認/却下/取消の状態遷移・追記専用イベント・DB保護・CLI入力境界を含みます。
 
 ## 未実装
 
 - Kaggle接続や学習操作（Adapterの`not_configured`表示だけ）
-- Museの実送信（接続先・認証仕様が未確定。現段階ではローカル履歴の構造化と保管まで）
+- Museの実送信・Task Inbox受信（Museの正式受信契約と認証が未確定。投入元はmanualのみ）
+- Task Inboxの承認済みタスク実行エンジン（承認記録だけで実行はしない）
 - Actions run一覧の100件を超えるページ取得
 - runの再実行、キャンセル、Artifacts/Checkpoints操作
