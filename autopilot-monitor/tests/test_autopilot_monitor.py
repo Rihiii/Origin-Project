@@ -2324,6 +2324,111 @@ class LocalAnomalyDiagnosisTests(unittest.TestCase):
             self.assertFalse(database.exists())
 
 
+    def test_diagnose_json_includes_severity_recommendations_and_run_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            runs = [
+                WorkflowRun(
+                    9410 + run_number,
+                    "Failing workflow",
+                    run_number,
+                    "completed",
+                    "failure",
+                    None,
+                    "2026-12-20T00:05:00+00:00",
+                )
+                for run_number in (1, 2, 3)
+            ]
+            SQLiteRunStore(database).record_runs(
+                runs, observed_at="2026-12-20T00:05:00+00:00"
+            )
+            before = database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--diagnose-json"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2026-12-20T00:10:00+00:00"
+                ),
+                opener=lambda *_args, **_kwargs: self.fail(
+                    "JSON diagnosis must not use network"
+                ),
+            )
+
+            self.assertEqual(code, 1)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["schema_version"], 1)
+            self.assertEqual(report["status"], "attention_required")
+            self.assertEqual(report["decision"], "manual_review_required")
+            self.assertEqual(report["overall_severity"], "high")
+            self.assertTrue(report["read_only"])
+            self.assertFalse(report["network_accessed"])
+            self.assertFalse(report["automatic_actions_allowed"])
+            self.assertEqual(report["actions_taken"], [])
+            self.assertEqual(report["finding_count"], 1)
+            finding = report["findings"][0]
+            self.assertEqual(finding["severity"], "high")
+            self.assertEqual(finding["code"], "consecutive_workflow_failures")
+            self.assertEqual(finding["automatic_action"], "none")
+            self.assertIn("earliest failing job step", finding["recommended_action"])
+            runs_in_evidence = finding["evidence"]["workflows"][0]["runs"]
+            self.assertEqual(
+                [item["run_id"] for item in runs_in_evidence],
+                [9413, 9412, 9411],
+            )
+            self.assertEqual(
+                runs_in_evidence[0]["url"],
+                "https://github.com/Rihiii/Origin-Project/actions/runs/9413",
+            )
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_diagnose_json_reports_medium_severity_and_stale_age(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9441, "Stale monitor", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            output = io.StringIO()
+            code = diagnose_local_database(
+                database,
+                stdout=output,
+                now=dt.datetime.fromisoformat("2026-12-20T00:46:00+00:00"),
+                output_format="json",
+            )
+
+            self.assertEqual(code, 1)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["overall_severity"], "medium")
+            finding = report["findings"][0]
+            self.assertEqual(finding["code"], "monitor_observation_stale")
+            self.assertEqual(finding["evidence"]["age_minutes"], 46.0)
+            self.assertEqual(finding["evidence"]["threshold_minutes"], 45)
+            self.assertTrue(finding["recommended_action"])
+
+    def test_diagnose_json_missing_database_returns_structured_unavailable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "not-created.sqlite3"
+            output = io.StringIO()
+            code = diagnose_local_database(
+                database,
+                stdout=output,
+                now=dt.datetime.fromisoformat("2026-12-20T00:10:00+00:00"),
+                output_format="json",
+            )
+
+            self.assertEqual(code, 2)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["status"], "unavailable")
+            self.assertEqual(report["reason"], "no_local_database")
+            self.assertFalse(report["automatic_actions_allowed"])
+            self.assertEqual(report["actions_taken"], [])
+            self.assertFalse(database.exists())
+
+
 class LocalStatusCommandTests(unittest.TestCase):
     def test_status_reads_existing_database_without_network_or_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2479,6 +2584,7 @@ class LocalStatusCommandTests(unittest.TestCase):
         self.assertIn("--release-stop", output.getvalue())
         self.assertIn("--audit", output.getvalue())
         self.assertIn("--diagnose", output.getvalue())
+        self.assertIn("--diagnose-json", output.getvalue())
 
 
 if __name__ == "__main__":

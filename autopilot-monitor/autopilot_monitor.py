@@ -216,6 +216,29 @@ CONSECUTIVE_FAILURE_LIMIT = 3
 OUTBOX_BACKLOG_WARNING_LIMIT = MAX_MUSE_NOTIFICATION_BATCH
 OUTBOX_RETRY_FAILURE_WARNING_LIMIT = 5
 
+DIAGNOSTIC_SEVERITY_BY_CODE = {
+    "no_runs_recorded": "info",
+    "monitor_observation_timestamp_invalid": "high",
+    "monitor_observation_stale": "medium",
+    "long_running_execution": "medium",
+    "consecutive_workflow_failures": "high",
+    "outbox_schema_incomplete": "high",
+    "outbox_backlog_high": "medium",
+    "outbox_retries_exhausting": "high",
+}
+DIAGNOSTIC_RECOMMENDATION_BY_CODE = {
+    "no_runs_recorded": "Confirm the monitor has been configured and has completed its first successful observation.",
+    "monitor_observation_timestamp_invalid": "Back up the local database, then inspect its observation timestamps. Do not repair the database automatically.",
+    "monitor_observation_stale": "Check the Windows scheduled task and its last result, then run a read-only status check. Do not assume GitHub is unavailable.",
+    "long_running_execution": "Open the listed workflow runs and inspect their latest job activity before considering any cancellation.",
+    "consecutive_workflow_failures": "Review the listed run links, identify the earliest failing job step, fix the underlying cause, and validate with tests before any manual rerun.",
+    "outbox_schema_incomplete": "Back up the local database and review the outbox schema. Do not migrate or delete data automatically.",
+    "outbox_backlog_high": "Review pending event age and confirm the receiver specification and delivery configuration. Do not delete pending events.",
+    "outbox_retries_exhausting": "Inspect the safe delivery error classification and receiver availability. Preserve event IDs and retry history.",
+}
+DIAGNOSTIC_SEVERITY_ORDER = {"none": 0, "info": 1, "low": 2, "medium": 3, "high": 4, "critical": 5}
+
+
 SAFETY_STOP_FILENAME = "STOP"
 READ_ONLY_ACTIONS = (
     "github_actions_read",
@@ -2026,22 +2049,38 @@ def diagnose_local_database(
     *,
     stdout: TextIO,
     now: dt.datetime | None = None,
+    output_format: str = "text",
 ) -> int:
     """Report deterministic local monitoring anomalies without writes or network."""
     path = Path(database_path)
-    if not path.is_file():
-        print("AutoPilot diagnosis: unavailable", file=stdout)
-        print("Reason: no_local_database", file=stdout)
+
+    def unavailable(reason: str) -> int:
+        if output_format == "json":
+            payload = {
+                "schema_version": 1,
+                "status": "unavailable",
+                "reason": reason,
+                "automatic_actions_allowed": False,
+                "actions_taken": [],
+            }
+            print(json.dumps(payload, ensure_ascii=False, indent=2), file=stdout)
+        else:
+            print("AutoPilot diagnosis: unavailable", file=stdout)
+            print(f"Reason: {reason}", file=stdout)
         return 2
+
+    if output_format not in {"text", "json"}:
+        return unavailable("invalid_output_format")
+    if not path.is_file():
+        return unavailable("no_local_database")
 
     current = now or _utc_now()
     if current.tzinfo is None:
-        print("AutoPilot diagnosis: unavailable", file=stdout)
-        print("Reason: invalid_diagnostic_clock", file=stdout)
-        return 2
+        return unavailable("invalid_diagnostic_clock")
     current = current.astimezone(dt.timezone.utc)
 
     findings: list[tuple[str, str, str]] = []
+    evidence_by_code: dict[str, dict[str, object]] = {}
     connection = None
     try:
         read_only_uri = path.resolve().as_uri() + "?mode=ro"
@@ -2053,99 +2092,137 @@ def diagnose_local_database(
             ).fetchall()
         }
         if "runs" not in tables:
-            print("AutoPilot diagnosis: unavailable", file=stdout)
-            print("Reason: database_schema_missing", file=stdout)
-            return 2
+            return unavailable("database_schema_missing")
 
         run_columns = {
             row[1]
             for row in connection.execute("PRAGMA table_info(runs)").fetchall()
         }
         required_run_columns = {
-            "workflow_name", "run_number", "status", "conclusion",
+            "run_id", "workflow_name", "run_number", "status", "conclusion",
             "updated_at", "last_seen_at",
         }
         if not required_run_columns.issubset(run_columns):
-            print("AutoPilot diagnosis: unavailable", file=stdout)
-            print("Reason: runs_schema_incomplete", file=stdout)
-            return 2
+            return unavailable("runs_schema_incomplete")
 
         run_rows = connection.execute(
-            """SELECT workflow_name, run_number, status, conclusion,
+            """SELECT run_id, workflow_name, run_number, status, conclusion,
                       updated_at, last_seen_at
                FROM runs"""
         ).fetchall()
         parsed_observations = [
             parsed
             for row in run_rows
-            if (parsed := _parse_diagnostic_timestamp(row[5])) is not None
+            if (parsed := _parse_diagnostic_timestamp(row[6])) is not None
         ]
-        latest_observation = (
-            max(parsed_observations) if parsed_observations else None
-        )
-        monitor_age = (
-            current - latest_observation if latest_observation is not None else None
-        )
+        latest_observation = max(parsed_observations) if parsed_observations else None
+        monitor_age = current - latest_observation if latest_observation is not None else None
         if not run_rows:
             findings.append(("INFO", "no_runs_recorded", "No GitHub run records exist yet."))
+            evidence_by_code["no_runs_recorded"] = {"recorded_run_count": 0}
         elif latest_observation is None:
             findings.append((
                 "WARNING",
                 "monitor_observation_timestamp_invalid",
                 "Run records exist but no valid last_seen_at timestamp was found.",
             ))
+            evidence_by_code["monitor_observation_timestamp_invalid"] = {
+                "recorded_run_count": len(run_rows),
+                "valid_observation_count": 0,
+            }
         elif monitor_age is not None and monitor_age > MONITOR_STALE_AFTER:
+            age_minutes = round(monitor_age.total_seconds() / 60, 1)
+            threshold_minutes = int(MONITOR_STALE_AFTER.total_seconds() // 60)
             findings.append((
                 "WARNING",
                 "monitor_observation_stale",
-                f"Latest monitor observation is older than {int(MONITOR_STALE_AFTER.total_seconds() // 60)} minutes.",
+                f"Latest monitor observation is older than {threshold_minutes} minutes.",
             ))
+            evidence_by_code["monitor_observation_stale"] = {
+                "latest_observation": latest_observation.isoformat(timespec="seconds"),
+                "age_minutes": age_minutes,
+                "threshold_minutes": threshold_minutes,
+            }
 
-        in_progress_rows = [row for row in run_rows if row[2] == "in_progress"]
-        stale_runs: list[tuple[str, object, dt.datetime]] = []
+        in_progress_rows = [row for row in run_rows if row[3] == "in_progress"]
+        stale_runs: list[dict[str, object]] = []
         for row in in_progress_rows:
-            updated = _parse_diagnostic_timestamp(row[4])
+            updated = _parse_diagnostic_timestamp(row[5])
             if updated is not None and current - updated > RUN_UPDATE_STALE_AFTER:
-                stale_runs.append((str(row[0]), row[1], updated))
+                run_id = int(row[0])
+                age_minutes = round((current - updated).total_seconds() / 60, 1)
+                stale_runs.append({
+                    "workflow_name": str(row[1]),
+                    "run_number": row[2],
+                    "run_id": run_id,
+                    "updated_at": updated.isoformat(timespec="seconds"),
+                    "age_minutes": age_minutes,
+                    "url": f"https://github.com/{OWNER}/{REPOSITORY}/actions/runs/{run_id}",
+                })
         if stale_runs:
+            threshold_minutes = int(RUN_UPDATE_STALE_AFTER.total_seconds() // 60)
             findings.append((
                 "WARNING",
                 "long_running_execution",
                 f"{len(stale_runs)} in-progress run(s) have no GitHub update for more than "
-                f"{int(RUN_UPDATE_STALE_AFTER.total_seconds() // 60)} minutes.",
+                f"{threshold_minutes} minutes.",
             ))
+            evidence_by_code["long_running_execution"] = {
+                "threshold_minutes": threshold_minutes,
+                "stale_runs": stale_runs,
+            }
 
-        completed_by_workflow: dict[str, list[tuple[int, str | None]]] = {}
+        completed_by_workflow: dict[str, list[tuple[int, str | None, int]]] = {}
         for row in run_rows:
-            if row[2] != "completed" or row[1] is None:
+            if row[3] != "completed" or row[2] is None:
                 continue
             try:
-                run_number = int(row[1])
+                run_number = int(row[2])
+                run_id = int(row[0])
             except (TypeError, ValueError):
                 continue
-            completed_by_workflow.setdefault(str(row[0]), []).append(
-                (run_number, row[3] if isinstance(row[3], str) else None)
+            completed_by_workflow.setdefault(str(row[1]), []).append(
+                (run_number, row[4] if isinstance(row[4], str) else None, run_id)
             )
-        consecutive_failure_workflows: list[tuple[str, int]] = []
+
+        consecutive_failure_workflows: list[dict[str, object]] = []
         for workflow_name, completed in completed_by_workflow.items():
             latest_completed = sorted(
                 completed, key=lambda item: item[0], reverse=True
             )[:CONSECUTIVE_FAILURE_LIMIT]
             if (
                 len(latest_completed) == CONSECUTIVE_FAILURE_LIMIT
-                and all(conclusion == "failure" for _, conclusion in latest_completed)
+                and all(conclusion == "failure" for _, conclusion, _ in latest_completed)
             ):
-                consecutive_failure_workflows.append(
-                    (workflow_name, len(latest_completed))
-                )
+                consecutive_failure_workflows.append({
+                    "workflow_name": workflow_name,
+                    "runs": [
+                        {
+                            "run_number": run_number,
+                            "run_id": run_id,
+                            "conclusion": conclusion,
+                            "url": f"https://github.com/{OWNER}/{REPOSITORY}/actions/runs/{run_id}",
+                        }
+                        for run_number, conclusion, run_id in latest_completed
+                    ],
+                })
         if consecutive_failure_workflows:
-            names = ", ".join(name for name, _ in consecutive_failure_workflows[:5])
+            names = ", ".join(
+                str(item["workflow_name"])
+                for item in consecutive_failure_workflows[:5]
+            )
             findings.append((
                 "WARNING",
                 "consecutive_workflow_failures",
                 f"{len(consecutive_failure_workflows)} workflow(s) have "
                 f"{CONSECUTIVE_FAILURE_LIMIT} consecutive recent failures: {names}.",
             ))
+            evidence_by_code["consecutive_workflow_failures"] = {
+                "consecutive_failure_limit": CONSECUTIVE_FAILURE_LIMIT,
+                "workflow_count": len(consecutive_failure_workflows),
+                "workflows": consecutive_failure_workflows,
+                "scope": "latest completed runs recorded in the local cache",
+            }
 
         outbox_state = "missing_optional"
         pending_count = sent_count = retrying_count = max_retry_failures = 0
@@ -2162,11 +2239,15 @@ def diagnose_local_database(
             }
             if not required_outbox_columns.issubset(outbox_columns):
                 outbox_state = "invalid_schema"
+                missing_columns = sorted(required_outbox_columns - outbox_columns)
                 findings.append((
                     "WARNING",
                     "outbox_schema_incomplete",
                     "Muse outbox exists but required diagnostic columns are missing.",
                 ))
+                evidence_by_code["outbox_schema_incomplete"] = {
+                    "missing_columns": missing_columns,
+                }
             else:
                 outbox_state = "present"
                 outbox_rows = connection.execute(
@@ -2174,9 +2255,7 @@ def diagnose_local_database(
                               last_attempt_at, next_attempt_at
                        FROM muse_notification_outbox"""
                 ).fetchall()
-                pending_rows = [
-                    row for row in outbox_rows if row[0] == "pending"
-                ]
+                pending_rows = [row for row in outbox_rows if row[0] == "pending"]
                 sent_count = sum(1 for row in outbox_rows if row[0] == "sent")
                 pending_count = len(pending_rows)
                 retry_attempts = [
@@ -2193,6 +2272,10 @@ def diagnose_local_database(
                         f"Muse outbox has {pending_count} pending event(s), reaching the "
                         f"{OUTBOX_BACKLOG_WARNING_LIMIT}-event warning threshold.",
                     ))
+                    evidence_by_code["outbox_backlog_high"] = {
+                        "pending_count": pending_count,
+                        "threshold": OUTBOX_BACKLOG_WARNING_LIMIT,
+                    }
                 if max_retry_failures >= OUTBOX_RETRY_FAILURE_WARNING_LIMIT:
                     findings.append((
                         "WARNING",
@@ -2200,16 +2283,75 @@ def diagnose_local_database(
                         f"At least one pending event has failed delivery "
                         f"{max_retry_failures} times.",
                     ))
+                    evidence_by_code["outbox_retries_exhausting"] = {
+                        "max_retry_failures": max_retry_failures,
+                        "threshold": OUTBOX_RETRY_FAILURE_WARNING_LIMIT,
+                    }
     except (OSError, sqlite3.Error, ValueError):
-        print("AutoPilot diagnosis: unavailable", file=stdout)
-        print("Reason: local_database_unavailable", file=stdout)
-        return 2
+        return unavailable("local_database_unavailable")
     finally:
         if connection is not None:
             connection.close()
 
     warning_count = sum(1 for severity, _, _ in findings if severity == "WARNING")
     result = "attention_required" if warning_count else "healthy"
+    severity_values = [
+        DIAGNOSTIC_SEVERITY_BY_CODE.get(code, "medium")
+        for _, code, _ in findings
+    ]
+    overall_severity = max(
+        severity_values,
+        key=lambda value: DIAGNOSTIC_SEVERITY_ORDER.get(value, 0),
+        default="none",
+    )
+    if output_format == "json":
+        report_findings = []
+        for severity, code, message in findings:
+            report_findings.append({
+                "severity": DIAGNOSTIC_SEVERITY_BY_CODE.get(code, "medium"),
+                "code": code,
+                "message": message,
+                "evidence": evidence_by_code.get(code, {}),
+                "recommended_action": DIAGNOSTIC_RECOMMENDATION_BY_CODE.get(
+                    code,
+                    "Review the local evidence and preserve existing state before taking action.",
+                ),
+                "automatic_action": "none",
+            })
+        payload = {
+            "schema_version": 1,
+            "status": result,
+            "decision": "manual_review_required" if warning_count else "no_action_required",
+            "overall_severity": overall_severity,
+            "evaluation_time": current.isoformat(timespec="seconds"),
+            "database": str(path),
+            "scope": "local_sqlite_cache_only",
+            "read_only": True,
+            "network_accessed": False,
+            "automatic_actions_allowed": False,
+            "monitor": {
+                "latest_observation": (
+                    latest_observation.isoformat(timespec="seconds")
+                    if latest_observation else None
+                ),
+                "in_progress_runs": len(in_progress_rows),
+                "stale_updates": len(stale_runs),
+            },
+            "muse_outbox": {
+                "table": outbox_state,
+                "pending": pending_count,
+                "sent": sent_count,
+                "retrying": retrying_count,
+                "max_retry_failures": max_retry_failures,
+            },
+            "finding_count": len(report_findings),
+            "warning_count": warning_count,
+            "findings": report_findings,
+            "actions_taken": [],
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True), file=stdout)
+        return 1 if warning_count else 0
+
     print(f"AutoPilot diagnosis: {result}", file=stdout)
     print(f"Database: {path}", file=stdout)
     print(f"Evaluation time: {current.isoformat(timespec='seconds')}", file=stdout)
@@ -2243,7 +2385,6 @@ def diagnose_local_database(
         print("Findings: none", file=stdout)
     print("Actions taken: none (diagnosis only)", file=stdout)
     return 1 if warning_count else 0
-
 
 def main(
     argv: list[str] | None = None,
@@ -2296,6 +2437,11 @@ def main(
         "--diagnose",
         action="store_true",
         help="Detect local monitoring anomalies without network or state changes",
+    )
+    commands.add_argument(
+        "--diagnose-json",
+        action="store_true",
+        help="Emit a structured severity and recommendation report without network or writes",
     )
     commands.add_argument(
         "--configure-private-key",
@@ -2384,9 +2530,14 @@ def main(
         db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
         return audit_local_database(db_path, stdout=out)
 
-    if args.diagnose:
+    if args.diagnose or args.diagnose_json:
         db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
-        return diagnose_local_database(db_path, stdout=out, now=utc_clock())
+        return diagnose_local_database(
+            db_path,
+            stdout=out,
+            now=utc_clock(),
+            output_format="json" if args.diagnose_json else "text",
+        )
 
     if args.install_schedule or args.pause_schedule or args.resume_schedule:
         controller = (

@@ -1,4 +1,4 @@
-# ORIGIN AutoPilot Monitor 0.7
+# ORIGIN AutoPilot Monitor 0.8
 
 Windows PCから`Rihiii/Origin-Project`のGitHub Actions runを一度だけ読み取り、run IDごとの状態をローカルに記録します。認証はGitHub AppのInstallation Access Tokenを使い、対象リポジトリの`Actions: read`だけを要求します。Actionsの起動・再実行・キャンセル、Kaggle接続・学習は行いません。
 
@@ -57,7 +57,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --resume-schedule
 
 ## 緊急停止スイッチと承認ポリシー
 
-緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--safety-status`と、停止スイッチの明示操作は利用できます。
+緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--diagnose-json`、`--safety-status`と、停止スイッチの明示操作は利用できます。
 
 ```powershell
 py -3.11 .\autopilot-monitor\autopilot_monitor.py --engage-stop
@@ -96,7 +96,19 @@ DBが存在しない場合はその旨を表示し、DBやテーブルを新規�
 py -3.11 .\autopilot-monitor\autopilot_monitor.py --diagnose
 ```
 
-連続失敗判定はローカルに記録された直近100件の範囲です。長時間実行はGitHubの`updated_at`を基準にした警告であり、runが停止していると断定するものではありません。閾値は定数としてコードに固定し、将来の変更はテストとレビューの対象にします。
+`--diagnose-json`は同じ読み取り専用診断をJSONで出力します。各findingには重大度（`high` / `medium` / `info`）、検知コード、根拠データ、推奨対応、`automatic_action: none`を含みます。連続失敗の場合は対象workflowごとに直近3件のrun番号・run ID・GitHub run URLを含めます。URLは固定した`Rihiii/Origin-Project`とローカルに保存されたrun IDから生成し、任意ホストへのリンクを採用しません。
+
+重大度と推奨対応は決定的なルールです。`high`は連続失敗、DB/outboxスキーマ不整合、通知再送失敗の上限到達など、優先して人が確認する項目です。`medium`は監視データの古さ、長時間更新されないrun、Outbox滞留など、状況確認が必要な警告です。`info`はまだrun記録がない状態です。warningが1件以上ある場合は`decision: manual_review_required`、warningがなければ`no_action_required`となります。
+
+実行例：
+
+```powershell
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --diagnose-json
+```
+
+レポートには`read_only: true`、`network_accessed: false`、`automatic_actions_allowed: false`、`actions_taken: []`を明示します。終了コードはテキスト診断と同じで、正常0、warningあり1、診断不能2です。JSONは標準出力のみで、ファイル作成やDB更新は行いません。秘密情報やGitHub API応答本文も出力しません。
+
+連続失敗判定はローカルに記録された範囲です。長時間実行はGitHubの`updated_at`を基準にした警告であり、runが停止していると断定するものではありません。推奨対応は人が確認するための情報であり、再実行・キャンセル・学習・昇格・通知を実行しません。閾値は定数としてコードに固定し、将来の変更はテストとレビューの対象にします。
 
 ## ローカルDBの読み取り専用監査
 
