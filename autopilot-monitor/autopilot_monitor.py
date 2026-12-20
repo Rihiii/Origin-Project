@@ -3553,7 +3553,7 @@ def main(
                     )
                 except TaskExecutionError as exc:
                     worker_result = {"worker_status": "failed", "error_code": exc.code}
-        print(json.dumps(worker_result, ensure_ascii=False, indent=2, sort_keys=True), file=out)
+        print(json.dumps(worker_result, ensure_ascii=False, separators=(",", ":"), sort_keys=True), file=out)
         return 0 if worker_result.get("worker_status") in {"completed", "blocked"} else 2
 
     task_command_requested = any((

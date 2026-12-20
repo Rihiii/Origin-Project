@@ -72,9 +72,12 @@ def _canonical_json(value: object) -> str:
 
 def _stop_engaged(stop_path: Path) -> bool:
     try:
-        return Path(stop_path).exists()
+        Path(stop_path).lstat()
+        return True
+    except FileNotFoundError:
+        return False
     except OSError:
-        # An unreadable stop marker is treated as engaged.
+        # An unreadable or otherwise uninspectable stop path is engaged.
         return True
 
 
@@ -83,7 +86,7 @@ def _minimal_worker_environment(source: dict[str, str] | None = None) -> dict[st
     env = os.environ if source is None else source
     allowed = {
         "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
-        "LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+        "LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "HOME",
         "PROGRAMDATA", "COMSPEC", "PROCESSOR_ARCHITECTURE",
         "NUMBER_OF_PROCESSORS",
     }
