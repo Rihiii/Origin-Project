@@ -7,6 +7,7 @@ import base64
 import ctypes
 import datetime as dt
 import http.client
+import io
 import json
 import os
 import re
@@ -271,6 +272,7 @@ READ_ONLY_ACTIONS = (
     "local_audit",
     "local_diagnose",
     "github_failure_forensics",
+    "local_health_report",
 )
 APPROVAL_REQUIRED_ACTIONS = (
     "code_change",
@@ -2738,6 +2740,189 @@ def diagnose_local_database(
     print("Actions taken: none (diagnosis only)", file=stdout)
     return 1 if warning_count else 0
 
+
+def print_operational_health_report(
+    database_path: Path,
+    *,
+    stop_path: Path,
+    stdout: TextIO,
+    now: dt.datetime | None = None,
+) -> int:
+    """Emit a unified, local-only health snapshot; never repair or contact services."""
+    path = Path(database_path)
+    current = now or _utc_now()
+    if current.tzinfo is None:
+        current_iso = None
+    else:
+        current_iso = current.astimezone(dt.timezone.utc).isoformat(timespec="seconds")
+
+    audit_output = io.StringIO()
+    audit_exit = audit_local_database(path, stdout=audit_output)
+    audit_lines = audit_output.getvalue().splitlines()
+    audit_fields: dict[str, str] = {}
+    for line in audit_lines:
+        if ": " not in line:
+            continue
+        key, value = line.split(": ", 1)
+        if key in {
+            "Reason",
+            "SQLite quick_check",
+            "Core schema issues",
+            "Muse outbox schema",
+            "Foreign key violations",
+            "Outbox invariant violations",
+        }:
+            audit_fields[key] = value
+    audit_status_line = next(
+        (line for line in audit_lines if line.startswith("AutoPilot audit: ")),
+        "AutoPilot audit: failed",
+    )
+    audit_status = (
+        "passed" if audit_status_line.endswith("passed") else "failed"
+    )
+    audit = {
+        "status": audit_status,
+        "reason": audit_fields.get("Reason"),
+        "sqlite_quick_check": audit_fields.get("SQLite quick_check"),
+        "core_schema_issues": audit_fields.get("Core schema issues"),
+        "muse_outbox_schema": audit_fields.get("Muse outbox schema"),
+        "foreign_key_violations": audit_fields.get("Foreign key violations"),
+        "outbox_invariant_violations": audit_fields.get(
+            "Outbox invariant violations"
+        ),
+        "repair_performed": False,
+    }
+
+    diagnosis_output = io.StringIO()
+    diagnosis_exit = diagnose_local_database(
+        path,
+        stdout=diagnosis_output,
+        now=current,
+        output_format="json",
+    )
+    try:
+        diagnosis = json.loads(diagnosis_output.getvalue())
+    except (TypeError, ValueError):
+        diagnosis = {
+            "status": "unavailable",
+            "reason": "diagnostic_report_invalid",
+            "findings": [],
+            "warning_count": 0,
+        }
+        diagnosis_exit = 2
+    if not isinstance(diagnosis, dict):
+        diagnosis = {
+            "status": "unavailable",
+            "reason": "diagnostic_report_invalid",
+            "findings": [],
+            "warning_count": 0,
+        }
+        diagnosis_exit = 2
+
+    stop_engaged = safety_stop_is_engaged(Path(stop_path))
+    database_exists = path.is_file()
+    diagnosis_status = diagnosis.get("status")
+    findings = diagnosis.get("findings", [])
+    if not isinstance(findings, list):
+        findings = []
+    warning_count = diagnosis.get("warning_count", 0)
+    if isinstance(warning_count, bool) or not isinstance(warning_count, int):
+        warning_count = 0
+
+    recommendations: list[str] = []
+    for finding in findings:
+        if isinstance(finding, dict):
+            recommendation = finding.get("recommended_action")
+            if isinstance(recommendation, str) and recommendation:
+                recommendations.append(recommendation)
+    if audit_status != "passed":
+        recommendations.insert(
+            0,
+            "Back up the local database and investigate the audit failure; do not repair or delete it automatically.",
+        )
+    if stop_engaged:
+        recommendations.append(
+            "The persistent safety stop is engaged; GitHub network monitoring remains blocked until the user explicitly releases it."
+        )
+
+    if not database_exists:
+        status = "unavailable"
+        decision = "local_database_required"
+        exit_code = 2
+    elif audit_status != "passed" or diagnosis_status == "unavailable":
+        status = "attention_required"
+        decision = "manual_review_required"
+        exit_code = 1
+    elif diagnosis_status == "attention_required" or warning_count > 0:
+        status = "attention_required"
+        decision = "manual_review_required"
+        exit_code = 1
+    elif stop_engaged:
+        status = "safe_stopped"
+        decision = "network_blocked_by_safety_stop"
+        exit_code = 0
+    else:
+        status = "healthy"
+        decision = "no_action_required"
+        exit_code = 0
+
+    payload = {
+        "schema_version": 1,
+        "status": status,
+        "decision": decision,
+        "evaluated_at": current_iso,
+        "scope": "local_autopilot_snapshot",
+        "database": {
+            "present": database_exists,
+            "audit": audit,
+        },
+        "monitor": {
+            "diagnosis_status": diagnosis_status,
+            "diagnosis_reason": diagnosis.get("reason"),
+            "overall_severity": diagnosis.get("overall_severity"),
+            "latest_observation": (
+                diagnosis.get("monitor", {}).get("latest_observation")
+                if isinstance(diagnosis.get("monitor"), dict)
+                else None
+            ),
+            "in_progress_runs": (
+                diagnosis.get("monitor", {}).get("in_progress_runs")
+                if isinstance(diagnosis.get("monitor"), dict)
+                else None
+            ),
+            "stale_updates": (
+                diagnosis.get("monitor", {}).get("stale_updates")
+                if isinstance(diagnosis.get("monitor"), dict)
+                else None
+            ),
+            "muse_outbox": diagnosis.get("muse_outbox"),
+            "finding_count": len(findings),
+            "warning_count": warning_count,
+            "findings": findings,
+        },
+        "safety": {
+            "stop_switch": "engaged" if stop_engaged else "released",
+            "github_network_allowed": not stop_engaged,
+            "automatic_actions_allowed": False,
+        },
+        "integrations": {
+            "muse_notification_sender": "not_configured",
+            "kaggle": "not_configured",
+        },
+        "recommendations": recommendations,
+        "read_only": True,
+        "network_accessed": False,
+        "automatic_actions_allowed": False,
+        "actions_taken": [],
+    }
+    print(
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True),
+        file=stdout,
+    )
+    return exit_code
+
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -2760,6 +2945,11 @@ def main(
     err = sys.stderr if stderr is None else stderr
     parser = _SafeArgumentParser(description="One-shot, read-only ORIGIN Actions monitor")
     commands = parser.add_mutually_exclusive_group()
+    commands.add_argument(
+        "--health-json",
+        action="store_true",
+        help="Emit one unified local-only operational health snapshot as JSON",
+    )
     commands.add_argument(
         "--status",
         action="store_true",
@@ -2855,6 +3045,15 @@ def main(
             else default_data_directory(env) / SAFETY_STOP_FILENAME
         )
     )
+
+    if args.health_json:
+        db_path = database_path or default_data_directory(env) / "monitor.sqlite3"
+        return print_operational_health_report(
+            db_path,
+            stop_path=stop_path,
+            stdout=out,
+            now=utc_clock(),
+        )
 
     if args.safety_status:
         return print_safety_status(stop_path, stdout=out)
