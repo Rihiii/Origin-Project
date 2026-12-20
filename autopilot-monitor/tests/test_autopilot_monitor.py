@@ -31,6 +31,7 @@ from autopilot_monitor import (
     GitHubAppConfig,
     GitHubAppTokenProvider,
     GitHubActionsClient,
+    HealthHistoryStore,
     InstallationToken,
     MAX_CREDENTIAL_BLOB_SIZE,
     MonitorConfig,
@@ -1992,6 +1993,10 @@ class SafetyControlTests(unittest.TestCase):
         self.assertEqual(authorize_action("local_status"), "allowed")
         self.assertEqual(authorize_action("local_diagnose"), "allowed")
         self.assertEqual(authorize_action("local_health_report"), "allowed")
+        self.assertEqual(
+            authorize_action("local_health_history_append"),
+            "approval_required",
+        )
         self.assertEqual(authorize_action("github_failure_forensics"), "allowed")
         self.assertEqual(authorize_action("unknown_future_action"), "denied")
         self.assertEqual(authorize_action("checkpoint_overwrite"), "approval_required")
@@ -2924,6 +2929,243 @@ class OperationalHealthReportTests(unittest.TestCase):
             self.assertEqual(report["actions_taken"], [])
 
 
+
+class HealthHistoryTests(unittest.TestCase):
+    @staticmethod
+    def make_payload(evaluated_at, *, status="healthy", findings=None, severity="none"):
+        return {
+            "schema_version": 1,
+            "evaluated_at": evaluated_at,
+            "status": status,
+            "decision": "manual_review_required" if status == "attention_required" else "no_action_required",
+            "database": {"audit": {"status": "passed"}},
+            "monitor": {
+                "diagnosis_status": status,
+                "overall_severity": severity,
+                "findings": list(findings or []),
+            },
+            "safety": {"stop_switch": "released"},
+            "integrations": {
+                "github_authentication": "not_checked_offline",
+                "muse_notification_sender": "not_configured",
+                "kaggle": "not_configured",
+            },
+        }
+
+    def test_history_json_records_baseline_without_mutating_monitor_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            monitor_database = Path(directory) / "monitor.sqlite3"
+            history_database = Path(directory) / "health-history.sqlite3"
+            SQLiteRunStore(monitor_database).record_runs(
+                [WorkflowRun(9901, "History test", 1, "queued", None, None, None)],
+                observed_at="2030-01-01T00:00:00+00:00",
+            )
+            before = monitor_database.read_bytes()
+            output = io.StringIO()
+            errors = io.StringIO()
+            code = main(
+                argv=["--health-history-json"],
+                environ={},
+                stdout=output,
+                stderr=errors,
+                database_path=monitor_database,
+                health_history_path=history_database,
+                safety_stop_path=Path(directory) / "STOP",
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2030-01-01T00:01:00+00:00"
+                ),
+                opener=lambda *_args, **_kwargs: self.fail(
+                    "health history must not use network"
+                ),
+            )
+            report = json.loads(output.getvalue())
+            self.assertEqual(code, 0)
+            self.assertEqual(errors.getvalue(), "")
+            self.assertEqual(report["health"]["status"], "healthy")
+            self.assertTrue(report["history"]["recorded"])
+            self.assertTrue(report["history"]["baseline"])
+            self.assertEqual(report["history"]["snapshot_count"], 1)
+            self.assertFalse(report["network_accessed"])
+            self.assertFalse(report["automatic_actions_allowed"])
+            self.assertEqual(report["actions_taken"], [])
+            self.assertTrue(report["read_only_monitor_database"])
+            self.assertEqual(monitor_database.read_bytes(), before)
+            connection = sqlite3.connect(history_database)
+            try:
+                count = connection.execute(
+                    "SELECT COUNT(*) FROM health_snapshots"
+                ).fetchone()[0]
+            finally:
+                connection.close()
+            self.assertEqual(count, 1)
+
+    def test_history_store_classifies_new_continuing_and_resolved_findings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = HealthHistoryStore(Path(directory) / "health-history.sqlite3")
+            baseline = self.make_payload("2030-01-01T00:00:00+00:00")
+            first = store.record_snapshot(baseline)
+            self.assertTrue(first["baseline"])
+            self.assertEqual(first["finding_changes"]["new"], [])
+
+            finding = {
+                "code": "consecutive_workflow_failures",
+                "severity": "high",
+                "message": "Workflow has consecutive failures.",
+                "evidence": {
+                    "workflows": [{"workflow_name": "ORIGIN tests"}],
+                },
+            }
+            warning = self.make_payload(
+                "2030-01-01T00:01:00+00:00",
+                status="attention_required",
+                findings=[finding],
+                severity="high",
+            )
+            second = store.record_snapshot(warning)
+            self.assertTrue(second["changed"])
+            self.assertTrue(second["status_transition"]["changed"])
+            self.assertEqual(
+                [item["code"] for item in second["finding_changes"]["new"]],
+                ["consecutive_workflow_failures"],
+            )
+
+            updated_message = dict(finding)
+            updated_message["message"] = "The same workflow is still failing."
+            third = store.record_snapshot(
+                self.make_payload(
+                    "2030-01-01T00:02:00+00:00",
+                    status="attention_required",
+                    findings=[updated_message],
+                    severity="high",
+                )
+            )
+            self.assertFalse(third["changed"])
+            self.assertEqual(
+                [item["code"] for item in third["finding_changes"]["continuing"]],
+                ["consecutive_workflow_failures"],
+            )
+            self.assertEqual(third["finding_changes"]["new"], [])
+
+            fourth = store.record_snapshot(
+                self.make_payload("2030-01-01T00:03:00+00:00")
+            )
+            self.assertTrue(fourth["changed"])
+            self.assertEqual(
+                [item["code"] for item in fourth["finding_changes"]["resolved"]],
+                ["consecutive_workflow_failures"],
+            )
+            self.assertEqual(fourth["snapshot_count"], 4)
+
+    def test_history_store_reports_severity_changes_for_same_finding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = HealthHistoryStore(Path(directory) / "health-history.sqlite3")
+            medium = {
+                "code": "monitor_observation_stale",
+                "severity": "medium",
+                "message": "Monitor observation is stale.",
+                "evidence": {},
+            }
+            store.record_snapshot(
+                self.make_payload(
+                    "2030-01-01T00:00:00+00:00",
+                    status="attention_required",
+                    findings=[medium],
+                    severity="medium",
+                )
+            )
+            high = dict(medium)
+            high["severity"] = "high"
+            result = store.record_snapshot(
+                self.make_payload(
+                    "2030-01-01T00:01:00+00:00",
+                    status="attention_required",
+                    findings=[high],
+                    severity="high",
+                )
+            )
+            self.assertTrue(result["changed"])
+            self.assertEqual(
+                result["finding_changes"]["severity_changed"],
+                [{
+                    "code": "monitor_observation_stale",
+                    "from": "medium",
+                    "to": "high",
+                }],
+            )
+
+    def test_history_store_rejects_unrecognized_existing_database_without_modifying_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "health-history.sqlite3"
+            connection = sqlite3.connect(database)
+            try:
+                connection.execute("CREATE TABLE unrelated (value TEXT)")
+                connection.commit()
+            finally:
+                connection.close()
+            before = database.read_bytes()
+            store = HealthHistoryStore(database)
+            with self.assertRaises(sqlite3.DatabaseError):
+                store.record_snapshot(self.make_payload("2030-01-01T00:00:00+00:00"))
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_history_command_rejects_monitor_database_as_history_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9902, "History path test", 1, "queued", None, None, None)],
+                observed_at="2030-01-01T00:00:00+00:00",
+            )
+            before = database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--health-history-json"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                health_history_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+            )
+            report = json.loads(output.getvalue())
+            self.assertEqual(code, 2)
+            self.assertEqual(report["status"], "history_unavailable")
+            self.assertEqual(
+                report["reason"],
+                "history_path_conflicts_with_protected_state",
+            )
+            self.assertFalse(report["history_recorded"])
+            self.assertEqual(database.read_bytes(), before)
+
+    def test_history_command_reports_corrupt_history_database_without_overwriting_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            monitor_database = Path(directory) / "monitor.sqlite3"
+            history_database = Path(directory) / "health-history.sqlite3"
+            SQLiteRunStore(monitor_database).record_runs(
+                [WorkflowRun(9903, "Corrupt history test", 1, "queued", None, None, None)],
+                observed_at="2030-01-01T00:00:00+00:00",
+            )
+            history_database.write_bytes(b"not a sqlite database")
+            before = history_database.read_bytes()
+            output = io.StringIO()
+            code = main(
+                argv=["--health-history-json"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=monitor_database,
+                health_history_path=history_database,
+                safety_stop_path=Path(directory) / "STOP",
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2030-01-01T00:01:00+00:00"
+                ),
+            )
+            report = json.loads(output.getvalue())
+            self.assertEqual(code, 2)
+            self.assertEqual(report["status"], "history_unavailable")
+            self.assertFalse(report["history_recorded"])
+            self.assertEqual(history_database.read_bytes(), before)
+
+
 class LocalStatusCommandTests(unittest.TestCase):
     def test_status_reads_existing_database_without_network_or_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -3082,6 +3324,7 @@ class LocalStatusCommandTests(unittest.TestCase):
         self.assertIn("--diagnose-json", output.getvalue())
         self.assertIn("--forensics", output.getvalue())
         self.assertIn("--health-json", output.getvalue())
+        self.assertIn("--health-history-json", output.getvalue())
 
 
 if __name__ == "__main__":
