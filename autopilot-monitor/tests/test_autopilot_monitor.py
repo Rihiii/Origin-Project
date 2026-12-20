@@ -2624,6 +2624,86 @@ class GitHubFailureForensicsTests(unittest.TestCase):
             self.assertEqual(database.read_bytes(), before)
             self.assertEqual(payloads, [])
 
+
+    def test_forensics_client_refreshes_token_once_after_401(self):
+        first = InstallationToken(
+            "first-token", dt.datetime.fromisoformat("2030-01-01T01:00:00+00:00")
+        )
+        second = InstallationToken(
+            "second-token", dt.datetime.fromisoformat("2030-01-01T01:00:00+00:00")
+        )
+
+        class TokenProvider:
+            def __init__(self):
+                self.tokens = [first, second]
+                self.invalidated = []
+
+            def get_token(self, *, deadline=None):
+                return self.tokens.pop(0)
+
+            def invalidate(self, token):
+                self.invalidated.append(token)
+
+        class JobsClient:
+            def __init__(self, token):
+                self.token = token
+
+            def get_run_jobs(self, _run_id, *, deadline=None):
+                if self.token == "first-token":
+                    raise MonitorError("unauthorized")
+                return 1, ()
+
+        provider = TokenProvider()
+        calls = []
+        client = GitHubAppActionsClient(
+            provider,
+            client_factory=lambda token: (calls.append(token) or JobsClient(token)),
+            clock=lambda: 100.0,
+        )
+        total_count, jobs = client.get_run_jobs(9504, deadline=110.0)
+
+        self.assertEqual(total_count, 1)
+        self.assertEqual(jobs, ())
+        self.assertEqual(calls, ["first-token", "second-token"])
+        self.assertEqual(provider.invalidated, [first])
+
+    def test_forensics_rejects_non_failure_run_before_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [
+                    WorkflowRun(
+                        9505, "ORIGIN tests", 1486, "completed", "success", None, None
+                    )
+                ],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            output = io.StringIO()
+            errors = io.StringIO()
+            code = main(
+                argv=["--forensics", "9505"],
+                environ={
+                    APP_CLIENT_ID_ENV: "client.id.test",
+                    REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+                },
+                stdout=output,
+                stderr=errors,
+                database_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+                credential_store=MemoryPrivateKeyStore(),
+                signer_factory=FakeSigner,
+                opener=lambda *_args, **_kwargs: self.fail(
+                    "successful run must not trigger forensics network access"
+                ),
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2030-01-01T00:00:00+00:00"
+                ),
+                monotonic_clock=lambda: 100.0,
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("run_not_failed", errors.getvalue())
+            self.assertEqual(output.getvalue(), "")
+
     def test_forensics_requires_a_locally_recorded_failed_run_before_network(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "monitor.sqlite3"
