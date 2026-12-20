@@ -67,7 +67,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --release-stop
 
 解除コマンドはマーカーだけを取り除き、監視を起動しません。監視を再開するには次回のスケジュール実行か、利用者が通常コマンドを起動する必要があります。スケジュール自体を止める場合は`--pause-schedule`も別途使用してください。
 
-読み取り専用操作（GitHub Actions read、ローカルstatus、ローカルaudit）のみをポリシー上許可します。コード変更、commit/push、学習開始・再実行、workflow dispatch/rerun/cancel、Artifact削除、checkpoint上書き、本番deployは`approval_required`です。未登録の操作は`denied`となります。承認プロバイダーがない場合、変更系操作は拒否されます。0.6では変更系操作自体を実装しておらず、承認ゲートの共通判定ロジックを用意した段階です。今後の実行アダプターは副作用を起こす前にこのポリシーを通過させる必要があります。
+読み取り専用操作（GitHub Actions read、ローカルstatus、ローカルaudit、ローカルdiagnose）のみをポリシー上許可します。コード変更、commit/push、学習開始・再実行、workflow dispatch/rerun/cancel、Artifact削除、checkpoint上書き、本番deployは`approval_required`です。未登録の操作は`denied`となります。承認プロバイダーがない場合、変更系操作は拒否されます。0.6では変更系操作自体を実装しておらず、承認ゲートの共通判定ロジックを用意した段階です。今後の実行アダプターは副作用を起こす前にこのポリシーを通過させる必要があります。
 
 ## ローカル状態の確認
 
