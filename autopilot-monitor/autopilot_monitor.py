@@ -280,6 +280,7 @@ READ_ONLY_ACTIONS = (
     "local_diagnose",
     "github_failure_forensics",
     "local_health_report",
+    "local_task_inbox_read",
 )
 APPROVAL_REQUIRED_ACTIONS = (
     "code_change",
@@ -290,6 +291,7 @@ APPROVAL_REQUIRED_ACTIONS = (
     "workflow_rerun",
     "workflow_cancel",
     "local_health_history_append",
+    "local_task_inbox_write",
     "artifact_delete",
     "checkpoint_overwrite",
     "production_deploy",
