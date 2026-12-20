@@ -2600,7 +2600,7 @@ class GitHubFailureForensicsTests(unittest.TestCase):
             self.assertEqual(report["actions_taken"], [])
             self.assertEqual(
                 report["jobs"][0]["url"],
-                "https://github.com/Rihiii/Origin-Project/actions/runs/9501/jobs/8123",
+                "https://github.com/Rihiii/Origin-Project/actions/runs/9501/job/8123",
             )
             self.assertTrue(report["jobs"][0]["steps"][0]["failed"])
             self.assertEqual(
