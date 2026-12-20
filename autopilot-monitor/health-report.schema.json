@@ -1,0 +1,372 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ORIGIN AutoPilot Health Snapshot",
+  "description": "Versioned, local-only health report emitted by ORIGIN AutoPilot Monitor --health-json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "decision",
+    "evaluated_at",
+    "scope",
+    "snapshot_consistency",
+    "database",
+    "monitor",
+    "safety",
+    "integrations",
+    "recommendations",
+    "read_only",
+    "network_accessed",
+    "automatic_actions_allowed",
+    "actions_taken"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "status": {
+      "enum": [
+        "healthy",
+        "attention_required",
+        "safe_stopped",
+        "unavailable"
+      ]
+    },
+    "decision": {
+      "enum": [
+        "no_action_required",
+        "manual_review_required",
+        "network_blocked_by_safety_stop",
+        "local_database_required"
+      ]
+    },
+    "evaluated_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "scope": {
+      "const": "local_autopilot_snapshot"
+    },
+    "snapshot_consistency": {
+      "const": "sequential_read_only_checks"
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "present",
+        "audit"
+      ],
+      "properties": {
+        "present": {
+          "type": "boolean"
+        },
+        "audit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status",
+            "exit_code",
+            "reason",
+            "sqlite_quick_check",
+            "core_schema_issues",
+            "muse_outbox_schema",
+            "foreign_key_violations",
+            "outbox_invariant_violations",
+            "repair_performed"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "passed",
+                "failed"
+              ]
+            },
+            "exit_code": {
+              "enum": [
+                0,
+                2
+              ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sqlite_quick_check": {
+              "enum": [
+                "ok",
+                "failed",
+                null
+              ]
+            },
+            "core_schema_issues": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "muse_outbox_schema": {
+              "enum": [
+                "valid",
+                "missing_optional",
+                "invalid_schema",
+                null
+              ]
+            },
+            "foreign_key_violations": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "outbox_invariant_violations": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "repair_performed": {
+              "const": false
+            }
+          }
+        }
+      }
+    },
+    "monitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "diagnosis_status",
+        "diagnosis_exit_code",
+        "diagnosis_reason",
+        "overall_severity",
+        "latest_observation",
+        "in_progress_runs",
+        "stale_updates",
+        "muse_outbox",
+        "finding_count",
+        "warning_count",
+        "findings"
+      ],
+      "properties": {
+        "diagnosis_status": {
+          "enum": [
+            "healthy",
+            "attention_required",
+            "unavailable"
+          ]
+        },
+        "diagnosis_exit_code": {
+          "enum": [
+            0,
+            1,
+            2
+          ]
+        },
+        "diagnosis_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overall_severity": {
+          "enum": [
+            "none",
+            "info",
+            "low",
+            "medium",
+            "high",
+            "critical",
+            null
+          ]
+        },
+        "latest_observation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_progress_runs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "stale_updates": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "muse_outbox": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "table",
+            "pending",
+            "sent",
+            "retrying",
+            "max_retry_failures"
+          ],
+          "properties": {
+            "table": {
+              "enum": [
+                "valid",
+                "missing_optional",
+                "invalid_schema"
+              ]
+            },
+            "pending": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sent": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "retrying": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_retry_failures": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "finding_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warning_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "severity",
+              "code",
+              "message",
+              "evidence",
+              "recommended_action",
+              "automatic_action"
+            ],
+            "properties": {
+              "severity": {
+                "enum": [
+                  "high",
+                  "medium",
+                  "info"
+                ]
+              },
+              "code": {
+                "enum": [
+                  "no_runs_recorded",
+                  "monitor_observation_timestamp_invalid",
+                  "monitor_observation_stale",
+                  "long_running_execution",
+                  "consecutive_workflow_failures",
+                  "outbox_schema_incomplete",
+                  "outbox_backlog_high",
+                  "outbox_retries_exhausting"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "object"
+              },
+              "recommended_action": {
+                "type": "string"
+              },
+              "automatic_action": {
+                "const": "none"
+              }
+            }
+          }
+        }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stop_switch",
+        "github_network_permitted_by_stop_switch",
+        "automatic_actions_allowed"
+      ],
+      "properties": {
+        "stop_switch": {
+          "enum": [
+            "engaged",
+            "released"
+          ]
+        },
+        "github_network_permitted_by_stop_switch": {
+          "type": "boolean"
+        },
+        "automatic_actions_allowed": {
+          "const": false
+        }
+      }
+    },
+    "integrations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "github_authentication",
+        "muse_notification_sender",
+        "kaggle"
+      ],
+      "properties": {
+        "github_authentication": {
+          "const": "not_checked_offline"
+        },
+        "muse_notification_sender": {
+          "const": "not_configured"
+        },
+        "kaggle": {
+          "const": "not_configured"
+        }
+      }
+    },
+    "recommendations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "read_only": {
+      "const": true
+    },
+    "network_accessed": {
+      "const": false
+    },
+    "automatic_actions_allowed": {
+      "const": false
+    },
+    "actions_taken": {
+      "type": "array",
+      "maxItems": 0
+    }
+  }
+}
