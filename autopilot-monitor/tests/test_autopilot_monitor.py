@@ -1873,6 +1873,10 @@ class SafetyControlTests(unittest.TestCase):
             self.assertIn("already_engaged", second_output.getvalue())
             self.assertEqual(stop_path.read_bytes(), marker_before)
 
+    def test_stop_detection_fails_closed_when_path_cannot_be_inspected(self):
+        with patch("autopilot_monitor.Path.lstat", side_effect=PermissionError):
+            self.assertTrue(safety_stop_is_engaged(Path("unreadable-stop-marker")))
+
     def test_release_stop_only_removes_marker_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as directory:
             stop_path = Path(directory) / "OriginAutoPilot" / "STOP"
