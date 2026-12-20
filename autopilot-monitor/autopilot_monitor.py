@@ -42,7 +42,9 @@ PRIVATE_KEY_CREDENTIAL_TARGET = "OriginAutoPilot/GitHubApp/PrivateKey"
 MAX_CREDENTIAL_BLOB_SIZE = 2560
 APP_INSTALLATION_URL = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/installation"
 APP_INSTALLATION_TOKEN_URL = "https://api.github.com/app/installations/{installation_id}/access_tokens"
-RUN_JOBS_API_URL_TEMPLATE = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/actions/runs/{{run_id}}/jobs?per_page=100"
+RUN_JOBS_API_URL_TEMPLATE = (
+    f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/actions/runs/{{run_id}}/jobs?per_page=100"
+)
 TOKEN_ENV_NAMES = (
     "ORIGIN_AUTOPILOT_GITHUB_TOKEN",
     "GH_TOKEN",
