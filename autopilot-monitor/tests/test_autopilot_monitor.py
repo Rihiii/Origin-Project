@@ -2467,7 +2467,7 @@ class GitHubFailureForensicsTests(unittest.TestCase):
                             "conclusion": "success",
                         },
                         {
-                            "name": "Run unit tests\\nshould be one line",
+                            "name": "Run unit tests\nshould be one line",
                             "number": 2,
                             "status": "completed",
                             "conclusion": "failure",
