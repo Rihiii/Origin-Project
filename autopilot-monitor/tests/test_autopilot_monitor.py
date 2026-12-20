@@ -2599,11 +2599,10 @@ class GitHubFailureForensicsTests(unittest.TestCase):
             self.assertFalse(report["automatic_actions_allowed"])
             self.assertEqual(report["actions_taken"], [])
             self.assertEqual(
-                report["jobs"][0]["steps"][0]["url"]
-                if "url" in report["jobs"][0]["steps"][0]
-                else report["jobs"][0]["url"],
+                report["jobs"][0]["url"],
                 "https://github.com/Rihiii/Origin-Project/actions/runs/9501/jobs/8123",
             )
+            self.assertTrue(report["jobs"][0]["steps"][0]["failed"])
             self.assertEqual(
                 requests,
                 [
