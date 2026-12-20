@@ -2782,6 +2782,7 @@ def print_operational_health_report(
     )
     audit = {
         "status": audit_status,
+        "exit_code": audit_exit,
         "reason": audit_fields.get("Reason"),
         "sqlite_quick_check": audit_fields.get("SQLite quick_check"),
         "core_schema_issues": audit_fields.get("Core schema issues"),
@@ -2878,6 +2879,7 @@ def print_operational_health_report(
         },
         "monitor": {
             "diagnosis_status": diagnosis_status,
+            "diagnosis_exit_code": diagnosis_exit,
             "diagnosis_reason": diagnosis.get("reason"),
             "overall_severity": diagnosis.get("overall_severity"),
             "latest_observation": (
