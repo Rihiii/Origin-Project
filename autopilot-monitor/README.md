@@ -265,7 +265,7 @@ SQLiteにはrun ID、workflow名、run番号、status、conclusion、GitHub上�
 py -3.11 -m unittest discover -s .\autopilot-monitor\tests -v
 ```
 
-テスト対象にはJWT claimsと実RSA署名、固定Repository IDと不一致時の通信停止、送信先許可リスト、InstallationとToken応答のrepository/permission/expiry検証、1時間＋5分を超える期限の拒否、Credential Blob上限、資格情報失敗時の通信停止、Token更新失敗、401一度だけの再試行、403即時停止、秘密情報を含むエラーのredaction、旧0.1/0.2のrun解析・SQLite・lock挙動、ヘルス履歴の初回baseline・差分・継続・解消・重大度変更・DB破損/パス衝突時のfail-closed挙動、Task Inboxの検証・重複排除・承認/却下/取消の状態遷移・追記専用イベント・DB保護・CLI入力境界を含みます。
+テスト対象にはJWT claimsと実RSA署名、固定Repository IDと不一致時の通信停止、送信先許可リスト、InstallationとToken応答のrepository/permission/expiry検証、1時間＋5分を超える期限の拒否、Credential Blob上限、資格情報失敗時の通信停止、Token更新失敗、401一度だけの再試行、403即時停止、秘密情報を含むエラーのredaction、旧0.1/0.2のrun解析・SQLite・lock挙動、ヘルス履歴の初回baseline・差分・継続・解消・重大度変更・DB破損/パス衝突時のfail-closed挙動、Task Inboxの検証・重複排除・承認/却下/取消の状態遷移・追記専用イベント・DB保護・CLI入力境界を含みます。 ソースコード上のtest methodは合計125件です（実行結果は各環境で確認してください）。
 
 ## 未実装
 
