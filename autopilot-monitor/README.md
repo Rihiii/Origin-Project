@@ -1,4 +1,4 @@
-# ORIGIN AutoPilot Monitor 0.5.1
+# ORIGIN AutoPilot Monitor 0.6
 
 Windows PCから`Rihiii/Origin-Project`のGitHub Actions runを一度だけ読み取り、run IDごとの状態をローカルに記録します。認証はGitHub AppのInstallation Access Tokenを使い、対象リポジトリの`Actions: read`だけを要求します。Actionsの起動・再実行・キャンセル、Kaggle接続・学習は行いません。
 
@@ -54,6 +54,20 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --resume-schedule
 一時停止は次回以降の起動を止めます。すでに動作中の1回分は強制終了せず、通常終了または安全なエラー終了まで実行します。各回には既存の二重起動ロックと60秒の監視期限が適用されます。再起動後はログオン後に次の15分周期で起動し、%LOCALAPPDATA%のSQLite履歴から状態を継続します。電源断中に予定された実行を即時再生する仕組みではありません。監視対象はGitHub APIが返す直近100件です。
 
 429では`Retry-After`を尊重し、再試行回数と待機時間を制限します。通信・認証・DB障害時は非ゼロで終了し、成功同期として扱いません。
+
+## 緊急停止スイッチと承認ポリシー
+
+緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--safety-status`と、停止スイッチの明示操作は利用できます。
+
+```powershell
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --engage-stop
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --safety-status
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --release-stop
+```
+
+解除コマンドはマーカーだけを取り除き、監視を起動しません。監視を再開するには次回のスケジュール実行か、利用者が通常コマンドを起動する必要があります。スケジュール自体を止める場合は`--pause-schedule`も別途使用してください。
+
+読み取り専用操作（GitHub Actions read、ローカルstatus、ローカルaudit）のみをポリシー上許可します。コード変更、commit/push、学習開始・再実行、workflow dispatch/rerun/cancel、Artifact削除、checkpoint上書き、本番deployは`approval_required`です。未登録の操作は`denied`となります。承認プロバイダーがない場合、変更系操作は拒否されます。0.6では変更系操作自体を実装しておらず、承認ゲートの共通判定ロジックを用意した段階です。今後の実行アダプターは副作用を起こす前にこのポリシーを通過させる必要があります。
 
 ## ローカル状態の確認
 
