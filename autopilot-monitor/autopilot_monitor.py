@@ -2780,17 +2780,24 @@ def print_operational_health_report(
     audit_status = (
         "passed" if audit_status_line.endswith("passed") else "failed"
     )
+    def audit_count(field_name: str) -> int | None:
+        value = audit_fields.get(field_name)
+        if value is None:
+            return None
+        try:
+            return int(value)
+        except ValueError:
+            return None
+
     audit = {
         "status": audit_status,
         "exit_code": audit_exit,
         "reason": audit_fields.get("Reason"),
         "sqlite_quick_check": audit_fields.get("SQLite quick_check"),
-        "core_schema_issues": audit_fields.get("Core schema issues"),
+        "core_schema_issues": audit_count("Core schema issues"),
         "muse_outbox_schema": audit_fields.get("Muse outbox schema"),
-        "foreign_key_violations": audit_fields.get("Foreign key violations"),
-        "outbox_invariant_violations": audit_fields.get(
-            "Outbox invariant violations"
-        ),
+        "foreign_key_violations": audit_count("Foreign key violations"),
+        "outbox_invariant_violations": audit_count("Outbox invariant violations"),
         "repair_performed": False,
     }
 
