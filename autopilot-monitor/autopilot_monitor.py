@@ -23,6 +23,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Callable, Iterable, Protocol, TextIO
 from ctypes import wintypes
 
@@ -227,10 +228,12 @@ APPROVAL_REQUIRED_ACTIONS = (
     "checkpoint_overwrite",
     "production_deploy",
 )
-ACTION_POLICIES = {
-    **{action: "allowed" for action in READ_ONLY_ACTIONS},
-    **{action: "approval_required" for action in APPROVAL_REQUIRED_ACTIONS},
-}
+ACTION_POLICIES = MappingProxyType(
+    {
+        **{action: "allowed" for action in READ_ONLY_ACTIONS},
+        **{action: "approval_required" for action in APPROVAL_REQUIRED_ACTIONS},
+    }
+)
 
 
 class ApprovalProvider(Protocol):
