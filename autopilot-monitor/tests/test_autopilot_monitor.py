@@ -3209,6 +3209,8 @@ class TaskInboxStoreTests(unittest.TestCase):
 
     def test_payload_validation_rejects_unknown_source_action_and_arguments(self):
         cases = [
+            ({**self.payload(), "schema_version": True}, "unsupported_schema"),
+            ({**self.payload(), "schema_version": 1.0}, "unsupported_schema"),
             ({**self.payload(), "source": "muse"}, "unsupported_source"),
             ({**self.payload(), "action": "run_shell"}, "unsupported_action"),
             ({**self.payload(), "unexpected": "value"}, "invalid_payload"),
