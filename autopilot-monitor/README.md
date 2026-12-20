@@ -1,4 +1,4 @@
-# ORIGIN AutoPilot Monitor 0.9
+# ORIGIN AutoPilot Monitor 1.0
 
 Windows PCから`Rihiii/Origin-Project`のGitHub Actions runを一度だけ読み取り、run IDごとの状態をローカルに記録します。認証はGitHub AppのInstallation Access Tokenを使い、対象リポジトリの`Actions: read`だけを要求します。Actionsの起動・再実行・キャンセル、Kaggle接続・学習は行いません。
 
@@ -57,7 +57,7 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --resume-schedule
 
 ## 緊急停止スイッチと承認ポリシー
 
-緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--diagnose-json`、`--safety-status`と、停止スイッチの明示操作は利用できます。`--forensics`のGitHub読み取りは停止マーカーがある間は実行しません。
+緊急停止スイッチは`%LOCALAPPDATA%\OriginAutoPilot\STOP`に永続マーカーを作成します。マーカーが存在する間、通常のGitHub監視はGitHub App認証情報を読む前に終了し、ネットワーク要求を送りません。すでに開始済みの1回分や処理中のHTTP要求を強制キャンセルする機能ではなく、次の監視起動から遮断します。Task Scheduler自体は残りますが、各起動は停止スイッチでブロックされます。ローカルの`--status`、`--audit`、`--diagnose`、`--diagnose-json`、`--health-json`、`--safety-status`と、停止スイッチの明示操作は利用できます。`--forensics`のGitHub読み取りは停止マーカーがある間は実行しません。
 
 ```powershell
 py -3.11 .\autopilot-monitor\autopilot_monitor.py --engage-stop
@@ -67,7 +67,26 @@ py -3.11 .\autopilot-monitor\autopilot_monitor.py --release-stop
 
 解除コマンドはマーカーだけを取り除き、監視を起動しません。監視を再開するには次回のスケジュール実行か、利用者が通常コマンドを起動する必要があります。スケジュール自体を止める場合は`--pause-schedule`も別途使用してください。
 
-読み取り専用操作（GitHub Actions read、失敗Runのジョブ調査、ローカルstatus、ローカルaudit、ローカルdiagnose）のみをポリシー上許可します。コード変更、commit/push、学習開始・再実行、workflow dispatch/rerun/cancel、Artifact削除、checkpoint上書き、本番deployは`approval_required`です。未登録の操作は`denied`となります。承認プロバイダーがない場合、変更系操作は拒否されます。0.6では変更系操作自体を実装しておらず、承認ゲートの共通判定ロジックを用意した段階です。今後の実行アダプターは副作用を起こす前にこのポリシーを通過させる必要があります。
+読み取り専用操作（GitHub Actions read、失敗Runのジョブ調査、ローカルstatus、ローカルaudit、ローカルdiagnose、統合health report）のみをポリシー上許可します。コード変更、commit/push、学習開始・再実行、workflow dispatch/rerun/cancel、Artifact削除、checkpoint上書き、本番deployは`approval_required`です。未登録の操作は`denied`となります。承認プロバイダーがない場合、変更系操作は拒否されます。0.6では変更系操作自体を実装しておらず、承認ゲートの共通判定ロジックを用意した段階です。今後の実行アダプターは副作用を起こす前にこのポリシーを通過させる必要があります。
+
+
+## 統合ヘルスレポート（1.0）
+
+`--health-json`は、ローカルDB監査、既存の異常検知、安全停止スイッチ、Muse/Kaggleアダプターの設定状態を一つのJSONにまとめます。Museなどの別プロセスが状態を読み取るための統合スナップショットです。
+
+```powershell
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --health-json
+```
+
+このコマンドはSQLiteを読み取り専用で開き、GitHub/Kaggle/Museへ接続しません。GitHub認証やAPI接続の成否は検査せず、`github_authentication: not_checked_offline`として示します。監査と診断は順番に独立した読み取りを行うため、進行中の監視と同時実行された場合の完全な同一時点スナップショットではありません。DB修復、イベント送信、workflow操作、学習、checkpoint操作、デプロイも行いません。DBファイルの絶対パスや秘密情報はJSONに含めません。
+
+主な結果：
+- `healthy`: 監査とローカル診断に問題がない状態
+- `attention_required`: DB監査または異常検知に人の確認が必要な状態
+- `safe_stopped`: ローカル検査は正常だが、永続停止スイッチが有効な状態
+- `unavailable`: ローカルDBが存在せず、状態を評価できない状態
+
+`read_only`、`network_accessed`、`automatic_actions_allowed`、`actions_taken`を明示します。終了コードは正常/安全停止0、要確認1、DB不在など評価不能2です。安全停止中もローカルの読み取り専用検査は利用できます。
 
 ## ローカル状態の確認
 
