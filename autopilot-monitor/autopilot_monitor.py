@@ -3652,6 +3652,7 @@ def main(
                         script_path=Path(__file__).resolve(),
                         now=utc_clock(),
                         monotonic_clock=monotonic_clock,
+                        worker_environment=dict(env),
                     )
                 except TaskExecutionError as exc:
                     if exc.code == "blocked_by_safety_stop":

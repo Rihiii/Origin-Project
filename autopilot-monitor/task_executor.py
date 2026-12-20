@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 from task_inbox import TASK_ID_RE, TaskInboxError, TaskInboxStore, validate_task_payload
 
@@ -81,7 +81,7 @@ def _stop_engaged(stop_path: Path) -> bool:
         return True
 
 
-def _minimal_worker_environment(source: dict[str, str] | None = None) -> dict[str, str]:
+def _minimal_worker_environment(source: Mapping[str, str] | None = None) -> dict[str, str]:
     """Pass only OS variables needed to start Python and resolve local storage."""
     env = os.environ if source is None else source
     allowed = {
@@ -519,6 +519,7 @@ def launch_task_worker(
     cancel_check: Callable[[], bool] | None = None,
     popen_factory: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
     monotonic_clock: Callable[[], float] = time.monotonic,
+    environment: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     """Run only this program's hidden worker entry point; never invoke a shell."""
     if _stop_engaged(stop_path):
@@ -537,7 +538,7 @@ def launch_task_worker(
         "stdout": subprocess.PIPE,
         "stderr": subprocess.DEVNULL,
         "cwd": str(script.parent),
-        "env": _minimal_worker_environment(),
+        "env": _minimal_worker_environment(environment),
         "shell": False,
     }
     if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
@@ -622,6 +623,7 @@ def execute_approved_task(
     now: dt.datetime | None = None,
     monotonic_clock: Callable[[], float] = time.monotonic,
     worker_runner: Callable[..., dict[str, object]] | None = None,
+    worker_environment: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     """Claim and execute one approved allow-listed task exactly once."""
     task = _validate_approved_task(inbox, task_id)
@@ -650,6 +652,7 @@ def execute_approved_task(
                 timeout_seconds=timeout_seconds,
                 script_path=script_path,
                 cancel_check=still_approved,
+                environment=worker_environment,
             )
     except Exception:
         outcome = {"worker_status": "failed", "error_code": "worker_failed"}

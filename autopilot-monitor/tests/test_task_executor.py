@@ -406,12 +406,24 @@ class TaskWorkerLauncherTests(unittest.TestCase):
             timeout_seconds=1, script_path=Path(__file__),
             monotonic_clock=lambda: next(ticks, 1.2),
             popen_factory=factory,
+            environment={
+                "PATH": "C:\\Windows\\System32",
+                "LOCALAPPDATA": "C:\\Temp\\test-profile",
+                "GITHUB_TOKEN": "must-not-be-forwarded",
+            },
         )
         self.assertEqual(result["worker_status"], "timed_out")
         self.assertFalse(captured["kwargs"]["shell"])
         self.assertIs(captured["kwargs"]["stderr"], subprocess.DEVNULL)
         self.assertEqual(captured["kwargs"]["stdin"], subprocess.PIPE)
         self.assertIn("--_task-worker", captured["command"])
+        self.assertEqual(
+            captured["kwargs"]["env"],
+            {
+                "PATH": "C:\\Windows\\System32",
+                "LOCALAPPDATA": "C:\\Temp\\test-profile",
+            },
+        )
 
     def test_launcher_rejects_timeout_above_hard_limit(self):
         result = launch_task_worker(
