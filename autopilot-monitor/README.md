@@ -140,18 +140,19 @@ PowerShell例：
   "arguments": {},
   "request_note": "ローカルのヘルス状態を確認する提案"
 }
-'@ | & $python .\\autopilot-monitor\\autopilot_monitor.py --task-enqueue-stdin
+'@ | py -3.11 .\autopilot-monitor\autopilot_monitor.py --task-enqueue-stdin
 ```
 
 ### 一覧・承認・却下・取消・履歴確認
 
 ```powershell
-& $python .\\autopilot-monitor\\autopilot_monitor.py --task-list-json
-& $python .\\autopilot-monitor\\autopilot_monitor.py --task-list-json --task-status-filter pending_approval
-& $python .\\autopilot-monitor\\autopilot_monitor.py --task-approve <TASK_ID> --task-review-note "内容を確認しました"
-& $python .\\autopilot-monitor\\autopilot_monitor.py --task-reject <TASK_ID> --task-review-note "理由を記録"
-& $python .\\autopilot-monitor\\autopilot_monitor.py --task-cancel <TASK_ID>
-& $python .\\autopilot-monitor\\autopilot_monitor.py --task-events-json <TASK_ID>
+$taskId = "<TASK_ID>"  # 一覧で確認したtask_idに置き換える
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --task-list-json
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --task-list-json --task-status-filter pending_approval
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --task-approve $taskId --task-review-note "内容を確認しました"
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --task-reject $taskId --task-review-note "理由を記録"
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --task-cancel $taskId
+py -3.11 .\autopilot-monitor\autopilot_monitor.py --task-events-json $taskId
 ```
 
 `--task-approve`は承認記録を残すだけで、タスクは実行しません。出力にも`execution_started: false`と`execution_supported: false`を含めます。実行エンジンは別段階で、型・引数・権限・承認状態・停止スイッチ・実行ロック・再試行条件を実装してから追加します。却下済みタスクの再承認や、完了状態からの不正な遷移は拒否します。保留中または承認済みタスクは明示的に取消できます。
