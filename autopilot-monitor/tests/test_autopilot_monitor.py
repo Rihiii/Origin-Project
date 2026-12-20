@@ -2494,7 +2494,7 @@ class GitHubFailureForensicsTests(unittest.TestCase):
         self.assertEqual(jobs[0].job_id, 8123)
         self.assertEqual(jobs[0].conclusion, "failure")
         self.assertEqual(jobs[0].steps[1].conclusion, "failure")
-        self.assertNotIn("\\n", jobs[0].steps[1].name)
+        self.assertNotIn("\n", jobs[0].steps[1].name)
         self.assertEqual(
             request_urls,
             [
