@@ -1991,6 +1991,7 @@ class SafetyControlTests(unittest.TestCase):
         self.assertEqual(authorize_action("github_actions_read"), "allowed")
         self.assertEqual(authorize_action("local_status"), "allowed")
         self.assertEqual(authorize_action("local_diagnose"), "allowed")
+        self.assertEqual(authorize_action("github_failure_forensics"), "allowed")
         self.assertEqual(authorize_action("unknown_future_action"), "denied")
         self.assertEqual(authorize_action("checkpoint_overwrite"), "approval_required")
         self.assertEqual(authorize_action("production_deploy"), "approval_required")
@@ -2429,6 +2430,350 @@ class LocalAnomalyDiagnosisTests(unittest.TestCase):
             self.assertFalse(database.exists())
 
 
+class GitHubFailureForensicsTests(unittest.TestCase):
+    def test_jobs_endpoint_is_exactly_allowlisted(self):
+        allowed = (
+            "https://api.github.com/repos/Rihiii/Origin-Project/"
+            "actions/runs/12345/jobs?per_page=100"
+        )
+        validate_github_api_request("GET", allowed)
+        rejected = [
+            "https://api.github.com/repos/other/repo/actions/runs/12345/jobs?per_page=100",
+            "https://api.github.com/repos/Rihiii/Origin-Project/actions/runs/12345/jobs?per_page=50",
+            "https://api.github.com/repos/Rihiii/Origin-Project/actions/runs/12345/jobs?per_page=100&foo=bar",
+            "https://api.github.com/repos/Rihiii/Origin-Project/actions/runs/0/jobs?per_page=100",
+            "http://api.github.com/repos/Rihiii/Origin-Project/actions/runs/12345/jobs?per_page=100",
+        ]
+        for url in rejected:
+            with self.subTest(url=url), self.assertRaises(MonitorError):
+                validate_github_api_request("GET", url)
+
+    def test_get_run_jobs_parses_only_safe_job_and_step_metadata(self):
+        payload = {
+            "total_count": 1,
+            "jobs": [
+                {
+                    "id": 8123,
+                    "name": "Unit tests",
+                    "status": "completed",
+                    "conclusion": "failure",
+                    "started_at": "2026-12-20T00:00:00Z",
+                    "completed_at": "2026-12-20T00:01:00Z",
+                    "steps": [
+                        {
+                            "name": "Install dependencies",
+                            "number": 1,
+                            "status": "completed",
+                            "conclusion": "success",
+                        },
+                        {
+                            "name": "Run unit tests\nshould be one line",
+                            "number": 2,
+                            "status": "completed",
+                            "conclusion": "failure",
+                        },
+                    ],
+                }
+            ],
+        }
+        request_urls = []
+
+        def opener(request, timeout):
+            request_urls.append(request.full_url)
+            return FakeResponse(json.dumps(payload).encode("utf-8"))
+
+        client = GitHubActionsClient(
+            "test-token",
+            opener=opener,
+            clock=lambda: 100.0,
+        )
+        total_count, jobs = client.get_run_jobs(12345, deadline=110.0)
+
+        self.assertEqual(total_count, 1)
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0].job_id, 8123)
+        self.assertEqual(jobs[0].conclusion, "failure")
+        self.assertEqual(jobs[0].steps[1].conclusion, "failure")
+        self.assertNotIn("\n", jobs[0].steps[1].name)
+        self.assertEqual(
+            request_urls,
+            [
+                "https://api.github.com/repos/Rihiii/Origin-Project/"
+                "actions/runs/12345/jobs?per_page=100"
+            ],
+        )
+
+    def test_forensics_command_reports_failed_steps_without_mutating_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [
+                    WorkflowRun(
+                        9501,
+                        "ORIGIN tests",
+                        1483,
+                        "completed",
+                        "failure",
+                        "https://github.com/Rihiii/Origin-Project/actions/runs/9501",
+                        "2026-12-19T08:13:00Z",
+                    )
+                ],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            before = database.read_bytes()
+            requests = []
+            payloads = [
+                installation_payload(),
+                installation_token_payload(),
+                {
+                    "total_count": 2,
+                    "jobs": [
+                        {
+                            "id": 8123,
+                            "name": "test",
+                            "status": "completed",
+                            "conclusion": "failure",
+                            "started_at": "2026-12-19T08:12:51Z",
+                            "completed_at": "2026-12-19T08:12:59Z",
+                            "steps": [
+                                {
+                                    "name": "Run unit tests",
+                                    "number": 3,
+                                    "status": "completed",
+                                    "conclusion": "failure",
+                                }
+                            ],
+                        },
+                        {
+                            "id": 8124,
+                            "name": "torch-backend",
+                            "status": "completed",
+                            "conclusion": "failure",
+                            "started_at": "2026-12-19T08:12:51Z",
+                            "completed_at": "2026-12-19T08:12:59Z",
+                            "steps": [],
+                        },
+                    ],
+                },
+            ]
+
+            def opener(request, timeout):
+                requests.append((request.get_method(), request.full_url))
+                return FakeResponse(
+                    json.dumps(payloads.pop(0)).encode("utf-8"),
+                    status=201 if request.get_method() == "POST" else 200,
+                )
+
+            output = io.StringIO()
+            errors = io.StringIO()
+            code = main(
+                argv=["--forensics", "9501"],
+                environ={
+                    APP_CLIENT_ID_ENV: "client.id.test",
+                    REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+                },
+                stdout=output,
+                stderr=errors,
+                database_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+                credential_store=MemoryPrivateKeyStore(),
+                signer_factory=FakeSigner,
+                opener=opener,
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2030-01-01T00:00:00+00:00"
+                ),
+                monotonic_clock=lambda: 100.0,
+            )
+
+            self.assertEqual(code, 0)
+            self.assertEqual(errors.getvalue(), "")
+            report = json.loads(output.getvalue())
+            self.assertEqual(report["status"], "ok")
+            self.assertEqual(report["run"]["run_id"], 9501)
+            self.assertEqual(report["summary"]["total_job_count"], 2)
+            self.assertEqual(report["summary"]["failed_job_count"], 2)
+            self.assertEqual(report["summary"]["failed_step_count"], 1)
+            self.assertFalse(report["summary"]["jobs_truncated"])
+            self.assertFalse(report["raw_logs_requested"])
+            self.assertFalse(report["raw_logs_stored"])
+            self.assertFalse(report["automatic_actions_allowed"])
+            self.assertEqual(report["actions_taken"], [])
+            self.assertEqual(
+                report["jobs"][0]["url"],
+                "https://github.com/Rihiii/Origin-Project/actions/runs/9501/job/8123",
+            )
+            self.assertTrue(report["jobs"][0]["steps"][0]["failed"])
+            self.assertEqual(
+                requests,
+                [
+                    (
+                        "GET",
+                        "https://api.github.com/repos/Rihiii/Origin-Project/installation",
+                    ),
+                    (
+                        "POST",
+                        "https://api.github.com/app/installations/23/access_tokens",
+                    ),
+                    (
+                        "GET",
+                        "https://api.github.com/repos/Rihiii/Origin-Project/"
+                        "actions/runs/9501/jobs?per_page=100",
+                    ),
+                ],
+            )
+            self.assertEqual(database.read_bytes(), before)
+            self.assertEqual(payloads, [])
+
+
+    def test_forensics_client_refreshes_token_once_after_401(self):
+        first = InstallationToken(
+            "first-token", dt.datetime.fromisoformat("2030-01-01T01:00:00+00:00")
+        )
+        second = InstallationToken(
+            "second-token", dt.datetime.fromisoformat("2030-01-01T01:00:00+00:00")
+        )
+
+        class TokenProvider:
+            def __init__(self):
+                self.tokens = [first, second]
+                self.invalidated = []
+
+            def get_token(self, *, deadline=None):
+                return self.tokens.pop(0)
+
+            def invalidate(self, token):
+                self.invalidated.append(token)
+
+        class JobsClient:
+            def __init__(self, token):
+                self.token = token
+
+            def get_run_jobs(self, _run_id, *, deadline=None):
+                if self.token == "first-token":
+                    raise MonitorError("unauthorized")
+                return 1, ()
+
+        provider = TokenProvider()
+        calls = []
+        client = GitHubAppActionsClient(
+            provider,
+            client_factory=lambda token: (calls.append(token) or JobsClient(token)),
+            clock=lambda: 100.0,
+        )
+        total_count, jobs = client.get_run_jobs(9504, deadline=110.0)
+
+        self.assertEqual(total_count, 1)
+        self.assertEqual(jobs, ())
+        self.assertEqual(calls, ["first-token", "second-token"])
+        self.assertEqual(provider.invalidated, [first])
+
+    def test_forensics_rejects_non_failure_run_before_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [
+                    WorkflowRun(
+                        9505, "ORIGIN tests", 1486, "completed", "success", None, None
+                    )
+                ],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            output = io.StringIO()
+            errors = io.StringIO()
+            code = main(
+                argv=["--forensics", "9505"],
+                environ={
+                    APP_CLIENT_ID_ENV: "client.id.test",
+                    REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+                },
+                stdout=output,
+                stderr=errors,
+                database_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+                credential_store=MemoryPrivateKeyStore(),
+                signer_factory=FakeSigner,
+                opener=lambda *_args, **_kwargs: self.fail(
+                    "successful run must not trigger forensics network access"
+                ),
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2030-01-01T00:00:00+00:00"
+                ),
+                monotonic_clock=lambda: 100.0,
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("run_not_failed", errors.getvalue())
+            self.assertEqual(output.getvalue(), "")
+
+    def test_forensics_requires_a_locally_recorded_failed_run_before_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [
+                    WorkflowRun(
+                        9502, "ORIGIN tests", 1484, "completed", "success", None, None
+                    )
+                ],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            output = io.StringIO()
+            errors = io.StringIO()
+            code = main(
+                argv=["--forensics", "999999"],
+                environ={
+                    APP_CLIENT_ID_ENV: "client.id.test",
+                    REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+                },
+                stdout=output,
+                stderr=errors,
+                database_path=database,
+                safety_stop_path=Path(directory) / "STOP",
+                credential_store=MemoryPrivateKeyStore(),
+                signer_factory=FakeSigner,
+                opener=lambda *_args, **_kwargs: self.fail(
+                    "unknown local run must not access the network"
+                ),
+                utc_clock=lambda: dt.datetime.fromisoformat(
+                    "2030-01-01T00:00:00+00:00"
+                ),
+                monotonic_clock=lambda: 100.0,
+            )
+            self.assertEqual(code, 2)
+            self.assertIn("run_not_found", errors.getvalue())
+            self.assertEqual(output.getvalue(), "")
+
+    def test_forensics_is_blocked_by_safety_stop_before_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [
+                    WorkflowRun(
+                        9503, "ORIGIN tests", 1485, "completed", "failure", None, None
+                    )
+                ],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            stop_path = Path(directory) / "STOP"
+            engage_safety_stop(stop_path)
+            output = io.StringIO()
+            code = main(
+                argv=["--forensics", "9503"],
+                environ={
+                    APP_CLIENT_ID_ENV: "client.id.test",
+                    REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+                },
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                safety_stop_path=stop_path,
+                opener=lambda *_args, **_kwargs: self.fail(
+                    "safety stop must block forensics network access"
+                ),
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("blocked_by_safety_stop", output.getvalue())
+            self.assertTrue(safety_stop_is_engaged(stop_path))
+
+
 class LocalStatusCommandTests(unittest.TestCase):
     def test_status_reads_existing_database_without_network_or_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2585,6 +2930,7 @@ class LocalStatusCommandTests(unittest.TestCase):
         self.assertIn("--audit", output.getvalue())
         self.assertIn("--diagnose", output.getvalue())
         self.assertIn("--diagnose-json", output.getvalue())
+        self.assertIn("--forensics", output.getvalue())
 
 
 if __name__ == "__main__":

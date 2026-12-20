@@ -42,6 +42,9 @@ PRIVATE_KEY_CREDENTIAL_TARGET = "OriginAutoPilot/GitHubApp/PrivateKey"
 MAX_CREDENTIAL_BLOB_SIZE = 2560
 APP_INSTALLATION_URL = f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/installation"
 APP_INSTALLATION_TOKEN_URL = "https://api.github.com/app/installations/{installation_id}/access_tokens"
+RUN_JOBS_API_URL_TEMPLATE = (
+    f"https://api.github.com/repos/{OWNER}/{REPOSITORY}/actions/runs/{{run_id}}/jobs?per_page=100"
+)
 TOKEN_ENV_NAMES = (
     "ORIGIN_AUTOPILOT_GITHUB_TOKEN",
     "GH_TOKEN",
@@ -78,6 +81,9 @@ SAFE_ERROR_CODES = frozenset(
         "unauthorized",
         "crypto_unavailable",
         "credential_store_failed",
+        "run_not_found",
+        "run_not_failed",
+        "invalid_arguments",
     }
 )
 
@@ -132,6 +138,25 @@ class WorkflowRun:
     conclusion: str | None
     html_url: str | None
     updated_at: str | None
+
+
+@dataclass(frozen=True)
+class WorkflowStep:
+    number: int
+    name: str
+    status: str
+    conclusion: str | None
+
+
+@dataclass(frozen=True)
+class WorkflowJob:
+    job_id: int
+    name: str
+    status: str
+    conclusion: str | None
+    started_at: str | None
+    completed_at: str | None
+    steps: tuple[WorkflowStep, ...]
 
 
 @dataclass(frozen=True)
@@ -245,6 +270,7 @@ READ_ONLY_ACTIONS = (
     "local_status",
     "local_audit",
     "local_diagnose",
+    "github_failure_forensics",
 )
 APPROVAL_REQUIRED_ACTIONS = (
     "code_change",
@@ -477,12 +503,46 @@ def validate_api_url(url: str) -> None:
         raise MonitorError("disallowed_endpoint")
 
 
+def validate_run_jobs_api_url(url: str) -> None:
+    """Accept only the fixed repository's jobs endpoint for one numeric run ID."""
+    if not isinstance(url, str):
+        raise MonitorError("disallowed_endpoint")
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        port = parsed.port
+        query = urllib.parse.parse_qsl(
+            parsed.query,
+            keep_blank_values=True,
+            strict_parsing=True,
+        )
+    except ValueError:
+        raise MonitorError("disallowed_endpoint") from None
+    match = re.fullmatch(
+        rf"/repos/{re.escape(OWNER)}/{re.escape(REPOSITORY)}/actions/runs/([1-9][0-9]*)/jobs",
+        parsed.path,
+    )
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "api.github.com"
+        or port not in (None, 443)
+        or parsed.username is not None
+        or parsed.password is not None
+        or match is None
+        or query != [("per_page", "100")]
+        or parsed.fragment
+    ):
+        raise MonitorError("disallowed_endpoint")
+
+
 def validate_github_api_request(method: str, url: str) -> None:
     """Allow only the fixed App-auth and read-only Actions API endpoints."""
     if method == "GET" and url == APP_INSTALLATION_URL:
         return
     if method == "GET":
-        validate_api_url(url)
+        try:
+            validate_api_url(url)
+        except MonitorError:
+            validate_run_jobs_api_url(url)
         return
     if method != "POST" or not isinstance(url, str):
         raise MonitorError("disallowed_endpoint")
@@ -1026,7 +1086,7 @@ class GitHubAppTokenProvider:
 
 
 class GitHubActionsClient:
-    """The only network operation is GET of this repository's recent run list."""
+    """Read recent runs or one run's job metadata from the fixed repository."""
 
     def __init__(
         self,
@@ -1140,6 +1200,133 @@ class GitHubActionsClient:
             except Exception:
                 raise MonitorError("request_failed") from None
         raise MonitorError("request_failed")
+
+    def get_run_jobs(
+        self,
+        run_id: int,
+        *,
+        deadline: float | None = None,
+    ) -> tuple[int, tuple[WorkflowJob, ...]]:
+        """Fetch bounded job/step metadata for one run; never fetch raw logs."""
+        if (
+            isinstance(run_id, bool)
+            or not isinstance(run_id, int)
+            or run_id <= 0
+        ):
+            raise MonitorError("invalid_arguments")
+        if deadline is None:
+            deadline = self._clock() + self._config.max_runtime_seconds
+        remaining = deadline - self._clock()
+        if remaining <= 0:
+            raise MonitorError("timeout")
+        url = RUN_JOBS_API_URL_TEMPLATE.format(run_id=run_id)
+        document = _safe_http_request(
+            self._opener,
+            method="GET",
+            url=url,
+            bearer=self._token,
+            body=None,
+            timeout=min(self._config.timeout_seconds, remaining),
+            expected_status=200,
+        )
+        if not isinstance(document.get("total_count"), int) or isinstance(
+            document.get("total_count"), bool
+        ):
+            raise MonitorError("invalid_response")
+        raw_jobs = document.get("jobs")
+        if not isinstance(raw_jobs, list) or len(raw_jobs) > 100:
+            raise MonitorError("invalid_response")
+
+        jobs: list[WorkflowJob] = []
+        for raw_job in raw_jobs:
+            if not isinstance(raw_job, dict):
+                raise MonitorError("invalid_response")
+            job_id = raw_job.get("id")
+            name = raw_job.get("name")
+            status = raw_job.get("status")
+            conclusion = raw_job.get("conclusion")
+            started_at = raw_job.get("started_at")
+            completed_at = raw_job.get("completed_at")
+            raw_steps = raw_job.get("steps", [])
+            if (
+                isinstance(job_id, bool)
+                or not isinstance(job_id, int)
+                or job_id <= 0
+                or not isinstance(name, str)
+                or not name
+                or not isinstance(status, str)
+                or not status
+                or (conclusion is not None and not isinstance(conclusion, str))
+                or (started_at is not None and (
+                    not isinstance(started_at, str) or len(started_at) > 64
+                ))
+                or (completed_at is not None and (
+                    not isinstance(completed_at, str) or len(completed_at) > 64
+                ))
+                or not isinstance(raw_steps, list)
+                or len(raw_steps) > 200
+            ):
+                raise MonitorError("invalid_response")
+
+            steps: list[WorkflowStep] = []
+            for raw_step in raw_steps:
+                if not isinstance(raw_step, dict):
+                    raise MonitorError("invalid_response")
+                number = raw_step.get("number")
+                step_name = raw_step.get("name")
+                step_status = raw_step.get("status")
+                step_conclusion = raw_step.get("conclusion")
+                if (
+                    isinstance(number, bool)
+                    or not isinstance(number, int)
+                    or number <= 0
+                    or not isinstance(step_name, str)
+                    or not step_name
+                    or not isinstance(step_status, str)
+                    or not step_status
+                    or (
+                        step_conclusion is not None
+                        and not isinstance(step_conclusion, str)
+                    )
+                ):
+                    raise MonitorError("invalid_response")
+                # Step labels are metadata, not logs. Strip control characters and
+                # cap lengths so repository-defined names cannot flood the report.
+                safe_name = "".join(
+                    char if ord(char) >= 32 and ord(char) != 127 else " "
+                    for char in step_name
+                )[:200]
+                steps.append(
+                    WorkflowStep(
+                        number=number,
+                        name=safe_name,
+                        status=step_status[:32],
+                        conclusion=(
+                            step_conclusion[:32]
+                            if isinstance(step_conclusion, str)
+                            else None
+                        ),
+                    )
+                )
+            safe_job_name = "".join(
+                char if ord(char) >= 32 and ord(char) != 127 else " "
+                for char in name
+            )[:200]
+            jobs.append(
+                WorkflowJob(
+                    job_id=job_id,
+                    name=safe_job_name,
+                    status=status[:32],
+                    conclusion=conclusion[:32] if isinstance(conclusion, str) else None,
+                    started_at=started_at,
+                    completed_at=completed_at,
+                    steps=tuple(steps),
+                )
+            )
+        total_count = document["total_count"]
+        if total_count < len(jobs):
+            raise MonitorError("invalid_response")
+        return total_count, tuple(jobs)
 
     @staticmethod
     def _should_retry(status: int) -> bool:
@@ -1257,6 +1444,36 @@ class GitHubAppActionsClient:
                 client = self._client_factory(token.value)
             try:
                 return client.list_recent_runs(deadline=deadline)
+            except MonitorError as exc:
+                if exc.code != "unauthorized" or auth_attempt == 1:
+                    raise
+                self._token_provider.invalidate(token)
+        raise MonitorError("request_failed")
+
+    def get_run_jobs(
+        self,
+        run_id: int,
+        *,
+        deadline: float | None = None,
+    ) -> tuple[int, tuple[WorkflowJob, ...]]:
+        """Fetch job metadata with the same one-time 401 token refresh policy."""
+        if deadline is None:
+            deadline = self._clock() + self._config.max_runtime_seconds
+        for auth_attempt in range(2):
+            token = self._token_provider.get_token(deadline=deadline)
+            if self._client_factory is None:
+                client = GitHubActionsClient(
+                    token.value,
+                    config=self._config,
+                    opener=self._opener,
+                    clock=self._clock,
+                    sleeper=self._sleeper,
+                    utc_clock=self._utc_clock,
+                )
+            else:
+                client = self._client_factory(token.value)
+            try:
+                return client.get_run_jobs(run_id, deadline=deadline)
             except MonitorError as exc:
                 if exc.code != "unauthorized" or auth_attempt == 1:
                     raise
@@ -2029,6 +2246,141 @@ def audit_local_database(database_path: Path, *, stdout: TextIO) -> int:
 
 
 
+def load_failed_run_record(database_path: Path, run_id: int) -> dict[str, object]:
+    """Read one previously observed failed run without creating or changing SQLite."""
+    if isinstance(run_id, bool) or not isinstance(run_id, int) or run_id <= 0:
+        raise MonitorError("invalid_arguments")
+    path = Path(database_path)
+    if not path.is_file():
+        raise MonitorError("run_not_found")
+    connection = None
+    try:
+        connection = sqlite3.connect(
+            path.resolve().as_uri() + "?mode=ro",
+            uri=True,
+            timeout=5.0,
+        )
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        if "runs" not in tables:
+            raise MonitorError("run_not_found")
+        columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(runs)").fetchall()
+        }
+        required = {"run_id", "workflow_name", "run_number", "status", "conclusion"}
+        if not required.issubset(columns):
+            raise MonitorError("run_not_found")
+        row = connection.execute(
+            """SELECT run_id, workflow_name, run_number, status, conclusion
+               FROM runs WHERE run_id = ?""",
+            (run_id,),
+        ).fetchone()
+        if row is None:
+            raise MonitorError("run_not_found")
+        if row[3] != "completed" or row[4] != "failure":
+            raise MonitorError("run_not_failed")
+        workflow_name = "".join(
+            char if ord(char) >= 32 and ord(char) != 127 else " "
+            for char in str(row[1])
+        )[:200]
+        return {
+            "run_id": int(row[0]),
+            "workflow_name": workflow_name,
+            "run_number": int(row[2]) if row[2] is not None else None,
+            "status": str(row[3]),
+            "conclusion": str(row[4]),
+            "url": f"https://github.com/{OWNER}/{REPOSITORY}/actions/runs/{int(row[0])}",
+        }
+    except MonitorError:
+        raise
+    except (OSError, sqlite3.Error, TypeError, ValueError):
+        raise MonitorError("local_database") from None
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def build_failure_forensics_report(
+    run_record: dict[str, object],
+    *,
+    total_count: int,
+    jobs: tuple[WorkflowJob, ...],
+    inspected_at: dt.datetime,
+) -> dict[str, object]:
+    """Create a safe report from job/step metadata; raw log text is never included."""
+    if inspected_at.tzinfo is None:
+        raise MonitorError("invalid_arguments")
+    job_items: list[dict[str, object]] = []
+    failed_jobs = 0
+    failed_steps = 0
+    for job in jobs:
+        is_failed = job.conclusion == "failure"
+        failed_jobs += int(is_failed)
+        step_items = []
+        for step in job.steps:
+            is_failed_step = step.conclusion == "failure"
+            failed_steps += int(is_failed_step)
+            step_items.append({
+                "number": step.number,
+                "name": step.name,
+                "status": step.status,
+                "conclusion": step.conclusion,
+                "failed": is_failed_step,
+            })
+        job_items.append({
+            "job_id": job.job_id,
+            "name": job.name,
+            "status": job.status,
+            "conclusion": job.conclusion,
+            "started_at": job.started_at,
+            "completed_at": job.completed_at,
+            "url": (
+                f"https://github.com/{OWNER}/{REPOSITORY}/actions/runs/"
+                f"{int(run_record['run_id'])}/job/{job.job_id}"
+            ),
+            "failed": is_failed,
+            "steps": step_items,
+        })
+    if failed_steps:
+        summary = "failed_step_metadata_found"
+    elif failed_jobs:
+        summary = "failed_jobs_without_failed_step_metadata"
+    else:
+        summary = "no_failed_job_metadata_found"
+    return {
+        "schema_version": 1,
+        "status": "ok",
+        "repository": f"{OWNER}/{REPOSITORY}",
+        "inspected_at": inspected_at.astimezone(dt.timezone.utc).isoformat(
+            timespec="seconds"
+        ),
+        "run": run_record,
+        "summary": {
+            "classification": summary,
+            "total_job_count": total_count,
+            "returned_job_count": len(job_items),
+            "jobs_truncated": total_count > len(job_items),
+            "failed_job_count": failed_jobs,
+            "failed_step_count": failed_steps,
+        },
+        "jobs": job_items,
+        "network_accessed": True,
+        "raw_logs_requested": False,
+        "raw_logs_stored": False,
+        "automatic_actions_allowed": False,
+        "actions_taken": [],
+        "next_step": (
+            "Review the listed failed steps and their GitHub job pages. "
+            "Raw logs were not fetched; reruns and cancellations are not performed."
+        ),
+    }
+
+
 def _parse_diagnostic_timestamp(value: object) -> dt.datetime | None:
     if not isinstance(value, str) or not value.strip():
         return None
@@ -2444,6 +2796,12 @@ def main(
         help="Emit a structured severity and recommendation report without network or writes",
     )
     commands.add_argument(
+        "--forensics",
+        type=int,
+        metavar="RUN_ID",
+        help="Read job and failed-step metadata for a locally recorded failed run",
+    )
+    commands.add_argument(
         "--configure-private-key",
         action="store_true",
         help="Import a manually downloaded PEM into Windows Credential Manager",
@@ -2475,6 +2833,9 @@ def main(
         args = parser.parse_args(argv)
     except ValueError:
         print("Invalid command line; argument values omitted.", file=err)
+        return 2
+    if args.forensics is not None and args.forensics <= 0:
+        print("Invalid run ID.", file=err)
         return 2
     env = os.environ if environ is None else environ
     if args.app_client_id is not None or args.repository_id is not None:
@@ -2631,6 +2992,30 @@ def main(
                 clock=monotonic_clock,
             )
             deadline = monotonic_clock() + MonitorConfig().max_runtime_seconds
+            if args.forensics is not None:
+                try:
+                    run_record = load_failed_run_record(db_path, args.forensics)
+                    total_count, jobs = client.get_run_jobs(
+                        args.forensics,
+                        deadline=deadline,
+                    )
+                    report = build_failure_forensics_report(
+                        run_record,
+                        total_count=total_count,
+                        jobs=jobs,
+                        inspected_at=utc_clock(),
+                    )
+                except MonitorError as exc:
+                    print(
+                        f"GitHub Actions forensics: error ({exc.code}).",
+                        file=err,
+                    )
+                    return 2
+                print(
+                    json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True),
+                    file=out,
+                )
+                return 0
             runs = client.list_recent_runs(deadline=deadline)
             store = SQLiteRunStore(db_path)
             summary = store.record_runs(runs)
