@@ -41,6 +41,11 @@ from autopilot_monitor import (
     RunTransition,
     SCHEDULE_INTERVAL_MINUTES,
     SQLiteRunStore,
+    ACTION_POLICIES,
+    APPROVAL_REQUIRED_ACTIONS,
+    READ_ONLY_ACTIONS,
+    authorize_action,
+    safety_stop_is_engaged,
     SingleInstanceLock,
     TASK_SCHEDULER_NAME,
     TaskSchedulerController,
@@ -50,6 +55,8 @@ from autopilot_monitor import (
     _NoRedirectHandler,
     classify_workflow_run,
     dispatch_muse_notifications,
+    engage_safety_stop,
+    release_safety_stop,
     generate_app_jwt,
     main,
     resolve_credential,
@@ -1838,6 +1845,170 @@ class _InterruptingClient:
 
 
 
+class SafetyControlTests(unittest.TestCase):
+    def test_engage_stop_is_persistent_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stop_path = Path(directory) / "OriginAutoPilot" / "STOP"
+            output = io.StringIO()
+            code = main(
+                argv=["--engage-stop"],
+                environ={"LOCALAPPDATA": directory},
+                stdout=output,
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("Safety stop: engaged.", output.getvalue())
+            self.assertTrue(safety_stop_is_engaged(stop_path))
+            marker_before = stop_path.read_bytes()
+
+            second_output = io.StringIO()
+            second_code = main(
+                argv=["--engage-stop"],
+                environ={"LOCALAPPDATA": directory},
+                stdout=second_output,
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(second_code, 0)
+            self.assertIn("already_engaged", second_output.getvalue())
+            self.assertEqual(stop_path.read_bytes(), marker_before)
+
+    def test_release_stop_only_removes_marker_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stop_path = Path(directory) / "OriginAutoPilot" / "STOP"
+            self.assertTrue(engage_safety_stop(stop_path))
+            output = io.StringIO()
+            code = main(
+                argv=["--release-stop"],
+                environ={"LOCALAPPDATA": directory},
+                stdout=output,
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("Safety stop: released.", output.getvalue())
+            self.assertFalse(safety_stop_is_engaged(stop_path))
+
+            second_output = io.StringIO()
+            second_code = main(
+                argv=["--release-stop"],
+                environ={"LOCALAPPDATA": directory},
+                stdout=second_output,
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(second_code, 0)
+            self.assertIn("already_released", second_output.getvalue())
+
+    def test_engaged_stop_blocks_monitor_before_credentials_or_network(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stop_path = Path(directory) / "OriginAutoPilot" / "STOP"
+            engage_safety_stop(stop_path)
+            output = io.StringIO()
+            errors = io.StringIO()
+
+            class ForbiddenCredentialStore:
+                def read_private_key(self):
+                    raise AssertionError("credential access must not occur while stopped")
+
+            code = main(
+                argv=[],
+                environ={
+                    APP_CLIENT_ID_ENV: "public-test-client-id",
+                    REPOSITORY_ID_ENV: str(EXPECTED_REPOSITORY_ID),
+                },
+                stdout=output,
+                stderr=errors,
+                database_path=Path(directory) / "monitor.sqlite3",
+                safety_stop_path=stop_path,
+                credential_store=ForbiddenCredentialStore(),
+                opener=lambda *_args, **_kwargs: self.fail(
+                    "network must not be used while stop switch is engaged"
+                ),
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("blocked_by_safety_stop", output.getvalue())
+            self.assertEqual(errors.getvalue(), "")
+            self.assertFalse((Path(directory) / "monitor.sqlite3").exists())
+
+    def test_read_only_status_and_audit_remain_available_when_stopped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9301, "Stopped audit", 1, "queued", None, None, None)],
+                observed_at="2026-12-20T00:00:00+00:00",
+            )
+            stop_path = Path(directory) / "OriginAutoPilot" / "STOP"
+            engage_safety_stop(stop_path)
+
+            status_output = io.StringIO()
+            status_code = main(
+                argv=["--status"],
+                environ={},
+                stdout=status_output,
+                stderr=io.StringIO(),
+                database_path=database,
+                safety_stop_path=stop_path,
+            )
+            self.assertEqual(status_code, 0)
+            self.assertIn("local_database_readable", status_output.getvalue())
+
+            audit_output = io.StringIO()
+            audit_code = main(
+                argv=["--audit"],
+                environ={},
+                stdout=audit_output,
+                stderr=io.StringIO(),
+                database_path=database,
+                safety_stop_path=stop_path,
+            )
+            self.assertEqual(audit_code, 0)
+            self.assertIn("AutoPilot audit: passed", audit_output.getvalue())
+            self.assertTrue(safety_stop_is_engaged(stop_path))
+
+    def test_safety_status_reports_fail_closed_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stop_path = Path(directory) / "OriginAutoPilot" / "STOP"
+            engage_safety_stop(stop_path)
+            output = io.StringIO()
+            code = main(
+                argv=["--safety-status"],
+                environ={"LOCALAPPDATA": directory},
+                stdout=output,
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("Safety stop switch: engaged", output.getvalue())
+            self.assertIn("Unknown actions: denied", output.getvalue())
+            self.assertIn("Default approval provider: deny", output.getvalue())
+            self.assertIn("checkpoint_overwrite", output.getvalue())
+
+    def test_action_policy_allows_read_only_and_fails_closed_for_mutations(self):
+        self.assertEqual(authorize_action("github_actions_read"), "allowed")
+        self.assertEqual(authorize_action("local_status"), "allowed")
+        self.assertEqual(authorize_action("unknown_future_action"), "denied")
+        self.assertEqual(authorize_action("checkpoint_overwrite"), "approval_required")
+        self.assertEqual(authorize_action("production_deploy"), "approval_required")
+
+        class DenyApproval:
+            def approve(self, _action):
+                return False
+
+        class ApproveApproval:
+            def approve(self, action):
+                return action == "training_start"
+
+        self.assertEqual(
+            authorize_action("training_start", approval_provider=DenyApproval()),
+            "approval_denied",
+        )
+        self.assertEqual(
+            authorize_action("training_start", approval_provider=ApproveApproval()),
+            "approved",
+        )
+        self.assertEqual(
+            authorize_action("artifact_delete", approval_provider=ApproveApproval()),
+            "approval_denied",
+        )
+
+
 class LocalDatabaseAuditTests(unittest.TestCase):
     def test_audit_passes_for_healthy_database_without_network_or_mutation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -2128,6 +2299,9 @@ class LocalStatusCommandTests(unittest.TestCase):
                 main(argv=["--help"], environ={})
         self.assertEqual(caught.exception.code, 0)
         self.assertIn("--status", output.getvalue())
+        self.assertIn("--safety-status", output.getvalue())
+        self.assertIn("--engage-stop", output.getvalue())
+        self.assertIn("--release-stop", output.getvalue())
         self.assertIn("--audit", output.getvalue())
 
 
