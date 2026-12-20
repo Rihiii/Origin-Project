@@ -44,6 +44,7 @@ from autopilot_monitor import (
     ACTION_POLICIES,
     APPROVAL_REQUIRED_ACTIONS,
     READ_ONLY_ACTIONS,
+    OUTBOX_BACKLOG_WARNING_LIMIT,
     authorize_action,
     safety_stop_is_engaged,
     SingleInstanceLock,
@@ -1989,6 +1990,7 @@ class SafetyControlTests(unittest.TestCase):
     def test_action_policy_allows_read_only_and_fails_closed_for_mutations(self):
         self.assertEqual(authorize_action("github_actions_read"), "allowed")
         self.assertEqual(authorize_action("local_status"), "allowed")
+        self.assertEqual(authorize_action("local_diagnose"), "allowed")
         self.assertEqual(authorize_action("unknown_future_action"), "denied")
         self.assertEqual(authorize_action("checkpoint_overwrite"), "approval_required")
         self.assertEqual(authorize_action("production_deploy"), "approval_required")
@@ -2283,6 +2285,30 @@ class LocalAnomalyDiagnosisTests(unittest.TestCase):
             self.assertIn("outbox_backlog_high", output.getvalue())
             self.assertIn("outbox_retries_exhausting", output.getvalue())
             self.assertIn(f"pending={OUTBOX_BACKLOG_WARNING_LIMIT}", output.getvalue())
+
+    def test_diagnose_remains_available_while_safety_stop_is_engaged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "monitor.sqlite3"
+            SQLiteRunStore(database).record_runs(
+                [WorkflowRun(9430, "Stopped diagnosis", 1, "completed", "success",
+                             None, "2026-12-20T00:05:00+00:00")],
+                observed_at="2026-12-20T00:05:00+00:00",
+            )
+            stop_path = Path(directory) / "OriginAutoPilot" / "STOP"
+            engage_safety_stop(stop_path)
+            output = io.StringIO()
+            code = main(
+                argv=["--diagnose"],
+                environ={},
+                stdout=output,
+                stderr=io.StringIO(),
+                database_path=database,
+                safety_stop_path=stop_path,
+                utc_clock=lambda: dt.datetime.fromisoformat("2026-12-20T00:10:00+00:00"),
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("AutoPilot diagnosis: healthy", output.getvalue())
+            self.assertTrue(safety_stop_is_engaged(stop_path))
 
     def test_diagnose_with_missing_database_returns_unavailable(self):
         with tempfile.TemporaryDirectory() as directory:
