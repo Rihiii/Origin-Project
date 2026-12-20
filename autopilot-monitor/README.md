@@ -113,7 +113,7 @@ GitHub/Kaggle/Museへの通信、Museへの送信、workflowの再実行・キ�
 
 `1.2`では、Muse/Codexなどの将来のタスク受け入れに備え、型付きタスク提案をローカルに保存し、人間の承認・却下・取消と監査イベントを管理するTask Inboxを追加します。現段階の投入元は`manual`のみです。Muse/Codexからの自動受信、タスク実行エンジン、任意コマンド実行は実装していません。
 
-既定の保存先は`%LOCALAPPDATA%\OriginAutoPilot\\task-inbox.sqlite3`です。運用DB、ヘルス履歴DB、STOPマーカーとは別ファイルで、パスが衝突する場合は拒否します。既存DBに未知のテーブルや不完全なスキーマがある場合は、上書き・自動修復せずに停止します。
+既定の保存先は`%LOCALAPPDATA%\OriginAutoPilot\task-inbox.sqlite3`です。運用DB、ヘルス履歴DB、STOPマーカーとは別ファイルで、パスが衝突する場合は拒否します。既存DBに未知のテーブルや不完全なスキーマがある場合は、上書き・自動修復せずに停止します。
 
 ### 受け入れ可能なタスク
 
