@@ -368,7 +368,7 @@ class ChatMessage(BaseModel):
 class ChatCompletionRequest(BaseModel):
     model: str = "origin-companion"
     messages: list[ChatMessage] = Field(min_length=1, max_length=64)
-    max_tokens: int = Field(default=96, ge=1, le=96)
+    max_tokens: int = Field(default=96, ge=1, le=3072)
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     stream: bool = False
 
@@ -904,6 +904,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         api_key: str = Depends(enforce_rate_limit),
     ):
         active_engine = get_engine(request.model)
+        request.max_tokens = min(request.max_tokens, 96)
         messages = [item.model_dump() for item in request.messages]
         if messages[-1]["role"] != "user":
             raise HTTPException(status_code=422, detail="The last message must be from the user.")
