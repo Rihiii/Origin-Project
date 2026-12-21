@@ -311,6 +311,11 @@ class TorchORIGINEngine:
         if device == "auto":
             import torch
             device = "cuda" if torch.cuda.is_available() else "cpu"
+            try:
+                torch.set_num_threads(max(1, os.cpu_count() or 1))
+                torch.set_num_interop_threads(1)
+            except RuntimeError:
+                pass
         self.device = device
         self.model, self.tokenizer = load_torch_checkpoint(checkpoint_path, device=device)
         self._inference_lock = threading.Lock()
@@ -363,7 +368,7 @@ class ChatMessage(BaseModel):
 class ChatCompletionRequest(BaseModel):
     model: str = "origin-companion"
     messages: list[ChatMessage] = Field(min_length=1, max_length=64)
-    max_tokens: int = Field(default=96, ge=1, le=128)
+    max_tokens: int = Field(default=96, ge=1, le=96)
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     stream: bool = False
 
@@ -634,6 +639,22 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                 headers={"Retry-After": str(60 - int(time.time()) % 60)},
             )
         return api_key
+
+    # Preload the architect engine (used by the chat apps) in the
+    # background so the first request after deploy/wake does not pay
+    # torch import + checkpoint load latency.
+    def _warmup_architect() -> None:
+        try:
+            started = time.perf_counter()
+            get_engine("origin-architect")
+            logging.getLogger("origin.api").info(
+                "architect engine warmup completed elapsed_seconds=%.3f",
+                time.perf_counter() - started,
+            )
+        except Exception:
+            logging.getLogger("origin.api").exception("architect engine warmup failed")
+
+    threading.Thread(target=_warmup_architect, name="origin-warmup", daemon=True).start()
 
     app = FastAPI(
         title="ORIGIN API",
