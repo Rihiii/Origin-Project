@@ -422,8 +422,9 @@ def _ensure_remote_checkpoint(
         return digest.hexdigest()
 
     if checkpoint.is_file():
-        if not expected_sha256 or hmac.compare_digest(file_sha256(checkpoint), expected_sha256):
-            return
+        # A checkpoint placed by the build (SHA-verified there) wins over
+        # a stale remote URL/SHA pair; only download when missing.
+        return
 
     checkpoint.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = checkpoint.with_name(checkpoint.name + ".download")
