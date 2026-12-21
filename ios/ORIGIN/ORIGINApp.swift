@@ -186,8 +186,8 @@ final class ChatViewModel: ObservableObject {
                     apiKey: configuredKey,
                     messages: requestMessages,
                     conversationID: conversationID,
-                    maxTokens: 128,
-                    temperature: 0.7
+                    maxTokens: 96,
+                    temperature: 0.2
                 ) { delta in
                     if let index = self.messages.firstIndex(where: { $0.id == assistantID }) {
                         self.messages[index].text += delta

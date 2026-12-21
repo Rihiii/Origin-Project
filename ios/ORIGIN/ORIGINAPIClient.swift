@@ -118,8 +118,8 @@ struct ORIGINAPIClient {
         apiKey: String,
         messages: [ORIGINAPIMessage],
         conversationID: String? = nil,
-        maxTokens: Int = 128,
-        temperature: Double = 0.7
+        maxTokens: Int = 96,
+        temperature: Double = 0.2
     ) async throws -> String {
         let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var components = URLComponents(string: trimmedURL),
@@ -181,8 +181,8 @@ struct ORIGINAPIClient {
         apiKey: String,
         messages: [ORIGINAPIMessage],
         conversationID: String? = nil,
-        maxTokens: Int = 128,
-        temperature: Double = 0.7,
+        maxTokens: Int = 96,
+        temperature: Double = 0.2,
         onDelta: (String) -> Void
     ) async throws -> String {
         let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
