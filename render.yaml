@@ -3,7 +3,7 @@ services:
     name: origin-api
     runtime: python
     plan: free
-    buildCommand: python -m pip install -r requirements-api.txt && cat checkpoints/cycle37/origin-companion-12l.pt.b64.part* | base64 -d > checkpoints/origin-cycle37.pt && echo 'a305f290410e8764af0893940f5d001bad22ee77eda47c14b8d6a249d4ea9bd9  checkpoints/origin-cycle37.pt' | sha256sum -c - && cp checkpoints/origin-cycle37.pt checkpoints/origin-run19.pt
+    buildCommand: python -m pip install -r requirements-api.txt && cat checkpoints/cycle37/origin-companion-12l.pt.b64.part* | base64 -d > checkpoints/origin-cycle37.pt && echo 'a305f290410e8764af0893940f5d001bad22ee77eda47c14b8d6a249d4ea9bd9  checkpoints/origin-cycle37.pt' | sha256sum -c - && cp checkpoints/origin-cycle37.pt checkpoints/origin-run19.pt && cp checkpoints/origin-cycle37.pt checkpoints/origin-companion.pt
     startCommand: python -m uvicorn api.app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
