@@ -328,7 +328,7 @@ class TorchORIGINEngine:
         with self._inference_lock:
             for piece in iter_generate_torch_text(
                 self.model, self.tokenizer, prompt,
-                max_new_tokens=max_tokens, temperature=temperature, top_k=40,
+                max_new_tokens=max_tokens, temperature=min(temperature, 0.2), top_k=20,
             ):
                 pending += piece
                 marker_positions = [pending.find(marker) for marker in markers if marker in pending]
@@ -364,7 +364,7 @@ class ChatCompletionRequest(BaseModel):
     model: str = "origin-companion"
     messages: list[ChatMessage] = Field(min_length=1, max_length=64)
     max_tokens: int = Field(default=96, ge=1, le=128)
-    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     stream: bool = False
 
 
