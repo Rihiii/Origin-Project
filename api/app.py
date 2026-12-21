@@ -889,15 +889,33 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         created_at = int(time.time())
 
         def generate_answer():
-            if getattr(type(active_engine), "supports_persistent_runtime", False) is True:
-                return active_engine.reply_with_runtime(
-                    messages, max_tokens=request.max_tokens,
-                    temperature=request.temperature,
-                    runtime_store=runtime_store, api_key=api_key,
-                )
-            return active_engine.reply(
-                messages, max_tokens=request.max_tokens, temperature=request.temperature
+            started = time.perf_counter()
+            logging.getLogger("origin.inference").info(
+                "inference_started completion_id=%s model=%s stream=%s max_tokens=%s",
+                completion_id, request.model, request.stream, request.max_tokens,
             )
+            try:
+                if getattr(type(active_engine), "supports_persistent_runtime", False) is True:
+                    answer = active_engine.reply_with_runtime(
+                        messages, max_tokens=request.max_tokens,
+                        temperature=request.temperature,
+                        runtime_store=runtime_store, api_key=api_key,
+                    )
+                else:
+                    answer = active_engine.reply(
+                        messages, max_tokens=request.max_tokens, temperature=request.temperature
+                    )
+            except Exception:
+                logging.getLogger("origin.inference").exception(
+                    "inference_failed completion_id=%s model=%s elapsed_seconds=%.3f",
+                    completion_id, request.model, time.perf_counter() - started,
+                )
+                raise
+            logging.getLogger("origin.inference").info(
+                "inference_completed completion_id=%s model=%s elapsed_seconds=%.3f answer_chars=%s",
+                completion_id, request.model, time.perf_counter() - started, len(answer),
+            )
+            return answer
 
         if request.stream:
             stream_method = getattr(active_engine, "stream_reply", None)
@@ -917,6 +935,8 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             store.record_request(api_key)
 
             def event_stream():
+                stream_started = time.perf_counter()
+                first_piece_at = None
                 base = {
                     "id": completion_id,
                     "object": "chat.completion.chunk",
@@ -928,24 +948,42 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                     "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": None}],
                 }
                 yield "data: " + json.dumps(role_event, ensure_ascii=False) + "\n\n"
-                for piece in pieces:
-                    if not piece:
-                        continue
-                    chunk = {
+                try:
+                    for piece in pieces:
+                        if not piece:
+                            continue
+                        if first_piece_at is None:
+                            first_piece_at = time.perf_counter()
+                            logging.getLogger("origin.inference").info(
+                                "inference_first_piece completion_id=%s model=%s elapsed_seconds=%.3f",
+                                completion_id, request.model, first_piece_at - stream_started,
+                            )
+                        chunk = {
+                            **base,
+                            "choices": [{
+                                "index": 0,
+                                "delta": {"content": piece},
+                                "finish_reason": None,
+                            }],
+                        }
+                        yield "data: " + json.dumps(chunk, ensure_ascii=False) + "\n\n"
+                    finish_event = {
                         **base,
-                        "choices": [{
-                            "index": 0,
-                            "delta": {"content": piece},
-                            "finish_reason": None,
-                        }],
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
                     }
-                    yield "data: " + json.dumps(chunk, ensure_ascii=False) + "\n\n"
-                finish_event = {
-                    **base,
-                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                }
-                yield "data: " + json.dumps(finish_event, ensure_ascii=False) + "\n\n"
-                yield "data: [DONE]\n\n"
+                    yield "data: " + json.dumps(finish_event, ensure_ascii=False) + "\n\n"
+                    yield "data: [DONE]\n\n"
+                    logging.getLogger("origin.inference").info(
+                        "inference_stream_completed completion_id=%s model=%s elapsed_seconds=%.3f first_piece_seconds=%s",
+                        completion_id, request.model, time.perf_counter() - stream_started,
+                        None if first_piece_at is None else round(first_piece_at - stream_started, 3),
+                    )
+                except Exception:
+                    logging.getLogger("origin.inference").exception(
+                        "inference_stream_failed completion_id=%s model=%s elapsed_seconds=%.3f",
+                        completion_id, request.model, time.perf_counter() - stream_started,
+                    )
+                    raise
 
             return StreamingResponse(
                 event_stream(),
