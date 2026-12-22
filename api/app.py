@@ -268,9 +268,9 @@ def _fit_torch_dialogue_prompt(tokenizer, context_size: int, messages: list[dict
 
     if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
         raise ValueError("context_size must be a positive integer")
-    system_text = "\n\n".join(
-        item["content"] for item in messages if item["role"] == "system"
-    )
+    # Torch checkpoints were SFT-trained without system prompts; a long
+    # client system guide destroys generation quality, so drop it here.
+    system_text = ""
     history = [
         {"role": item["role"], "content": item["content"]}
         for item in messages if item["role"] in {"user", "assistant"}
