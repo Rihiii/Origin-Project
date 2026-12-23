@@ -259,6 +259,18 @@ class ORIGINEngine:
         return result["answer"]
 
 
+def _safe_stream_prefix_length(pending: str, markers: tuple[str, ...]) -> int:
+    """Return how much buffered text can be emitted without leaking a stop marker prefix."""
+    holdback = 0
+    for marker in markers:
+        maximum = min(len(marker) - 1, len(pending))
+        for size in range(maximum, 0, -1):
+            if pending.endswith(marker[:size]):
+                holdback = max(holdback, size)
+                break
+    return len(pending) - holdback
+
+
 def _fit_torch_dialogue_prompt(tokenizer, context_size: int, messages: list[dict]) -> tuple[str, bool]:
     """Fit an API conversation by dropping oldest complete exchanges.
 
@@ -306,16 +318,26 @@ class TorchORIGINEngine:
     """Loads and serves a locally trained ORIGIN PyTorch SFT checkpoint."""
 
     def __init__(self, checkpoint_path: str | Path, device: str = "auto"):
+        import torch
         from src.origin.torch_backend import load_torch_checkpoint
 
         if device == "auto":
-            import torch
             device = "cuda" if torch.cuda.is_available() else "cpu"
-            try:
-                torch.set_num_threads(max(1, os.cpu_count() or 1))
-                torch.set_num_interop_threads(1)
-            except RuntimeError:
-                pass
+
+        # Render Free has a very small CPU share. Oversubscribing PyTorch's
+        # intra-op pool can make token generation slower, not faster.
+        num_threads = int(os.getenv("ORIGIN_TORCH_NUM_THREADS", "1"))
+        num_interop_threads = int(os.getenv("ORIGIN_TORCH_NUM_INTEROP_THREADS", "1"))
+        if num_threads < 1 or num_interop_threads < 1:
+            raise ValueError("ORIGIN_TORCH_NUM_THREADS and ORIGIN_TORCH_NUM_INTEROP_THREADS must be positive")
+        torch.set_num_threads(num_threads)
+        try:
+            torch.set_num_interop_threads(num_interop_threads)
+        except RuntimeError:
+            # PyTorch only allows inter-op configuration before parallel work
+            # starts; keep the already-active setting if another engine exists.
+            pass
+
         self.device = device
         self.model, self.tokenizer = load_torch_checkpoint(checkpoint_path, device=device)
         self._inference_lock = threading.Lock()
@@ -327,7 +349,6 @@ class TorchORIGINEngine:
             self.tokenizer, self.model.context_size, messages
         )
         markers = ("### ユーザー:", "### ORIGIN:", "### システム:")
-        holdback = max(len(marker) for marker in markers) - 1
         pending = ""
         started = False
         with self._inference_lock:
@@ -342,14 +363,14 @@ class TorchORIGINEngine:
                     if pending:
                         yield pending.lstrip() if not started else pending
                     return
-                if len(pending) > holdback:
-                    safe, pending = pending[:-holdback], pending[-holdback:]
+                safe_length = _safe_stream_prefix_length(pending, markers)
+                if safe_length:
+                    safe, pending = pending[:safe_length], pending[safe_length:]
+                    if not started:
+                        safe = safe.lstrip()
+                        started = True
                     if safe:
-                        if not started:
-                            safe = safe.lstrip()
-                            started = True
-                        if safe:
-                            yield safe
+                        yield safe
             tail = pending.strip()
             if tail:
                 yield tail
@@ -640,21 +661,47 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             )
         return api_key
 
-    # Preload the architect engine (used by the chat apps) in the
-    # background so the first request after deploy/wake does not pay
-    # torch import + checkpoint load latency.
-    def _warmup_architect() -> None:
-        try:
-            started = time.perf_counter()
-            get_engine("origin-architect")
-            logging.getLogger("origin.api").info(
-                "architect engine warmup completed elapsed_seconds=%.3f",
-                time.perf_counter() - started,
-            )
-        except Exception:
-            logging.getLogger("origin.api").exception("architect engine warmup failed")
+    # Warm the models used by chat before the first user request. In
+    # particular, origin-companion is the iOS client's default model; loading
+    # it lazily inside /v1/chat/completions adds checkpoint + PyTorch startup
+    # time to the first answer. Missing optional checkpoints are skipped.
+    warmup_model_ids = [
+        item.strip()
+        for item in os.getenv(
+            "ORIGIN_WARMUP_MODELS", "origin-companion,origin-architect"
+        ).split(",")
+        if item.strip()
+    ]
 
-    threading.Thread(target=_warmup_architect, name="origin-warmup", daemon=True).start()
+    def _warmup_models() -> None:
+        for model_id in warmup_model_ids:
+            normalized_id = "origin-companion" if model_id == "origin" else model_id
+            if normalized_id not in checkpoint_paths:
+                logging.getLogger("origin.api").warning(
+                    "warmup skipped unknown model=%s", model_id
+                )
+                continue
+            if (
+                normalized_id not in inference_engines
+                and not Path(checkpoint_paths[normalized_id]).is_file()
+            ):
+                logging.getLogger("origin.api").info(
+                    "warmup skipped unconfigured model=%s", normalized_id
+                )
+                continue
+            try:
+                started = time.perf_counter()
+                get_engine(normalized_id)
+                logging.getLogger("origin.api").info(
+                    "model_warmup_completed model=%s elapsed_seconds=%.3f",
+                    normalized_id, time.perf_counter() - started,
+                )
+            except Exception:
+                logging.getLogger("origin.api").exception(
+                    "model_warmup_failed model=%s", normalized_id
+                )
+
+    threading.Thread(target=_warmup_models, name="origin-warmup", daemon=True).start()
 
     app = FastAPI(
         title="ORIGIN API",
