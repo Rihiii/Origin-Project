@@ -643,10 +643,12 @@ class ORIGINAPITests(unittest.TestCase):
         self.assertEqual(text[:safe_length], "こんにちは。")
         self.assertEqual(text[safe_length:], "### ORI")
 
-    def test_stream_prefix_does_not_hold_unrelated_hash_characters(self):
+    def test_stream_prefix_holds_a_trailing_hash_sequence_that_can_start_a_marker(self):
         markers = ("### ユーザー:", "### ORIGIN:", "### システム:")
         text = "見出し###"
-        self.assertEqual(_safe_stream_prefix_length(text, markers), len(text))
+        safe_length = _safe_stream_prefix_length(text, markers)
+        self.assertEqual(text[:safe_length], "見出し")
+        self.assertEqual(text[safe_length:], "###")
 
     def test_torch_prompt_drops_oldest_complete_exchange_to_fit_context(self):
         class CharacterTokenizer:
