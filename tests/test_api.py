@@ -10,7 +10,13 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from api.app import APIKeyStore, ORIGINEngine, _fit_torch_dialogue_prompt, create_app
+from api.app import (
+    APIKeyStore,
+    ORIGINEngine,
+    _fit_torch_dialogue_prompt,
+    _safe_stream_prefix_length,
+    create_app,
+)
 
 
 class FakeEngine:
@@ -624,6 +630,23 @@ class ORIGINAPITests(unittest.TestCase):
             )
             self.assertEqual(denied.status_code, 401)
 
+
+    def test_stream_prefix_emits_immediately_when_no_stop_marker_prefix_is_pending(self):
+        markers = ("### ユーザー:", "### ORIGIN:", "### システム:")
+        text = "こんにちは。ORIGINです。"
+        self.assertEqual(_safe_stream_prefix_length(text, markers), len(text))
+
+    def test_stream_prefix_holds_only_a_suffix_that_can_start_a_stop_marker(self):
+        markers = ("### ユーザー:", "### ORIGIN:", "### システム:")
+        text = "こんにちは。### ORI"
+        safe_length = _safe_stream_prefix_length(text, markers)
+        self.assertEqual(text[:safe_length], "こんにちは。")
+        self.assertEqual(text[safe_length:], "### ORI")
+
+    def test_stream_prefix_does_not_hold_unrelated_hash_characters(self):
+        markers = ("### ユーザー:", "### ORIGIN:", "### システム:")
+        text = "見出し###"
+        self.assertEqual(_safe_stream_prefix_length(text, markers), len(text))
 
     def test_torch_prompt_drops_oldest_complete_exchange_to_fit_context(self):
         class CharacterTokenizer:
