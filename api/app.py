@@ -357,7 +357,7 @@ class TorchORIGINEngine:
             # Early-abort a clearly collapsed attempt instead of generating
             # all max_tokens: on Render free CPU a full collapsed generation
             # costs tens of seconds and the guard would discard it anyway.
-            if len(text) >= 48 and _collapse_score(text) > 3:
+            if len(text) >= 24 and _collapse_score(text) > 3:
                 break
         return text.strip()
 
@@ -376,7 +376,7 @@ class TorchORIGINEngine:
         # Render free CPU (216s observed 2026-12-25). A retry is started
         # only if the first attempt finished fast enough that a second
         # similar generation plausibly fits the budget.
-        budget = float(os.getenv("ORIGIN_GUARD_BUDGET_SECONDS", "60"))
+        budget = float(os.getenv("ORIGIN_GUARD_BUDGET_SECONDS", "75"))
         attempts = [(base_temp, None), (0.0, 42)]
         best = ""
         best_score = None
@@ -384,7 +384,7 @@ class TorchORIGINEngine:
         with self._inference_lock:
             for index, (temp, seed) in enumerate(attempts):
                 elapsed = time.perf_counter() - started
-                if index > 0 and elapsed > budget / 2:
+                if index > 0 and elapsed > budget * 0.6:
                     logging.getLogger("origin.inference").info(
                         "collapse_guard_retry_skipped elapsed_seconds=%.3f budget_seconds=%.0f best_score=%s",
                         elapsed, budget, best_score,
@@ -394,7 +394,9 @@ class TorchORIGINEngine:
                     seed = int(time.time_ns() % (2**31))
                 attempt_started = time.perf_counter()
                 text = self._generate_once(
-                    prompt, max_tokens=max_tokens, temperature=temp, seed=seed
+                    prompt,
+                    max_tokens=max_tokens if index == 0 else min(max_tokens, 48),
+                    temperature=temp, seed=seed,
                 )
                 score = _collapse_score(text)
                 logging.getLogger("origin.inference").info(
@@ -993,7 +995,10 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         api_key: str = Depends(enforce_rate_limit),
     ):
         active_engine = get_engine(request.model)
-        request.max_tokens = min(request.max_tokens, 96)
+        # Packed target_block is 64; capping here avoids a second
+        # packed block (full 320-token cache rebuild) per reply and
+        # keeps Render free CPU latency bounded. Curated replies are short.
+        request.max_tokens = min(request.max_tokens, 64)
         messages = [item.model_dump() for item in request.messages]
         if messages[-1]["role"] != "user":
             raise HTTPException(status_code=422, detail="The last message must be from the user.")
