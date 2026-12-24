@@ -507,7 +507,16 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
     oracle_checkpoint = _resolve_checkpoint_path(oracle_checkpoint)
     conversation_checkpoint = _resolve_checkpoint_path(conversation_checkpoint)
     japanese_base_12l_checkpoint = _resolve_checkpoint_path(japanese_base_12l_checkpoint)
+    # Curated selectable cycles (2026-12-24): best/stable (63, 82) and
+    # self-recognition (99, 114). Restored + SHA-verified at build time.
+    curated_checkpoints = {
+        f"origin-cycle{cycle}": _resolve_checkpoint_path(
+            os.getenv(f"ORIGIN_CYCLE{cycle}_CHECKPOINT_PATH",
+                      f"checkpoints/origin-cycle{cycle}.pt"))
+        for cycle in (63, 82, 99, 114)
+    }
     checkpoint_paths = {
+        **curated_checkpoints,
         "origin-architect": architect_checkpoint,
         "origin-oracle": oracle_checkpoint,
         # Kept separate from Architect so a new Japanese conversation model can
@@ -516,6 +525,8 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         "origin-japanese-base-12l": japanese_base_12l_checkpoint,
     }
     checkpoint_environment_names = {
+        **{f"origin-cycle{c}": f"ORIGIN_CYCLE{c}_CHECKPOINT_PATH"
+           for c in (63, 82, 99, 114)},
         "origin-architect": "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
         "origin-oracle": "ORIGIN_ORACLE_CHECKPOINT_PATH",
         "origin-companion": "ORIGIN_COMPANION_CHECKPOINT_PATH",
@@ -554,15 +565,23 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         store = PostgresAPIKeyStore(database_url)
     else:
         store = APIKeyStore(database_path)
-    inference_engines = {"origin-architect": engine} if engine is not None else {}
+    # Engines are cached by checkpoint path (architect/companion/cycle63
+    # share one file) and capped at 2 loaded models for Render free RAM;
+    # least-recently-used engines are evicted and reload lazily.
+    MAX_LOADED_ENGINES = 2
+    inference_engines = {}
+    engine_lru: list[str] = []
+    if engine is not None:
+        inference_engines[architect_checkpoint] = engine
+        engine_lru.append(architect_checkpoint)
     engine_lock = threading.Lock()
 
     def get_engine(model_id: str):
         normalized_id = "origin-companion" if model_id == "origin" else model_id
         if normalized_id not in checkpoint_paths:
             raise HTTPException(status_code=404, detail=f"Unknown model: {model_id}")
-        if normalized_id not in inference_engines:
-            checkpoint_path = checkpoint_paths[normalized_id]
+        checkpoint_path = checkpoint_paths[normalized_id]
+        if checkpoint_path not in inference_engines:
             if not Path(checkpoint_path).is_file():
                 logging.getLogger("origin.api").error(
                     "Checkpoint file missing (model=%s, path=%s, cwd=%s, project_root=%s)",
@@ -579,17 +598,17 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                     ),
                 )
             with engine_lock:
-                if normalized_id not in inference_engines:
+                if checkpoint_path not in inference_engines:
                     try:
                         use_torch = backend_setting == "pytorch" or (
                             backend_setting == "auto" and Path(checkpoint_path).suffix.lower() in {".pt", ".pth"}
                         )
                         if use_torch:
-                            inference_engines[normalized_id] = TorchORIGINEngine(
+                            inference_engines[checkpoint_path] = TorchORIGINEngine(
                                 checkpoint_path, device=torch_device
                             )
                         else:
-                            inference_engines[normalized_id] = ORIGINEngine(checkpoint_path)
+                            inference_engines[checkpoint_path] = ORIGINEngine(checkpoint_path)
                     except Exception as error:
                         logging.getLogger("origin.api").exception(
                             "Model initialization failed (model=%s, backend=%s, device=%s)",
@@ -599,12 +618,20 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail=f"Could not load {normalized_id} checkpoint ({type(error).__name__}): {error}",
                         ) from error
-        return inference_engines[normalized_id]
+        with engine_lock:
+            if checkpoint_path in engine_lru:
+                engine_lru.remove(checkpoint_path)
+            engine_lru.append(checkpoint_path)
+            while len(engine_lru) > MAX_LOADED_ENGINES:
+                evicted = engine_lru.pop(0)
+                if evicted != checkpoint_path:
+                    inference_engines.pop(evicted, None)
+            return inference_engines[checkpoint_path]
 
     def available_model_ids():
         available = []
         for model_id, checkpoint_path in checkpoint_paths.items():
-            if model_id in inference_engines or Path(checkpoint_path).is_file():
+            if checkpoint_path in inference_engines or Path(checkpoint_path).is_file():
                 available.append(model_id)
         # Backward compatibility for older iOS clients that still request "origin".
         if "origin-companion" in available:
@@ -701,19 +728,19 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
     @app.get("/health")
     def health():
         architect_configured = (
-            "origin-architect" in inference_engines
+            architect_checkpoint in inference_engines
             or Path(architect_checkpoint).is_file()
         )
         oracle_configured = (
-            "origin-oracle" in inference_engines
+            oracle_checkpoint in inference_engines
             or Path(oracle_checkpoint).is_file()
         )
         conversation_configured = (
-            "origin-companion" in inference_engines
+            conversation_checkpoint in inference_engines
             or Path(conversation_checkpoint).is_file()
         )
         japanese_base_12l_configured = (
-            "origin-japanese-base-12l" in inference_engines
+            japanese_base_12l_checkpoint in inference_engines
             or Path(japanese_base_12l_checkpoint).is_file()
         )
         return {
@@ -725,6 +752,8 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                 "origin-oracle": oracle_configured,
                 "origin-companion": conversation_configured,
                 "origin-japanese-base-12l": japanese_base_12l_configured,
+                **{model_id: Path(path).is_file()
+                   for model_id, path in curated_checkpoints.items()},
             },
             "checkpoint_diagnostics": {
                 model_id: {

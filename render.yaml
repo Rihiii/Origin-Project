@@ -3,7 +3,7 @@ services:
     name: origin-api
     runtime: python
     plan: free
-    buildCommand: python -m pip install -r requirements-api.txt && cat checkpoints/cycle63/origin-companion-12l.pt.b64.part* | base64 -d > checkpoints/origin-cycle63.pt && echo 'd92c32d61e48b71827178eef718cfc1294f64bd783387e24786d772ced5becee  checkpoints/origin-cycle63.pt' | sha256sum -c - && cp checkpoints/origin-cycle63.pt checkpoints/origin-run19.pt && cp checkpoints/origin-cycle63.pt checkpoints/origin-companion.pt
+    buildCommand: python -m pip install -r requirements-api.txt && cat checkpoints/cycle63/origin-companion-12l.pt.b64.part* | base64 -d > checkpoints/origin-cycle63.pt && echo 'd92c32d61e48b71827178eef718cfc1294f64bd783387e24786d772ced5becee  checkpoints/origin-cycle63.pt' | sha256sum -c - && cat checkpoints/cycle82/origin-companion-12l.pt.b64.part* | base64 -d > checkpoints/origin-cycle82.pt && echo 'e19e2219c3aff161a8bc26a5eea32c860ace91ad9425bc20f21d2186b662e3f2  checkpoints/origin-cycle82.pt' | sha256sum -c - && cat checkpoints/cycle99/origin-companion-12l.pt.b64.part* | base64 -d > checkpoints/origin-cycle99.pt && echo '5145cafd678c7d81da493dbf7cd7a2b688805c4354d93d1301d1c83b753fcfbc  checkpoints/origin-cycle99.pt' | sha256sum -c - && cat checkpoints/cycle114/origin-companion-12l.pt.b64.part* | base64 -d > checkpoints/origin-cycle114.pt && echo 'b67d6a367094f63aec98c644162035033b3132a3b0368b20ea3be3cb9ac92bd3  checkpoints/origin-cycle114.pt' | sha256sum -c - && cp checkpoints/origin-cycle63.pt checkpoints/origin-run19.pt && cp checkpoints/origin-cycle63.pt checkpoints/origin-companion.pt
     startCommand: python -m uvicorn api.app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
