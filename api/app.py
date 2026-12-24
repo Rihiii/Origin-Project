@@ -33,6 +33,9 @@ from src.origin.model_family import list_model_profiles
 from src.origin.transformer_language_model import TransformerLanguageModel
 
 
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -312,7 +315,7 @@ class TorchORIGINEngine:
             import torch
             device = "cuda" if torch.cuda.is_available() else "cpu"
             try:
-                torch.set_num_threads(max(1, os.cpu_count() or 1))
+                torch.set_num_threads(max(1, int(os.getenv("ORIGIN_TORCH_THREADS", "1"))))
                 torch.set_num_interop_threads(1)
             except RuntimeError:
                 pass
@@ -513,8 +516,13 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         f"origin-cycle{cycle}": _resolve_checkpoint_path(
             os.getenv(f"ORIGIN_CYCLE{cycle}_CHECKPOINT_PATH",
                       f"checkpoints/origin-cycle{cycle}.pt"))
-        for cycle in (63, 82, 99, 114)
+        for cycle in (82, 99, 114)
     }
+    # Cycle 63 is the incumbent best and its weights are identical to the
+    # architect checkpoint file, so share that path: the startup warmup then
+    # also preloads the iOS default model and no second engine load is paid
+    # on the first request (2026-12-24 timeout report).
+    curated_checkpoints["origin-cycle63"] = architect_checkpoint
     checkpoint_paths = {
         **curated_checkpoints,
         "origin-architect": architect_checkpoint,
@@ -987,6 +995,32 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
             store.record_request(api_key)
 
             def event_stream():
+                # Run generation in a worker thread and emit SSE keepalive
+                # comments while waiting, so slow first-token / model-load
+                # latency on Render free does not trip client/proxy idle
+                # timeouts (2026-12-24 timeout report).
+                import queue as _queue
+                _q: _queue.Queue = _queue.Queue()
+                def _produce():
+                    try:
+                        for _piece in pieces:
+                            _q.put(("piece", _piece))
+                        _q.put(("done", None))
+                    except BaseException as _err:  # noqa: BLE001
+                        _q.put(("error", _err))
+                threading.Thread(target=_produce, name="origin-stream", daemon=True).start()
+                def _pieces_with_keepalive():
+                    while True:
+                        try:
+                            _kind, _value = _q.get(timeout=10)
+                        except _queue.Empty:
+                            yield None  # keepalive marker
+                            continue
+                        if _kind == "done":
+                            return
+                        if _kind == "error":
+                            raise _value
+                        yield _value
                 stream_started = time.perf_counter()
                 first_piece_at = None
                 base = {
@@ -1001,7 +1035,10 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
                 }
                 yield "data: " + json.dumps(role_event, ensure_ascii=False) + "\n\n"
                 try:
-                    for piece in pieces:
+                    for piece in _pieces_with_keepalive():
+                        if piece is None:
+                            yield ": keepalive\n\n"
+                            continue
                         if not piece:
                             continue
                         if first_piece_at is None:
