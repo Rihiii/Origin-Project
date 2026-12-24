@@ -48,6 +48,18 @@ struct CheckpointSummary {
 }
 
 @MainActor
+struct ORIGINModelOption: Identifiable {
+    let id: String
+    let label: String
+    let detail: String
+    static let curated: [ORIGINModelOption] = [
+        .init(id: "origin-cycle63", label: "第63サイクル（おすすめ）", detail: "最良・崩壊率0.0。自己認識はまだ"),
+        .init(id: "origin-cycle82", label: "第82サイクル", detail: "安定・崩壊率0.0"),
+        .init(id: "origin-cycle99", label: "第99サイクル", detail: "自己認識あり・崩壊率0.1"),
+        .init(id: "origin-cycle114", label: "第114サイクル", detail: "自己認識＋挨拶あり・崩壊率0.2"),
+    ]
+}
+
 final class ChatViewModel: ObservableObject {
     @Published var messages: [ChatMessage] = [
         ChatMessage(role: .system, text: "ORIGIN APIに接続して会話を始めましょう。ショートカットで発行したAPIキーを設定から貼り付けてください。")
@@ -69,6 +81,15 @@ final class ChatViewModel: ObservableObject {
         return saved ?? ChatViewModel.renderAPIURL
     }()
     @Published var apiKey = ORIGINAPIKeychain.load() ?? ""
+    @Published var selectedModelID: String = {
+        let saved = UserDefaults.standard.string(forKey: "origin.selectedModelID")
+        return ORIGINModelOption.curated.contains { $0.id == saved } ? saved! : "origin-cycle63"
+    }() {
+        didSet { UserDefaults.standard.set(selectedModelID, forKey: "origin.selectedModelID") }
+    }
+    var selectedModelLabel: String {
+        ORIGINModelOption.curated.first { $0.id == selectedModelID }?.label ?? selectedModelID
+    }
 
     private let apiClient = ORIGINAPIClient()
     private let conversationID = UUID().uuidString
@@ -178,10 +199,12 @@ final class ChatViewModel: ObservableObject {
 
         let configuredURL = serverURL
         let configuredKey = apiKey
+        let configuredModel = selectedModelID
         let assistantID = assistantPlaceholder.id
         Task {
             do {
                 let answer = try await apiClient.sendStreaming(
+                    model: configuredModel,
                     baseURL: configuredURL,
                     apiKey: configuredKey,
                     messages: requestMessages,
@@ -283,6 +306,19 @@ struct ContentView: View {
                 }
             }
             Spacer()
+            Menu {
+                Picker("モデル", selection: $viewModel.selectedModelID) {
+                    ForEach(ORIGINModelOption.curated) { option in
+                        Text(option.label).tag(option.id)
+                    }
+                }
+            } label: {
+                Text(viewModel.selectedModelLabel.replacingOccurrences(of: "（おすすめ）", with: ""))
+                    .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 10).frame(height: 38)
+                    .background(.white.opacity(0.09), in: Capsule())
+            }
+            .accessibilityLabel("モデル選択")
             Button { viewModel.showImporter = true } label: {
                 Image(systemName: "doc.badge.gearshape")
                     .font(.title3).foregroundStyle(.white)
@@ -398,6 +434,16 @@ struct APISettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("モデル（厳選）") {
+                    Picker("使うモデル", selection: $viewModel.selectedModelID) {
+                        ForEach(ORIGINModelOption.curated) { option in
+                            Text(option.label).tag(option.id)
+                        }
+                    }
+                    if let option = ORIGINModelOption.curated.first(where: { $0.id == viewModel.selectedModelID }) {
+                        Text(option.detail).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
                 Section("ORIGIN推論API") {
                     TextField("https://origin-api-aghy.onrender.com", text: $viewModel.serverURL)
                         .textInputAutocapitalization(.never)

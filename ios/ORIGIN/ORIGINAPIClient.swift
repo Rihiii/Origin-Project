@@ -25,7 +25,7 @@ struct ORIGINAPIMessage: Encodable {
 }
 
 private struct ORIGINChatRequest: Encodable {
-    let model = "origin-architect"
+    let model: String
     let conversation_id: String?
     let messages: [ORIGINAPIMessage]
     let max_tokens: Int
@@ -114,6 +114,7 @@ struct ORIGINAPIClient {
     }
 
     func send(
+        model: String = "origin-cycle63",
         baseURL: String,
         apiKey: String,
         messages: [ORIGINAPIMessage],
@@ -151,6 +152,7 @@ struct ORIGINAPIClient {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(
             ORIGINChatRequest(
+                model: model,
                 conversation_id: conversationID,
                 messages: messages,
                 max_tokens: maxTokens,
@@ -177,6 +179,7 @@ struct ORIGINAPIClient {
 
     @MainActor
     func sendStreaming(
+        model: String = "origin-cycle63",
         baseURL: String,
         apiKey: String,
         messages: [ORIGINAPIMessage],
@@ -211,6 +214,7 @@ struct ORIGINAPIClient {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(
             ORIGINChatRequest(
+                model: model,
                 conversation_id: conversationID,
                 messages: messages,
                 max_tokens: maxTokens,
