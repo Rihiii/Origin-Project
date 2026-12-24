@@ -305,6 +305,24 @@ def _fit_torch_dialogue_prompt(tokenizer, context_size: int, messages: list[dict
     return prompt, truncated
 
 
+
+def _collapse_score(text: str) -> float:
+    """Higher = more repetition collapse (char runs + repeated substrings)."""
+    if not text:
+        return 999.0
+    score = 0.0
+    run = 1
+    for i in range(1, len(text)):
+        run = run + 1 if text[i] == text[i-1] else 1
+        score = max(score, run - 4)
+    for n in (3, 4, 5, 6):
+        grams = [text[i:i+n] for i in range(len(text)-n+1)]
+        if grams:
+            from collections import Counter
+            top = Counter(grams).most_common(1)[0][1]
+            score = max(score, (top - 2) * n / 4)
+    return score
+
 class TorchORIGINEngine:
     """Loads and serves a locally trained ORIGIN PyTorch SFT checkpoint."""
 
@@ -323,39 +341,48 @@ class TorchORIGINEngine:
         self.model, self.tokenizer = load_torch_checkpoint(checkpoint_path, device=device)
         self._inference_lock = threading.Lock()
 
-    def stream_reply(self, messages: list[dict], *, max_tokens: int, temperature: float):
+    def _generate_once(self, prompt: str, *, max_tokens: int, temperature: float, seed: int) -> str:
         from src.origin.torch_backend import iter_generate_torch_text
+        markers = ("### ユーザー:", "### ORIGIN:", "### システム:")
+        text = ""
+        for piece in iter_generate_torch_text(
+            self.model, self.tokenizer, prompt,
+            max_new_tokens=max_tokens, temperature=temperature, top_k=20, seed=seed,
+        ):
+            text += piece
+            positions = [text.find(m) for m in markers if m in text]
+            if positions:
+                text = text[:min(positions)]
+                break
+        return text.strip()
 
+    def stream_reply(self, messages: list[dict], *, max_tokens: int, temperature: float):
+        # Buffer the full reply and retry on repetition collapse: eval uses
+        # fixed seeds on single prompts, but real clients send composite
+        # prompts with random seeds, where small checkpoints collapse more
+        # often than the fixed-seed evaluation suggests (2026-12-25 report).
+        # SSE keepalive in the handler covers the buffering latency.
         prompt, _history_truncated = _fit_torch_dialogue_prompt(
             self.tokenizer, self.model.context_size, messages
         )
-        markers = ("### ユーザー:", "### ORIGIN:", "### システム:")
-        holdback = max(len(marker) for marker in markers) - 1
-        pending = ""
-        started = False
+        base_temp = min(temperature, 0.2)
+        attempts = [(base_temp, None), (0.1, None), (0.0, 42)]
+        best = ""
+        best_score = None
         with self._inference_lock:
-            for piece in iter_generate_torch_text(
-                self.model, self.tokenizer, prompt,
-                max_new_tokens=max_tokens, temperature=min(temperature, 0.2), top_k=20,
-            ):
-                pending += piece
-                marker_positions = [pending.find(marker) for marker in markers if marker in pending]
-                if marker_positions:
-                    pending = pending[:min(marker_positions)]
-                    if pending:
-                        yield pending.lstrip() if not started else pending
-                    return
-                if len(pending) > holdback:
-                    safe, pending = pending[:-holdback], pending[-holdback:]
-                    if safe:
-                        if not started:
-                            safe = safe.lstrip()
-                            started = True
-                        if safe:
-                            yield safe
-            tail = pending.strip()
-            if tail:
-                yield tail
+            for temp, seed in attempts:
+                if seed is None:
+                    seed = int(time.time_ns() % (2**31))
+                text = self._generate_once(
+                    prompt, max_tokens=max_tokens, temperature=temp, seed=seed
+                )
+                score = _collapse_score(text)
+                if best_score is None or score < best_score:
+                    best, best_score = text, score
+                if score <= 0:
+                    break
+        if best:
+            yield best
 
     def reply(self, messages: list[dict], *, max_tokens: int, temperature: float) -> str:
         return "".join(self.stream_reply(
