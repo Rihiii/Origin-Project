@@ -354,6 +354,11 @@ class TorchORIGINEngine:
             if positions:
                 text = text[:min(positions)]
                 break
+            # Early-abort a clearly collapsed attempt instead of generating
+            # all max_tokens: on Render free CPU a full collapsed generation
+            # costs tens of seconds and the guard would discard it anyway.
+            if len(text) >= 48 and _collapse_score(text) > 3:
+                break
         return text.strip()
 
     def stream_reply(self, messages: list[dict], *, max_tokens: int, temperature: float):
@@ -366,17 +371,37 @@ class TorchORIGINEngine:
             self.tokenizer, self.model.context_size, messages
         )
         base_temp = min(temperature, 0.2)
-        attempts = [(base_temp, None), (0.1, None), (0.0, 42)]
+        # At most ONE retry, and only inside a total time budget: the
+        # previous 3-attempt guard made real requests take minutes on
+        # Render free CPU (216s observed 2026-12-25). A retry is started
+        # only if the first attempt finished fast enough that a second
+        # similar generation plausibly fits the budget.
+        budget = float(os.getenv("ORIGIN_GUARD_BUDGET_SECONDS", "60"))
+        attempts = [(base_temp, None), (0.0, 42)]
         best = ""
         best_score = None
+        started = time.perf_counter()
         with self._inference_lock:
-            for temp, seed in attempts:
+            for index, (temp, seed) in enumerate(attempts):
+                elapsed = time.perf_counter() - started
+                if index > 0 and elapsed > budget / 2:
+                    logging.getLogger("origin.inference").info(
+                        "collapse_guard_retry_skipped elapsed_seconds=%.3f budget_seconds=%.0f best_score=%s",
+                        elapsed, budget, best_score,
+                    )
+                    break
                 if seed is None:
                     seed = int(time.time_ns() % (2**31))
+                attempt_started = time.perf_counter()
                 text = self._generate_once(
                     prompt, max_tokens=max_tokens, temperature=temp, seed=seed
                 )
                 score = _collapse_score(text)
+                logging.getLogger("origin.inference").info(
+                    "collapse_guard_attempt index=%s temperature=%s score=%.2f elapsed_seconds=%.3f total_elapsed_seconds=%.3f chars=%s",
+                    index, temp, score, time.perf_counter() - attempt_started,
+                    time.perf_counter() - started, len(text),
+                )
                 if best_score is None or score < best_score:
                     best, best_score = text, score
                 if score <= 0:
