@@ -47,7 +47,6 @@ struct CheckpointSummary {
     }
 }
 
-@MainActor
 struct ORIGINModelOption: Identifiable {
     let id: String
     let label: String
@@ -60,6 +59,7 @@ struct ORIGINModelOption: Identifiable {
     ]
 }
 
+@MainActor
 final class ChatViewModel: ObservableObject {
     @Published var messages: [ChatMessage] = [
         ChatMessage(role: .system, text: "ORIGIN APIに接続して会話を始めましょう。ショートカットで発行したAPIキーを設定から貼り付けてください。")
