@@ -406,7 +406,13 @@ class TorchORIGINEngine:
                 )
                 if best_score is None or score < best_score:
                     best, best_score = text, score
-                if score <= 0:
+                # Accept a mild score without a retry: on Render free CPU
+                # a retry costs as much as the first generation (cycle 99
+                # took ~35s total on 2026-12-25 for a first score of 0.75,
+                # and the retry scored worse, 2.50, so best-of kept the
+                # first text anyway). Only clearly collapsed replies retry.
+                accept_score = float(os.getenv("ORIGIN_GUARD_ACCEPT_SCORE", "1.0"))
+                if score <= accept_score:
                     break
         if best:
             yield best
