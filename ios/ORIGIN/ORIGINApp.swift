@@ -395,16 +395,9 @@ struct ContentView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, composerExpanded ? 9 : 6)
-        .background {
-            RoundedRectangle(cornerRadius: composerExpanded ? 27 : 25, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    RoundedRectangle(cornerRadius: composerExpanded ? 27 : 25, style: .continuous)
-                        .strokeBorder(.white.opacity(0.13), lineWidth: 0.8)
-                }
-                .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 7)
-        }
-        .scaleEffect(composerExpanded ? 1.015 : 1)
+        .liquidGlassBar(cornerRadius: composerExpanded ? 27 : 25, highlighted: inputFocused)
+        .scaleEffect(inputFocused ? 1.03 : 1, anchor: .bottom)
+        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: inputFocused)
         .animation(.spring(response: 0.32, dampingFraction: 0.82), value: composerExpanded)
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.16)
@@ -418,10 +411,8 @@ struct ContentView: View {
             inputFocused = true
         }
         .onChange(of: inputFocused) { _, focused in
-            if focused {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-                    composerExpanded = true
-                }
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                composerExpanded = focused
             }
         }
         .accessibilityElement(children: .contain)
@@ -511,6 +502,53 @@ struct APISettingsView: View {
                     Button("閉じる") { dismiss() }
                 }
             }
+        }
+    }
+}
+
+
+extension View {
+    /// iOS 26 の純正 Liquid Glass を使い、古い iOS では material で近い透明感にする。
+    @ViewBuilder
+    func liquidGlassBar(cornerRadius: CGFloat, highlighted: Bool) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                .shadow(color: .black.opacity(0.22), radius: highlighted ? 22 : 18, x: 0, y: 7)
+        } else {
+            liquidGlassFallback(cornerRadius: cornerRadius, highlighted: highlighted)
+        }
+        #else
+        liquidGlassFallback(cornerRadius: cornerRadius, highlighted: highlighted)
+        #endif
+    }
+
+    private func liquidGlassFallback(cornerRadius: CGFloat, highlighted: Bool) -> some View {
+        self.background {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [.white.opacity(highlighted ? 0.16 : 0.10), .white.opacity(0.02), .clear],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [.white.opacity(highlighted ? 0.38 : 0.24), .white.opacity(0.06)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.8
+                        )
+                }
+                .shadow(color: .black.opacity(0.22), radius: highlighted ? 22 : 18, x: 0, y: 7)
         }
     }
 }
