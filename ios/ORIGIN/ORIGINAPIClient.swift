@@ -107,7 +107,8 @@ struct ORIGINAPIClient {
         guard let models = try? JSONDecoder().decode(ORIGINModelsResponse.self, from: data) else {
             throw ORIGINAPIError.invalidResponse
         }
-        if models.data.contains(where: { ["origin", "origin-architect"].contains($0.id) }) {
+        let knownModelIDs: Set<String> = ["origin", "origin-architect", "origin-companion", "origin-cycle63", "origin-cycle82", "origin-cycle99", "origin-cycle114", "origin-cycle122"]
+        if models.data.contains(where: { knownModelIDs.contains($0.id) }) {
             return "接続成功：ORIGIN推論APIとAPIキー認証を確認しました。"
         }
         return "接続成功：ORIGIN APIとキー認証を確認しました。ただし現在のモデル一覧は空です。学習済みチェックポイントを推論サーバーへ配置する必要があります。"
