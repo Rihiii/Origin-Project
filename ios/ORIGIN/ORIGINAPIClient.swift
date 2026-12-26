@@ -114,7 +114,7 @@ struct ORIGINAPIClient {
     }
 
     func send(
-        model: String = "origin-cycle63",
+        model: String = "origin-cycle122",
         baseURL: String,
         apiKey: String,
         messages: [ORIGINAPIMessage],
@@ -179,7 +179,7 @@ struct ORIGINAPIClient {
 
     @MainActor
     func sendStreaming(
-        model: String = "origin-cycle63",
+        model: String = "origin-cycle122",
         baseURL: String,
         apiKey: String,
         messages: [ORIGINAPIMessage],

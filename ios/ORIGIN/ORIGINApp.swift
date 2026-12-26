@@ -52,7 +52,8 @@ struct ORIGINModelOption: Identifiable {
     let label: String
     let detail: String
     static let curated: [ORIGINModelOption] = [
-        .init(id: "origin-cycle63", label: "第63サイクル（おすすめ）", detail: "最良・崩壊率0.0。自己認識はまだ"),
+        .init(id: "origin-cycle122", label: "第122サイクル（おすすめ）", detail: "最良・自己認識＋能力説明・スコア74.10"),
+        .init(id: "origin-cycle63", label: "第63サイクル", detail: "安定・崩壊率0.0。自己認識はまだ"),
         .init(id: "origin-cycle82", label: "第82サイクル", detail: "安定・崩壊率0.0"),
         .init(id: "origin-cycle99", label: "第99サイクル", detail: "自己認識あり・崩壊率0.1"),
         .init(id: "origin-cycle114", label: "第114サイクル", detail: "自己認識＋挨拶あり・崩壊率0.2"),
@@ -82,10 +83,10 @@ final class ChatViewModel: ObservableObject {
     }()
     @Published var apiKey = ORIGINAPIKeychain.load() ?? ""
     @Published var selectedModelID: String = {
-        let saved = UserDefaults.standard.string(forKey: "origin.selectedModelID")
-        return ORIGINModelOption.curated.contains { $0.id == saved } ? saved! : "origin-cycle63"
+        let saved = UserDefaults.standard.string(forKey: "origin.selectedModelID.v2")
+        return ORIGINModelOption.curated.contains { $0.id == saved } ? saved! : "origin-cycle122"
     }() {
-        didSet { UserDefaults.standard.set(selectedModelID, forKey: "origin.selectedModelID") }
+        didSet { UserDefaults.standard.set(selectedModelID, forKey: "origin.selectedModelID.v2") }
     }
     var selectedModelLabel: String {
         ORIGINModelOption.curated.first { $0.id == selectedModelID }?.label ?? selectedModelID
