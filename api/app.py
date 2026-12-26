@@ -570,19 +570,17 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
     oracle_checkpoint = _resolve_checkpoint_path(oracle_checkpoint)
     conversation_checkpoint = _resolve_checkpoint_path(conversation_checkpoint)
     japanese_base_12l_checkpoint = _resolve_checkpoint_path(japanese_base_12l_checkpoint)
-    # Curated selectable cycles (2026-12-24): best/stable (63, 82) and
-    # self-recognition (99, 114). Restored + SHA-verified at build time.
+    # Curated selectable cycles: each name maps to its own cycle checkpoint
+    # (63, 82, 99, 114, 122), restored + SHA-verified at build time. Do not
+    # alias a cycle name to the architect/companion default checkpoint: the
+    # default slot moves to each new best model (cycle 122 since
+    # 2026-12-26), while a cycle name must keep serving that cycle.
     curated_checkpoints = {
         f"origin-cycle{cycle}": _resolve_checkpoint_path(
             os.getenv(f"ORIGIN_CYCLE{cycle}_CHECKPOINT_PATH",
                       f"checkpoints/origin-cycle{cycle}.pt"))
-        for cycle in (82, 99, 114)
+        for cycle in (63, 82, 99, 114, 122)
     }
-    # Cycle 63 is the incumbent best and its weights are identical to the
-    # architect checkpoint file, so share that path: the startup warmup then
-    # also preloads the iOS default model and no second engine load is paid
-    # on the first request (2026-12-24 timeout report).
-    curated_checkpoints["origin-cycle63"] = architect_checkpoint
     checkpoint_paths = {
         **curated_checkpoints,
         "origin-architect": architect_checkpoint,
@@ -594,7 +592,7 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
     }
     checkpoint_environment_names = {
         **{f"origin-cycle{c}": f"ORIGIN_CYCLE{c}_CHECKPOINT_PATH"
-           for c in (63, 82, 99, 114)},
+           for c in (63, 82, 99, 114, 122)},
         "origin-architect": "ORIGIN_ARCHITECT_CHECKPOINT_PATH",
         "origin-oracle": "ORIGIN_ORACLE_CHECKPOINT_PATH",
         "origin-companion": "ORIGIN_COMPANION_CHECKPOINT_PATH",
@@ -633,8 +631,8 @@ def create_app(engine=None, key_store: APIKeyStore | None = None, architect_hand
         store = PostgresAPIKeyStore(database_url)
     else:
         store = APIKeyStore(database_path)
-    # Engines are cached by checkpoint path (architect/companion/cycle63
-    # share one file) and capped at 2 loaded models for Render free RAM;
+    # Engines are cached by checkpoint path and capped at 2 loaded models
+    # for Render free RAM;
     # least-recently-used engines are evicted and reload lazily.
     MAX_LOADED_ENGINES = 2
     inference_engines = {}
