@@ -1,6 +1,7 @@
 # ORIGIN 優秀モデル学習結果
 
 自律改善ループで得られた優秀モデルの記録です（2026-12-26時点）。
+各モデルの能力と学習させた文は [model-capabilities.md](model-capabilities.md) を参照してください。
 checkpointバイナリ（各23,958,105バイト）はサイズのためこのリポジトリのmainには置かず、
 APIブランチ `feature/api-cors-for-chat` の `checkpoints/cycle<N>/` にbase64分割partsとして配置し、
 Render build時に復元・SHA-256検証しています。第120はAPI未配置のためpartsはありません。
