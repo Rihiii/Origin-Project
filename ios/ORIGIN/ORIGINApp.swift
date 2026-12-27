@@ -634,10 +634,28 @@ struct OriginThinkingView: View {
                         .fill(RadialGradient(colors: [Color.cyan.opacity(glow), Color.purple.opacity(glow * 0.8), .clear], center: .center, startRadius: 2, endRadius: 32))
                         .frame(width: 62, height: 62)
                         .blur(radius: 5)
+                    // A continuous, slow 3D turn with a subtle breathing scale.
                     OriginLogoMark(breathing: pulse)
                         .frame(width: 50, height: 50)
-                        .rotationEffect(.degrees(reduceMotion ? 0 : sin(t * 0.48) * 1.6))
-                        .shadow(color: .cyan.opacity(glow), radius: 9)
+                        .rotation3DEffect(
+                            .degrees(reduceMotion ? 0 : (t * 24).truncatingRemainder(dividingBy: 360)),
+                            axis: (x: 0.12, y: 1, z: 0.08),
+                            perspective: 0.62
+                        )
+                        .shadow(color: .cyan.opacity(glow), radius: 12)
+                    Ellipse()
+                        .stroke(
+                            AngularGradient(
+                                colors: [.clear, .cyan.opacity(0.8), .white.opacity(0.8), .purple.opacity(0.9), .clear],
+                                center: .center
+                            ),
+                            lineWidth: 1.1
+                        )
+                        .frame(width: 53, height: 19)
+                        .rotation3DEffect(.degrees(62), axis: (x: 1, y: 0.15, z: 0))
+                        .rotationEffect(.degrees(reduceMotion ? 0 : -t * 34))
+                        .blur(radius: 0.35)
+                        .opacity(reduceMotion ? 0.35 : 0.72)
                 }
                 .frame(width: 58, height: 58)
                 VStack(alignment: .leading, spacing: 3) {
