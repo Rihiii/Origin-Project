@@ -555,7 +555,6 @@ struct OriginLogoMark: View {
     var body: some View {
         GeometryReader { proxy in
             let side = min(proxy.size.width, proxy.size.height)
-            let scale = side / 100
             Canvas { context, size in
                 let w = size.width
                 let h = size.height
@@ -600,7 +599,7 @@ struct OriginLogoMark: View {
                 threads.move(to: point(79, 64)); threads.addQuadCurve(to: point(51, 42), control: point(69, 39))
                 context.stroke(threads, with: .color(.white.opacity(0.45)), lineWidth: max(0.6, side * 0.012))
 
-                for (x, y, color) in [(29,61,Color.cyan),(40,48,Color.cyan),(71,61,Color.purple),(60,48,Color.pink)] {
+                for (x, y, color) in [(CGFloat(29),CGFloat(61),Color.cyan),(CGFloat(40),CGFloat(48),Color.cyan),(CGFloat(71),CGFloat(61),Color.purple),(CGFloat(60),CGFloat(48),Color.pink)] {
                     let r = max(1.8, side * 0.035)
                     let rect = CGRect(x: x * sx - r, y: y * sy - r, width: r * 2, height: r * 2)
                     context.fill(Path(ellipseIn: rect), with: .color(color.opacity(0.9)))
