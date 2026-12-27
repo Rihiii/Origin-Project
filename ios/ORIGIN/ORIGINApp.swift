@@ -248,12 +248,8 @@ struct ContentView: View {
                                 .id(message.id)
                         }
                         if viewModel.isGenerating {
-                            HStack(spacing: 8) {
-                                ProgressView().tint(.green)
-                                Text("ORIGINが考えています…")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            OriginThinkingView()
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             .id("origin-generating")
                         }
                     }
@@ -294,11 +290,9 @@ struct ContentView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image(systemName: "sparkles")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(.green)
+            OriginLogoMark()
                 .frame(width: 40, height: 40)
-                .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityLabel("ORIGIN")
             VStack(alignment: .leading, spacing: 3) {
                 Text("ORIGIN").font(.headline)
                 HStack(spacing: 5) {
@@ -549,6 +543,116 @@ extension View {
                         )
                 }
                 .shadow(color: .black.opacity(0.22), radius: highlighted ? 22 : 18, x: 0, y: 7)
+        }
+    }
+}
+
+
+/// ORIGINのシンボル。シアンとバイオレットの流線が中央の光を包み込む。
+struct OriginLogoMark: View {
+    var breathing: CGFloat = 1
+
+    var body: some View {
+        GeometryReader { proxy in
+            let side = min(proxy.size.width, proxy.size.height)
+            let scale = side / 100
+            Canvas { context, size in
+                let w = size.width
+                let h = size.height
+                let sx = w / 100
+                let sy = h / 100
+                func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+
+                var left = Path()
+                left.move(to: point(48, 12))
+                left.addCurve(to: point(13, 78), control1: point(38, 37), control2: point(7, 52))
+                left.addCurve(to: point(24, 89), control1: point(9, 89), control2: point(15, 96))
+                left.addCurve(to: point(53, 67), control1: point(37, 78), control2: point(46, 67))
+                left.addCurve(to: point(48, 12), control1: point(73, 42), control2: point(61, 12))
+                left.closeSubpath()
+
+                var right = Path()
+                right.move(to: point(59, 22))
+                right.addCurve(to: point(87, 79), control1: point(70, 43), control2: point(96, 59))
+                right.addCurve(to: point(76, 89), control1: point(94, 96), control2: point(84, 95))
+                right.addCurve(to: point(42, 68), control1: point(62, 75), control2: point(53, 65))
+                right.addCurve(to: point(59, 22), control1: point(25, 49), control2: point(49, 28))
+                right.closeSubpath()
+
+                context.fill(left, with: .linearGradient(
+                    Gradient(colors: [Color.cyan.opacity(0.28), Color(red: 0.32, green: 0.82, blue: 1).opacity(0.72), Color.cyan.opacity(0.12)]),
+                    startPoint: point(15, 18), endPoint: point(52, 88)))
+                context.stroke(left, with: .linearGradient(
+                    Gradient(colors: [Color(red: 0.66, green: 0.94, blue: 1), .cyan, Color(red: 0.35, green: 0.72, blue: 1)]),
+                    startPoint: point(14, 18), endPoint: point(52, 90)), lineWidth: max(1.2, side * 0.035))
+
+                context.fill(right, with: .linearGradient(
+                    Gradient(colors: [Color.purple.opacity(0.22), Color(red: 0.78, green: 0.43, blue: 1).opacity(0.68), Color.pink.opacity(0.12)]),
+                    startPoint: point(58, 18), endPoint: point(87, 90)))
+                context.stroke(right, with: .linearGradient(
+                    Gradient(colors: [Color(red: 0.92, green: 0.64, blue: 1), Color.purple, Color(red: 0.72, green: 0.42, blue: 1)]),
+                    startPoint: point(57, 18), endPoint: point(87, 90)), lineWidth: max(1.2, side * 0.035))
+
+                var threads = Path()
+                threads.move(to: point(25, 76)); threads.addQuadCurve(to: point(49, 53), control: point(31, 48))
+                threads.move(to: point(22, 64)); threads.addQuadCurve(to: point(50, 42), control: point(31, 39))
+                threads.move(to: point(76, 76)); threads.addQuadCurve(to: point(51, 53), control: point(70, 48))
+                threads.move(to: point(79, 64)); threads.addQuadCurve(to: point(51, 42), control: point(69, 39))
+                context.stroke(threads, with: .color(.white.opacity(0.45)), lineWidth: max(0.6, side * 0.012))
+
+                for (x, y, color) in [(29,61,Color.cyan),(40,48,Color.cyan),(71,61,Color.purple),(60,48,Color.pink)] {
+                    let r = max(1.8, side * 0.035)
+                    let rect = CGRect(x: x * sx - r, y: y * sy - r, width: r * 2, height: r * 2)
+                    context.fill(Path(ellipseIn: rect), with: .color(color.opacity(0.9)))
+                }
+                let orbR = side * 0.115 * breathing
+                let orb = CGRect(x: w * 0.5 - orbR, y: h * 0.53 - orbR, width: orbR * 2, height: orbR * 2)
+                context.addFilter(.blur(radius: max(2, side * 0.045)))
+                context.fill(Path(ellipseIn: orb.insetBy(dx: -side * 0.045, dy: -side * 0.045)), with: .color(Color.orange.opacity(0.35)))
+                context.addFilter(.blur(radius: 0))
+                context.fill(Path(ellipseIn: orb), with: .radialGradient(
+                    Gradient(colors: [.white, Color(red: 1, green: 0.84, blue: 0.55), Color.orange.opacity(0.78)]),
+                    center: CGPoint(x: orb.midX, y: orb.midY), startRadius: 0, endRadius: orbR))
+            }
+            .scaleEffect(breathing)
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+/// 思考中だけ動く、呼吸する光とゆっくり揺れるORIGINシンボル。
+struct OriginThinkingView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            let pulse = reduceMotion ? 1.0 : 1.0 + sin(t * 1.25) * 0.045
+            let glow = reduceMotion ? 0.18 : 0.14 + (sin(t * 1.05) + 1) * 0.09
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill(RadialGradient(colors: [Color.cyan.opacity(glow), Color.purple.opacity(glow * 0.8), .clear], center: .center, startRadius: 2, endRadius: 32))
+                        .frame(width: 62, height: 62)
+                        .blur(radius: 5)
+                    OriginLogoMark(breathing: pulse)
+                        .frame(width: 50, height: 50)
+                        .rotationEffect(.degrees(reduceMotion ? 0 : sin(t * 0.48) * 1.6))
+                        .shadow(color: .cyan.opacity(glow), radius: 9)
+                }
+                .frame(width: 58, height: 58)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("ORIGINが考えています…")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.9))
+                    Text("THINKING")
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .tracking(1.8)
+                        .foregroundStyle(.white.opacity(0.38))
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("ORIGINが考えています")
         }
     }
 }
