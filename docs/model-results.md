@@ -110,5 +110,7 @@ Render build時に復元・SHA-256検証しています。第120はAPI未配置�
 
 | 136 | 69.08 | 63.54 | 3.861 | 0.067 | eos_weight=5.0, response_start_weight=1.5, bold_continuation_weight=2.5, epochs=12, data_profile=capability_contrast_strong, weight_decay=0.0, response_start_tokens=4 | 「日本語で会話したり、質問に答えたりできます。」 | ローカル世代 `origin-autonomous-cycle136-data_profile-capability_contrast_strong--kernel153558139-cycle136--7ba85b97139b` / `dfe32f44629e6eaa9cce6b207c7d0453b5d804b7b3c0ef21ccb0a130d9aefc90` |
 
+| 137 | 75.14 | 64.27 | 3.829 | 0.0 | eos_weight=5.0, response_start_weight=1.5, bold_continuation_weight=2.0, epochs=12, data_profile=capability_contrast_daily, weight_decay=0.0, response_start_tokens=4 | 「私はORIGINというAIです。」 | APIブランチ `checkpoints/cycle137/` / `0d15ee6f67c94eed2ec2eed11ae78b2cd5ab57e7989bd19dff2fd2ed001660b5` |
+
 判定はいずれもNEEDS_DECISIONまたはGATE_REJECTEDで、ゲート合格ではありません。
 selection_scoreは日本語品質スコアから崩壊・上限ペナルティを引いた選定指標です。
