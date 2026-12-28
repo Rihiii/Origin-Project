@@ -127,5 +127,7 @@ Render build時に復元・SHA-256検証しています。第120はAPI未配置�
 | 156 | 53.44 | 59.60 | 3.756 | 0.133 | eos_weight=5.0, response_start_weight=1.5, bold_continuation_weight=2.0, epochs=12, data_profile=advice_contrast, weight_decay=0.05, response_start_tokens=8, batch_size=8, dropout=0.15 | 「日本語で会話したり、質問に答えたりできます。」 | ローカル世代 `origin-autonomous-cycle156-data_profile-advice_contrast--kernel153558139-cycle156--858f4b7da023` / `463aa32b011e6c799d4ac63fd4fcb3044fe9de7ffe05c5f8ed085b20a81f026b` |
 | 157 | 78.16 | 66.70 | 3.728 | 0.0 | eos_weight=5.0, response_start_weight=1.5, bold_continuation_weight=2.0, epochs=12, data_profile=advice_daily, weight_decay=0.05, response_start_tokens=4, batch_size=8, dropout=0.15, label_smoothing=0.05 | 「私はORIGINというAIです。」 | ローカル世代 `origin-autonomous-cycle157-data_profile-advice_daily--kernel153558139-cycle157--1cc078ad3f57` / `07f046959d60739c2ae636433aa54c758ca8261e90d7f191b17a7e251b189659` |
 
+| 160 | 60.12 | 63.51 | 3.752 | 0.133 | eos_weight=5.0, response_start_weight=1.5, bold_continuation_weight=2.0, epochs=12, data_profile=advice_contrast, weight_decay=0.05, response_start_tokens=4, batch_size=8, dropout=0.15 | 「日本語で会話したり、質問に答えたりできます。」 | ローカル世代 `origin-autonomous-cycle160-data_profile-advice_contrast--kernel153558139-cycle160--655dd88b1c0d` / `66d109753e2f990b3a1c1cbf10f963e2b456da224e4683251d73fe698457c0b1` |
+
 判定はいずれもNEEDS_DECISIONまたはGATE_REJECTEDで、ゲート合格ではありません。
 selection_scoreは日本語品質スコアから崩壊・上限ペナルティを引いた選定指標です。
