@@ -96,7 +96,7 @@ final class ChatViewModel: ObservableObject {
     var useOnDevice: Bool { inferenceMode == "ondevice" }
     var selectedModelLabel: String {
         if useOnDevice { return "第154サイクル（端末内）" }
-        ORIGINModelOption.curated.first { $0.id == selectedModelID }?.label ?? selectedModelID
+        return ORIGINModelOption.curated.first { $0.id == selectedModelID }?.label ?? selectedModelID
     }
 
     private let apiClient = ORIGINAPIClient()
