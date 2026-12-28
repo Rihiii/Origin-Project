@@ -88,13 +88,21 @@ final class ChatViewModel: ObservableObject {
     }() {
         didSet { UserDefaults.standard.set(selectedModelID, forKey: "origin.selectedModelID.v2") }
     }
+    @Published var inferenceMode: String = {
+        UserDefaults.standard.string(forKey: "origin.inferenceMode") ?? "api"
+    }() {
+        didSet { UserDefaults.standard.set(inferenceMode, forKey: "origin.inferenceMode") }
+    }
+    var useOnDevice: Bool { inferenceMode == "ondevice" }
     var selectedModelLabel: String {
+        if useOnDevice { return "第154サイクル（端末内）" }
         ORIGINModelOption.curated.first { $0.id == selectedModelID }?.label ?? selectedModelID
     }
 
     private let apiClient = ORIGINAPIClient()
     private let conversationID = UUID().uuidString
     private var runtime: ORIGINRuntime?
+    private var onDeviceRuntime: ORIGINOnDeviceRuntime?
 
     var apiConfigured: Bool {
         !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -102,6 +110,7 @@ final class ChatViewModel: ObservableObject {
     }
 
     var serverLabel: String {
+        if useOnDevice { return "端末内推論（第154サイクル）" }
         guard let url = URL(string: serverURL), let host = url.host else {
             return "API未設定"
         }
@@ -130,6 +139,13 @@ final class ChatViewModel: ObservableObject {
         } catch {
             alertText = "APIキーをKeychainへ保存できませんでした: \(error.localizedDescription)"
         }
+    }
+
+    private func onDeviceEngine() throws -> ORIGINOnDeviceRuntime {
+        if let onDeviceRuntime { return onDeviceRuntime }
+        let loaded = try ORIGINOnDeviceRuntime.loadBundled()
+        onDeviceRuntime = loaded
+        return loaded
     }
 
     func testAPIConnection() {
@@ -178,7 +194,7 @@ final class ChatViewModel: ObservableObject {
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isGenerating else { return }
-        guard apiConfigured else {
+        guard useOnDevice || apiConfigured else {
             showSettings = true
             alertText = "ショートカットで発行したORIGIN APIキーを設定してください。"
             return
@@ -202,6 +218,40 @@ final class ChatViewModel: ObservableObject {
         let configuredKey = apiKey
         let configuredModel = selectedModelID
         let assistantID = assistantPlaceholder.id
+        if useOnDevice {
+            let history = requestMessages.map {
+                ORIGINOnDeviceRuntime.Message(role: $0.role, content: $0.content)
+            }
+            Task.detached(priority: .userInitiated) { [weak self] in
+                guard let self else { return }
+                do {
+                    let engine = try await self.onDeviceEngine()
+                    let answer = engine.generate(messages: history) { delta in
+                        Task { @MainActor in
+                            if let index = self.messages.firstIndex(where: { $0.id == assistantID }) {
+                                self.messages[index].text += delta
+                            }
+                        }
+                    }
+                    await MainActor.run {
+                        if let index = self.messages.firstIndex(where: { $0.id == assistantID }) {
+                            self.messages[index].text = answer.isEmpty ? "…" : answer
+                        }
+                        self.isGenerating = false
+                    }
+                } catch {
+                    await MainActor.run {
+                        if let index = self.messages.firstIndex(where: { $0.id == assistantID }),
+                           self.messages[index].text.isEmpty {
+                            self.messages.remove(at: index)
+                        }
+                        self.alertText = error.localizedDescription
+                        self.isGenerating = false
+                    }
+                }
+            }
+            return
+        }
         Task {
             do {
                 let answer = try await apiClient.sendStreaming(
@@ -302,7 +352,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("ORIGIN").font(.headline)
                 HStack(spacing: 5) {
-                    Circle().fill(viewModel.apiConfigured ? Color.green : Color.orange).frame(width: 6, height: 6)
+                    Circle().fill(viewModel.useOnDevice || viewModel.apiConfigured ? Color.green : Color.orange).frame(width: 6, height: 6)
                     Text(viewModel.serverLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -426,7 +476,18 @@ struct APISettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("モデル（厳選）") {
+                Section("推論方法") {
+                    Picker("推論方法", selection: $viewModel.inferenceMode) {
+                        Text("API（Render）").tag("api")
+                        Text("端末内（第154サイクル）").tag("ondevice")
+                    }
+                    .pickerStyle(.segmented)
+                    Text(viewModel.useOnDevice
+                         ? "端末内で生成します。APIキーは不要で、通信も発生しません。"
+                         : "Render上のORIGIN APIで生成します。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Section("モデル（厳選・API用）") {
                     Picker("使うモデル", selection: $viewModel.selectedModelID) {
                         ForEach(ORIGINModelOption.curated) { option in
                             Text(option.label).tag(option.id)

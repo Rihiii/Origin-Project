@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - "ios/**"
+      - "tools/ondevice_test_main.swift"
+      - "tools/ondevice_expected.json"
       - ".github/workflows/ios-build.yml"
   pull_request:
     branches: [main]
@@ -15,6 +17,10 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Verify on-device runtime matches reference
+        run: |
+          swiftc -O -o /tmp/ondevice_test ios/ORIGIN/ORIGINOnDeviceRuntime.swift tools/ondevice_test_main.swift
+          /tmp/ondevice_test ios/ORIGIN/origin-ondevice-cycle154.bin tools/ondevice_expected.json
       - name: Build unsigned iOS device app
         run: xcodebuild -project ios/ORIGIN.xcodeproj -scheme ORIGIN -destination 'generic/platform=iOS' -configuration Release -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Package unsigned IPA
