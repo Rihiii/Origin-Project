@@ -25,11 +25,11 @@
   A0000000000000000000000E = { isa = XCBuildConfiguration; buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; PRODUCT_BUNDLE_IDENTIFIER = com.rihiii.origin; PRODUCT_NAME = ORIGIN; EXECUTABLE_NAME = ORIGIN; INFOPLIST_FILE = ORIGIN/Info.plist; GENERATE_INFOPLIST_FILE = NO; }; name = Release; };
   A0000000000000000000000F = { isa = XCBuildConfiguration; buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; PRODUCT_BUNDLE_IDENTIFIER = com.rihiii.origin; PRODUCT_NAME = ORIGIN; EXECUTABLE_NAME = ORIGIN; INFOPLIST_FILE = ORIGIN/Info.plist; GENERATE_INFOPLIST_FILE = NO; }; name = Debug; };
   A00000000000000000000010 = { isa = XCBuildConfiguration; buildSettings = { IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; PRODUCT_BUNDLE_IDENTIFIER = com.rihiii.origin; PRODUCT_NAME = ORIGIN; EXECUTABLE_NAME = ORIGIN; INFOPLIST_FILE = ORIGIN/Info.plist; GENERATE_INFOPLIST_FILE = NO; }; name = Release; };
- };
   A00000000000000000000016 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000001A,); runOnlyForDeploymentPostprocessing = 0; };
   A00000000000000000000017 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ORIGINOnDeviceRuntime.swift; sourceTree = "<group>"; };
   A00000000000000000000018 = { isa = PBXFileReference; lastKnownFileType = file; path = origin-ondevice-cycle154.bin; sourceTree = "<group>"; };
   A00000000000000000000019 = { isa = PBXBuildFile; fileRef = A00000000000000000000017; };
   A0000000000000000000001A = { isa = PBXBuildFile; fileRef = A00000000000000000000018; };
+ };
  rootObject = A00000000000000000000001;
 }
