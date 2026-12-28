@@ -119,5 +119,7 @@ Render build時に復元・SHA-256検証しています。第120はAPI未配置�
 | 148 | 75.65 | 64.28 | 3.825 | 0.0 | eos_weight=5.0, response_start_weight=1.5, bold_continuation_weight=2.0, epochs=12, data_profile=capability_greeting_daily, weight_decay=0.05, response_start_tokens=4, seed=47 | 「日本語で会話したり、質問に答えたりできます。」 | ローカル世代 `origin-autonomous-cycle148-data_profile-capability_greeting_daily--colab-cycle148--fe29833cff4e` / `fcc9ba43a0d59223f3493735c3ed0dcd372b0f37be38adfea89f0cb9324702ba` |
 | 149 | 75.10 | 65.47 | 3.816 | 0.033 | eos_weight=5.0, response_start_weight=1.5, bold_continuation_weight=2.0, epochs=12, data_profile=advice_daily, weight_decay=0.05, response_start_tokens=4 | 「私はORIGINというAIです。」 | ローカル世代 `origin-autonomous-cycle149-data_profile-advice_daily--kernel153558139-cycle149--2673301afceb` / `ddc9b55bf679138c287d14fa8300c193aba8d50c23ade43110658c3668a0af2e` |
 
+| 151 | 72.23 | 66.96 | 3.829 | 0.0 | eos_weight=5.0, response_start_weight=1.5, bold_continuation_weight=2.0, epochs=12, data_profile=advice_strong, weight_decay=0.05, response_start_tokens=4 | 「日本語で会話したり、質問に答えたりできます。」 | ローカル世代 `origin-autonomous-cycle151-data_profile-advice_strong--kernel153558139-cycle151--efd1a9a93f0d` / `989b57568c50f71be76f75519704e1870e093c2e978edd50e8443911ba5eef75` |
+
 判定はいずれもNEEDS_DECISIONまたはGATE_REJECTEDで、ゲート合格ではありません。
 selection_scoreは日本語品質スコアから崩壊・上限ペナルティを引いた選定指標です。
