@@ -133,3 +133,4 @@ Render build時に復元・SHA-256検証しています。第120はAPI未配置�
 
 判定はいずれもNEEDS_DECISIONまたはGATE_REJECTEDで、ゲート合格ではありません。
 selection_scoreは日本語品質スコアから崩壊・上限ペナルティを引いた選定指標です。
+| 162 | 67.04 | 64.94 | 3.745 | 0.133 | eos_weight=5.0, response_start_weight=1.5, bold_continuation_weight=2.0, epochs=12, data_profile=advice_strong, weight_decay=0.05, response_start_tokens=4, batch_size=8, dropout=0.15, seed=47 | 「日本語で会話したり、話を聞いたりできます。」 | ローカル世代 `origin-autonomous-cycle162-data_profile-advice_strong--kernel153558139-cycle162--df182e0168d9` / `00f4240b4261c79414b8f20020241241a66874c877b2edb12c0f5b3263a0af8b` |
