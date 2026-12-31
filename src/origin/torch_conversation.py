@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Callable
 
 from .dialogue_data import format_dialogue_prompt
-from .torch_backend import generate_torch_text
+from .torch_backend import generate_torch_text, generation_context_tokens
 from .memory import MemoryStore
 from .conversation_signals import (
     analyze_dialogue_signals, build_dialogue_guidance, build_response_style_guidance,
@@ -63,7 +63,7 @@ class TorchConversationSession:
         history_path: str | Path | None = None,
         *,
         max_history_turns: int = 100,
-        system_prompt: str = (
+        system_prompt: str | None = (
             "あなたはORIGINです。自然で親しみやすい日本語で会話してください。"
             "相手の直前の発言だけでなく会話全体の流れを踏まえて答えてください。"
             "雑談では簡潔で温かく、説明や相談では必要な深さで答えてください。"
@@ -85,8 +85,10 @@ class TorchConversationSession:
             or not 1 <= max_history_turns <= 1000
         ):
             raise ValueError("max_history_turns must be between 1 and 1000")
-        if not isinstance(system_prompt, str) or not system_prompt.strip():
-            raise ValueError("system_prompt must be a non-empty string")
+        if system_prompt is not None and (
+            not isinstance(system_prompt, str) or not system_prompt.strip()
+        ):
+            raise ValueError("system_prompt must be None or a non-empty string")
         if not callable(generator):
             raise TypeError("generator must be callable")
         if memory_store is not None and not isinstance(memory_store, MemoryStore):
@@ -100,7 +102,7 @@ class TorchConversationSession:
         self.tokenizer = tokenizer
         self.history_path = Path(history_path) if history_path is not None else None
         self.max_history_turns = max_history_turns
-        self.system_prompt = system_prompt.strip()
+        self.system_prompt = system_prompt.strip() if system_prompt is not None else None
         self.generator = generator
         self.memory_store = memory_store
         self.memory_limit = memory_limit
@@ -163,7 +165,12 @@ class TorchConversationSession:
             raise ValueError("user_message must be a non-empty string")
 
         history_window = self.turns[-self.max_history_turns * 2:]
-        retrieval_limit = history_retrieval_limit(self.model.context_size)
+        # Fit to the budget generation actually uses: packed checkpoints
+        # left-truncate prompts to generation_context_tokens (e.g. 320 of
+        # 384), so fitting to context_size would let whole exchanges be
+        # cut in the middle at generation time.
+        prompt_budget = generation_context_tokens(self.model)
+        retrieval_limit = history_retrieval_limit(prompt_budget)
         history_selection = select_relevant_history(
             history_window, user_message, max_retrieved_pairs=retrieval_limit
         )
@@ -176,18 +183,20 @@ class TorchConversationSession:
         }
         all_pairs_count = history_selection["history_turns_available"]
         dialogue_signals = analyze_dialogue_signals(user_message)
-        system_text = self.system_prompt
+        system_text = self.system_prompt or ""
         dialogue_guidance = build_dialogue_guidance(dialogue_signals)
         style_guidance = build_response_style_guidance(user_message)
-        if dialogue_guidance or style_guidance:
+        if system_text and (dialogue_guidance or style_guidance):
             system_text += chr(10) + dialogue_guidance + style_guidance
         selected_topic_memories = select_topic_memories(
             self.topic_memories, user_message, limit=2
         )
         original_topic_memory_count = len(selected_topic_memories)
+        # Memories are rendered inside the system block; without a system
+        # prompt (production API behaviour) they cannot be included.
         selected_memories = (
             self.memory_store.search(user_message, limit=self.memory_limit)
-            if self.memory_store is not None and self.memory_limit else []
+            if system_text and self.memory_store is not None and self.memory_limit else []
         )
         original_memory_count = len(selected_memories)
 
@@ -200,7 +209,7 @@ class TorchConversationSession:
 
         def compose(include_system: bool) -> str:
             messages = []
-            if include_system:
+            if include_system and system_text:
                 current_system = system_text
                 if selected_memories:
                     memory_text = "\n".join(
@@ -225,7 +234,7 @@ class TorchConversationSession:
                 messages, include_final_assistant_prefix=True
             )
 
-        prompt = compose(True)
+        prompt = compose(bool(system_text))
         dropped_turns = all_pairs_count - len(selected_indices)
         history_trimmed = dropped_turns > 0
         memories_trimmed = False
@@ -244,26 +253,26 @@ class TorchConversationSession:
             selected_indices.remove(victim)
             return True
 
-        while selected_indices and len(self.tokenizer.encode(prompt)) > self.model.context_size:
+        while selected_indices and len(self.tokenizer.encode(prompt)) > prompt_budget:
             if not trim_one_history_pair():
                 break
             dropped_turns += 1
             history_trimmed = True
             prompt = compose(True)
 
-        while selected_topic_memories and len(self.tokenizer.encode(prompt)) > self.model.context_size:
+        while selected_topic_memories and len(self.tokenizer.encode(prompt)) > prompt_budget:
             selected_topic_memories.pop()
             topic_memories_trimmed = True
             prompt = compose(True)
 
-        while selected_memories and len(self.tokenizer.encode(prompt)) > self.model.context_size:
+        while selected_memories and len(self.tokenizer.encode(prompt)) > prompt_budget:
             selected_memories.pop()
             memories_trimmed = True
             prompt = compose(True)
 
-        include_system = True
+        include_system = bool(system_text)
         system_compacted = False
-        if len(self.tokenizer.encode(prompt)) > self.model.context_size:
+        if include_system and len(self.tokenizer.encode(prompt)) > prompt_budget:
             system_text = (
                 "あなたはORIGIN。会話の流れを踏まえ、自然で正確に答える。"
                 "曖昧なら必要な一点を確認し、不明なことは断定しない。"
@@ -272,14 +281,14 @@ class TorchConversationSession:
             system_compacted = True
             prompt = compose(True)
 
-        if len(self.tokenizer.encode(prompt)) > self.model.context_size:
+        if len(self.tokenizer.encode(prompt)) > prompt_budget:
             include_system = False
             selected_memories = []
             memories_trimmed = memories_trimmed or bool(original_memory_count)
             prompt = compose(False)
 
         prompt_tokens = len(self.tokenizer.encode(prompt))
-        if prompt_tokens > self.model.context_size:
+        if prompt_tokens > prompt_budget:
             raise ValueError(
                 "latest user message exceeds the model context window; shorten the message"
             )
@@ -289,7 +298,9 @@ class TorchConversationSession:
         )
         self._last_prompt_metadata = {
             "prompt_tokens": prompt_tokens,
-            "context_capacity": self.model.context_size,
+            "context_capacity": prompt_budget,
+            "generation_context_tokens": prompt_budget,
+            "model_context_size": self.model.context_size,
             "history_retrieval_limit": retrieval_limit,
             "dropped_history_turns": dropped_turns,
             "history_turns_available": history_selection["history_turns_available"],

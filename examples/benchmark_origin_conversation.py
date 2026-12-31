@@ -21,10 +21,15 @@ def main() -> None:
     )
     parser.add_argument("--output", default="reports/conversation_benchmark.json")
     parser.add_argument("--device", default="cpu")
-    parser.add_argument("--max-new-tokens", type=int, default=96)
-    parser.add_argument("--temperature", type=float, default=0.7)
-    parser.add_argument("--top-k", type=int, default=40)
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument(
+        "--profile", choices=("api_like", "legacy"), default="api_like",
+        help="api_like (default) matches production generation; legacy keeps "
+             "the pre-2026-12-31 defaults for comparison with older reports.",
+    )
+    parser.add_argument("--max-new-tokens", type=int)
+    parser.add_argument("--temperature", type=float)
+    parser.add_argument("--top-k", type=int)
+    parser.add_argument("--seed", type=int)
     parser.add_argument("--max-dialogues", type=int)
     parser.add_argument("--max-history-turns", type=int, default=100)
     parser.add_argument("--minimum-user-turns", type=int, default=2)
@@ -36,6 +41,7 @@ def main() -> None:
         tokenizer,
         (dialogue for dialogue in iter_dialogue_dataset(args.dialogues)
          if sum(message["role"] == "user" for message in dialogue["messages"]) >= args.minimum_user_turns),
+        profile=args.profile,
         max_new_tokens=args.max_new_tokens,
         temperature=args.temperature,
         top_k=args.top_k,

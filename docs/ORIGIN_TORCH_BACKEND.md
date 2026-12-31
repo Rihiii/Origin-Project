@@ -63,3 +63,37 @@ python -m examples.chat_origin_torch --checkpoint checkpoints/origin-torch-sft.p
 ```
 
 Enter `/exit` to quit. This is a local smoke-test interface, not the production API server. The prompt is formatted with ORIGIN's existing Japanese role markers, and generation enforces valid UTF-8 for ByteBPE output.
+
+## Packed generation context and evaluation profile (2026-12-31)
+
+Packed SFT checkpoints train a fixed context window followed by a target
+block (320 + 64 inside the 384-token context for the 12L pipeline).
+`load_torch_checkpoint` restores this as `model.generation_context_tokens` /
+`model.generation_target_block`, and `iter_generate_torch_text` generates at
+the packed positions, rebasing at each target-block boundary. This logic
+previously existed only on the `feature/api-cors-for-chat` branch; main now
+matches it, so local evaluation uses the same generation layout as
+production.
+
+Prompt builders must fit history to `generation_context_tokens(model)`
+(320 for packed checkpoints), not `model.context_size` (384): fitting to
+384 lets generation left-truncate the prompt and cut exchanges in the
+middle. `TorchConversationSession.build_prompt` and the API's
+`_fit_torch_dialogue_prompt` both drop oldest complete exchanges against
+the generation budget.
+
+`benchmark_conversations` now defaults to the `api_like` evaluation
+profile, matching production generation: no system prompt (the API drops
+client system text for torch checkpoints), temperature 0.2, top_k 20, at
+most 64 new tokens, full multi-turn history, seeds 42/43/44. The previous
+defaults remain as `profile="legacy"` (session system prompt, temperature
+0.7, top_k 40, 96 tokens, one seed) for comparison with older reports;
+numbers from the two profiles are not directly comparable. The production
+collapse-guard retry is not replicated in the benchmark, and the
+autonomous loop's selection scoring (outside this repository) is unchanged.
+
+Known remaining gap, deliberately not changed here: the Kaggle training
+kernel applies cosine LR scheduling that `train_torch_sft` in this
+repository does not have. Adding it changes training conditions, so it
+should be introduced as a controlled comparison experiment rather than
+silently, to keep cycle-to-cycle comparability.

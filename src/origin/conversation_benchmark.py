@@ -2,6 +2,17 @@
 
 Automatic metrics describe execution and repetition only. Semantic quality, Japanese
 naturalness, factuality, relevance and tone require human review.
+
+Evaluation profiles (2026-12-31): the default ``api_like`` profile matches
+production API generation -- no system prompt (the API drops client system
+text for torch checkpoints), temperature 0.2, top_k 20, at most 64 new
+tokens, full multi-turn history, and multiple seeds -- so scores track
+real-device quality. The previous defaults (long session system prompt,
+temperature 0.7, top_k 40, 96 tokens, one seed) remain available as
+``profile="legacy"`` for comparison with older reports; numbers from the
+two profiles are not directly comparable. The production collapse-guard
+retry is not replicated here. This does not change the autonomous loop's
+selection scoring, which lives outside this repository.
 """
 from __future__ import annotations
 
@@ -12,6 +23,25 @@ from typing import Any
 
 from .dialogue_data import validate_dialogues
 from .torch_conversation import TorchConversationSession
+
+EVALUATION_PROFILES = {
+    # Production-equivalent generation conditions (see module docstring).
+    "api_like": {
+        "max_new_tokens": 64,
+        "temperature": 0.2,
+        "top_k": 20,
+        "system_prompt": None,
+        "seeds": (42, 43, 44),
+    },
+    # Pre-2026-12-31 defaults, kept only for comparison with older reports.
+    "legacy": {
+        "max_new_tokens": 96,
+        "temperature": 0.7,
+        "top_k": 40,
+        "system_prompt": "session_default",
+        "seeds": (42,),
+    },
+}
 
 REVIEW_FIELDS = (
     "intent_fulfilled",
@@ -242,9 +272,10 @@ def compare_reviewed_human_baseline(
             group_id = conversation.get("group_id")
             if not isinstance(group_id, str) or not group_id.strip():
                 raise ValueError(f"{label} conversation {index} needs a stable group_id")
-            if group_id in result:
+            key = (group_id, conversation.get("seed"))
+            if key in result:
                 raise ValueError(f"{label} report contains duplicate group_id: {group_id}")
-            result[group_id] = conversation
+            result[key] = conversation
         return result
 
     origin_by_id = keyed_conversations(origin, "ORIGIN")
@@ -253,7 +284,7 @@ def compare_reviewed_human_baseline(
         raise ValueError("ORIGIN and human baseline reports must contain the same group_id values")
 
     matched_turns = 0
-    for group_id in sorted(origin_by_id):
+    for group_id in sorted(origin_by_id, key=lambda key: (key[0], -1 if key[1] is None else key[1])):
         origin_turns = origin_by_id[group_id]["turns"]
         human_turns = human_by_id[group_id]["turns"]
         if len(origin_turns) != len(human_turns):
@@ -312,20 +343,45 @@ def benchmark_conversations(
     tokenizer,
     dialogues: Iterable[Mapping],
     *,
-    max_new_tokens: int = 96,
-    temperature: float = 0.7,
-    top_k: int | None = 40,
-    seed: int = 42,
+    profile: str = "api_like",
+    max_new_tokens: int | None = None,
+    temperature: float | None = None,
+    top_k: int | None = None,
+    seed: int | None = None,
+    seeds: Iterable[int] | None = None,
     max_history_turns: int = 100,
     max_dialogues: int | None = None,
     system_prompt: str | None = None,
     generator: Callable[..., str] | None = None,
 ) -> dict[str, Any]:
-    """Run complete multi-turn conversations and prepare a human-review report."""
+    """Run complete multi-turn conversations and prepare a human-review report.
+
+    ``profile`` selects generation conditions (see EVALUATION_PROFILES);
+    explicit keyword arguments override individual profile values. Passing
+    ``system_prompt`` explicitly always wins over the profile; the api_like
+    profile otherwise runs with no system prompt, like production.
+    """
+    if profile not in EVALUATION_PROFILES:
+        raise ValueError(f"unknown evaluation profile: {profile!r}")
+    profile_values = EVALUATION_PROFILES[profile]
+    if max_new_tokens is None:
+        max_new_tokens = profile_values["max_new_tokens"]
+    if temperature is None:
+        temperature = profile_values["temperature"]
+    if top_k is None:
+        top_k = profile_values["top_k"]
+    if seeds is None:
+        seeds = (seed,) if seed is not None else profile_values["seeds"]
+    seeds = tuple(seeds)
+    if not seeds or any(
+        not isinstance(value, int) or isinstance(value, bool) for value in seeds
+    ):
+        raise ValueError("seeds must be a non-empty iterable of integers")
+    # None means "use the profile": api_like -> no system prompt,
+    # legacy -> the session's built-in default prompt.
+    use_no_system_prompt = system_prompt is None and profile_values["system_prompt"] is None
     if not isinstance(max_new_tokens, int) or isinstance(max_new_tokens, bool) or max_new_tokens <= 0:
         raise ValueError("max_new_tokens must be a positive integer")
-    if not isinstance(seed, int) or isinstance(seed, bool):
-        raise ValueError("seed must be an integer")
     if not isinstance(max_history_turns, int) or isinstance(max_history_turns, bool) or max_history_turns <= 0:
         raise ValueError("max_history_turns must be a positive integer")
     if max_dialogues is not None and (
@@ -350,74 +406,78 @@ def benchmark_conversations(
     failed_turns = 0
     total_turns = 0
 
-    for dialogue_index, dialogue in enumerate(records):
-        messages = dialogue["messages"]
-        system_messages = [item for item in messages if item["role"] == "system"]
-        if len(system_messages) > 1 or (system_messages and messages[0]["role"] != "system"):
-            raise ValueError("a benchmark dialogue may contain one leading system message")
-        session_options = {"max_history_turns": max_history_turns}
-        if system_prompt is not None:
-            session_options["system_prompt"] = system_prompt
-        if generator is not None:
-            session_options["generator"] = generator
-        session = TorchConversationSession(model, tokenizer, **session_options)
+    for run_seed in seeds:
+        for dialogue_index, dialogue in enumerate(records):
+            messages = dialogue["messages"]
+            system_messages = [item for item in messages if item["role"] == "system"]
+            if len(system_messages) > 1 or (system_messages and messages[0]["role"] != "system"):
+                raise ValueError("a benchmark dialogue may contain one leading system message")
+            session_options = {"max_history_turns": max_history_turns}
+            if system_prompt is not None:
+                session_options["system_prompt"] = system_prompt
+            elif use_no_system_prompt:
+                session_options["system_prompt"] = None
+            if generator is not None:
+                session_options["generator"] = generator
+            session = TorchConversationSession(model, tokenizer, **session_options)
 
-        dialogue_turns = []
-        start_index = 1 if system_messages else 0
-        user_messages = messages[start_index:]
-        for turn_index in range(0, len(user_messages), 2):
-            user_message = user_messages[turn_index]["content"]
-            reference = user_messages[turn_index + 1]["content"]
-            started = perf_counter()
-            try:
-                result = session.reply(
-                    user_message,
-                    max_new_tokens=max_new_tokens,
-                    temperature=temperature,
-                    top_k=top_k,
-                    seed=seed + dialogue_index * 1009 + turn_index // 2,
-                )
-            except Exception as error:
-                failed_turns += 1
+            dialogue_turns = []
+            start_index = 1 if system_messages else 0
+            user_messages = messages[start_index:]
+            for turn_index in range(0, len(user_messages), 2):
+                user_message = user_messages[turn_index]["content"]
+                reference = user_messages[turn_index + 1]["content"]
+                started = perf_counter()
+                try:
+                    result = session.reply(
+                        user_message,
+                        max_new_tokens=max_new_tokens,
+                        temperature=temperature,
+                        top_k=top_k,
+                        seed=run_seed + dialogue_index * 1009 + turn_index // 2,
+                    )
+                except Exception as error:
+                    failed_turns += 1
+                    dialogue_turns.append({
+                        "user": user_message,
+                        "reference": reference,
+                        "generated": "",
+                        "error": type(error).__name__ + ": " + str(error),
+                        "review": _empty_review(),
+                    })
+                    break
+                elapsed = perf_counter() - started
+                answer = result["answer"]
+                answers.append(answer)
+                response_lengths.append(len(answer))
+                prompt_tokens.append(result["prompt_tokens"])
+                generation_times.append(elapsed)
+                dropped_history_turns += result["dropped_history_turns"]
+                retrieved_history_turns += result["history_turns_retrieved"]
+                total_turns += 1
                 dialogue_turns.append({
                     "user": user_message,
                     "reference": reference,
-                    "generated": "",
-                    "error": type(error).__name__ + ": " + str(error),
+                    "generated": answer,
+                    "generation_seconds": round(elapsed, 6),
+                    "prompt_tokens": result["prompt_tokens"],
+                    "context_capacity": result["context_capacity"],
+                    "history_turns_in_prompt": result["history_turns_in_prompt"],
+                    "history_turns_retrieved": result["history_turns_retrieved"],
+                    "max_history_turns": result["max_history_turns"],
+                    "dropped_history_turns": result["dropped_history_turns"],
+                    "retrieved_memories": [
+                        item["content"] for item in result["retrieved_memories"]
+                    ],
                     "review": _empty_review(),
                 })
-                break
-            elapsed = perf_counter() - started
-            answer = result["answer"]
-            answers.append(answer)
-            response_lengths.append(len(answer))
-            prompt_tokens.append(result["prompt_tokens"])
-            generation_times.append(elapsed)
-            dropped_history_turns += result["dropped_history_turns"]
-            retrieved_history_turns += result["history_turns_retrieved"]
-            total_turns += 1
-            dialogue_turns.append({
-                "user": user_message,
-                "reference": reference,
-                "generated": answer,
-                "generation_seconds": round(elapsed, 6),
-                "prompt_tokens": result["prompt_tokens"],
-                "context_capacity": result["context_capacity"],
-                "history_turns_in_prompt": result["history_turns_in_prompt"],
-                "history_turns_retrieved": result["history_turns_retrieved"],
-                "max_history_turns": result["max_history_turns"],
-                "dropped_history_turns": result["dropped_history_turns"],
-                "retrieved_memories": [
-                    item["content"] for item in result["retrieved_memories"]
-                ],
-                "review": _empty_review(),
+            conversations.append({
+                "group_id": dialogue.get("group_id"),
+                "seed": run_seed,
+                "scenario_tags": dialogue.get("scenario_tags", []),
+                "turns": dialogue_turns,
+                "status": "completed" if len(dialogue_turns) == len(user_messages) // 2 else "partial",
             })
-        conversations.append({
-            "group_id": dialogue.get("group_id"),
-            "scenario_tags": dialogue.get("scenario_tags", []),
-            "turns": dialogue_turns,
-            "status": "completed" if len(dialogue_turns) == len(user_messages) // 2 else "partial",
-        })
 
     unique_answers = len(set(answers))
     repeated_answers = len(answers) - unique_answers
@@ -425,8 +485,23 @@ def benchmark_conversations(
         "format": "origin-multi-turn-conversation-benchmark",
         "version": 2,
         "scope": "multi_turn_generated_conversation_with_human_review",
+        "evaluation_profile": {
+            "name": profile,
+            "max_new_tokens": max_new_tokens,
+            "temperature": temperature,
+            "top_k": top_k,
+            "system_prompt": (
+                "none" if use_no_system_prompt
+                else "explicit" if system_prompt is not None else "session_default"
+            ),
+            "seeds": list(seeds),
+            "history": "full_multi_turn",
+            "collapse_guard_retry": False,
+        },
         "summary": {
             "dialogues_requested": len(records),
+            "seeds": list(seeds),
+            "conversation_runs": len(conversations),
             "dialogues_completed": sum(item["status"] == "completed" for item in conversations),
             "dialogues_partial": sum(item["status"] == "partial" for item in conversations),
             "generated_turns": total_turns,
@@ -437,7 +512,11 @@ def benchmark_conversations(
             "average_generation_seconds": mean(generation_times) if generation_times else 0.0,
             "average_prompt_tokens": mean(prompt_tokens) if prompt_tokens else 0.0,
             "max_prompt_tokens": max(prompt_tokens, default=0),
-            "context_capacity": model.context_size,
+            "context_capacity": (
+                conversations[0]["turns"][0]["context_capacity"]
+                if conversations and conversations[0]["turns"]
+                else model.context_size
+            ),
             "dropped_history_turns": dropped_history_turns,
             "retrieved_history_turns": retrieved_history_turns,
             "max_history_turns": max_history_turns,

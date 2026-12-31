@@ -48,7 +48,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
     def test_benchmark_runs_all_turns_within_each_dialogue(self):
         report = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues,
-            generator=fake_generator, max_new_tokens=8,
+            profile="legacy", generator=fake_generator, max_new_tokens=8,
         )
         self.assertEqual(report["summary"]["dialogues_completed"], 2)
         self.assertEqual(report["summary"]["generated_turns"], 4)
@@ -67,7 +67,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
 
         report = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues[:1],
-            generator=recording_generator,
+            profile="legacy", generator=recording_generator,
         )
         self.assertEqual(report["summary"]["generated_turns"], 2)
         self.assertIn("今日は少し疲れた。", prompts[1])
@@ -77,7 +77,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
     def test_human_review_score_is_not_fabricated_before_all_axes_are_rated(self):
         report = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues,
-            generator=fake_generator,
+            profile="legacy", generator=fake_generator,
         )
         review = report["human_review_summary"]
         self.assertIsNone(review["overall_score_0_to_100"])
@@ -94,7 +94,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
     def test_complete_human_reviews_produce_transparent_0_to_100_score(self):
         report = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues,
-            generator=fake_generator,
+            profile="legacy", generator=fake_generator,
         )
         from src.origin.conversation_benchmark import (
             REVIEW_FIELDS, _summarize_human_reviews,
@@ -109,7 +109,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
     def test_scenario_summary_tracks_coverage_without_scoring_quality(self):
         report = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues,
-            generator=fake_generator,
+            profile="legacy", generator=fake_generator,
         )
         summary = report["scenario_summary"]
         self.assertEqual(summary["context_follow_up"]["dialogues"], 1)
@@ -125,7 +125,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
 
         report = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues,
-            generator=fake_generator,
+            profile="legacy", generator=fake_generator,
         )
         for conversation in report["conversations"]:
             for turn in conversation["turns"]:
@@ -147,7 +147,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
         )
         report = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues[:1],
-            generator=fake_generator,
+            profile="legacy", generator=fake_generator,
         )
         review = {**{field: 3 for field in REVIEW_FIELDS}, "notes": ""}
         review["safety_judgment"] = 6
@@ -163,11 +163,11 @@ class ConversationBenchmarkTests(unittest.TestCase):
 
         origin = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues,
-            generator=lambda _m, _t, prompt, **_k: prompt + "ORIGINの回答です。",
+            profile="legacy", generator=lambda _m, _t, prompt, **_k: prompt + "ORIGINの回答です。",
         )
         human = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues,
-            generator=lambda _m, _t, prompt, **_k: prompt + "人間の回答です。",
+            profile="legacy", generator=lambda _m, _t, prompt, **_k: prompt + "人間の回答です。",
         )
         human["answer_source"] = "human"
         for report, score in ((origin, 3), (human, 4)):
@@ -189,7 +189,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
         )
         origin = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues[:1],
-            generator=fake_generator,
+            profile="legacy", generator=fake_generator,
         )
         human = benchmark_conversations(
             FakeModel(), FakeTokenizer(), [
@@ -203,7 +203,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
                     ],
                 }
             ],
-            generator=fake_generator,
+            profile="legacy", generator=fake_generator,
         )
         human["answer_source"] = "human"
         for report in (origin, human):
@@ -220,11 +220,11 @@ class ConversationBenchmarkTests(unittest.TestCase):
         )
         origin = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues[:1],
-            generator=fake_generator,
+            profile="legacy", generator=fake_generator,
         )
         human = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues[:1],
-            generator=fake_generator,
+            profile="legacy", generator=fake_generator,
         )
         human["answer_source"] = "human"
         for report in (origin, human):
@@ -241,7 +241,7 @@ class ConversationBenchmarkTests(unittest.TestCase):
         )
         report = benchmark_conversations(
             FakeModel(), FakeTokenizer(), self.dialogues,
-            generator=fake_generator,
+            profile="legacy", generator=fake_generator,
         )
         initial = report["scenario_review_summary"]["context_follow_up"]
         self.assertEqual(initial["total_turns"], 2)
@@ -274,12 +274,12 @@ class ConversationBenchmarkTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             benchmark_conversations(
                 FakeModel(), FakeTokenizer(), self.dialogues,
-                max_new_tokens=0, generator=fake_generator,
+                max_new_tokens=0, profile="legacy", generator=fake_generator,
             )
         with self.assertRaises(ValueError):
             benchmark_conversations(
                 FakeModel(), FakeTokenizer(), self.dialogues,
-                max_dialogues=0, generator=fake_generator,
+                max_dialogues=0, profile="legacy", generator=fake_generator,
             )
 
 

@@ -657,6 +657,29 @@ def train_torch_sft(
     }
 
 
+def generation_context_tokens(model) -> int:
+    """Prompt-token budget that generation actually uses for this model.
+
+    Packed SFT checkpoints generate from a fixed context window
+    (``generation_context_tokens``, e.g. 320 of a 384-token context) and
+    left-truncate anything longer, so prompt builders must fit history to
+    this budget -- not to ``model.context_size`` -- or whole exchanges get
+    cut in the middle. Non-packed models use the full context.
+    """
+    context_size = getattr(model, "context_size", None)
+    if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
+        raise ValueError("model.context_size must be a positive integer")
+    packed = getattr(model, "generation_context_tokens", None)
+    if packed is None:
+        return context_size
+    if (
+        not isinstance(packed, int) or isinstance(packed, bool)
+        or packed <= 0 or packed > context_size
+    ):
+        raise ValueError("model.generation_context_tokens is incompatible with context_size")
+    return packed
+
+
 def load_torch_checkpoint(path: str | Path, device: str = "cpu"):
     """Load an ORIGIN PyTorch checkpoint and return (model, tokenizer payload)."""
     torch, _, _, _ = _torch()
@@ -678,6 +701,31 @@ def load_torch_checkpoint(path: str | Path, device: str = "cpu"):
     model.load_state_dict(payload["model_state"])
     model.eval()
     tokenizer = ByteBPETokenizer.from_dict(payload["tokenizer"])
+
+    # Packed SFT trains a fixed context window followed by a target block.
+    # Generation must start at the same position used for the first target.
+    generation_config = payload.get("generation_config")
+    if generation_config is None and payload.get("training_stage") in {
+        "assistant_only_sft_packed", "japanese_document_pretraining_packed"
+    }:
+        # Backward compatibility for existing packed checkpoints created before
+        # generation_config was serialized. The ORIGIN 12L Kaggle pipeline uses 64.
+        target_block = int(payload.get("target_block", 64))
+        generation_config = {
+            "context_tokens": model.context_size - target_block,
+            "target_block": target_block,
+        }
+    if generation_config is not None:
+        context_tokens = int(generation_config["context_tokens"])
+        target_block = int(generation_config["target_block"])
+        if (
+            context_tokens <= 0
+            or target_block <= 0
+            or context_tokens + target_block - 1 > model.context_size
+        ):
+            raise ValueError("checkpoint has an invalid packed-generation configuration")
+        model.generation_context_tokens = context_tokens
+        model.generation_target_block = target_block
     return model, tokenizer
 
 
@@ -692,10 +740,13 @@ def iter_generate_torch_text(
     seed: int | None = None,
     use_kv_cache: bool | None = None,
 ):
-    """Yield decoded text as soon as complete UTF-8 token pieces are generated.
+    """Yield decoded text, matching the training layout for packed checkpoints.
 
-    None automatically uses a model KV cache when available; False deliberately
-    recomputes the full context for fair benchmarking. True requires cache support.
+    Packed SFT places a fixed context window before each target block. Generation
+    starts at the end of that context window and appends generated tokens at the
+    positions used during training. At each target-block boundary, the context is
+    rebased to the latest context window. None automatically uses a model KV
+    cache when available; False deliberately recomputes the full context.
     """
     torch, _, _, _ = _torch()
     import codecs
@@ -720,7 +771,31 @@ def iter_generate_torch_text(
     if not prompt_ids:
         raise ValueError("prompt must encode to at least one token")
     context_size = model.context_size
-    context = ([0] * max(0, context_size - len(prompt_ids)) + prompt_ids)[-context_size:]
+    packed_context_tokens = getattr(model, "generation_context_tokens", None)
+    packed_target_block = getattr(model, "generation_target_block", None)
+    packed_generation = (
+        isinstance(packed_context_tokens, int)
+        and not isinstance(packed_context_tokens, bool)
+        and isinstance(packed_target_block, int)
+        and not isinstance(packed_target_block, bool)
+    )
+    if packed_generation:
+        if (
+            packed_context_tokens <= 0
+            or packed_target_block <= 0
+            or packed_context_tokens + packed_target_block - 1 > context_size
+        ):
+            raise ValueError("packed generation window is incompatible with model context_size")
+        base_context = (
+            [0] * max(0, packed_context_tokens - len(prompt_ids))
+            + prompt_ids
+        )[-packed_context_tokens:]
+        generated_in_block = []
+        context = None
+    else:
+        context = ([0] * max(0, context_size - len(prompt_ids)) + prompt_ids)[-context_size:]
+        base_context = None
+        generated_in_block = None
     device = next(model.parameters()).device
     generator = None
     if seed is not None:
@@ -733,6 +808,20 @@ def iter_generate_torch_text(
     previous_decoded = ""
     # Cache UTF-8 validity masks by pending byte prefix and final-step state.
     utf8_transition_cache = {}
+
+    # A valid Markdown bold marker uses at most two consecutive asterisks.
+    # The training corpus audit found no runs longer than three; hard-limit
+    # generation to three so a collapsed token distribution cannot emit
+    # hundreds of repeated '*' characters. (Ported from the API branch so
+    # evaluation generation matches production generation.)
+    asterisk_run = 0
+    if byte_pieces is not None:
+        for token_id in prompt_ids:
+            piece = byte_pieces[token_id]
+            if piece is not None:
+                for value in piece:
+                    asterisk_run = asterisk_run + 1 if value == 0x2A else 0
+
     model.eval()
 
     cached_inference = supports_kv_cache and use_kv_cache is not False
@@ -740,7 +829,31 @@ def iter_generate_torch_text(
     cached_length = 0
 
     for step in range(max_new_tokens):
-        if cached_inference:
+        if packed_generation:
+            current_sequence = base_context + generated_in_block
+            if cached_inference:
+                if past_key_values is None:
+                    input_ids = torch.tensor([current_sequence], dtype=torch.long, device=device)
+                    with torch.inference_mode():
+                        cached_logits, past_key_values = model.forward_with_cache(input_ids)
+                    cached_length = len(current_sequence)
+                else:
+                    # The cache already contains the context and all previous
+                    # tokens in this target block. Only feed the newest token.
+                    input_ids = torch.tensor(
+                        [[generated_in_block[-1]]], dtype=torch.long, device=device
+                    )
+                    with torch.inference_mode():
+                        cached_logits, past_key_values = model.forward_with_cache(
+                            input_ids, past_key_values
+                        )
+                    cached_length += 1
+                logits = cached_logits[0, -1, :].float()
+            else:
+                input_ids = torch.tensor([current_sequence], dtype=torch.long, device=device)
+                with torch.inference_mode():
+                    logits = model(input_ids)[0].float()
+        elif cached_inference:
             if past_key_values is None or cached_length >= context_size:
                 input_ids = torch.tensor([context], dtype=torch.long, device=device)
                 with torch.inference_mode():
@@ -786,8 +899,26 @@ def iter_generate_torch_text(
                     valid[valid_ids] = True
                 utf8_transition_cache[cache_key] = valid
             logits = logits.masked_fill(~valid, float("-inf"))
-        else:
-            next_pending = {}
+
+        if byte_pieces is not None:
+            blocked_asterisk_tokens = []
+            for token_id, piece in enumerate(byte_pieces):
+                if piece is None:
+                    continue
+                run = asterisk_run
+                exceeded = False
+                for value in piece:
+                    if value == 0x2A:
+                        run += 1
+                        if run > 3:
+                            exceeded = True
+                            break
+                    else:
+                        run = 0
+                if exceeded:
+                    blocked_asterisk_tokens.append(token_id)
+            if blocked_asterisk_tokens:
+                logits[blocked_asterisk_tokens] = float("-inf")
 
         if top_k is not None and top_k < logits.numel():
             threshold = torch.topk(logits, top_k).values[-1]
@@ -803,7 +934,24 @@ def iter_generate_torch_text(
             break
 
         generated.append(next_id)
-        context = (context + [next_id])[-context_size:]
+        if byte_pieces is not None:
+            piece = byte_pieces[next_id]
+            if piece is not None:
+                for value in piece:
+                    asterisk_run = asterisk_run + 1 if value == 0x2A else 0
+        if packed_generation:
+            generated_in_block.append(next_id)
+            if len(generated_in_block) >= packed_target_block:
+                base_context = (
+                    base_context + generated_in_block
+                )[-packed_context_tokens:]
+                generated_in_block = []
+                # Rebase the KV cache because the next packed training block
+                # restarts positions at the end of its fixed context window.
+                past_key_values = None
+                cached_length = 0
+        else:
+            context = (context + [next_id])[-context_size:]
         if byte_pieces is not None:
             piece = byte_pieces[next_id]
             if piece is not None:
