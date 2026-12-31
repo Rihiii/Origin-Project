@@ -682,6 +682,29 @@ def train_torch_sft(
     }
 
 
+def generation_context_tokens(model) -> int:
+    """Prompt-token budget that generation actually uses for this model.
+
+    Packed SFT checkpoints generate from a fixed context window
+    (``generation_context_tokens``, e.g. 320 of a 384-token context) and
+    left-truncate anything longer, so prompt builders must fit history to
+    this budget -- not to ``model.context_size`` -- or whole exchanges get
+    cut in the middle. Non-packed models use the full context.
+    """
+    context_size = getattr(model, "context_size", None)
+    if not isinstance(context_size, int) or isinstance(context_size, bool) or context_size <= 0:
+        raise ValueError("model.context_size must be a positive integer")
+    packed = getattr(model, "generation_context_tokens", None)
+    if packed is None:
+        return context_size
+    if (
+        not isinstance(packed, int) or isinstance(packed, bool)
+        or packed <= 0 or packed > context_size
+    ):
+        raise ValueError("model.generation_context_tokens is incompatible with context_size")
+    return packed
+
+
 def load_torch_checkpoint(path: str | Path, device: str = "cpu"):
     """Load an ORIGIN PyTorch checkpoint and return (model, tokenizer payload)."""
     torch, _, _, _ = _torch()

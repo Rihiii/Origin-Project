@@ -265,7 +265,11 @@ class ORIGINEngine:
 def _fit_torch_dialogue_prompt(tokenizer, context_size: int, messages: list[dict]) -> tuple[str, bool]:
     """Fit an API conversation by dropping oldest complete exchanges.
 
-    The newest user message is retained even when it alone exceeds the context.
+    ``context_size`` is the generation prompt budget: callers must pass
+    ``generation_context_tokens(model)`` (320 for packed checkpoints), not
+    ``model.context_size`` (384), or generation left-truncates the fitted
+    prompt and cuts exchanges in the middle. The newest user message is
+    retained even when it alone exceeds the budget.
     """
     from src.origin.dialogue_data import format_dialogue_prompt
 
@@ -367,8 +371,10 @@ class TorchORIGINEngine:
         # prompts with random seeds, where small checkpoints collapse more
         # often than the fixed-seed evaluation suggests (2026-12-25 report).
         # SSE keepalive in the handler covers the buffering latency.
+        from src.origin.torch_backend import generation_context_tokens
+
         prompt, _history_truncated = _fit_torch_dialogue_prompt(
-            self.tokenizer, self.model.context_size, messages
+            self.tokenizer, generation_context_tokens(self.model), messages
         )
         base_temp = min(temperature, 0.2)
         # At most ONE retry, and only inside a total time budget: the
